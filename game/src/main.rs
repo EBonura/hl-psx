@@ -24347,9 +24347,6 @@ unsafe fn fire_weapon(
                 return true;
             }
             let cone = inacc + d.spread;
-            if d.ammo == AMMO_9MM {
-                eject_casing(eye, rot);
-            }
             fire_hitscan(
                 m,
                 movers,
