@@ -1,25 +1,25 @@
 # Written by `psoxide-test bless`; edit only by blessing again (decision 4: a bar changes by editing
 # psoxide-test.toml with a reason, never by hand-editing these numbers).
 schema = 1
-blessed_commit = "91fb5475c0fc3d72ba7bb50d3f12ccd2a771711e"
-sdk_pin = "80d432926e69dc0bc6ac328c3c9b143a8d875754"
+blessed_commit = "101e2af66b3bc3dc781f3f734ecd003d624504b9"
+sdk_pin = "406a752e1c9c28da8e2bca3bedaea047a19ebe99"
 
 [size.ship]
-text = 753432
-data = 54952
-bss = 285320
-free = 4760
+text = 758784
+data = 55032
+bss = 285416
+free = 2120
 
 [speed.c4a3]
 offsets = [-48, -36, -24, -12, 0, 12, 24, 36]
-flips = [1031, 1031, 1031, 1031, 1031, 1031, 1029, 1027]
-work_per_frame = [1607440, 1605728, 1605027, 1604328, 1603631, 1603961, 1606381, 1608811]
-frame_work_p99 = [2802562, 2802562, 2802562, 2802562, 2802562, 2802562, 2802562, 2802562]
-vblanks = ["2:200,3:735,4:83,5:12", "2:200,3:736,4:82,5:12", "2:200,3:737,4:81,5:12", "2:199,3:738,4:81,5:12", "2:199,3:738,4:81,5:12", "2:199,3:736,4:83,5:12", "2:193,3:740,4:83,5:12", "2:187,3:744,4:83,5:12"]
+flips = [1235, 1240, 1246, 1250, 1256, 1260, 1263, 1266]
+work_per_frame = [1340239, 1333757, 1327053, 1321407, 1315724, 1310490, 1306772, 1303073]
+frame_work_p99 = [2261211, 2261211, 2261211, 2261211, 2261211, 2261211, 2261211, 2261211]
+vblanks = ["2:780,3:389,4:55,5:10", "2:795,3:380,4:54,5:10", "2:811,3:370,4:54,5:10", "2:825,3:360,4:54,5:10", "2:840,3:351,4:54,5:10", "2:853,3:342,4:54,5:10", "2:862,3:336,4:54,5:10", "2:871,3:330,4:54,5:10"]
 
 [[speed.c4a3.layouts]]
 path = "game/pgo/hl-psx.layout"
-sha256 = "0b4c6207315b162a0f4093a72fb730f08e05d3d7a4f55beb6f3bfab47d0116c5"
+sha256 = "a4802b6b9341902b15e0f66b8eb22b0f3ac653309d3906292a8e78954634de67"
 
 [speed.c4a3.layouts.searched]
 rounds = 600
@@ -34,167 +34,167 @@ launch_args = ["--embedded-playtest", "--no-memcard"]
 gate_revision = "97cd078f9d2a33eb6aff274541bccc118f5b12e8"
 
 [journeys.chain-hazard]
-ticks = 7380
+ticks = 7168
 open_loop = 7
 clock_waits = 0
 
 [journeys.chain-hazard-rung]
-ticks = 7481
+ticks = 7308
 open_loop = 7
 clock_waits = 0
 
 [journeys.chain-new-game]
-ticks = 121326
+ticks = 117734
 open_loop = 5
 clock_waits = 0
 
 [journeys.chain-skill-hard]
-ticks = 13045
+ticks = 12365
 open_loop = 6
 clock_waits = 0
 
 [journeys.dev-c1a2a-arrival]
-ticks = 4323
+ticks = 3845
 open_loop = 13
 clock_waits = 0
 
 [journeys.hazard-load]
-ticks = 1651
-open_loop = 26
+ticks = 1433
+open_loop = 17
 clock_waits = 0
 
 [journeys.hazard-panels]
-ticks = 2704
+ticks = 2503
 open_loop = 9
 clock_waits = 0
 
 [journeys.hud-damage]
-ticks = 4396
+ticks = 4491
 open_loop = 43
 clock_waits = 0
 
 [journeys.hud-history]
-ticks = 2130
+ticks = 2028
 open_loop = 13
 clock_waits = 0
 
 [journeys.hud-interact]
-ticks = 3432
+ticks = 3313
 open_loop = 18
 clock_waits = 0
 
 [journeys.hud-selection]
-ticks = 2500
+ticks = 2381
 open_loop = 14
 clock_waits = 0
 
 [journeys.hud-weapons]
-ticks = 5960
+ticks = 5841
 open_loop = 36
 clock_waits = 0
 
 [journeys.intro]
-ticks = 1233
+ticks = 1246
 open_loop = 4
 clock_waits = 0
 
 [journeys.intro-skip]
-ticks = 783
+ticks = 796
 open_loop = 4
 clock_waits = 0
 
 [journeys.intro-skip-cross]
-ticks = 783
+ticks = 796
 open_loop = 4
 clock_waits = 0
 
 [journeys.journey]
-ticks = 4002
+ticks = 3783
 open_loop = 14
 clock_waits = 0
 
 [journeys.maker-ammo357-c2a1]
-ticks = 3270
+ticks = 3031
 open_loop = 0
 clock_waits = 0
 
 [journeys.maker-ammo357-c2a1a]
-ticks = 3223
+ticks = 2989
 open_loop = 0
 clock_waits = 0
 
 [journeys.maker-babycrab-c4a2b]
-ticks = 1904
+ticks = 1752
 open_loop = 0
 clock_waits = 0
 
 [journeys.maker-snark-c2a5f]
-ticks = 5948
+ticks = 5671
 open_loop = 0
 clock_waits = 0
 
 [journeys.maker-snark-c3a1]
-ticks = 5100
+ticks = 4770
 open_loop = 0
 clock_waits = 0
 
 [journeys.music-swap]
-ticks = 2754
+ticks = 2568
 open_loop = 14
 clock_waits = 0
 
 [journeys.parity-barnacle]
-ticks = 5491
+ticks = 5245
 open_loop = 12
 clock_waits = 0
 
 [journeys.parity-barnacle-bullets]
-ticks = 5609
+ticks = 5360
 open_loop = 12
 clock_waits = 0
 
 [journeys.parity-c1a1b-exit-grate]
-ticks = 9851
+ticks = 9598
 open_loop = 12
 clock_waits = 0
 
 [journeys.parity-c1a1b-grate-rise]
-ticks = 8893
+ticks = 8640
 open_loop = 12
 clock_waits = 0
 
 [journeys.parity-c1a1c-vent-bars]
-ticks = 3426
+ticks = 3230
 open_loop = 6
 clock_waits = 0
 
 [journeys.parity-c1a1f-carry]
-ticks = 8317
+ticks = 7862
 open_loop = 12
 clock_waits = 0
 
 [journeys.parity-c1a1f-crab]
-ticks = 4252
+ticks = 4039
 open_loop = 12
 clock_waits = 0
 
 [journeys.parity-c1a1f-tower]
-ticks = 4072
+ticks = 3862
 open_loop = 12
 clock_waits = 0
 
 [journeys.parity-c1a2-gun-crate]
-ticks = 2060
+ticks = 1843
 open_loop = 6
 clock_waits = 0
 
 [journeys.parity-c1a2-gun-deploy]
-ticks = 3016
+ticks = 2801
 open_loop = 6
 clock_waits = 0
 
 [journeys.parity-c1a2-pressure-crate]
-ticks = 4407
+ticks = 4188
 open_loop = 6
 clock_waits = 0
 
@@ -204,12 +204,12 @@ open_loop = 15
 clock_waits = 0
 
 [journeys.present-cap]
-ticks = 5715
+ticks = 5516
 open_loop = 0
 clock_waits = 0
 
 [journeys.save-repin]
-ticks = 4913
+ticks = 4912
 open_loop = 14
 clock_waits = 0
 
@@ -224,17 +224,17 @@ open_loop = 21
 clock_waits = 0
 
 [journeys.skill-easy]
-ticks = 1468
+ticks = 1385
 open_loop = 7
 clock_waits = 0
 
 [journeys.skill-hard]
-ticks = 1468
+ticks = 1385
 open_loop = 7
 clock_waits = 0
 
 [journeys.skill-medium]
-ticks = 1440
+ticks = 1357
 open_loop = 6
 clock_waits = 0
 
@@ -244,156 +244,156 @@ open_loop = 14
 clock_waits = 0
 
 [journeys.smoke-boot-play]
-ticks = 2750
+ticks = 2549
 open_loop = 0
 clock_waits = 0
 
 [journeys.smoke-movie]
-ticks = 790
+ticks = 792
 open_loop = 0
 clock_waits = 0
 
 [journeys.stage-c1a1c-canal]
-ticks = 8147
+ticks = 8160
 open_loop = 6
 clock_waits = 0
 
 [journeys.stage-c1a1c-mid]
-ticks = 4879
+ticks = 4696
 open_loop = 6
 clock_waits = 0
 
 [journeys.stage-c1a1c-return]
-ticks = 4637
+ticks = 4238
 open_loop = 6
 clock_waits = 0
 
 [journeys.stage-c1a1c-vent]
-ticks = 3140
+ticks = 2938
 open_loop = 6
 clock_waits = 0
 
 [journeys.stage-c1a1d]
-ticks = 7803
+ticks = 7500
 open_loop = 6
 clock_waits = 0
 
 [journeys.stage-c1a2-part1]
-ticks = 14615
+ticks = 14534
 open_loop = 12
 clock_waits = 0
 
 [journeys.stage-c1a2-part2]
-ticks = 6959
+ticks = 6744
 open_loop = 6
 clock_waits = 0
 
 [journeys.stage-c1a2-part3]
-ticks = 5152
+ticks = 4686
 open_loop = 6
 clock_waits = 0
 
 [journeys.unstick-vent]
-ticks = 1075
+ticks = 830
 open_loop = 1
 clock_waits = 0
 
 [journeys.voice-pool]
-ticks = 2761
+ticks = 2646
 open_loop = 14
 clock_waits = 0
 
 [journeys.weapon-models-c2a5e]
-ticks = 2351
+ticks = 2201
 open_loop = 11
 clock_waits = 0
 
 [journeys.weapon-models-c3a2d]
-ticks = 2301
+ticks = 2079
 open_loop = 11
 clock_waits = 0
 
 [journeys.weapon-switch]
-ticks = 2827
+ticks = 2719
 open_loop = 20
 clock_waits = 0
 
 [journeys.weapons-357]
-ticks = 2362
+ticks = 2255
 open_loop = 14
 clock_waits = 0
 
 [journeys.weapons-crossbow]
-ticks = 2739
+ticks = 2627
 open_loop = 14
 clock_waits = 0
 
 [journeys.weapons-crowbar]
-ticks = 3582
+ticks = 3471
 open_loop = 15
 clock_waits = 0
 
 [journeys.weapons-egon]
-ticks = 3197
+ticks = 3078
 open_loop = 17
 clock_waits = 0
 
 [journeys.weapons-gauss]
-ticks = 3057
+ticks = 2945
 open_loop = 16
 clock_waits = 0
 
 [journeys.weapons-glock]
-ticks = 2312
+ticks = 2203
 open_loop = 15
 clock_waits = 0
 
 [journeys.weapons-grenade]
-ticks = 3326
+ticks = 3213
 open_loop = 16
 clock_waits = 0
 
 [journeys.weapons-hornet]
-ticks = 3228
-open_loop = 15
+ticks = 3120
+open_loop = 14
 clock_waits = 0
 
 [journeys.weapons-mp5]
-ticks = 2550
+ticks = 2439
 open_loop = 15
 clock_waits = 0
 
 [journeys.weapons-rpg]
-ticks = 2831
+ticks = 2722
 open_loop = 14
 clock_waits = 0
 
 [journeys.weapons-satchel]
-ticks = 3373
+ticks = 3266
 open_loop = 18
 clock_waits = 0
 
 [journeys.weapons-shotgun]
-ticks = 2749
+ticks = 2639
 open_loop = 16
 clock_waits = 0
 
 [journeys.weapons-snark]
-ticks = 3558
+ticks = 3444
 open_loop = 18
 clock_waits = 0
 
 [journeys.weapons-tripmine]
-ticks = 3611
+ticks = 3495
 open_loop = 16
 clock_waits = 0
 
 [journeys.weapons-tripmine-floor]
-ticks = 3533
+ticks = 3419
 open_loop = 16
 clock_waits = 0
 
 [host]
 
 [maps]
-ship = "33cdcc6e36d73179b2e3434cea90b9f5a1ceaee2f7642302274e52dab60957ed"
+ship = "f930efd86956b1bded124a0e2653e7b4a4316e52f9af2b5c9718f200157552f4"
