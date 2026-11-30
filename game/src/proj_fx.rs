@@ -676,7 +676,7 @@ pub(crate) unsafe fn queue(
 }
 
 /// The slot of the resident model of type `ty`, when this map has it.
-unsafe fn resident(ty: u8) -> Option<usize> {
+pub(crate) unsafe fn resident(ty: u8) -> Option<usize> {
     let slot = TYPE_TO_SLOT[ty as usize];
     (slot != MODEL_SLOT_NONE && LOADED_MODELS[slot as usize].valid).then_some(slot as usize)
 }
