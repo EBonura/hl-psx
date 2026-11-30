@@ -26643,13 +26643,13 @@ fn debris_look(kind: u8, packed: u8, family: u8, i: usize) -> ((u8, u8, u8), [i3
         DEBRIS_GIB | 6 if family == GIBS_ALIEN => ((175, 165, 60), [16, 12, 12]),
         DEBRIS_GIB | 6 if i & 3 == 0 => ((215, 195, 160), [12, 8, 16]),
         DEBRIS_GIB | 6 => ((175, 50, 38), [16, 12, 12]),
-        3 | 10 => ((170, 215, 235), [20, 4, 16]), // glass, unbreakable glass
-        4 => ((165, 105, 55), [24, 8, 8]),       // wood
-        5 => ((175, 180, 185), [20, 4, 16]),      // metal
-        7 | 11 => ((150, 150, 140), [16, 12, 16]), // cinder block, rocks
-        8 => ((210, 200, 170), [20, 4, 20]),      // ceiling tile
-        9 => ((100, 135, 95), [16, 4, 12]),       // computer
-        _ => ((165, 105, 55), [16, 8, 12]),
+        3 | 10 => ((170, 215, 235), [12, 3, 10]), // glass, unbreakable glass
+        4 => ((165, 105, 55), [14, 5, 5]),       // wood
+        5 => ((175, 180, 185), [12, 3, 10]),      // metal
+        7 | 11 => ((150, 150, 140), [10, 8, 10]), // cinder block, rocks
+        8 => ((210, 200, 170), [12, 3, 12]),      // ceiling tile
+        9 => ((100, 135, 95), [10, 3, 8]),       // computer
+        _ => ((165, 105, 55), [10, 5, 8]),
     };
     let rgb = if packed != u8::MAX {
         // The shard model's mean texture colour (RGB332), lifted a third
