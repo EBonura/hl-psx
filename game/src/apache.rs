@@ -356,7 +356,7 @@ unsafe fn dying(m: &Map, pi: usize, now: u16) {
     }
     // RadiusDamage(300, DMG_BLAST) (u8-capped), the fireball and gibs.
     explode(m, o, 255, 750, false);
-    spawn_gibs(o, 12);
+    spawn_gibs(o, 12, GIBS_METAL);
     setpiece_sfx::stop_loop(setpiece_sfx::OWNER_APACHE_ROTOR);
     PROP_ACTIVE[pi] = 0;
     AP.li = u16::MAX;

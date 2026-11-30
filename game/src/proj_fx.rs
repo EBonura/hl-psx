@@ -111,12 +111,16 @@ const MINE: Body = Body {
     fins: false,
 };
 
-/// A puff of rocket smoke: where it was left and how long ago.
+/// A puff of smoke: where it was left and how long ago. A rocket's trail puff
+/// has `half` 0; an explosion's (`TE_SMOKE`) is `half` units across at the
+/// start, shows after `wait` ticks, rises and doubles in size.
 #[derive(Clone, Copy)]
 struct Puff {
     pos: [i16; 3],
     age: u8,
     live: bool,
+    half: u8,
+    wait: u8,
 }
 
 const MAX_PUFFS: usize = 20;
@@ -125,7 +129,25 @@ static mut PUFFS: [Puff; MAX_PUFFS] = [Puff {
     pos: [0; 3],
     age: 0,
     live: false,
+    half: 0,
+    wait: 0,
 }; MAX_PUFFS];
+
+/// `CEnvExplosion::Smoke` and the grenades' smoke: a puff `half` units across
+/// at `at`, shown `wait` ticks from now (the fireball plays first).
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn smoke(at: [i32; 3], half: i32, wait: u8) {
+    let slot = PUFF_CURSOR % MAX_PUFFS;
+    PUFF_CURSOR = PUFF_CURSOR.wrapping_add(1);
+    PUFFS[slot] = Puff {
+        pos: [at[0] as i16, at[1] as i16, at[2] as i16],
+        age: 0,
+        live: true,
+        half: half.clamp(4, 255) as u8,
+        wait,
+    };
+}
 static mut PUFF_CURSOR: usize = 0;
 
 /// Ticks a rocket coasts before its motor lights (`IgniteThink`, 0.4 s).
@@ -147,9 +169,16 @@ pub(crate) unsafe fn tick() {
     let mut i = 0;
     while i < MAX_PUFFS {
         if PUFFS[i].live {
-            PUFFS[i].age += 1;
-            if PUFFS[i].age >= PUFF_TICKS {
-                PUFFS[i].live = false;
+            if PUFFS[i].wait > 0 {
+                PUFFS[i].wait -= 1;
+            } else {
+                PUFFS[i].age += 1;
+                if PUFFS[i].half != 0 {
+                    PUFFS[i].pos[1] += 1;
+                }
+                if PUFFS[i].age >= PUFF_TICKS {
+                    PUFFS[i].live = false;
+                }
             }
         }
         i += 1;
@@ -171,6 +200,8 @@ pub(crate) unsafe fn tick() {
                 pos: [at[0] as i16, at[1] as i16, at[2] as i16],
                 age: 0,
                 live: true,
+                half: 0,
+                wait: 0,
             };
         }
         p += 1;
@@ -312,6 +343,51 @@ unsafe fn sprite_quad(
                 otz,
                 core::ptr::from_mut(pk).cast(),
                 TriTexturedGouraud::WORDS,
+            );
+        } else {
+            note_render_packet_drop(false);
+        }
+        k += 1;
+    }
+}
+
+/// A soft dark smoke puff `half` world units across at `at`: a subtractive
+/// Gouraud octagon, `v` taken off the scene at its centre and nothing at its
+/// rim, so it darkens what is behind it without a hard edge.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn smoke_disc(
+    packets: &mut PrimitivePacketArena<'_>,
+    ot: &mut OrderingTable<OT_LEN>,
+    at: [i32; 3],
+    half: i32,
+    v: u8,
+    rot: &Mat3I16,
+    base_t: [i32; 3],
+) {
+    let Some((cx, cy, z)) = cam(at, rot, base_t) else {
+        return;
+    };
+    let r = ((half * render::projection_h()) / z).clamp(1, 110);
+    let otz = clamp_otz(((z - 10).max(render::NEAR_Z) as usize) >> OT_SHIFT);
+    let rim = |k: i32| {
+        let a = ((k & 7) * 512) as u16;
+        let (s, c) = (sincos::sin_q12(a), sincos::sin_q12((a + 1024) & 0x0fff));
+        ((cx + ((c as i32 * r) >> 12)) as i16, (cy + ((s as i32 * r) >> 12)) as i16)
+    };
+    let centre = (cx as i16, cy as i16);
+    let mut k = 0;
+    while k < 8 {
+        let tri = TriGouraudBlended::new(
+            [centre, rim(k), rim(k + 1)],
+            [(v, v, v), (0, 0, 0), (0, 0, 0)],
+            BlendMode::Subtract,
+        );
+        if let Some(packet) = packets.push(tri) {
+            ot.resume_frame().add_raw(
+                otz,
+                core::ptr::from_mut(packet).cast(),
+                TriGouraudBlended::WORDS,
             );
         } else {
             note_render_packet_drop(false);
@@ -482,10 +558,18 @@ pub(crate) unsafe fn queue(
     let mut i = 0;
     while i < MAX_PUFFS {
         let p = PUFFS[i];
-        if p.live {
-            let v = (70 * (PUFF_TICKS - p.age) as i32 / PUFF_TICKS as i32) as u8;
+        if p.live && p.wait == 0 {
+            let left = (PUFF_TICKS - p.age) as i32;
             let at = [p.pos[0] as i32, p.pos[1] as i32, p.pos[2] as i32];
-            glow(packets, ot, at, 2 + p.age as i32 / 3, (v, v, v), rot, base_t);
+            if p.half == 0 {
+                let v = (70 * left / PUFF_TICKS as i32) as u8;
+                glow(packets, ot, at, 2 + p.age as i32 / 3, (v, v, v), rot, base_t);
+            } else {
+                // A dark puff, fading out as it grows.
+                let v = (110 * left / PUFF_TICKS as i32) as u8;
+                let half = p.half as i32 * (PUFF_TICKS as i32 + p.age as i32) / PUFF_TICKS as i32;
+                smoke_disc(packets, ot, at, half, v, rot, base_t);
+            }
         }
         i += 1;
     }
@@ -772,4 +856,127 @@ pub(crate) unsafe fn mine_beam(
         packets, ot, from, end, 1, (0, 214, 198), sprite::WPN_LASER_BEAM, 0, 8, 5, rot, base_t,
     );
     glow(packets, ot, end, 2, (0, 150, 140), rot, base_t);
+}
+
+/// A piece of debris (a gib, a break shard, a casing): a tumbling flat-shaded
+/// tetrahedron with half extents `half` (quarter units), turned by `spin` (yaw,
+/// pitch, q12 angles). Each face goes into the world ordering table at its own
+/// depth, lit like the projectile bodies; `glass` faces are drawn
+/// semi-transparent. A piece under two pixels across is drawn as a two-pixel
+/// square at its depth instead, as the pool always drew it.
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn chunk(
+    packets: &mut PrimitivePacketArena<'_>,
+    ot: &mut OrderingTable<OT_LEN>,
+    pos: [i32; 3],
+    half: [i32; 3],
+    spin: (i32, i32),
+    rgb: (u8, u8, u8),
+    glass: bool,
+    rot: &Mat3I16,
+    base_t: [i32; 3],
+) {
+    let Some((sx, sy, z)) = cam(pos, rot, base_t) else {
+        return;
+    };
+    let big = half[0].max(half[1]).max(half[2]);
+    if (big * render::projection_h()) / (2 * z.max(1)) < 3 {
+        let otz = clamp_otz(((z - 4).max(render::NEAR_Z) as usize) >> OT_SHIFT);
+        if let Some(packet) =
+            packets.push(RectFlat::new(sx as i16 - 1, sy as i16 - 1, 2, 2, rgb.0, rgb.1, rgb.2))
+        {
+            ot.resume_frame()
+                .add_raw(otz, core::ptr::from_mut(packet).cast(), RectFlat::WORDS);
+        } else {
+            note_render_packet_drop(false);
+        }
+        return;
+    }
+    let sc = |a: i32| {
+        let a = (a & 0x0fff) as u16;
+        (sincos::sin_q12(a), sincos::sin_q12((a + 1024) & 0x0fff))
+    };
+    let (sa, ca) = sc(spin.0);
+    let (sb, cb) = sc(spin.1);
+    // The tetrahedron's corners, pitched about x then turned about y.
+    const SIGNS: [[i32; 3]; 4] = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
+    let mut rel = [[0i32; 3]; 4];
+    let mut world = [[0i32; 3]; 4];
+    let mut scr = [(0i32, 0i32, 0i32); 4];
+    let mut k = 0;
+    while k < 4 {
+        let (x, y, zz) = (
+            SIGNS[k][0] * half[0],
+            SIGNS[k][1] * half[1],
+            SIGNS[k][2] * half[2],
+        );
+        let (y1, z1) = ((y * cb - zz * sb) >> 12, (y * sb + zz * cb) >> 12);
+        let (x2, z2) = ((x * ca + z1 * sa) >> 12, (z1 * ca - x * sa) >> 12);
+        rel[k] = [x2, y1, z2];
+        world[k] = [pos[0] + (x2 >> 2), pos[1] + (y1 >> 2), pos[2] + (z2 >> 2)];
+        let Some(p) = cam(world[k], rot, base_t) else {
+            return;
+        };
+        scr[k] = p;
+        k += 1;
+    }
+    let sub = |a: [i32; 3], b: [i32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [i32; 3], b: [i32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let view = |p: [i32; 3]| {
+        [
+            dot12(rot.m[0], p) + base_t[0],
+            dot12(rot.m[1], p) + base_t[1],
+            dot12(rot.m[2], p) + base_t[2],
+        ]
+    };
+    // Face `f` leaves out corner `f`.
+    let mut f = 0;
+    while f < 4 {
+        let (a, mut b, mut c) = ((f + 1) & 3, (f + 2) & 3, (f + 3) & 3);
+        let e1 = sub(rel[b], rel[a]);
+        let e2 = sub(rel[c], rel[a]);
+        let mut n = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        if dot(n, sub(rel[f], rel[a])) > 0 {
+            core::mem::swap(&mut b, &mut c);
+            n = [-n[0], -n[1], -n[2]];
+        }
+        // Seen from the front when the eye is on the normal's side (the
+        // normal of a casing-sized piece scaled up so the rotation does not
+        // round it away; a big piece's normal is kept small enough for i32).
+        let s = if big < 8 { 4 } else { 0 };
+        let n16 = [n[0] << s, n[1] << s, n[2] << s];
+        let n_view = [
+            dot12(rot.m[0], n16),
+            dot12(rot.m[1], n16),
+            dot12(rot.m[2], n16),
+        ];
+        let a_view = view(world[a]);
+        if dot(n_view, a_view) < 0 {
+            let col = lit(rgb, n);
+            let v = [scr[a], scr[b], scr[c]];
+            if glass {
+                let zf = (v[0].2 + v[1].2 + v[2].2) / 3 - 8;
+                let at = |i: usize| (v[i].0 as i16, v[i].1 as i16);
+                let tri = TriFlatBlended::new([at(0), at(1), at(2)], col, BlendMode::Average);
+                if let Some(packet) = packets.push(tri) {
+                    ot.resume_frame().add_raw(
+                        clamp_otz((zf.max(render::NEAR_Z) as usize) >> OT_SHIFT),
+                        core::ptr::from_mut(packet).cast(),
+                        TriFlatBlended::WORDS,
+                    );
+                } else {
+                    note_render_packet_drop(false);
+                }
+            } else {
+                push_tri(packets, ot, v, col);
+            }
+        }
+        f += 1;
+    }
 }
