@@ -253,7 +253,7 @@ monster_nihilanth|teleporttouch|na:a stop-sound for the teleport ball loop, not 
 monster_nihilanth|removetouch|na:a stop-sound for the teleport ball loop, not a sound|-|
 
 # ---- originals the SDK scan cannot see: sounds of a helper class shared by entities ----
-!env_shooter|bounce|debris/glass1.wav,debris/glass2.wav,debris/glass3.wav,debris/wood1.wav,debris/wood2.wav,debris/wood3.wav,debris/metal1.wav,debris/metal2.wav,debris/metal3.wav,debris/concrete1.wav,debris/concrete2.wav,debris/concrete3.wav,debris/flesh1.wav,debris/flesh2.wav,debris/flesh3.wav,debris/flesh5.wav,debris/flesh6.wav,debris/flesh7.wav|combat.cpp:739 CGib::BounceGibTouch calls CBreakable::MaterialSoundRandom on one bounce in three
+!env_shooter|bounce|debris/glass1.wav,debris/glass2.wav,debris/glass3.wav,debris/wood1.wav,debris/wood2.wav,debris/wood3.wav,debris/metal1.wav,debris/metal2.wav,debris/metal3.wav,debris/concrete1.wav,debris/concrete2.wav,debris/concrete3.wav,debris/flesh1.wav,debris/flesh2.wav,debris/flesh3.wav,debris/flesh5.wav,debris/flesh6.wav,debris/flesh7.wav|CGib::BounceGibTouch calls CBreakable::MaterialSoundRandom on one bounce in three
 env_shooter|bounce|none|-|flying debris bounces silent
-!env_beverage|canthink|weapons/g_bounce3.wav|effects.cpp:2237 CItemSoda::CanThink, the can landing
+!env_beverage|canthink|weapons/g_bounce3.wav|CItemSoda::CanThink, the can landing
 env_beverage|canthink|map:weapons/g_bounce3.wav|game:"tick_soda_can"|the can's own bank sample

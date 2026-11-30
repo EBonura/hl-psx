@@ -1663,7 +1663,7 @@ const TRACER_LOOKS: [(i32, (u8, u8, u8)); 13] = [
     (3, (255, 170, 60)),
     (7, (255, 235, 200)),
 ];
-// Drowning state (player.cpp:1215-1329): air timer, escalation, and the
+// Drowning state (CBasePlayer::WaterMove): air timer, escalation, and the
 // recoverable damage tally. Self-resetting the first tick the eye surfaces.
 /// Air, the drowning hits and the health owed back (player_rules::Breath).
 static mut BREATH: player_rules::Breath = player_rules::Breath::new();
@@ -22355,7 +22355,7 @@ unsafe fn collect_pickups(
             }
             PROP_TYPE_LONGJUMP => {
                 // Long jump module (Xen crossings): needs the HEV suit to use
-                // (items.cpp:318-39); suitless, the pickup stays for later.
+                // (CItemLongJump::MyTouch); suitless, the pickup stays for later.
                 if *suit_equipped {
                     phys::set_longjump(true);
                     PROP_ACTIVE[pi] = 0;
@@ -22532,7 +22532,7 @@ const WEAPON_KICK: [i32; N_WEAPONS] = [
 
 const WEAPON_FIRST_MAP: [usize; N_WEAPONS] = map_catalog::WEAPON_FIRST_MAP;
 
-const HORNET_REGEN_TICKS: u8 = 10; // 1 hornet / 0.5 s (hornetgun.cpp:33)
+const HORNET_REGEN_TICKS: u8 = 10; // 1 hornet / 0.5 s (GetRechargeTime in the hornet gun)
 const CROWBAR_HIT_COOLDOWN_TICKS: u8 = 5; // CCrowbar::Swing hit: 0.25 s
 const CROWBAR_MISS_COOLDOWN_TICKS: u8 = 10; // CCrowbar::Swing miss: 0.5 s
                                             // Full damage again a second after the attack timer a swing set has run out:
@@ -39561,7 +39561,7 @@ fn play(
                 view_h_cur = DEAD_VIEW_HEIGHT;
             }
             let view_h = view_h_cur;
-            // Drowning (player.cpp:1215-1329): 12 s of air once the eye goes
+            // Drowning (CBasePlayer::WaterMove): 12 s of air once the eye goes
             // under, then escalating 3,4,5,5.. damage per second straight to
             // health (the suit doesn't absorb DMG_DROWN); surfacing restores
             // the drowned-off health.
