@@ -294,6 +294,24 @@ unsafe fn sprite_quad(
     rot: &Mat3I16,
     base_t: [i32; 3],
 ) {
+    sprite_quad_blend(packets, ot, at, half, id, frame, rgb, BlendMode::Add, rot, base_t);
+}
+
+/// `sprite_quad` with its blend equation chosen.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn sprite_quad_blend(
+    packets: &mut PrimitivePacketArena<'_>,
+    ot: &mut OrderingTable<OT_LEN>,
+    at: [i32; 3],
+    half: i32,
+    id: usize,
+    frame: usize,
+    rgb: (u8, u8, u8),
+    blend: BlendMode,
+    rot: &Mat3I16,
+    base_t: [i32; 3],
+) {
     let slot = sprite::slot_for(id, frame);
     let Some((cx, cy, z)) = cam(at, rot, base_t) else {
         return;
@@ -305,7 +323,7 @@ unsafe fn sprite_quad(
     let r = ((half * render::projection_h()) / z).clamp(1, 110);
     let otz = clamp_otz(((z - 10).max(render::NEAR_Z) as usize) >> OT_SHIFT);
     let packet = TexturedGouraudPacketMaterial::from_texture(
-        slot.material.with_blend_mode(BlendMode::Add),
+        slot.material.with_blend_mode(blend),
     );
     let uw = d.crush_w.saturating_sub(1).min(255) as u8;
     let uh = d.crush_h.saturating_sub(1).min(255) as u8;
@@ -343,51 +361,6 @@ unsafe fn sprite_quad(
                 otz,
                 core::ptr::from_mut(pk).cast(),
                 TriTexturedGouraud::WORDS,
-            );
-        } else {
-            note_render_packet_drop(false);
-        }
-        k += 1;
-    }
-}
-
-/// A soft dark smoke puff `half` world units across at `at`: a subtractive
-/// Gouraud octagon, `v` taken off the scene at its centre and nothing at its
-/// rim, so it darkens what is behind it without a hard edge.
-#[inline(never)]
-#[optimize(size)]
-unsafe fn smoke_disc(
-    packets: &mut PrimitivePacketArena<'_>,
-    ot: &mut OrderingTable<OT_LEN>,
-    at: [i32; 3],
-    half: i32,
-    v: u8,
-    rot: &Mat3I16,
-    base_t: [i32; 3],
-) {
-    let Some((cx, cy, z)) = cam(at, rot, base_t) else {
-        return;
-    };
-    let r = ((half * render::projection_h()) / z).clamp(1, 110);
-    let otz = clamp_otz(((z - 10).max(render::NEAR_Z) as usize) >> OT_SHIFT);
-    let rim = |k: i32| {
-        let a = ((k & 7) * 512) as u16;
-        let (s, c) = (sincos::sin_q12(a), sincos::sin_q12((a + 1024) & 0x0fff));
-        ((cx + ((c as i32 * r) >> 12)) as i16, (cy + ((s as i32 * r) >> 12)) as i16)
-    };
-    let centre = (cx as i16, cy as i16);
-    let mut k = 0;
-    while k < 8 {
-        let tri = TriGouraudBlended::new(
-            [centre, rim(k), rim(k + 1)],
-            [(v, v, v), (0, 0, 0), (0, 0, 0)],
-            BlendMode::Subtract,
-        );
-        if let Some(packet) = packets.push(tri) {
-            ot.resume_frame().add_raw(
-                otz,
-                core::ptr::from_mut(packet).cast(),
-                TriGouraudBlended::WORDS,
             );
         } else {
             note_render_packet_drop(false);
@@ -565,10 +538,23 @@ pub(crate) unsafe fn queue(
                 let v = (70 * left / PUFF_TICKS as i32) as u8;
                 glow(packets, ot, at, 2 + p.age as i32 / 3, (v, v, v), rot, base_t);
             } else {
-                // A dark puff, fading out as it grows.
-                let v = (110 * left / PUFF_TICKS as i32) as u8;
+                // TE_SMOKE: the steam1 puff drawn dark (colour 20..35 over
+                // its index alpha), here taken off the scene in the puff's
+                // shape, fading out as it grows.
+                let v = (128 * left / PUFF_TICKS as i32) as u8;
                 let half = p.half as i32 * (PUFF_TICKS as i32 + p.age as i32) / PUFF_TICKS as i32;
-                smoke_disc(packets, ot, at, half, v, rot, base_t);
+                sprite_quad_blend(
+                    packets,
+                    ot,
+                    at,
+                    half,
+                    sprite::WPN_STEAM,
+                    0,
+                    (v, v, v),
+                    BlendMode::Subtract,
+                    rot,
+                    base_t,
+                );
             }
         }
         i += 1;
