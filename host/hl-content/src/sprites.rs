@@ -31,11 +31,20 @@ const WEAPON_SPRITES: [(&str, usize); 6] = [
 /// The SDK's random choices, in the order the runtime indexes them: bullet and
 /// crowbar hits take DECAL_GUNSHOT1 + RANDOM_LONG(0,4) (CBaseEntity::DamageDecal),
 /// red blood DECAL_BLOOD1 + RANDOM_LONG(0,5) and yellow blood DECAL_YBLOOD1 +
-/// RANDOM_LONG(0,5) (UTIL_BloodDecalTrace).
-const DECAL_FAMILIES: [(&str, usize); 3] = [("{shot", 5), ("{blood", 6), ("{yblood", 6)];
+/// RANDOM_LONG(0,5) (UTIL_BloodDecalTrace), blasts DECAL_SCORCH1 or 2
+/// (CGrenade::Explode, CEnvExplosion::Use) and hits on glass DECAL_GLASSBREAK1
+/// + RANDOM_LONG(0,2) (CBreakable::DamageDecal).
+const DECAL_FAMILIES: [(&str, usize); 5] = [
+    ("{shot", 5),
+    ("{blood", 6),
+    ("{yblood", 6),
+    ("{scorch", 2),
+    ("{break", 3),
+];
 /// Every decal shares one 128x128 4bpp texture (one atlas window, one CLUT):
-/// blood splats resampled into 32x32 cells, gunshot holes at their native
-/// 16x16 along the bottom row.
+/// blood splats resampled into 32x32 cells in the top 96 rows; the bottom 32
+/// rows hold the two scorches as 32x32 cells, then the gunshot holes at their
+/// native 16x16 and the glass cracks reduced to 16x16, two rows of four.
 const DECAL_ATLAS: usize = 128;
 
 #[derive(Clone)]
@@ -585,9 +594,9 @@ fn decal_cell(width: usize, height: usize, alpha: &[u8], size: usize) -> Vec<u8>
     cell
 }
 
-/// Pack "HDCL": magic | u8 decals | u8 per family (shot, blood, yblood) |
-/// per decal u8 u, v, cell size, half-size in world units (a decal is drawn
-/// one unit per source texel) | pad to 4 | one texture blob
+/// Pack "HDCL": magic | u8 decals | u8 per family (shot, blood, yblood,
+/// scorch, glass) | 2 pad | per decal u8 u, v, cell size, half-size in world
+/// units (a decal is drawn one unit per source texel) | pad to 4 | one texture blob
 /// (u16 w,h | u16 clut[16] | u8 pix4). The runtime tints each decal with its
 /// vertex colour, so the CLUT is white.
 fn build_decals(valve: &Path, output: &Path) -> Result<()> {
@@ -596,21 +605,34 @@ fn build_decals(valve: &Path, output: &Path) -> Result<()> {
     let mut atlas = vec![0u8; DECAL_ATLAS * DECAL_ATLAS];
     let mut records = Vec::new();
     let mut family_counts = Vec::new();
-    let (mut splats, mut holes) = (0usize, 0usize);
+    let (mut splats, mut small, mut wide) = (0usize, 0usize, 0usize);
     for (prefix, count) in DECAL_FAMILIES {
         for n in 1..=count {
             let name = format!("{prefix}{n}");
             let (w, h, alpha) = decals
                 .get(&name)
                 .ok_or_else(|| format!("{}: {name} missing", wad.display()))?;
-            let (size, cx, cy) = if prefix == "{shot" {
-                holes += 1;
-                (16, (holes - 1) * 16, DECAL_ATLAS - 32)
-            } else {
-                splats += 1;
-                (32, ((splats - 1) % 4) * 32, ((splats - 1) / 4) * 32)
+            let (size, cx, cy) = match prefix {
+                "{shot" | "{break" => {
+                    small += 1;
+                    let k = small - 1;
+                    (16, 64 + (k % 4) * 16, DECAL_ATLAS - 32 + (k / 4) * 16)
+                }
+                "{scorch" => {
+                    wide += 1;
+                    (32, (wide - 1) * 32, DECAL_ATLAS - 32)
+                }
+                _ => {
+                    splats += 1;
+                    (32, ((splats - 1) % 4) * 32, ((splats - 1) / 4) * 32)
+                }
             };
-            if cx + size > DECAL_ATLAS || (prefix != "{shot" && cy + size > DECAL_ATLAS - 32) {
+            let bottom = if size == 32 && prefix != "{scorch" {
+                DECAL_ATLAS - 32
+            } else {
+                DECAL_ATLAS
+            };
+            if cx + size > DECAL_ATLAS || cy + size > bottom || wide > 2 {
                 return Err("decal atlas overflow".into());
             }
             let cell = decal_cell(*w, *h, alpha, size);
@@ -636,6 +658,7 @@ fn build_decals(valve: &Path, output: &Path) -> Result<()> {
     blob.extend_from_slice(b"HDCL");
     blob.push((records.len() / 4) as u8);
     blob.extend_from_slice(&family_counts);
+    blob.extend_from_slice(&[0, 0]);
     blob.extend_from_slice(&records);
     while blob.len() % 4 != 0 {
         blob.push(0);
