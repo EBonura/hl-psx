@@ -18,15 +18,18 @@ const EXPLOSION_FRAMES: usize = 5;
 const DECAL_CHUNK: usize = 3004;
 /// The weapon effects' sprites, resident on every map in the explosion's pack
 /// (sprites 1.. of it): the tripmine and laser beams, the designator dot, the
-/// glows, the Tau Cannon's beam, the Gluon Gun's beam and its flare. (name,
-/// frames kept)
-const WEAPON_SPRITES: [(&str, usize); 6] = [
-    ("laserbeam.spr", 1),
-    ("laserdot.spr", 1),
-    ("hotglow.spr", 1),
-    ("smoke.spr", 1),
-    ("xbeam1.spr", 1),
-    ("xspark1.spr", 4),
+/// glows, the Tau Cannon's beam, the Gluon Gun's beam and its flare, and one
+/// full-grown frame of steam1, the explosions' smoke puff (TE_SMOKE). (name,
+/// first decoded frame, frames kept; `decode` keeps every second of steam1's
+/// 16, so its 4 is frame 8)
+const WEAPON_SPRITES: [(&str, usize, usize); 7] = [
+    ("laserbeam.spr", 0, 1),
+    ("laserdot.spr", 0, 1),
+    ("hotglow.spr", 0, 1),
+    ("smoke.spr", 0, 1),
+    ("xbeam1.spr", 0, 1),
+    ("xspark1.spr", 0, 4),
+    ("steam1.spr", 4, 1),
 ];
 /// The SDK's random choices, in the order the runtime indexes them: bullet and
 /// crowbar hits take DECAL_GUNSHOT1 + RANDOM_LONG(0,4) (CBaseEntity::DamageDecal),
@@ -493,13 +496,14 @@ fn build_explosion(valve: &Path, output: &Path) -> Result<()> {
     )];
     let mut frames: Vec<Vec<u8>> = crushed.iter().map(texture_blob).collect();
     // Then the weapon effects' sprites, frame numbers counted from the pack's start.
-    for (name, keep) in WEAPON_SPRITES {
+    for (name, first, keep) in WEAPON_SPRITES {
         let path = find_case_insensitive(&sprites, name)?
             .ok_or_else(|| format!("weapon sprite {name} not found"))?;
         let sprite = decode(&path)?;
         let crushed: Vec<Crushed> = sprite
             .frames
             .iter()
+            .skip(first)
             .take(keep)
             .map(|frame| crush(frame, 1, SPR_MAX))
             .collect();

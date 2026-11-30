@@ -52,7 +52,7 @@ static mut N_SPRITE_FRAMES: usize = 0;
 pub const EXPL_CHUNK_ID: u32 = 3002;
 pub const MAX_EXPL_FRAMES: usize = 5;
 /// Frames of the whole resident pack: the explosion's five and the weapon sprites' nine.
-const RES_FRAMES: usize = MAX_EXPL_FRAMES + 9;
+const RES_FRAMES: usize = MAX_EXPL_FRAMES + 10;
 static mut EXPL_DEF: SpriteDef = EMPTY_DEF;
 static mut EXPL_SLOTS: [TexSlot; RES_FRAMES] = [EMPTY_SLOT; RES_FRAMES];
 static mut WPN_DEFS: [SpriteDef; WPN_SPRITES] = [EMPTY_DEF; WPN_SPRITES];
@@ -165,7 +165,7 @@ pub unsafe fn load_explosion(data: &[u8]) {
 }
 
 // The weapon effects' sprites (laser beam and dot, hot glow, smoke, Gluon beam
-// and flare) ride in the explosion's resident pack, sprites 1.. of it (the
+// and flare, explosion smoke puff) ride in the explosion's resident pack, sprites 1.. of it (the
 // explosion is sprite 0), so one read brings them. They answer to `def` and
 // `slot_for` as sprite ids `WPN_BASE + k`, so every beam and billboard routine
 // takes them as it takes a map's own sprites.
@@ -176,7 +176,9 @@ pub const WPN_HOT_GLOW: usize = WPN_BASE + 2;
 pub const WPN_SMOKE: usize = WPN_BASE + 3;
 pub const WPN_XBEAM: usize = WPN_BASE + 4;
 pub const WPN_XSPARK: usize = WPN_BASE + 5;
-const WPN_SPRITES: usize = 6;
+/// One frame of steam1 (`g_sModelIndexSmoke`), the explosions' smoke puff.
+pub const WPN_STEAM: usize = WPN_BASE + 6;
+const WPN_SPRITES: usize = 7;
 
 // Resident decals (decals.wad splats and gunshot holes): one 4bpp texture and
 // one CLUT holding every decal, loaded each map after the explosion. Each
