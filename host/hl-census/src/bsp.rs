@@ -125,6 +125,78 @@ pub fn model_bounds(bytes: &[u8]) -> Vec<([f32; 3], [f32; 3])> {
         .collect()
 }
 
+/// The 15 lump directory entries of a version 30 BSP: (offset, length) each,
+/// in lump order (entities, planes, textures, vertexes, visibility, nodes,
+/// texinfo, faces, lighting, clipnodes, leaves, marksurfaces, edges,
+/// surfedges, models).
+pub fn lumps(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let at = |o: usize| -> usize {
+        bytes
+            .get(o..o + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
+            .unwrap_or(0)
+    };
+    (0..15).map(|i| (at(4 + i * 8), at(8 + i * 8))).collect()
+}
+
+/// Texture lump (2): one (name, embedded) per miptex; `embedded` is false when
+/// the pixels live in a WAD (all mip offsets zero).
+pub fn miptex(bytes: &[u8]) -> Vec<(String, bool)> {
+    let l = lumps(bytes);
+    let (off, len) = l[2];
+    let Some(lump) = bytes.get(off..off + len) else {
+        return Vec::new();
+    };
+    let at = |o: usize| -> Option<i32> {
+        Some(i32::from_le_bytes(lump.get(o..o + 4)?.try_into().ok()?))
+    };
+    let n = at(0).unwrap_or(0).max(0) as usize;
+    (0..n)
+        .map(|i| {
+            let mo = at(4 + i * 4).unwrap_or(-1);
+            if mo < 0 {
+                return (String::new(), false);
+            }
+            let mo = mo as usize;
+            let name = lump
+                .get(mo..mo + 16)
+                .map(|b| {
+                    let e = b.iter().position(|&c| c == 0).unwrap_or(16);
+                    String::from_utf8_lossy(&b[..e]).into_owned()
+                })
+                .unwrap_or_default();
+            let embedded = at(mo + 24).unwrap_or(0) != 0;
+            (name, embedded)
+        })
+        .collect()
+}
+
+/// Faces (lump 7, 20 bytes each) of the whole BSP: (miptex index through
+/// texinfo, the four light style bytes, submodel-agnostic).
+pub fn face_textures_styles(bytes: &[u8]) -> Vec<(i32, [u8; 4])> {
+    let l = lumps(bytes);
+    let (toff, tlen) = l[6];
+    let (foff, flen) = l[7];
+    let ti = |i: usize| -> i32 {
+        let o = toff + i * 40 + 32;
+        if i * 40 + 40 > tlen {
+            return -1;
+        }
+        bytes
+            .get(o..o + 4)
+            .map(|b| i32::from_le_bytes(b.try_into().unwrap()))
+            .unwrap_or(-1)
+    };
+    (0..flen / 20)
+        .filter_map(|f| {
+            let o = foff + f * 20;
+            let b = bytes.get(o..o + 20)?;
+            let texinfo = u16::from_le_bytes([b[10], b[11]]) as usize;
+            Some((ti(texinfo), [b[12], b[13], b[14], b[15]]))
+        })
+        .collect()
+}
+
 pub fn load_map(path: &Path) -> Result<Vec<Ent>, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let lump = entity_lump(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;

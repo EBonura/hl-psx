@@ -1,0 +1,21 @@
+[package]
+name = "hl-inventory"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Whole-game inventory of the original Half-Life data (maps, level graph, entities, trigger graph, models, sounds, SDK schedules) and its coverage join against hl-psx"
+
+# Its own workspace: an inventory run needs only the census and format crates,
+# not the hydrated SDK the cook tools require.
+[workspace]
+
+[[bin]]
+name = "hl-inventory"
+path = "src/main.rs"
+
+[dependencies]
+hl-census = { path = "../hl-census" }
+hl-format = { path = "../../shared/hl-format" }
+
+[profile.release]
+codegen-units = 4
