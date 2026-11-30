@@ -202,7 +202,7 @@ fn cross(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
 /// A point in camera space as screen x, screen y and depth. Unlike
 /// `project_world_point` it keeps points a little off screen, so a body
 /// half out of view is not dropped whole.
-fn cam(p: [i32; 3], rot: &Mat3I16, base_t: [i32; 3]) -> Option<(i32, i32, i32)> {
+pub(crate) fn cam(p: [i32; 3], rot: &Mat3I16, base_t: [i32; 3]) -> Option<(i32, i32, i32)> {
     let vz = dot12(rot.m[2], p) + base_t[2];
     if !(render::NEAR_Z..=far_view()).contains(&vz) {
         return None;
