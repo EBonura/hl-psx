@@ -25201,8 +25201,44 @@ static mut DMG_HEAVY: bool = false;
 /// Set while blast damage is applied (DMG_BLAST: the apache takes it double).
 static mut DMG_BLAST: bool = false;
 
+/// The surface the next weapon blast scorches: CGrenade::Explode decals the
+/// trace that placed the blast (the 40 units below a grenade, the surface a
+/// rocket struck). Set by the projectile code just before `explode`;
+/// `Some(None)` when that trace found nothing (no scorch).
+static mut BLAST_SURFACE: Option<Option<phys::RayHit>> = None;
+
+/// DECAL_SCORCH1 or DECAL_SCORCH2 at random on the surface `hit`.
+#[inline(never)]
+#[cold]
+#[optimize(size)]
+unsafe fn scorch_mark(m: &Map, hit: &phys::RayHit) {
+    let pick = impact_rng().next_mixed();
+    put_impact_mark(m, hit, IMPACT_KIND_WORLD, sprite::DECAL_SCORCH, pick);
+}
+
+/// A scorch on the first surface within 40 units below `pos + 8`, the trace
+/// CEnvExplosion::Use and CGrenade::Detonate make.
+#[inline(never)]
+#[cold]
+#[optimize(size)]
+unsafe fn scorch_below(m: &Map, pos: [i32; 3], reach: i32) {
+    let a = [pos[0], pos[1] + 8, pos[2]];
+    let b = [pos[0], pos[1] + 8 - reach, pos[2]];
+    if let Some(hit) = phys::trace_line(m, &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)], a, b) {
+        scorch_mark(m, &hit);
+    }
+}
+
 unsafe fn explode_inner(m: &Map, pos: [i32; 3], damage: u8, radius: i32, player_inflicted: bool) {
     sfx::play_world(sfx::EXPLODE, pos);
+    // The surface the caller traced, else (mortars, tanks, tripmines, the
+    // apache) the floor under the blast: the origin sits `surface_lift` off
+    // what it struck, so look that far plus the grenade's 40 units down.
+    match BLAST_SURFACE.take() {
+        Some(Some(hit)) => scorch_mark(m, &hit),
+        Some(None) => {}
+        None => scorch_below(m, pos, (damage as i32 * 3 - 72).max(0) / 5 + 40),
+    }
     queue_explosion_fx(pos, (radius / 3).clamp(20, 255) as u8);
     explosion_sparks(pos);
     // CGrenade::Smoke, 0.3 s after the fireball.
@@ -25235,14 +25271,17 @@ fn explosion_smoke_half(magnitude: u16) -> i32 {
 /// radius unless SF_ENVEXPLOSION_NODAMAGE (1), so scripted blasts kill c2a5's
 /// bridge runner and break what they are placed at; sparks unless
 /// SF_ENVEXPLOSION_NOSPARKS (32); smoke 0.3 s later unless
-/// SF_ENVEXPLOSION_NOSMOKE (8). The scorch decal (SF_ENVEXPLOSION_NODECAL, 16)
-/// is not drawn: the decal atlas has no scorch.
+/// SF_ENVEXPLOSION_NOSMOKE (8); a scorch on the surface below unless
+/// SF_ENVEXPLOSION_NODECAL (16).
 #[inline(never)]
 #[optimize(size)]
 unsafe fn env_explode(m: &Map, pos: [i32; 3], magnitude: u16, flags: u16) {
     let radius = magnitude as i32 * 5 / 2;
     let damage = flags & 1 == 0 && magnitude != 0;
     sfx::play_world(sfx::EXPLODE, pos);
+    if flags & 16 == 0 {
+        scorch_below(m, pos, 40);
+    }
     if flags & 4 == 0 {
         let size = if damage {
             (radius / 3).clamp(20, 255) as u8
@@ -26000,8 +26039,15 @@ unsafe fn grenade_blast_origin(
         [pos[0], pos[1] + 8, pos[2]],
         [pos[0], pos[1] - 32, pos[2]],
     ) {
-        Some(h) => surface_lift(h.pos, h.normal, dmg),
-        None => pos,
+        Some(h) => {
+            BLAST_SURFACE = Some(Some(h));
+            surface_lift(h.pos, h.normal, dmg)
+        }
+        None => {
+            // Nothing below: CGrenade::Explode's decal trace finds nothing.
+            BLAST_SURFACE = Some(None);
+            pos
+        }
     }
 }
 
@@ -26260,6 +26306,13 @@ unsafe fn tick_projectiles(m: &Map, movers: &[phys::Mover]) {
                 let at = if kind == PROJ_GRENADE {
                     grenade_blast_origin(m, movers, hit_pos, dmg)
                 } else if hit_normal != [0; 3] {
+                    // CGrenade::ExplodeTouch: the decal goes on what it struck.
+                    BLAST_SURFACE = Some(Some(phys::RayHit {
+                        frac: 0,
+                        pos: hit_pos,
+                        normal: hit_normal,
+                        mover: -1,
+                    }));
                     surface_lift(hit_pos, hit_normal, dmg)
                 } else {
                     hit_pos

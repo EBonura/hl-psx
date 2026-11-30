@@ -187,42 +187,45 @@ pub const MAX_DECALS: usize = 32;
 pub const DECAL_SHOT: usize = 0;
 pub const DECAL_BLOOD: usize = 1;
 pub const DECAL_YBLOOD: usize = 2;
+pub const DECAL_SCORCH: usize = 3;
+pub const DECAL_GLASS: usize = 4;
+const DECAL_FAMILIES: usize = 5;
 static mut DECAL_SLOT: TexSlot = EMPTY_SLOT;
 /// The decal sheet's texture size, for [`reserve_resident`].
 static mut DECAL_WH: (u16, u16) = (0, 0);
 static mut DECAL_RECS: [[u8; 4]; MAX_DECALS] = [[0; 4]; MAX_DECALS];
 /// First decal and count per family.
-static mut DECAL_FAMILY: [(u8, u8); 3] = [(0, 0); 3];
+static mut DECAL_FAMILY: [(u8, u8); DECAL_FAMILIES] = [(0, 0); DECAL_FAMILIES];
 
 #[inline(never)]
 #[optimize(size)]
 pub unsafe fn load_decals(data: &[u8]) {
     DECAL_SLOT = EMPTY_SLOT;
-    DECAL_FAMILY = [(0, 0); 3];
-    if data.len() < 8 || &data[0..4] != b"HDCL" {
+    DECAL_FAMILY = [(0, 0); DECAL_FAMILIES];
+    if data.len() < 12 || &data[0..4] != b"HDCL" {
         return;
     }
     let n = data[4] as usize;
-    let recs = 8 + n * 4;
+    let recs = 12 + n * 4;
     let blob = (recs + 3) & !3;
     if n > MAX_DECALS || blob > data.len() {
         return;
     }
     let mut first = 0u8;
     let mut f = 0;
-    while f < 3 {
+    while f < DECAL_FAMILIES {
         let count = data[5 + f];
         DECAL_FAMILY[f] = (first, count);
         first = first.saturating_add(count);
         f += 1;
     }
     if first as usize > n {
-        DECAL_FAMILY = [(0, 0); 3];
+        DECAL_FAMILY = [(0, 0); DECAL_FAMILIES];
         return;
     }
     let mut i = 0;
     while i < n {
-        let o = 8 + i * 4;
+        let o = 12 + i * 4;
         DECAL_RECS[i] = [data[o], data[o + 1], data[o + 2], data[o + 3]];
         i += 1;
     }
