@@ -256,6 +256,17 @@ pub fn decal_pick(family: usize, pick: u32) -> Option<u8> {
     }
 }
 
+/// Whether decal `index` belongs to `family`.
+#[inline]
+pub fn decal_in_family(family: usize, index: u8) -> bool {
+    unsafe {
+        match (*core::ptr::addr_of!(DECAL_FAMILY)).get(family) {
+            Some(&(first, count)) => index >= first && index - first < count,
+            None => false,
+        }
+    }
+}
+
 /// (u, v, cell size, world half-size) of decal `index`.
 #[inline]
 pub fn decal_rec(index: u8) -> [u8; 4] {

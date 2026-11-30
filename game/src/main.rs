@@ -7133,6 +7133,9 @@ unsafe fn shatter_breakable(
     LOGIC_BREAK_HP[li] = 0;
     ENT_ACTIVE[ei] = 0;
     LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
+    if rec.arg1 == 0 {
+        clear_glass_marks(ei);
+    }
     (*core::ptr::addr_of_mut!(DEAD_GLOBALS)).kill(rec.wait_ticks as u16);
     mapsnap::on_break(m, nlogic, rec.brush);
     pvs_cam_leaf_store(-1);
@@ -23302,9 +23305,55 @@ unsafe fn spawn_impact_particles(screen: (i16, i16), kind: u8) {
 #[cold]
 #[optimize(size)]
 unsafe fn spawn_impact_fx(m: &Map, hit: &phys::RayHit, rot: &Mat3I16, base_t: [i32; 3]) {
-    spawn_impact_mark(m, hit, IMPACT_KIND_WORLD);
+    // CBreakable::DamageDecal: a hit on breakable glass cracks it
+    // (DECAL_GLASSBREAK1 + RANDOM_LONG(0,2)); everything else takes a hole.
+    let family = if hit_glass_brush(m, hit) {
+        sprite::DECAL_GLASS
+    } else {
+        sprite::DECAL_SHOT
+    };
+    put_impact_mark(m, hit, IMPACT_KIND_WORLD, family, impact_rng().next_mixed());
     if let Some((sx, sy, _)) = project_world_point(hit.pos, rot, base_t) {
         spawn_impact_particles((sx, sy), IMPACT_KIND_WORLD);
+    }
+}
+
+/// Whether `hit` struck a func_breakable of glass (matGlass, material 0).
+#[inline(never)]
+unsafe fn hit_glass_brush(m: &Map, hit: &phys::RayHit) -> bool {
+    let ei = hit.mover;
+    if ei < 0 || ei as usize >= m.n_ents.min(MAX_ENTS) {
+        return false;
+    }
+    let li = ENT_BRUSH_LOGIC[ei as usize] as usize;
+    li < m.n_logic && LOGIC_KIND[li] == map::LOGIC_FUNC_BREAKABLE && m.logic(li).arg1 == 0
+}
+
+/// A broken pane takes its cracks with it: drop the glass marks inside the
+/// brush's bounding sphere.
+#[inline(never)]
+#[cold]
+#[optimize(size)]
+unsafe fn clear_glass_marks(ei: usize) {
+    let c = blast_brush_center(ei);
+    let r = ENT_RADIUS[ei];
+    let mut i = 0usize;
+    while i < MAX_IMPACT_MARKS {
+        let mk = IMPACT_MARKS[i];
+        let d = [
+            mk.pos[0] as i32 - c[0],
+            mk.pos[1] as i32 - c[1],
+            mk.pos[2] as i32 - c[2],
+        ];
+        if mk.ttl != 0
+            && sprite::decal_in_family(sprite::DECAL_GLASS, mk.decal)
+            && d[0].abs() <= r
+            && d[1].abs() <= r
+            && d[2].abs() <= r
+        {
+            IMPACT_MARKS[i].ttl = 0;
+        }
+        i += 1;
     }
 }
 
