@@ -9,7 +9,7 @@ card_observe = true
 max_ticks = 40000
 [card_fixture]
 path = "tests/cards/c1a1c-return.mcd"
-sha256 = "3fd1b3a413df99e3c5bfc90ae8c6f810e76b112da3744c6a10c290bb33eb12e4"
+sha256 = "380c9560afee1781b505c7d433835194b3ca154117056823c84f0565925667b3"
 
 [[step]]
 label = "skip the studio splash and the startup movie, if the disc has them"

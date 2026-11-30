@@ -209,7 +209,10 @@ wait then confirms what the card restored. `card_sha256=AUTO` is replaced by the
 with `stage.sh`-style tooling; the gate itself needs the real hash.
 
 Cards are bound to the save format of the build that wrote them. Regenerate them by running the stage that ends in
-`@save` again; do not hand-edit them.
+`@save` again; do not hand-edit them. They are also bound to each map's cooked logic list: the map progress in a save
+(`mapsnap`) is stored by logic index, so a cook that adds or drops a logic entity on a map (the bit-32 fans
+of c1a1b and c1a1c, 11-25) makes an older card misapply doors, ladders and breakables there. Routes that read
+`LOGIC_COUNTER[N]` (the charger holds) name the same indices and move with them.
 
 `stage-c1a1d.route` (`tests/stage-c1a1d.toml`) starts from the real arrival (card `tests/cards/c1a1d-arrival.mcd`, which `stage-c1a1c-canal` saves) and ends with an `@save` on the return to c1a1c: its card
 is `tests/cards/c1a1c-return.mcd`, which `stage-c1a1c-return.route` (`tests/stage-c1a1c-return.toml`, tapes in `tapes-stage-r`) loads. That

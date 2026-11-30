@@ -1728,8 +1728,8 @@ map c1a1b next c1a1c
   @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
   @face 3072 right
   10
-  # the unit holds 40 (LOGIC_COUNTER[40], the first aid unit *44): full health or an empty unit ends the charge
-  @hold use until expr="u16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[40]) == 0" timeout=400
+  # the unit holds 40 (LOGIC_COUNTER[41], the first aid unit *44): full health or an empty unit ends the charge
+  @hold use until expr="u16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[41]) == 0" timeout=400
   @checkpoint charged
   @probe
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=0 value_hi=100
@@ -2302,7 +2302,7 @@ map c1a1c next c1a1d
   @hold s38 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742" timeout=40
   @hold s-38 until expr="i32(LOGIC_PLAYER_POS[0]) <= 756" timeout=40
   @hold f60 until expr="i32(LOGIC_PLAYER_POS[2]) >= -798" timeout=100
-  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[73]) == 0" timeout=200
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0" timeout=200
   4
   @checkpoint r4
   @probe
@@ -2523,8 +2523,8 @@ map c1a1c next c1a1d
   @aim at=-2340,-2975,856 timeout=60
   @checkpoint k-aimedc
   @probe
-  # the charger holds 36 (LOGIC_COUNTER[107]): full health or an empty charger ends the charge
-  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[107]) == 0" timeout=300
+  # the charger holds 36 (LOGIC_COUNTER[110]): full health or an empty charger ends the charge
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[110]) == 0" timeout=300
   @checkpoint k-healed
   @probe
   @face 3072 left

@@ -358,8 +358,8 @@ map c1a1b next x
   @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
   @face 3072 right
   10
-  # the unit holds 40 (LOGIC_COUNTER[40], the first aid unit *44): full health or an empty unit ends the charge
-  @hold use until expr="u16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[40]) == 0" timeout=400
+  # the unit holds 40 (LOGIC_COUNTER[41], the first aid unit *44): full health or an empty unit ends the charge
+  @hold use until expr="u16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[41]) == 0" timeout=400
   @checkpoint charged
   @probe
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=0 value_hi=100

@@ -69,10 +69,12 @@ wait = 100
 repeat = 7
 
 [[step]]
-label = "turn to face the wall"
+label = "turn to face the wall: closed on the yaw the open-loop 40-tick turn reached on the batch 1 disc (the turn per tick follows the frame rate, so a fixed hold lands on another yaw when the code layout moves)"
 rstick = [255, 128]
 press = []
-hold = 40
+sync = "poll"
+hold_until = { kind = "ram", sym = "LOGIC_PLAYER_YAW", size = 2, op = "ge", value = 1778 }
+timeout = 120
 wait = 2
 
 [[step]]
