@@ -187,7 +187,8 @@ use psx_gpu::material::{
 };
 use psx_gpu::ot::OrderingTable;
 use psx_gpu::prim::{
-    QuadTexturedGouraud, RectFlat, Sprite, TriFlat, TriTextured, TriTexturedGouraud,
+    QuadGouraudBlended, QuadTexturedGouraud, RectFlat, Sprite, TriFlat, TriTextured,
+    TriTexturedGouraud,
 };
 use psx_gpu::Gpu;
 use psx_gte::math::{Mat3I16, Vec3I16, Vec3I32};
@@ -25388,7 +25389,7 @@ unsafe fn houndeye_blast(m: &Map, pi: usize, radius: i32, dmg: u8, pack: i32) {
         }
         ei += 1;
     }
-    spawn_sonic_rings(PROP_POS[pi], pack);
+    spawn_sonic_rings(m, PROP_POS[pi], pack);
 }
 
 /// CCrossbowBolt: a straight flight. The first actor its path crosses takes
@@ -34442,18 +34443,26 @@ unsafe fn draw_tripmine_beams(
 /// two TE_BEAMCYLINDERs from 16 units above the hound, life 0.2 s, width 16,
 /// coloured by the pack (`WriteBeamColor`). The engine grows a cylinder's radius
 /// at the encoded height per second (1,920 and 960 u/s, so 384 and 192 at the
-/// end of its life) and draws it as a band from 16 above to 16 below that
-/// point, black at the top edge and full colour at the bottom (R_DrawCylinder).
+/// end of its life) and draws it as an additive band 32 units tall round the
+/// hound, full colour at the floor and fading to black at the top edge.
 /// No texture here: the band's Gouraud ramp stands in for shockwave.spr.
 const MAX_SONIC_RINGS: usize = 4;
 /// Ring life in sim ticks (0.2 s).
 const SONIC_RING_TICKS: i32 = 4;
 const SONIC_RING_SEGMENTS: i32 = 16;
+/// The wide ring's radius at the end of its life.
+const SONIC_RING_REACH: i32 = 384;
+/// Height of the band above the hound's feet.
+const SONIC_RING_HEIGHT: i32 = 32;
 /// Pack colours, alone then two, three, four or five hounds.
 const SONIC_RING_COLOURS: [(u8, u8, u8); 4] =
     [(188, 220, 255), (101, 133, 221), (67, 85, 255), (62, 33, 211)];
 /// Feet position, the sim tick it went off and the pack colour of each ring.
 static mut SONIC_RINGS: [([i32; 3], u16, u8); MAX_SONIC_RINGS] = [([0; 3], 0, 0); MAX_SONIC_RINGS];
+/// How far each ring may grow along each of its 16 directions before a wall
+/// stops it (traced once when it goes off), so the band never shows through
+/// the far side of a wall.
+static mut SONIC_RING_WALLS: [[u16; 16]; MAX_SONIC_RINGS] = [[0; 16]; MAX_SONIC_RINGS];
 static mut SONIC_RING_CURSOR: u8 = 0;
 /// Some ring may still be drawn: lets a frame skip the ring pass.
 static mut SONIC_RINGS_LIVE: bool = false;
@@ -34462,9 +34471,22 @@ static mut SONIC_RINGS_LIVE: bool = false;
 static mut RENDER_PHASE_Q12: i32 = 0;
 
 /// Start a houndeye blast's circles at `feet`; `pack` is the hounds counted.
-unsafe fn spawn_sonic_rings(feet: [i32; 3], pack: i32) {
+#[inline(never)]
+#[optimize(size)]
+unsafe fn spawn_sonic_rings(m: &Map, feet: [i32; 3], pack: i32) {
     let slot = SONIC_RING_CURSOR as usize % MAX_SONIC_RINGS;
     SONIC_RINGS[slot] = (feet, SIM_NOW, (pack.clamp(1, 4) - 1) as u8);
+    let mid = [feet[0], feet[1] + SONIC_RING_HEIGHT / 2, feet[2]];
+    let mut i = 0i32;
+    while i < SONIC_RING_SEGMENTS {
+        let far = sonic_ring_point(mid, SONIC_RING_REACH, i);
+        let reach = match phys::trace_line(m, &[], mid, far) {
+            Some(hit) => (hit.frac.clamp(0, 4096) * SONIC_RING_REACH) >> 12,
+            None => SONIC_RING_REACH,
+        };
+        SONIC_RING_WALLS[slot][i as usize] = reach as u16;
+        i += 1;
+    }
     SONIC_RING_CURSOR = SONIC_RING_CURSOR.wrapping_add(1);
     SONIC_RINGS_LIVE = true;
 }
@@ -34484,6 +34506,7 @@ unsafe fn draw_sonic_rings(
     let mut ri = 0usize;
     while ri < MAX_SONIC_RINGS {
         let (feet, start, colour) = SONIC_RINGS[ri];
+        let walls = SONIC_RING_WALLS[ri];
         ri += 1;
         // The camera shows the previous tick plus the phase, so a ring set
         // off on tick T starts growing on screen as tick T+1 is presented.
@@ -34497,27 +34520,85 @@ unsafe fn draw_sonic_rings(
             continue;
         }
         let col = SONIC_RING_COLOURS[colour as usize & 3];
-        // The wide ring (384 at the end of its life) and the half one.
+        let top = [feet[0], feet[1] + SONIC_RING_HEIGHT, feet[2]];
+        // The wide ring and the half one.
         let mut half = 0;
         while half < 2 {
-            let radius = (384 >> half) * elapsed_q12 / (SONIC_RING_TICKS << 12);
+            let radius = (SONIC_RING_REACH >> half) * elapsed_q12 / (SONIC_RING_TICKS << 12);
             half += 1;
             if radius < 4 {
                 continue;
             }
-            // The ring is a loop of beams 16 units wide (TE_BEAMCYLINDER, width 16)
-            // drawn by the beam path, 16 units above the hound's feet.
             let mut i = 0i32;
-            let mut prev = sonic_ring_point(feet, radius, 0);
             while i < SONIC_RING_SEGMENTS {
+                let j = (i + 1) & (SONIC_RING_SEGMENTS - 1);
+                // A segment whose ends have grown into a wall is not drawn.
+                if radius <= walls[i as usize].min(walls[j as usize]) as i32 {
+                    sonic_ring_quad(packets, ot, feet, top, radius, i, j, col, rot, base_t);
+                }
                 i += 1;
-                let next = sonic_ring_point(feet, radius, i);
-                draw_beam(packets, ot, prev, next, 8, col, rot, base_t);
-                prev = next;
             }
         }
     }
     SONIC_RINGS_LIVE = live;
+}
+
+/// One segment of a sonic ring band: an additive Gouraud quad from the floor
+/// (full colour) to the top edge (black), sorted at its own depth. A segment
+/// with a corner behind the near plane is dropped.
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+#[optimize(size)]
+unsafe fn sonic_ring_quad(
+    packets: &mut PrimitivePacketArena<'_>,
+    ot: &mut OrderingTable<OT_LEN>,
+    feet: [i32; 3],
+    top: [i32; 3],
+    radius: i32,
+    i: i32,
+    j: i32,
+    col: (u8, u8, u8),
+    rot: &Mat3I16,
+    base_t: [i32; 3],
+) {
+    let corners = [
+        sonic_ring_point(feet, radius, i),
+        sonic_ring_point(feet, radius, j),
+        sonic_ring_point(top, radius, i),
+        sonic_ring_point(top, radius, j),
+    ];
+    let mut v = [(0i16, 0i16); 4];
+    let mut zsum = 0i32;
+    let mut k = 0usize;
+    while k < 4 {
+        let Some((x, y, z)) = proj_fx::cam(corners[k], rot, base_t) else {
+            return;
+        };
+        v[k] = (x as i16, y as i16);
+        zsum += z;
+        k += 1;
+    }
+    // GPU polygons span at most 1023 x 511 pixels; a bigger one is dropped.
+    let (mut lo_x, mut hi_x, mut lo_y, mut hi_y) = (v[0].0, v[0].0, v[0].1, v[0].1);
+    for p in v {
+        lo_x = lo_x.min(p.0);
+        hi_x = hi_x.max(p.0);
+        lo_y = lo_y.min(p.1);
+        hi_y = hi_y.max(p.1);
+    }
+    if hi_x - lo_x > 1023 || hi_y - lo_y > 511 {
+        return;
+    }
+    let black = (0, 0, 0);
+    let z = (zsum / 4 - 8).max(render::NEAR_Z);
+    let otz = clamp_otz((z as usize) >> OT_SHIFT);
+    let quad = QuadGouraudBlended::new(v, [col, col, black, black], BlendMode::Add);
+    if let Some(packet) = packets.push(quad) {
+        ot.resume_frame()
+            .add_raw(otz, core::ptr::from_mut(packet).cast(), QuadGouraudBlended::WORDS);
+    } else {
+        note_render_packet_drop(false);
+    }
 }
 
 /// (sin, cos) in Q12 of each of a sonic ring's `SONIC_RING_SEGMENTS` points.
@@ -34527,15 +34608,15 @@ const SONIC_RING_DIRS: [(i16, i16); 16] = [
     (-3784, -1567), (-4096, 0), (-3784, 1567), (-2896, 2896), (-1567, 3784),
 ];
 
-/// Point `i` of a sonic ring around `feet` at `radius`, 16 units above them.
+/// Point `i` of a sonic ring at `radius` round `centre`, at its height.
 #[inline(never)]
 #[optimize(size)]
-fn sonic_ring_point(feet: [i32; 3], radius: i32, i: i32) -> [i32; 3] {
+fn sonic_ring_point(centre: [i32; 3], radius: i32, i: i32) -> [i32; 3] {
     let (s, c) = SONIC_RING_DIRS[(i & 15) as usize];
     [
-        feet[0] + (s as i32 * radius >> 12),
-        feet[1] + 16,
-        feet[2] + (c as i32 * radius >> 12),
+        centre[0] + (s as i32 * radius >> 12),
+        centre[1],
+        centre[2] + (c as i32 * radius >> 12),
     ]
 }
 
