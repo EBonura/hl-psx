@@ -6868,6 +6868,16 @@ const SF_SCRIPT_REPEATABLE: u16 = 4;
 const SF_SCRIPT_NOINTERRUPT: u16 = 32;
 /// SF_SCRIPT_LEAVECORPSE (scripted.h): a clip-killed actor stays as a corpse.
 const SF_SCRIPT_LEAVECORPSE: u16 = 8;
+/// SF_SCRIPT_OVERRIDESTATE (scripted.h): the script takes its monster whatever state it is in.
+const SF_SCRIPT_OVERRIDESTATE: u16 = 64;
+
+/// Whether a scripted_sequence may take actor `pi` now: CBaseMonster::CanPlaySequence refuses a
+/// monster that is fighting (it has an enemy) unless the script has SF_SCRIPT_OVERRIDESTATE
+/// (CCineMonster::FCanOverrideState).
+#[inline(always)]
+unsafe fn script_may_take(pi: usize, spawnflags: u16) -> bool {
+    spawnflags & SF_SCRIPT_OVERRIDESTATE != 0 || PROP_AI_TARGET[pi] == PROP_TARGET_NONE
+}
 const SF_BUTTON_DONTMOVE: u16 = 1;
 const SF_BUTTON_TOGGLE: u16 = 32;
 const SF_BUTTON_TOUCH_ONLY: u16 = 256;
@@ -10646,6 +10656,7 @@ unsafe fn script_find_actor(rec: map::LogicEnt) -> Option<usize> {
             && PROP_NAME[pi] != 0
             && PROP_NAME[pi] == rec.arg0
             && !prop_script_busy(pi)
+            && script_may_take(pi, rec.spawnflags)
         {
             return Some(pi);
         }
