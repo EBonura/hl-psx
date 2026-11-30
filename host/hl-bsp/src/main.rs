@@ -11928,8 +11928,10 @@ fn collect_props_trimmed(
         // actor for scripts and set pieces. c1a0e relies on this for the Xen
         // vision-room bullsquids/vorts; dropping it lets them kill the player
         // during an otherwise non-interactive teleport sequence.
+        // Headcrabs (2) take it too: c1a1a's feeding crab `headcrabbing` never turns on the player.
         let hostile_type = ty & 0x0fff;
-        let ty = if (5..=24).contains(&hostile_type) && spawnflags & 16 != 0 {
+        let ty = if (hostile_type == 2 || (5..=24).contains(&hostile_type)) && spawnflags & 16 != 0
+        {
             ty | PRISONER
         } else {
             ty

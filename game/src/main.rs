@@ -851,6 +851,15 @@ const MODEL_CULL: bool = true; // backface-cull studio models
 const MODEL_OCCLUSION_CULL: bool = true; // skip actors fully hidden by static BSP
 const FLY_SPEED: i32 = 24; // noclip units per 20 Hz tick at full stick
 const MODEL_SHADE: u8 = 110; // flat model tint (dimmer than 128 to match the lit world)
+/// Darkest and brightest room light a studio model takes (`prop_room_light`): a model in an
+/// unlit corner keeps its outline, one under a lamp does not wash out.
+const MODEL_LIGHT_MIN: u32 = 28;
+const MODEL_LIGHT_MAX: u32 = 176;
+/// Each actor's room light and the leaf it was taken in (-1: not yet).
+static mut PROP_LIGHT: [u8; LIVE_PROPS] = [MODEL_SHADE; LIVE_PROPS];
+static mut PROP_LIGHT_LEAF: [i16; LIVE_PROPS] = [-1; LIVE_PROPS];
+/// The viewmodel's room light: the leaf under the eye, refreshed with the actors'.
+static mut VM_LIGHT: u8 = MODEL_SHADE;
                              // Blend liquid surfaces (water/toxic/fluid) instead of drawing them opaque. OFF:
                              // with no underwater scene drawn behind the surface, an Average blend goes near-
                              // black over the void below a liquid brush. Needs real underwater rendering to
@@ -1303,6 +1312,19 @@ const HEADCRAB_ATTACK_DAMAGE: u16 = 6;
 const HEADCRAB_ATTACK_COOLDOWN: u8 = 35;
 const HEADCRAB_ATTACK_TICKS: u8 = 21;
 const HEADCRAB_ATTACK_IMPACT_TICK: u8 = 13;
+/// A leaping headcrab's step per tick (x, z), set once at the launch (`leap_step`).
+static mut CRAB_LEAP: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
+
+/// The per-tick step of a headcrab leap from `from` at `aim`: the whole distance over the
+/// eight flight ticks, at most 650 units a second (CHeadCrab::HandleAnimEvent caps the
+/// launch speed), 32 a tick at 20 ticks a second.
+fn leap_step(from: [i32; 3], aim: [i32; 3]) -> [i16; 2] {
+    let flight = (HEADCRAB_ATTACK_TICKS - HEADCRAB_ATTACK_IMPACT_TICK) as i32;
+    let (dx, dz) = (aim[0] - from[0], aim[2] - from[2]);
+    let len = isqrt_i32(dx * dx + dz * dz).max(1);
+    let per_tick = (len / flight).clamp(1, 32);
+    [(dx * per_tick / len) as i16, (dz * per_tick / len) as i16]
+}
 const ZOMBIE_ATTACK_DAMAGE: u8 = 10; // skill.cfg sk_zombie_dmg_one_slash1
 const HEADCRAB_BITE_RANGE2: i32 = 48 * 48;
 const BARNEY_ATTACK_RANGE2: i32 = 1024 * 1024;
@@ -4065,8 +4087,18 @@ unsafe fn scientist_fear_clip(pi: usize) -> Option<usize> {
 /// Each scientist's place in CScientist's fear schedules (`scientist_logic::fear_step`).
 static mut SCI_FEAR: [scientist_logic::Fear; LIVE_PROPS] =
     [scientist_logic::Fear::NONE; LIVE_PROPS];
-/// SUB_FadeOut: renderamt 255 down by 15 every 0.1 s think, 17 thinks.
-const CORPSE_FADE_TICKS: u16 = 34;
+/// SUB_FadeOut: renderamt 255 down by 7 every 0.1 s think (36 thinks), then removed
+/// 0.2 s later: 3.8 s.
+const CORPSE_FADE_TICKS: u16 = 76;
+
+/// Ticks into fading corpse `pi`'s fade. `PROP_FADING` holds 1 plus the ticks the fade waits
+/// after the death: a monstermaker's child fades once its death clip has run (RunTask's
+/// TASK_DIE calls SUB_StartFadeOut when `ShouldFadeOnDeath`), a scripted corpse at once.
+/// None before the fade starts.
+#[inline]
+unsafe fn corpse_fade_elapsed(pi: usize) -> Option<u16> {
+    SIM_NOW.wrapping_sub(PROP_DEATH_START[pi]).checked_sub(PROP_FADING[pi] as u16 - 1)
+}
 
 /// The blend and shade a fading corpse draws with (kRenderTransTexture at the fade's
 /// renderamt, in the GPU's three steps): opaque for the first quarter, half and half to the
@@ -4075,7 +4107,9 @@ unsafe fn corpse_fade_blend(pi: usize, shade: u8) -> Option<(BlendMode, u8)> {
     if pi >= LIVE_PROPS || PROP_FADING[pi] == 0 {
         return Some((BlendMode::Opaque, shade));
     }
-    let elapsed = SIM_NOW.wrapping_sub(PROP_DEATH_START[pi]);
+    let Some(elapsed) = corpse_fade_elapsed(pi) else {
+        return Some((BlendMode::Opaque, shade));
+    };
     match elapsed {
         e if e < CORPSE_FADE_TICKS / 4 => Some((BlendMode::Opaque, shade)),
         e if e < CORPSE_FADE_TICKS * 3 / 4 => Some((BlendMode::Average, shade)),
@@ -7272,6 +7306,15 @@ unsafe fn ent_draw_offset(ei: usize) -> [i32; 3] {
     } else {
         e.origin
     }
+}
+
+/// True for the brush of a wall charger (health or HEV) whose juice is spent.
+#[inline(always)]
+unsafe fn charger_is_empty(ei: usize) -> bool {
+    let li = ENT_BRUSH_LOGIC[ei] as usize;
+    li < MAX_LOGIC
+        && matches!(LOGIC_KIND[li], map::LOGIC_HEALTH_CHARGER | map::LOGIC_HEV_CHARGER)
+        && LOGIC_COUNTER[li] == 0
 }
 
 #[inline(always)]
@@ -18320,6 +18363,37 @@ unsafe fn gib_prop(pi: usize) {
     spawn_gibs(PROP_POS[pi], 8);
 }
 
+/// Each body's health for CBaseMonster::DeadTakeDamage (half the monster's, BecomeDead);
+/// 0 on a placed corpse until its first hit.
+static mut PROP_CORPSE_HP: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+
+/// A body that still takes hits (its corpse keeps DAMAGE_YES): bullets make it bleed and
+/// leave blood, a club hit can burst it (`corpse_club`). Not one already burst or faded.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn corpse_takes_hits(pi: usize) -> bool {
+    pi < LIVE_PROPS
+        && PROP_STATE[pi] == PROP_STATE_DEAD
+        && PROP_FADING[pi] == 0
+        && prop_can_gib(pi)
+}
+
+/// A club hit on body `pi`, as CBaseMonster::DeadTakeDamage takes DMG_CLUB (one of
+/// DMG_GIB_CORPSE): a hit at least the body's health bursts it, a weaker one takes a tenth
+/// of its damage from it. A placed corpse (monster_scientist_dead and its kin) starts at 4.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn corpse_club(pi: usize, dmg: u8) {
+    if PROP_CORPSE_HP[pi] == 0 {
+        PROP_CORPSE_HP[pi] = 4;
+    }
+    if PROP_CORPSE_HP[pi] <= dmg {
+        gib_prop(pi);
+    } else {
+        PROP_CORPSE_HP[pi] = (PROP_CORPSE_HP[pi] - dmg / 10).max(1);
+    }
+}
+
 /// Whether a dead actor of this kind can burst: it bleeds and is no larger
 /// than a trooper (the bosses and machines have no gibs to throw).
 #[inline(never)]
@@ -18399,6 +18473,19 @@ unsafe fn alert_friends(m: &Map, movers: &[phys::Mover], nprops: usize, vi: usiz
 #[optimize(size)]
 fn pain_clip_ticks(md: &Model) -> u8 {
     clip_pain_ticks(md, PROP_CLIP_PAIN)
+}
+
+/// Actor `pi`'s death clip length in ticks (at most 254), 0 without a loaded model.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn death_clip_ticks(pi: usize) -> u8 {
+    let slot = TYPE_TO_SLOT[(PROP_KIND[pi] as usize).min(N_MODEL_TYPES - 1)];
+    if slot == MODEL_SLOT_NONE {
+        return 0;
+    }
+    loaded_model(slot as usize)
+        .clip_hold_ticks(prop_clip(pi, PROP_STATE_DEAD, false))
+        .min(254) as u8
 }
 
 /// A flinch clip's length in ticks, as the hit flash counts it.
@@ -18646,6 +18733,14 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
             impact_rng().below(16),
         )
         .unwrap_or(0);
+        // ShouldFadeOnDeath: a monstermaker's child (it has an owner) fades after its death clip.
+        if pi < LIVE_PROPS && PROP_MAKER[pi] != 0 {
+            PROP_FADING[pi] = 1 + death_clip_ticks(pi);
+        }
+        // CBaseMonster::BecomeDead: the body keeps half the monster's health for DeadTakeDamage.
+        if pi < LIVE_PROPS {
+            PROP_CORPSE_HP[pi] = (prop_start_health(PROP_KIND[pi]) / 2).max(1);
+        }
         #[cfg(feature = "interaction-probe")]
         reference_trace::probe_vals(
             SIM_NOW as u32,
@@ -20271,21 +20366,16 @@ unsafe fn tick_headcrab(
     if PROP_STATE[pi] == PROP_STATE_ATTACK && PROP_AI_TIMER[pi] > 0 {
         let target = PROP_AI_TARGET[pi];
         if let Some(aim) = target_aim_point(target, player_pos, nprops) {
-            prop_face_point(pi, aim);
-            if leaper && PROP_AI_TIMER[pi] > HEADCRAB_ATTACK_IMPACT_TICK {
-                let pos = PROP_POS[pi];
-                prop_try_step(
-                    m,
-                    movers,
-                    pi,
-                    aim[0] - pos[0],
-                    aim[2] - pos[2],
-                    // Reach the target when the flight ends (8 ticks, as retail).
-                    (isqrt_i32(dist2_xz(pos, aim))
-                        / (PROP_AI_TIMER[pi] - HEADCRAB_ATTACK_IMPACT_TICK) as i32)
-                        .max(1),
-                    true,
-                );
+            let in_flight = leaper && PROP_AI_TIMER[pi] > HEADCRAB_ATTACK_IMPACT_TICK;
+            if !in_flight {
+                prop_face_point(pi, aim);
+            }
+            if in_flight && pi < LIVE_PROPS {
+                // CHeadCrab::HandleAnimEvent launches once: the flight keeps the step it
+                // took at the launch, so a target that moves aside is missed.
+                let [sx, sz] = CRAB_LEAP[pi];
+                let speed = isqrt_i32(sx as i32 * sx as i32 + sz as i32 * sz as i32).max(1);
+                prop_try_step(m, movers, pi, sx as i32, sz as i32, speed, true);
                 if dist2_xz(PROP_POS[pi], aim) <= 40 * 40 {
                     // Touching the target in mid-air: the bite lands next tick.
                     PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_IMPACT_TICK + 1;
@@ -20391,6 +20481,9 @@ unsafe fn tick_headcrab(
     if d2 <= trigger2 && prop_attack_cooldown(pi) == 0 && visible && facing {
         PROP_STATE[pi] = PROP_STATE_ATTACK;
         PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_TICKS;
+        if leaper && pi < LIVE_PROPS {
+            CRAB_LEAP[pi] = leap_step(pos, aim);
+        }
         // The next bite is 2 s after the leap plus up to half a second of waiting.
         prop_attack_cooldown_set(
             pi,
@@ -21763,7 +21856,7 @@ unsafe fn tick_props(
                 death_pose_room_check(m, movers, pi);
             }
             if PROP_FADING[pi] != 0
-                && SIM_NOW.wrapping_sub(PROP_DEATH_START[pi]) >= CORPSE_FADE_TICKS
+                && corpse_fade_elapsed(pi).is_some_and(|e| e >= CORPSE_FADE_TICKS)
             {
                 PROP_FADING[pi] = 0;
                 PROP_ACTIVE[pi] = 0;
@@ -23795,7 +23888,7 @@ unsafe fn fire_hitscan(
         if PROP_ACTIVE[pi] == 0
             || ty == PROP_TYPE_HOLO
             || prop_start_health(ty) == 0
-            || PROP_HEALTH[pi] == 0
+            || (PROP_HEALTH[pi] == 0 && !corpse_takes_hits(pi))
         {
             pi += 1;
             continue;
@@ -23966,7 +24059,12 @@ unsafe fn fire_hitscan(
         ];
         let damage =
             logic_state::club_damage_for(ty, club_damage, hit_group_damage(ty, best_box, damage));
-        damage_prop(best, damage, true);
+        let corpse = PROP_HEALTH[best] == 0;
+        if !corpse {
+            damage_prop(best, damage, true);
+        } else if club_damage {
+            corpse_club(best, damage);
+        }
         // TEXTURETYPE_PlaySound: bullets on flesh thud (bullet_hit1/2); metal
         // turrets keep the ricochet. CCrowbar::Swing plays cbar_hitbod on any
         // target that is not CLASS_NONE/CLASS_MACHINE -- the caller's cbar_hit
@@ -23987,6 +24085,9 @@ unsafe fn fire_hitscan(
         spawn_blood(m, movers, target, eye, end, range, damage, ty, rot, base_t);
         if range > 1000 && TRACER_ON {
             push_tracer_styled(muzzle, target, TRACER_NEXT);
+        }
+        if corpse {
+            return Some(best);
         }
         PROP_AI_TARGET[best] = PROP_TARGET_PLAYER;
         if prop_is_scientist(ty) {
@@ -33767,12 +33868,13 @@ unsafe fn insert_model_depth_stream(first: *mut u32, end: *mut u32) {
     }
 }
 
-
 /// A placed sprite's tint and size (sixteenths) from its cooked draw word
 /// (`Map::sprite_render`): rendercolor times renderamt in every mode but kRenderNormal,
 /// which draws the texture as it is. kRenderGlow (3) keeps a constant screen size (scale
 /// times distance x 0.005) and dims with distance (19000 / distance squared, 0.05 to 1),
-/// as GoldSrc's glow sprites do; the port does not test the glow's occlusion.
+/// as GoldSrc's glow sprites do (`GlowBlend`), except with renderfx 14
+/// (kRenderFxNoDissipation), which keeps the full amount at any distance. The port does not
+/// test the glow's occlusion.
 fn sprite_tint(render: u32, org: [i32; 3], eye: [i32; 3]) -> ((u8, u8, u8), i32) {
     let mode = (render >> 16) & 0xff;
     if mode == 0 {
@@ -33782,10 +33884,14 @@ fn sprite_tint(render: u32, org: [i32; 3], eye: [i32; 3]) -> ((u8, u8, u8), i32)
     let (mut r, mut g, mut b) = (c8(0), c8(5), c8(10));
     let mut scale = 16;
     if mode == 3 {
-        let d = isqrt_i32(dist2_3(org, eye).max(1)).max(1);
+        let d = isqrt_i32(dist2_3(org, eye).max(1)).clamp(1, 40_000);
         scale = (d * 16 / 200).clamp(4, 160);
-        // brightness = 19000 / d^2, in 256ths.
-        let k = (19_000 * 256 / (d * d).max(1)).clamp(13, 256);
+        // brightness = 19000 / d^2, in 256ths (kRenderFxNoDissipation: none).
+        let k = if (render >> 24) & 0xff == 14 {
+            256
+        } else {
+            (19_000 * 256 / (d * d).max(1)).clamp(13, 256)
+        };
         r = r * k >> 8;
         g = g * k >> 8;
         b = b * k >> 8;
@@ -35413,6 +35519,71 @@ fn vm_normal_shade(normal: [i8; 3]) -> u8 {
     (104 + ((dot * 15) >> 8)).clamp(lo, hi) as u8
 }
 
+/// The light of the room in leaf `leaf`, the way GoldSrc lights a studio model by the
+/// surface under it (`R_LightPoint` samples the floor's lightmap): the mean vertex light
+/// of the floor faces marked in the leaf, or of all its faces when none faces up, as a
+/// grey in the world's texture-modulation scale (128 draws a texture as it is). It reads
+/// the same words the world draws with, so switched light styles reach models too.
+#[inline(never)]
+#[optimize(size)]
+fn leaf_room_light(m: &Map, leaf: i32) -> u8 {
+    if leaf <= 0 || leaf as usize > m.n_visleaves {
+        return MODEL_SHADE;
+    }
+    let (_, first, count) = m.leaf(leaf as usize);
+    let (mut floor_sum, mut floor_n, mut all_sum, mut all_n) = (0u32, 0u32, 0u32, 0u32);
+    let mut j = first;
+    while j < first + count {
+        let f = m.mark(j);
+        j += 1;
+        let up = m.face_plane_cooked(f).0[1] as i32 > map::PLANE_NORMAL_ONE * 7 / 10;
+        let (t0, tn) = m.face_tris(f);
+        // A few triangles stand for a big face: the light varies slowly across it.
+        let mut t = t0;
+        while t < t0 + tn.min(4) {
+            for w in m.tri_rgb_words(t) {
+                let luma = ((w & 0xff) * 77 + (w >> 8 & 0xff) * 150 + (w >> 16 & 0xff) * 29) >> 8;
+                all_sum += luma;
+                all_n += 1;
+                if up {
+                    floor_sum += luma;
+                    floor_n += 1;
+                }
+            }
+            t += 1;
+        }
+    }
+    let (sum, n) = if floor_n != 0 { (floor_sum, floor_n) } else { (all_sum, all_n) };
+    if n == 0 {
+        return MODEL_SHADE;
+    }
+    (sum / n).clamp(MODEL_LIGHT_MIN, MODEL_LIGHT_MAX) as u8
+}
+
+/// Actor `pi`'s room light (`leaf_room_light` of the leaf it stands in), kept per actor
+/// and taken again when it changes leaf or every 16 ticks (staggered), for lights that
+/// are switched or animated.
+#[inline]
+unsafe fn prop_room_light(m: &Map, pi: usize, leaf: i32) -> u8 {
+    if pi >= LIVE_PROPS {
+        return leaf_room_light(m, leaf);
+    }
+    if PROP_LIGHT_LEAF[pi] as i32 != leaf || (SIM_NOW.wrapping_add(pi as u16)) & 15 == 0 {
+        PROP_LIGHT[pi] = leaf_room_light(m, leaf);
+        PROP_LIGHT_LEAF[pi] = leaf as i16;
+    }
+    PROP_LIGHT[pi]
+}
+
+/// The viewmodel's normal shade scaled by the room light at the eye (`VM_LIGHT`), the
+/// way GoldSrc lights the viewmodel at the player's position; MODEL_SHADE is the room
+/// light the unscaled shade was tuned for.
+#[inline(always)]
+fn vm_room_shade(shade: u8) -> u8 {
+    let lit = shade as u32 * unsafe { VM_LIGHT } as u32 / MODEL_SHADE as u32;
+    lit.clamp(brightness::VM_SHADE_MIN as u32, brightness::VM_SHADE_MAX as u32) as u8
+}
+
 /// Immediate GP0 equivalent of `TriTextured`. Viewmodels render after the
 /// world's linked-list DMA, so a resident 44-byte OT packet per triangle buys
 /// nothing; emitting eight words here recovers enough of the fixed reserve for
@@ -35564,7 +35735,7 @@ unsafe fn draw_viewmodel(
             records.add(t).write(
                 *heads.add(bucket) as u32
                     | ((tex_id as u32 & 0xff) << VM_SORT_TEX_SHIFT)
-                    | ((settings::bright_vm_shade(vm_normal_shade(tri.normal)) as u32)
+                    | ((settings::bright_vm_shade(vm_room_shade(vm_normal_shade(tri.normal))) as u32)
                         << VM_SORT_SHADE_SHIFT),
             );
             heads.add(bucket).write(t as u16);
@@ -41042,7 +41213,10 @@ fn play(
                         // member textures to the alternate row -- the retinal
                         // scanner's dark +a frame vs the animated +0/+1 scan.
                         // ENT_PHASE is otherwise unused for kind-0/2 statics.
-                        let alt_tex = (e.kind == 0 || e.kind == 2) && ENT_PHASE[ei] != 0;
+                        // An empty wall charger shows its dark frame too (CWallHealth::Use and
+                        // CRecharge::Use set pev->frame = 1 when the juice runs out).
+                        let alt_tex = ((e.kind == 0 || e.kind == 2) && ENT_PHASE[ei] != 0)
+                            || charger_is_empty(ei);
                         map::tex_anim_select(alt_tex);
                         let mut static_counts = WorldCounters::new();
                         let (ff, nf) = m.submodel(e.submodel);
@@ -41476,7 +41650,7 @@ fn play(
                 } else if pi < LIVE_PROPS && PROP_HIT_FLASH[pi] > 0 {
                     MODEL_HIT_SHADE
                 } else {
-                    MODEL_SHADE
+                    prop_room_light(&m, pi, prop_leaf)
                 };
                 let shade = flashlight_model_shade(
                     base_shade,
@@ -41594,6 +41768,10 @@ fn play(
             );
             telemetry::stage_end(telemetry::stage::TEXTURED_MODEL_JOINTS);
             sort_probe_class(SORT_CLASS_SPRITE);
+            // The viewmodel's room light: the eye's leaf, every eight ticks.
+            if SIM_NOW & 7 == 0 {
+                VM_LIGHT = leaf_room_light(&m, VIS_ROW_LEAF);
+            }
             // ---- Sprite billboards (env_sprite / env_glow) ----
             // Independent compact records keep dense effects from consuming actor
             // slots. Drawn as camera-facing additive quads and PVS-culled by leaf.

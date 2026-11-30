@@ -992,6 +992,8 @@ unsafe fn nearest_carcass(
             && senses::class_of(PROP_KIND[q]) != senses::CLASS_MACHINE
             && !(q < m.n_props && m.prop(q).0 & PROP_DEAD_BIT != 0)
             && SIM_NOW.wrapping_sub(PROP_DEATH_START[q]) < squid_meal::CARCASS_TICKS
+            // A monstermaker's child fades instead of giving off bits_SOUND_CARCASS (TASK_DIE).
+            && !(q < LIVE_PROPS && PROP_MAKER[q] != 0)
         {
             let d2 = dist2_3(PROP_POS[q], pos);
             if d2 <= squid_meal::SMELL_RANGE * squid_meal::SMELL_RANGE
