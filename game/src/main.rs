@@ -187,8 +187,8 @@ use psx_gpu::material::{
 };
 use psx_gpu::ot::OrderingTable;
 use psx_gpu::prim::{
-    QuadGouraudBlended, QuadTexturedGouraud, RectFlat, Sprite, TriFlat, TriTextured,
-    TriTexturedGouraud,
+    QuadGouraudBlended, QuadTexturedGouraud, RectFlat, Sprite, TriFlat, TriFlatBlended,
+    TriGouraudBlended, TriTextured, TriTexturedGouraud,
 };
 use psx_gpu::Gpu;
 use psx_gte::math::{Mat3I16, Vec3I16, Vec3I32};
@@ -12191,23 +12191,7 @@ unsafe fn logic_use_entity(
             }
         }
         map::LOGIC_ENV_BLOOD => logic_blood(m, rec),
-        map::LOGIC_ENV_EXPLOSION => {
-            // CEnvExplosion::Use calls RadiusDamage with the magnitude over
-            // 2.5x its radius unless SF_ENVEXPLOSION_NODAMAGE: scripted blasts
-            // kill c2a5's bridge runner and break what they are placed at.
-            if rec.spawnflags & 1 == 0 && rec.arg0 != 0 {
-                explode(
-                    m,
-                    rec.origin,
-                    rec.arg0.min(255) as u8,
-                    rec.arg0 as i32 * 5 / 2,
-                    false,
-                );
-            } else {
-                queue_explosion_fx(rec.origin, rec.arg0.min(255) as u8);
-                sfx::play_world(sfx::EXPLODE, rec.origin);
-            }
-        }
+        map::LOGIC_ENV_EXPLOSION => env_explode(m, rec.origin, rec.arg0, rec.spawnflags),
         map::LOGIC_ENV_FADE => {
             if rec.arg1 & map::LOGIC_ENV_FADE_REVERT != 0 {
                 revert_saved_use(rec);
@@ -18372,7 +18356,12 @@ unsafe fn gib_prop(pi: usize) {
     #[cfg(feature = "interaction-probe")]
     reference_trace::probe_vals(SIM_NOW as u32, "gib", &[pi as i32, PROP_KIND[pi] as i32]);
     PROP_DORMANT[pi] |= PROP_RUNTIME_RENDER_HIDDEN;
-    spawn_gibs(PROP_POS[pi], 8);
+    let family = if prop_blood_kind(PROP_KIND[pi]) == IMPACT_KIND_YBLOOD {
+        GIBS_ALIEN
+    } else {
+        GIBS_HUMAN
+    };
+    spawn_gibs(PROP_POS[pi], 8, family);
 }
 
 /// Each body's health for CBaseMonster::DeadTakeDamage (half the monster's, BecomeDead);
@@ -24248,6 +24237,9 @@ unsafe fn fire_weapon(
                 return true;
             }
             let cone = inacc + d.spread;
+            if d.ammo == AMMO_9MM {
+                eject_casing(eye, rot);
+            }
             fire_hitscan(
                 m,
                 movers,
@@ -25151,7 +25143,16 @@ static mut DMG_BLAST: bool = false;
 unsafe fn explode_inner(m: &Map, pos: [i32; 3], damage: u8, radius: i32, player_inflicted: bool) {
     sfx::play_world(sfx::EXPLODE, pos);
     queue_explosion_fx(pos, (radius / 3).clamp(20, 255) as u8);
-    // Flying sparks + debris chunks thrown outward, over the particle flash.
+    explosion_sparks(pos);
+    // CGrenade::Smoke, 0.3 s after the fireball.
+    proj_fx::smoke(pos, explosion_smoke_half(damage as u16), 6);
+    radius_damage(m, pos, damage, radius, player_inflicted);
+}
+
+/// Flying sparks thrown outward over the particle flash.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn explosion_sparks(pos: [i32; 3]) {
     let mut s = 0;
     while s < 7 {
         let vx = (impact_rng().below(25) as i32) - 12;
@@ -25160,7 +25161,48 @@ unsafe fn explode_inner(m: &Map, pos: [i32; 3], damage: u8, radius: i32, player_
         spawn_debris(pos, [vx, vy, vz], DEBRIS_SPARK, 14);
         s += 1;
     }
-    radius_damage(m, pos, damage, radius, player_inflicted);
+}
+
+/// Half size in world units of an explosion's smoke: `TE_SMOKE` scales the
+/// smoke sprite by (magnitude - 50) * 0.6 tenths, at least one.
+fn explosion_smoke_half(magnitude: u16) -> i32 {
+    (magnitude as i32 - 50).clamp(16, 110)
+}
+
+/// `CEnvExplosion::Use`: the explosion sound always; the fireball unless
+/// SF_ENVEXPLOSION_NOFIREBALL (4); RadiusDamage with the magnitude over 2.5x its
+/// radius unless SF_ENVEXPLOSION_NODAMAGE (1), so scripted blasts kill c2a5's
+/// bridge runner and break what they are placed at; sparks unless
+/// SF_ENVEXPLOSION_NOSPARKS (32); smoke 0.3 s later unless
+/// SF_ENVEXPLOSION_NOSMOKE (8). The scorch decal (SF_ENVEXPLOSION_NODECAL, 16)
+/// is not drawn: the decal atlas has no scorch.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn env_explode(m: &Map, pos: [i32; 3], magnitude: u16, flags: u16) {
+    let radius = magnitude as i32 * 5 / 2;
+    let damage = flags & 1 == 0 && magnitude != 0;
+    sfx::play_world(sfx::EXPLODE, pos);
+    if flags & 4 == 0 {
+        let size = if damage {
+            (radius / 3).clamp(20, 255) as u8
+        } else {
+            magnitude.min(255) as u8
+        };
+        queue_explosion_fx(pos, size);
+    }
+    if flags & 32 == 0 {
+        explosion_sparks(pos);
+    }
+    if flags & 8 == 0 {
+        proj_fx::smoke(pos, explosion_smoke_half(magnitude), 6);
+    }
+    if damage {
+        DMG_HEAVY = true;
+        DMG_BLAST = true;
+        radius_damage(m, pos, magnitude.min(255) as u8, radius, false);
+        DMG_HEAVY = false;
+        DMG_BLAST = false;
+    }
 }
 
 /// The centre a blast measures a damageable brush entity from: its live brush, moved with
@@ -26408,10 +26450,11 @@ unsafe fn clear_debris() {
 
 /// CL_TempEntUpdate for one shard: move, collide with the world (point hull,
 /// brush entities are ignored as PM_WORLD_ONLY does), bounce at half speed or
-/// come to rest on a floor, then apply slow gravity.
+/// come to rest on a floor, then apply `gravity` (1/16 unit per tick^2).
+/// Gibs, casings and shooter pieces take the same path at full gravity.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn tick_shard(m: &Map, i: usize) {
+unsafe fn tick_shard(m: &Map, i: usize, gravity: i32) {
     let d = DEBRIS[i];
     let mut pos = [
         d.pos[0] + d.vel[0] as i32,
@@ -26447,7 +26490,7 @@ unsafe fn tick_shard(m: &Map, i: usize) {
         }
     }
     if kind & DEBRIS_REST == 0 {
-        vel[1] -= SHARD_GRAVITY as i32;
+        vel[1] -= gravity;
     }
     let q = |v: i32| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
     DEBRIS[i].pos = pos;
@@ -26470,17 +26513,18 @@ unsafe fn tick_debris(m: &Map) {
                 env_bubbles::advance_position(&mut DEBRIS[i].pos, velocity);
             } else if DEBRIS[i].kind & DEBRIS_SHARD != 0 {
                 if DEBRIS[i].kind & DEBRIS_REST == 0 {
-                    tick_shard(m, i);
+                    tick_shard(m, i, SHARD_GRAVITY as i32);
+                }
+            } else if debris_is_solid(DEBRIS[i].kind) {
+                if DEBRIS[i].kind & DEBRIS_REST == 0 {
+                    // sv_gravity 800 at the 20 Hz simulation rate.
+                    tick_shard(m, i, 2 << 4);
                 }
             } else {
                 let g: i16 = if matches!(DEBRIS[i].kind, DEBRIS_RED_BLOOD | DEBRIS_YELLOW_BLOOD) {
                     1 // FTENT_SLOWGRAVITY, same 400 u/s² as breakmodel shards
-                } else if DEBRIS[i].kind == DEBRIS_SPARK {
-                    6
-                } else if DEBRIS[i].kind >= DEBRIS_BREAK_BASE {
-                    2 // sv_gravity 800 at the 20 Hz simulation rate
                 } else {
-                    12
+                    6 // sparks fly straighter
                 };
                 DEBRIS[i].vel[1] -= g << 4;
                 DEBRIS[i].pos[0] += DEBRIS[i].vel[0] as i32;
@@ -26500,25 +26544,8 @@ unsafe fn render_debris<const N: usize>(
     let mut i = 0;
     let mut rect = 0;
     while i < MAX_DEBRIS && rect < MAX_DEBRIS_RECTS {
-        if DEBRIS[i].ttl > 0
-            && DEBRIS[i].kind & DEBRIS_SHARD == 0
-            && !matches!(
-                DEBRIS[i].kind,
-                DEBRIS_RED_BLOOD | DEBRIS_YELLOW_BLOOD | DEBRIS_BUBBLE
-            )
-        {
-            let (r, g, b, size) = match DEBRIS[i].kind {
-                DEBRIS_CASING => (200u8, 170u8, 80u8, 2i16),
-                DEBRIS_GIB => (150, 20, 15, 3),
-                DEBRIS_SPARK => (255, 240, 150, 2),
-                3 => (150, 205, 215, 2), // glass
-                4 => (125, 75, 35, 3),   // wood
-                5 => (150, 155, 160, 3), // metal
-                6 => (145, 25, 20, 3),   // flesh
-                7 => (115, 115, 105, 3), // cinder block
-                8 => (185, 175, 145, 3), // ceiling tile
-                _ => (75, 105, 70, 3),   // computer
-            };
+        if DEBRIS[i].ttl > 0 && DEBRIS[i].kind == DEBRIS_SPARK {
+            let (r, g, b, size) = (255u8, 240u8, 150u8, 2i16);
             let p = [
                 DEBRIS[i].pos[0] >> 4,
                 DEBRIS[i].pos[1] >> 4,
@@ -26546,9 +26573,10 @@ unsafe fn render_debris<const N: usize>(
     }
 }
 
-/// Break shards draw into the world's ordering table at their view depth, so
-/// walls and doors hide the ones lying behind them and they stay on the floor
-/// they landed on. The last 40 ticks dissolve by dropping more and more frames.
+/// Gibs, break shards, casings and shooter pieces draw into the world's
+/// ordering table as small tumbling solids at their own depth, so walls and
+/// doors hide the ones behind them and they lie on the floor they landed on.
+/// The last 40 ticks dissolve by dropping more and more frames.
 #[inline(never)]
 #[optimize(size)]
 unsafe fn queue_shards(
@@ -26561,13 +26589,12 @@ unsafe fn queue_shards(
     while i < MAX_DEBRIS {
         let d = DEBRIS[i];
         i += 1;
-        if d.ttl == 0
-            || d.kind & DEBRIS_SHARD == 0
-            || matches!(
-                d.kind & DEBRIS_KIND_MASK,
-                DEBRIS_RED_BLOOD | DEBRIS_YELLOW_BLOOD
-            )
-        {
+        let shard = d.kind & DEBRIS_SHARD != 0;
+        if d.ttl == 0 || !(shard || debris_is_solid(d.kind)) {
+            continue;
+        }
+        let kind = d.kind & DEBRIS_KIND_MASK;
+        if shard && matches!(kind, DEBRIS_RED_BLOOD | DEBRIS_YELLOW_BLOOD) {
             continue;
         }
         if d.ttl < SHARD_FADE_TICKS
@@ -26575,51 +26602,67 @@ unsafe fn queue_shards(
         {
             continue;
         }
-        let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
-        let Some((sx, sy, vz)) = project_world_point(p, rot, base_t) else {
-            continue;
+        let packed = if shard {
+            SHARD_COLORS[((d.kind >> DEBRIS_COLOR_SHIFT) & 3) as usize]
+        } else {
+            u8::MAX
         };
-        let packed = SHARD_COLORS[((d.kind >> DEBRIS_COLOR_SHIFT) & 3) as usize];
-        let (r, g, b) = if packed != u8::MAX {
-            // The shard model's mean texture colour (RGB332), lifted a third
-            // because the rect is not lit by the room.
+        let (rgb, half, glass) = debris_look(kind, packed, d.blood_frame, i);
+        // Tumbling in flight, still once it lies on a floor (a plate lies flat).
+        let seed = (i as i32).wrapping_mul(613);
+        let spin = if d.kind & DEBRIS_REST != 0 {
+            (seed, 0)
+        } else {
+            let t = SIM_NOW as i32;
             (
-                (((packed >> 5) as u32 * 255 / 7) * 4 / 3).min(255) as u8,
-                ((((packed >> 2) & 7) as u32 * 255 / 7) * 4 / 3).min(255) as u8,
-                (((packed & 3) as u32 * 255 / 3) * 4 / 3).min(255) as u8,
+                seed + t * (160 + (i as i32 & 7) * 24),
+                seed * 3 + t * (120 + (i as i32 & 3) * 40),
             )
-        } else {
-            match d.kind & DEBRIS_KIND_MASK {
-                3 | 10 => (150, 205, 215), // glass, unbreakable glass
-                5 => (150, 155, 160),      // metal
-                6 => (145, 25, 20),        // flesh
-                7 => (115, 115, 105),      // cinder block
-                8 => (185, 175, 145),      // ceiling tile
-                9 => (75, 105, 70),        // computer
-                11 => (105, 95, 85),       // rocks
-                _ => (125, 75, 35),        // wood and untyped
-            }
         };
-        // Gib models are a few units across: scale with distance, 2 to 10 px.
-        let size = ((5 * render::projection_h()) / vz.max(1)).clamp(2, 10) as i16;
-        if let Some(packet) = packets.push(RectFlat::new(
-            sx - size / 2,
-            sy - size / 2,
-            size as u16,
-            size as u16,
-            r,
-            g,
-            b,
-        )) {
-            ot.resume_frame().add_raw(
-                clamp_otz((vz.saturating_sub(4) as usize) >> OT_SHIFT),
-                core::ptr::from_mut(packet).cast(),
-                RectFlat::WORDS,
-            );
-        } else {
-            note_render_packet_drop(false);
-        }
+        let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
+        proj_fx::chunk(packets, ot, p, half, spin, rgb, glass, rot, base_t);
     }
+}
+
+/// A debris kind that flies as a solid piece and lands: casings, gibs and
+/// shooter pieces (blood drops, sparks and bubbles are particles).
+fn debris_is_solid(kind: u8) -> bool {
+    kind & DEBRIS_SHARD == 0
+        && matches!(kind & DEBRIS_KIND_MASK, DEBRIS_CASING | DEBRIS_GIB | 3..=12)
+}
+
+/// Colour, half extents (quarter units) and glass flag of a piece of debris:
+/// `kind` without flags, `packed` the break's model colour (RGB332, 0xFF for the
+/// material's own), `family` the `GIBS_*` family of a gib, `i` its pool slot.
+fn debris_look(kind: u8, packed: u8, family: u8, i: usize) -> ((u8, u8, u8), [i32; 3], bool) {
+    let (rgb, half) = match kind {
+        DEBRIS_CASING => ((230, 190, 90), [1, 1, 2]),
+        // hgibs: mostly flesh, now and then bone; agibs are yellow-green;
+        // machines (the apache, the gargantua) throw metal plate.
+        DEBRIS_GIB if family == GIBS_METAL => ((175, 180, 185), [20, 4, 16]),
+        DEBRIS_GIB | 6 if family == GIBS_ALIEN => ((175, 165, 60), [16, 12, 12]),
+        DEBRIS_GIB | 6 if i & 3 == 0 => ((215, 195, 160), [12, 8, 16]),
+        DEBRIS_GIB | 6 => ((175, 50, 38), [16, 12, 12]),
+        3 | 10 => ((170, 215, 235), [20, 4, 16]), // glass, unbreakable glass
+        4 => ((165, 105, 55), [24, 8, 8]),       // wood
+        5 => ((175, 180, 185), [20, 4, 16]),      // metal
+        7 | 11 => ((150, 150, 140), [16, 12, 16]), // cinder block, rocks
+        8 => ((210, 200, 170), [20, 4, 20]),      // ceiling tile
+        9 => ((100, 135, 95), [16, 4, 12]),       // computer
+        _ => ((165, 105, 55), [16, 8, 12]),
+    };
+    let rgb = if packed != u8::MAX {
+        // The shard model's mean texture colour (RGB332), lifted a third
+        // because the faces are shaded by a fixed light, not the room.
+        (
+            (((packed >> 5) as u32 * 255 / 7) * 4 / 3).min(255) as u8,
+            ((((packed >> 2) & 7) as u32 * 255 / 7) * 4 / 3).min(255) as u8,
+            (((packed & 3) as u32 * 255 / 3) * 4 / 3).min(255) as u8,
+        )
+    } else {
+        rgb
+    };
+    (rgb, half, matches!(kind, 3 | 10))
 }
 
 // Animated explosion fireball: the resident s_explod.spr billboard. explode()
@@ -26714,31 +26757,44 @@ unsafe fn render_explosions(
     }
 }
 
-/// Eject a brass casing near the muzzle: up + to the right, tumbling away.
+/// `EjectBrass` for the glock and the MP5: a brass casing thrown out to the
+/// right of the gun and up (50 to 70 u/s right, 100 to 150 u/s up), into the
+/// world debris pool where it bounces and lies for 2.5 s.
+#[inline(never)]
+#[optimize(size)]
 unsafe fn eject_casing(eye: [i32; 3], rot: &Mat3I16) {
-    let jitter = (impact_rng().below(5) as i32) - 2;
-    // Right + up + a little forward from the eye (view axes in world coords).
+    let right = 3 + impact_rng().below(2) as i32;
+    let up = 5 + impact_rng().below(3) as i32;
+    // Right of and below the eye, ahead of the gun (view axes in world coords).
     let pos = [
-        eye[0] + ((rot.m[0][0] as i32 * 6 + rot.m[2][0] as i32 * 12) >> 12),
-        eye[1] + ((rot.m[0][1] as i32 * 6 + rot.m[2][1] as i32 * 12) >> 12) - 4,
-        eye[2] + ((rot.m[0][2] as i32 * 6 + rot.m[2][2] as i32 * 12) >> 12),
+        eye[0] + ((rot.m[0][0] as i32 * 8 + rot.m[2][0] as i32 * 24) >> 12),
+        eye[1] + ((rot.m[0][1] as i32 * 8 + rot.m[2][1] as i32 * 24) >> 12) - 8,
+        eye[2] + ((rot.m[0][2] as i32 * 8 + rot.m[2][2] as i32 * 24) >> 12),
     ];
     let vel = [
-        (rot.m[0][0] as i32 * (7 + jitter)) >> 12,
-        6,
-        (rot.m[0][2] as i32 * (7 + jitter)) >> 12,
+        (rot.m[0][0] as i32 * right + rot.m[2][0] as i32) >> 12,
+        up,
+        (rot.m[0][2] as i32 * right + rot.m[2][2] as i32) >> 12,
     ];
-    spawn_debris(pos, vel, DEBRIS_CASING, 40);
+    spawn_debris(pos, vel, DEBRIS_CASING, 50);
 }
 
-/// Burst of gore chunks from a killed enemy.
-unsafe fn spawn_gibs(pos: [i32; 3], n: u8) {
+/// Gib families (`Debris::blood_frame` of a `DEBRIS_GIB`).
+const GIBS_HUMAN: u8 = 0;
+const GIBS_ALIEN: u8 = 1;
+const GIBS_METAL: u8 = 2;
+
+/// Burst of gib chunks from a killed enemy, of one of the `GIBS_*` families.
+/// They bounce and lie for about eight seconds, then dissolve.
+unsafe fn spawn_gibs(pos: [i32; 3], n: u8, family: u8) {
     let mut k = 0;
     while k < n {
         let vx = (impact_rng().below(15) as i32) - 7;
         let vz = (impact_rng().below(15) as i32) - 7;
         let vy = 8 + (impact_rng().below(8) as i32);
-        spawn_debris([pos[0], pos[1] + 20, pos[2]], [vx, vy, vz], DEBRIS_GIB, 70);
+        spawn_debris([pos[0], pos[1] + 20, pos[2]], [vx, vy, vz], DEBRIS_GIB, 160);
+        let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
+        DEBRIS[slot].blood_frame = family;
         k += 1;
     }
 }

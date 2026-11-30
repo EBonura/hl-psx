@@ -502,7 +502,7 @@ pub(crate) unsafe fn tick_world() {
     }
     if t == 32 && !g.removed {
         g.removed = true;
-        spawn_gibs(PROP_POS[pi], 16);
+        spawn_gibs(PROP_POS[pi], 16, GIBS_METAL);
         PROP_ACTIVE[pi] = 0;
     }
 }
