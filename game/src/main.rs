@@ -118,6 +118,8 @@ mod leech;
 mod mapsnap;
 mod monster_voice;
 mod monster_damage;
+mod sched;
+mod sched_core;
 mod pose_variants;
 mod squid_meal;
 mod monsterjump;
@@ -1326,7 +1328,6 @@ fn leap_step(from: [i32; 3], aim: [i32; 3]) -> [i16; 2] {
     let per_tick = (len / flight).clamp(1, 32);
     [(dx * per_tick / len) as i16, (dz * per_tick / len) as i16]
 }
-const ZOMBIE_ATTACK_DAMAGE: u8 = 10; // skill.cfg sk_zombie_dmg_one_slash1
 const HEADCRAB_BITE_RANGE2: i32 = 48 * 48;
 const BARNEY_ATTACK_RANGE2: i32 = 1024 * 1024;
 // Retail Barney fires every 14 ticks (17 shots in 242 ticks under Xash3D) and
@@ -9763,6 +9764,7 @@ unsafe fn restore_transition_actors(
         PROP_ATTACK_COOLDOWN[pi] = 0;
         PROP_MOVE_COOLDOWN[pi] = 0;
         PROP_AI_TIMER[pi] = 0;
+        sched::reset(pi);
         PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
         PROP_HEALTH[pi] = health;
         if kind == 8 {
@@ -11078,6 +11080,7 @@ unsafe fn script_assign_actor(m: &Map, li: usize, rec: map::LogicEnt, pi: usize,
         PROP_STATE[pi] = PROP_STATE_IDLE;
         PROP_AI_TIMER[pi] = 0;
     }
+    sched::reset(pi);
     let mode = match rec.arg1 {
         0 | 5 => 3, // SCRIPT_WAIT: play in place, do not move/turn
         1 => 1,
@@ -12448,6 +12451,7 @@ unsafe fn maker_make(
     (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
     PROP_ACTIVE[pi] = 1;
     PROP_MAKER[pi] = tag;
+    sched::reset(pi);
     // The maker targetname is only an allocation-free link to its dormant
     // stock. GoldSrc copies `netname`, not the maker's own targetname, onto
     // a spawned child.
@@ -20348,6 +20352,8 @@ unsafe fn tick_shooter(
     }
 }
 
+/// The ichthyosaur's and the made snark's think (the biters not on the schedule engine): close
+/// to bite reach, then one bite per attack. Headcrabs run their schedules (`sched`).
 #[optimize(size)]
 unsafe fn tick_headcrab(
     m: &Map,
@@ -20359,32 +20365,13 @@ unsafe fn tick_headcrab(
     armor: &mut u16,
     nprops: usize,
 ) {
-    // Only headcrabs LEAP; big melee aliens (zombie/bullsquid/ichthyosaur) shamble
-    // in and swipe in place -- leaping made them look like giant headcrabs.
-    let leaper = PROP_KIND[pi] == PROP_TYPE_HEADCRAB || PROP_KIND[pi] == 59;
-    let reach2 = if leaper {
-        HEADCRAB_BITE_RANGE2
-    } else {
-        HEADCRAB_BITE_RANGE2 * 3 // longer claw/tail reach for stationary big types
-    };
+    // Big melee aliens shamble in and swipe in place, with a longer claw/tail reach.
+    let reach2 = HEADCRAB_BITE_RANGE2 * 3;
     if PROP_STATE[pi] == PROP_STATE_ATTACK && PROP_AI_TIMER[pi] > 0 {
         let target = PROP_AI_TARGET[pi];
         if let Some(aim) = target_aim_point(target, player_pos, nprops) {
-            let in_flight = leaper && PROP_AI_TIMER[pi] > HEADCRAB_ATTACK_IMPACT_TICK;
-            if !in_flight {
-                prop_face_point(pi, aim);
-            }
-            if in_flight && pi < LIVE_PROPS {
-                // CHeadCrab::HandleAnimEvent launches once: the flight keeps the step it
-                // took at the launch, so a target that moves aside is missed.
-                let [sx, sz] = CRAB_LEAP[pi];
-                let speed = isqrt_i32(sx as i32 * sx as i32 + sz as i32 * sz as i32).max(1);
-                prop_try_step(m, movers, pi, sx as i32, sz as i32, speed, true);
-                if dist2_xz(PROP_POS[pi], aim) <= 40 * 40 {
-                    // Touching the target in mid-air: the bite lands next tick.
-                    PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_IMPACT_TICK + 1;
-                }
-            } else if PROP_AI_TIMER[pi] == HEADCRAB_ATTACK_IMPACT_TICK {
+            prop_face_point(pi, aim);
+            if PROP_AI_TIMER[pi] == HEADCRAB_ATTACK_IMPACT_TICK {
                 let pos = PROP_POS[pi];
                 let kind = PROP_KIND[pi];
                 let from = prop_target(kind, pos);
@@ -20392,19 +20379,7 @@ unsafe fn tick_headcrab(
                     && melee_target_vertical_reachable(kind, pos, target, player_pos, nprops)
                     && actor_line_clear(m, sight_movers, from, aim)
                 {
-                    // The shared low-frequency melee schedule uses an
-                    // effective 6-point player hit; that matches cumulative
-                    // GoldSrc damage along c1a1a. Preserve the authored
-                    // 10-point easy-skill slash for monster-vs-monster set
-                    // pieces such as c1a1's Barney fight.
-                    let damage = if leaper {
-                        // Retail headcrab bite: sk_headcrab_dmg_bite, one hit per leap.
-                        skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8)
-                    } else if prop_is_zombie(kind) && target != PROP_TARGET_PLAYER {
-                        skill_scaled_damage(kind, ZOMBIE_ATTACK_DAMAGE)
-                    } else {
-                        skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8)
-                    };
+                    let damage = skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8);
                     #[cfg(feature = "interaction-probe")]
                     reference_trace::probe(
                         SIM_NOW as u32,
@@ -20413,9 +20388,7 @@ unsafe fn tick_headcrab(
                         damage as i32 * 1000 + pi as i32,
                     );
                     damage_target(target, damage, pos, health, armor);
-                    if leaper {
-                        setpiece_sfx::play(hl_format::setpiece_audio::HC_BITE, pos);
-                    } else if kind == 19 {
+                    if kind == 19 {
                         setpiece_sfx::play(hl_format::setpiece_audio::ICHY_BITE, pos);
                         // CIchthyosaur::HandleAnimEvent's bite.
                         if target == PROP_TARGET_PLAYER {
@@ -20431,82 +20404,21 @@ unsafe fn tick_headcrab(
         }
         return;
     }
-
-    let reacquire = ai_reacquire(pi);
-    let (target, visible) = if reacquire {
-        let selected = retained_actor_target(m, sight_movers, pi, player_pos, nprops)
-            .unwrap_or_else(|| {
-                if prop_waits_for_trigger(pi) {
-                    (PROP_TARGET_NONE, false)
-                } else {
-                    find_headcrab_target(m, sight_movers, pi, player_pos, nprops)
-                }
-            });
-        prop_ai_set_target_visible(pi, selected.1);
-        selected
-    } else {
-        (PROP_AI_TARGET[pi], prop_ai_target_visible(pi))
-    };
-    if target == PROP_TARGET_NONE {
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
-        prop_ai_set_target_visible(pi, false);
-        return;
-    }
-
-    let Some(aim) = target_aim_point(target, player_pos, nprops)
-        .and_then(|truth| pursue_point(pi, truth, visible))
+    let Some((_, visible, aim)) =
+        species::acquire_crab(m, sight_movers, pi, player_pos, nprops)
     else {
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
-        prop_ai_set_target_visible(pi, false);
         return;
     };
     let pos = PROP_POS[pi];
     let d2 = dist2_xz(pos, aim);
-    prop_face_point(pi, aim);
-    PROP_AI_TARGET[pi] = target;
-    // Leapers spring from leap range; big types must close to melee reach first.
-    // A headcrab leaps from 256 units (a baby crab from 180) and only once it
-    // faces the target (cosine 0.65, `CheckRangeAttack1`).
-    let trigger2 = if PROP_KIND[pi] == 59 {
-        180 * 180
-    } else if leaper {
-        HEADCRAB_LEAP_RANGE2
-    } else {
-        reach2
-    };
-    let facing = !leaper || {
-        let yaw = prop_yaw_value(PROP_YAW[pi]);
-        let (dx, dz) = (aim[0] - pos[0], aim[2] - pos[2]);
-        let flat = isqrt_i32(dx * dx + dz * dz).max(1);
-        (sincos::sin_q12(yaw) * dx + sincos::sin_q12((yaw + 1024) & 0x0fff) * dz) / flat >= 2662
-    };
-    if d2 <= trigger2 && prop_attack_cooldown(pi) == 0 && visible && facing {
+    if d2 <= reach2 && prop_attack_cooldown(pi) == 0 && visible {
         PROP_STATE[pi] = PROP_STATE_ATTACK;
         PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_TICKS;
-        if leaper && pi < LIVE_PROPS {
-            CRAB_LEAP[pi] = leap_step(pos, aim);
-        }
-        // The next bite is 2 s after the leap plus up to half a second of waiting.
-        prop_attack_cooldown_set(
-            pi,
-            if leaper {
-                HEADCRAB_ATTACK_COOLDOWN + 5 + impact_rng().below(11) as u8
-            } else {
-                HEADCRAB_ATTACK_COOLDOWN
-            },
-        );
-        let snd = match PROP_KIND[pi] {
-            5 => sfx::ZO_ATTACK, // zombie swipe
-            6 => sfx::HE_BLAST,  // houndeye sonic blast
-            19 => SFX_NONE,      // the ichthyosaur has its own cry below
-            _ => sfx::HC_ATTACK, // headcrab-family shriek
-        };
+        prop_attack_cooldown_set(pi, HEADCRAB_ATTACK_COOLDOWN);
         if PROP_KIND[pi] == 19 {
             setpiece_sfx::play(hl_format::setpiece_audio::ICHY_ATTACK, pos);
         } else {
-            sfx::play_world(snd, pos);
+            sfx::play_world(sfx::HC_ATTACK, pos);
         }
     } else {
         PROP_STATE[pi] = PROP_STATE_MOVE;
@@ -21499,6 +21411,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         PROP_ATTACK_COOLDOWN[i] = 0;
         PROP_MOVE_COOLDOWN[i] = 0;
         PROP_AI_TIMER[i] = 0;
+        sched::reset(i);
         PROP_AI_TARGET[i] = PROP_TARGET_NONE;
         PROP_HEALTH[i] = 0;
         PROP_HIT_FLASH[i] = 0;

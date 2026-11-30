@@ -1,0 +1,619 @@
+//! The schedule engine's tables and choices, free of game state (host-tested).
+//!
+//! CBaseMonster's machine in table form. Each think gathers a set of conditions; a schedule
+//! is a run of tasks with an interrupt mask; when it ends, fails or is interrupted,
+//! `get_ideal_state` and `get_schedule` (CBaseMonster::GetIdealState and GetSchedule, the same
+//! if-chains) pick the next schedule type, and the species' `GetScheduleOfType` maps the type
+//! to one of the tables below. A task is an opcode and one argument byte; the runtime
+//! (`sched.rs`) runs them, a species adding its own attack tasks and conditions.
+//!
+//! The tables are the SDK's (defaultai.cpp's slFail, slIdleStand, slActiveIdle, slWakeAngry,
+//! slAlertFace, slAlertSmallFlinch, slAlertStand, slCombatFace, slChaseEnemy, slSmallFlinch,
+//! the four attack schedules, slTakeCoverFromOrigin and slVictoryDance; headcrab.cpp's
+//! slHCRangeAttack1 and slHCRangeAttack1Fast) with times in tenths of a second.
+
+// ---- Conditions (bits_COND_*), gathered every think ----
+pub const C_NO_AMMO_LOADED: u32 = 1 << 0;
+pub const C_SEE_FEAR: u32 = 1 << 1;
+pub const C_LIGHT_DAMAGE: u32 = 1 << 2;
+pub const C_HEAVY_DAMAGE: u32 = 1 << 3;
+pub const C_HEAR_SOUND: u32 = 1 << 4;
+pub const C_SMELL: u32 = 1 << 5;
+pub const C_SMELL_FOOD: u32 = 1 << 6;
+pub const C_PROVOKED: u32 = 1 << 7;
+pub const C_NEW_ENEMY: u32 = 1 << 8;
+pub const C_SEE_ENEMY: u32 = 1 << 9;
+pub const C_ENEMY_OCCLUDED: u32 = 1 << 10;
+pub const C_ENEMY_DEAD: u32 = 1 << 11;
+pub const C_ENEMY_TOOFAR: u32 = 1 << 12;
+pub const C_CAN_RANGE_ATTACK1: u32 = 1 << 13;
+pub const C_CAN_RANGE_ATTACK2: u32 = 1 << 14;
+pub const C_CAN_MELEE_ATTACK1: u32 = 1 << 15;
+pub const C_CAN_MELEE_ATTACK2: u32 = 1 << 16;
+pub const C_TASK_FAILED: u32 = 1 << 17;
+pub const C_SCHEDULE_DONE: u32 = 1 << 18;
+pub const C_CAN_ATTACK: u32 =
+    C_CAN_RANGE_ATTACK1 | C_CAN_RANGE_ATTACK2 | C_CAN_MELEE_ATTACK1 | C_CAN_MELEE_ATTACK2;
+/// Conditions that describe this tick's view of the world. A schedule change keeps them for
+/// the rest of the think: the port gathers its senses every tick, where ChangeSchedule's
+/// clearing would make the next selection in the same think blind.
+pub const C_STANDING: u32 = C_SEE_ENEMY | C_ENEMY_OCCLUDED | C_ENEMY_TOOFAR | C_CAN_ATTACK;
+
+// ---- Monster states (MONSTERSTATE_*) the engine runs; dead and scripted stay outside ----
+pub const ST_IDLE: u8 = 0;
+pub const ST_ALERT: u8 = 1;
+pub const ST_COMBAT: u8 = 2;
+
+// ---- Memory bits (bits_MEMORY_*) ----
+pub const MEM_FLINCHED: u8 = 1 << 0;
+pub const MEM_INCOVER: u8 = 1 << 1;
+
+// ---- Activities a task argument names ----
+pub const ACT_IDLE: u8 = 0;
+pub const ACT_VICTORY_DANCE: u8 = 1;
+
+// ---- Task opcodes (TASK_*) ----
+pub const T_STOP_MOVING: u8 = 1;
+pub const T_SET_ACTIVITY: u8 = 2;
+/// Wait `arg` tenths of a second.
+pub const T_WAIT: u8 = 3;
+/// Wait a random time up to `arg` tenths.
+pub const T_WAIT_RANDOM: u8 = 4;
+pub const T_WAIT_INDEFINITE: u8 = 5;
+pub const T_WAIT_PVS: u8 = 6;
+pub const T_FACE_IDEAL: u8 = 7;
+pub const T_FACE_ENEMY: u8 = 8;
+pub const T_SOUND_WAKE: u8 = 9;
+/// Change to the schedule of type `arg`.
+pub const T_SET_SCHEDULE: u8 = 10;
+/// A failure from here on runs the schedule of type `arg`.
+pub const T_SET_FAIL_SCHEDULE: u8 = 11;
+/// The ideal monster state becomes `arg`.
+pub const T_SUGGEST_STATE: u8 = 12;
+/// Set memory bits `arg`.
+pub const T_REMEMBER: u8 = 13;
+pub const T_STORE_LASTPOSITION: u8 = 14;
+pub const T_CLEAR_LASTPOSITION: u8 = 15;
+pub const T_GET_PATH_TO_LASTPOSITION: u8 = 16;
+pub const T_FIND_HINTNODE: u8 = 17;
+pub const T_CLEAR_HINTNODE: u8 = 18;
+pub const T_GET_PATH_TO_HINTNODE: u8 = 19;
+pub const T_FACE_HINTNODE: u8 = 20;
+pub const T_PLAY_ACTIVE_IDLE: u8 = 21;
+pub const T_FIND_COVER_FROM_ORIGIN: u8 = 22;
+pub const T_GET_PATH_TO_ENEMY: u8 = 23;
+pub const T_RUN_PATH: u8 = 24;
+pub const T_WALK_PATH: u8 = 25;
+pub const T_WAIT_FOR_MOVEMENT: u8 = 26;
+/// Turn `arg` degrees to the left.
+pub const T_TURN_LEFT: u8 = 27;
+pub const T_SMALL_FLINCH: u8 = 28;
+/// Play the activity `arg` once.
+pub const T_PLAY_SEQUENCE: u8 = 29;
+/// Opcodes from here on are the species' attacks, run by its task hook.
+pub const T_SPECIES: u8 = 0x40;
+pub const T_RANGE_ATTACK1: u8 = 0x40;
+pub const T_RANGE_ATTACK2: u8 = 0x41;
+pub const T_MELEE_ATTACK1: u8 = 0x42;
+pub const T_MELEE_ATTACK2: u8 = 0x43;
+
+// ---- Schedule types (SCHED_*), the argument of SET_SCHEDULE and SET_FAIL_SCHEDULE ----
+pub const SCHED_NONE: u8 = 0xff;
+pub const SCHED_IDLE_STAND: u8 = 0;
+pub const SCHED_WAKE_ANGRY: u8 = 1;
+pub const SCHED_ALERT_FACE: u8 = 2;
+pub const SCHED_ALERT_SMALL_FLINCH: u8 = 3;
+pub const SCHED_ALERT_STAND: u8 = 4;
+pub const SCHED_COMBAT_FACE: u8 = 5;
+pub const SCHED_CHASE_ENEMY: u8 = 6;
+pub const SCHED_CHASE_ENEMY_FAILED: u8 = 7;
+pub const SCHED_SMALL_FLINCH: u8 = 8;
+pub const SCHED_RANGE_ATTACK1: u8 = 9;
+pub const SCHED_RANGE_ATTACK2: u8 = 10;
+pub const SCHED_MELEE_ATTACK1: u8 = 11;
+pub const SCHED_MELEE_ATTACK2: u8 = 12;
+pub const SCHED_TAKE_COVER_FROM_ORIGIN: u8 = 13;
+pub const SCHED_VICTORY_DANCE: u8 = 14;
+pub const SCHED_FAIL: u8 = 15;
+/// The pick GetSchedule makes when nothing fits ("No suitable combat schedule").
+pub const SCHED_ERROR: u8 = 16;
+
+pub type Task = [u8; 2];
+
+#[derive(Clone, Copy)]
+pub struct Schedule {
+    pub tasks: &'static [Task],
+    pub interrupts: u32,
+}
+
+// ---- The tables (index = the `S_*` constant) ----
+pub const S_FAIL: u8 = 0;
+pub const S_IDLE_STAND: u8 = 1;
+pub const S_ACTIVE_IDLE: u8 = 2;
+pub const S_WAKE_ANGRY: u8 = 3;
+pub const S_ALERT_FACE: u8 = 4;
+pub const S_ALERT_SMALL_FLINCH: u8 = 5;
+pub const S_ALERT_STAND: u8 = 6;
+pub const S_COMBAT_FACE: u8 = 7;
+pub const S_CHASE_ENEMY: u8 = 8;
+pub const S_SMALL_FLINCH: u8 = 9;
+pub const S_RANGE_ATTACK1: u8 = 10;
+pub const S_RANGE_ATTACK2: u8 = 11;
+pub const S_MELEE_ATTACK1: u8 = 12;
+pub const S_MELEE_ATTACK2: u8 = 13;
+pub const S_TAKE_COVER_FROM_ORIGIN: u8 = 14;
+pub const S_VICTORY_DANCE: u8 = 15;
+pub const S_ERROR: u8 = 16;
+pub const S_HC_RANGE_ATTACK1: u8 = 17;
+pub const S_HC_RANGE_ATTACK1_FAST: u8 = 18;
+
+const IDLE_BREAK: u32 = C_NEW_ENEMY
+    | C_SEE_FEAR
+    | C_LIGHT_DAMAGE
+    | C_HEAVY_DAMAGE
+    | C_HEAR_SOUND
+    | C_SMELL_FOOD
+    | C_SMELL
+    | C_PROVOKED;
+const ATTACK_BREAK: u32 =
+    C_NEW_ENEMY | C_ENEMY_DEAD | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_ENEMY_OCCLUDED;
+
+pub static SCHEDULES: [Schedule; 19] = [
+    // slFail
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_WAIT, 20],
+            [T_WAIT_PVS, 0],
+        ],
+        interrupts: C_CAN_ATTACK,
+    },
+    // slIdleStand: repicked every five seconds.
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_SET_ACTIVITY, ACT_IDLE], [T_WAIT, 50]],
+        interrupts: IDLE_BREAK,
+    },
+    // slActiveIdle
+    Schedule {
+        tasks: &[
+            [T_FIND_HINTNODE, 0],
+            [T_GET_PATH_TO_HINTNODE, 0],
+            [T_STORE_LASTPOSITION, 0],
+            [T_WALK_PATH, 0],
+            [T_WAIT_FOR_MOVEMENT, 0],
+            [T_FACE_HINTNODE, 0],
+            [T_PLAY_ACTIVE_IDLE, 0],
+            [T_GET_PATH_TO_LASTPOSITION, 0],
+            [T_WALK_PATH, 0],
+            [T_WAIT_FOR_MOVEMENT, 0],
+            [T_CLEAR_LASTPOSITION, 0],
+            [T_CLEAR_HINTNODE, 0],
+        ],
+        interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_PROVOKED | C_HEAR_SOUND,
+    },
+    // slWakeAngry
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_SOUND_WAKE, 0],
+            [T_FACE_IDEAL, 0],
+        ],
+        interrupts: 0,
+    },
+    // slAlertFace
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_FACE_IDEAL, 0],
+        ],
+        interrupts: C_NEW_ENEMY | C_SEE_FEAR | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_PROVOKED,
+    },
+    // slAlertSmallFlinch
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_REMEMBER, MEM_FLINCHED],
+            [T_SMALL_FLINCH, 0],
+            [T_SET_SCHEDULE, SCHED_ALERT_FACE],
+        ],
+        interrupts: 0,
+    },
+    // slAlertStand
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_WAIT, 200],
+            [T_SUGGEST_STATE, ST_IDLE],
+        ],
+        interrupts: IDLE_BREAK | C_SEE_ENEMY,
+    },
+    // slCombatFace
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_FACE_ENEMY, 0],
+        ],
+        interrupts: C_CAN_ATTACK | C_NEW_ENEMY | C_ENEMY_DEAD,
+    },
+    // slChaseEnemy
+    Schedule {
+        tasks: &[
+            [T_SET_FAIL_SCHEDULE, SCHED_CHASE_ENEMY_FAILED],
+            [T_GET_PATH_TO_ENEMY, 0],
+            [T_RUN_PATH, 0],
+            [T_WAIT_FOR_MOVEMENT, 0],
+        ],
+        interrupts: C_NEW_ENEMY | C_CAN_ATTACK | C_TASK_FAILED | C_HEAR_SOUND,
+    },
+    // slSmallFlinch
+    Schedule {
+        tasks: &[
+            [T_REMEMBER, MEM_FLINCHED],
+            [T_STOP_MOVING, 0],
+            [T_SMALL_FLINCH, 0],
+        ],
+        interrupts: 0,
+    },
+    // slRangeAttack1
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_FACE_ENEMY, 0], [T_RANGE_ATTACK1, 0]],
+        interrupts: ATTACK_BREAK | C_NO_AMMO_LOADED | C_HEAR_SOUND,
+    },
+    // slRangeAttack2
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_FACE_ENEMY, 0], [T_RANGE_ATTACK2, 0]],
+        interrupts: ATTACK_BREAK | C_HEAR_SOUND,
+    },
+    // slPrimaryMeleeAttack
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_FACE_ENEMY, 0], [T_MELEE_ATTACK1, 0]],
+        interrupts: ATTACK_BREAK,
+    },
+    // slSecondaryMeleeAttack
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_FACE_ENEMY, 0], [T_MELEE_ATTACK2, 0]],
+        interrupts: ATTACK_BREAK,
+    },
+    // slTakeCoverFromOrigin
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_FIND_COVER_FROM_ORIGIN, 0],
+            [T_RUN_PATH, 0],
+            [T_WAIT_FOR_MOVEMENT, 0],
+            [T_REMEMBER, MEM_INCOVER],
+            [T_TURN_LEFT, 179],
+        ],
+        interrupts: C_NEW_ENEMY,
+    },
+    // slVictoryDance
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_PLAY_SEQUENCE, ACT_VICTORY_DANCE],
+            [T_WAIT, 0],
+        ],
+        interrupts: 0,
+    },
+    // slError
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_WAIT_INDEFINITE, 0]],
+        interrupts: 0,
+    },
+    // slHCRangeAttack1: the leap, then a moment facing the enemy. The SDK waits up to 0.5 s
+    // here; the port's measured leap spacing (HEADCRAB_ATTACK_COOLDOWN plus up to 10 ticks)
+    // already holds that wait, and standing through a second one made the c1a1c canal crab
+    // fight 270 ticks longer and cost 10 health against the hand-written think, so the wait
+    // is 0 until a retail capture says whether the crab stands or crawls in it.
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_FACE_IDEAL, 0],
+            [T_RANGE_ATTACK1, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_FACE_IDEAL, 0],
+            [T_WAIT_RANDOM, 0],
+        ],
+        interrupts: C_ENEMY_OCCLUDED | C_NO_AMMO_LOADED,
+    },
+    // slHCRangeAttack1Fast
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_FACE_IDEAL, 0],
+            [T_RANGE_ATTACK1, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+        ],
+        interrupts: C_ENEMY_OCCLUDED | C_NO_AMMO_LOADED,
+    },
+];
+
+/// A species on the engine: what its own GetScheduleOfType changes and what its model has.
+pub struct Species {
+    /// (schedule type, table) pairs that replace CBaseMonster::GetScheduleOfType's pick.
+    pub overrides: &'static [(u8, u8)],
+    /// The model has ACT_VICTORY_DANCE.
+    pub victory_dance: bool,
+    /// FCanActiveIdle (CBaseMonster's says no).
+    pub active_idle: bool,
+    /// SCHED_FAIL runs the fast leap while it has an enemy (CBabyCrab).
+    pub fail_leaps: bool,
+}
+
+/// monster_zombie: CBaseMonster's schedules throughout.
+pub static ZOMBIE: Species = Species {
+    overrides: &[],
+    victory_dance: false,
+    active_idle: false,
+    fail_leaps: false,
+};
+
+/// monster_headcrab: CHeadCrab::GetScheduleOfType's leap.
+pub static HEADCRAB: Species = Species {
+    overrides: &[(SCHED_RANGE_ATTACK1, S_HC_RANGE_ATTACK1)],
+    victory_dance: false,
+    active_idle: false,
+    fail_leaps: false,
+};
+
+/// monster_babycrab: CBabyCrab::GetScheduleOfType, the fast leap, also on a failure.
+pub static BABYCRAB: Species = Species {
+    overrides: &[(SCHED_RANGE_ATTACK1, S_HC_RANGE_ATTACK1_FAST)],
+    victory_dance: false,
+    active_idle: false,
+    fail_leaps: true,
+};
+
+/// CBaseMonster::GetScheduleOfType with the species' changes. `roll15` is RANDOM_LONG(0, 14)
+/// (the active idle's chance), `conds` the current conditions.
+pub fn schedule_of_type(sp: &Species, ty: u8, roll15: u8, conds: u32) -> u8 {
+    if ty == SCHED_FAIL && sp.fail_leaps && conds & (C_SEE_ENEMY | C_ENEMY_OCCLUDED) != 0 {
+        return S_HC_RANGE_ATTACK1_FAST;
+    }
+    let mut i = 0;
+    while i < sp.overrides.len() {
+        if sp.overrides[i].0 == ty {
+            return sp.overrides[i].1;
+        }
+        i += 1;
+    }
+    match ty {
+        SCHED_IDLE_STAND => {
+            if roll15 == 0 && sp.active_idle {
+                S_ACTIVE_IDLE
+            } else {
+                S_IDLE_STAND
+            }
+        }
+        SCHED_WAKE_ANGRY => S_WAKE_ANGRY,
+        SCHED_ALERT_FACE => S_ALERT_FACE,
+        SCHED_ALERT_SMALL_FLINCH => S_ALERT_SMALL_FLINCH,
+        SCHED_ALERT_STAND => S_ALERT_STAND,
+        SCHED_COMBAT_FACE => S_COMBAT_FACE,
+        SCHED_CHASE_ENEMY => S_CHASE_ENEMY,
+        // CBaseMonster's chase failure is slFail.
+        SCHED_CHASE_ENEMY_FAILED | SCHED_FAIL => S_FAIL,
+        SCHED_SMALL_FLINCH => S_SMALL_FLINCH,
+        SCHED_RANGE_ATTACK1 => S_RANGE_ATTACK1,
+        SCHED_RANGE_ATTACK2 => S_RANGE_ATTACK2,
+        SCHED_MELEE_ATTACK1 => S_MELEE_ATTACK1,
+        SCHED_MELEE_ATTACK2 => S_MELEE_ATTACK2,
+        SCHED_TAKE_COVER_FROM_ORIGIN => S_TAKE_COVER_FROM_ORIGIN,
+        SCHED_VICTORY_DANCE => S_VICTORY_DANCE,
+        SCHED_ERROR => S_ERROR,
+        _ => S_IDLE_STAND,
+    }
+}
+
+/// CBaseMonster::GetIdealState over the interrupting conditions `conds` (IScheduleFlags).
+pub fn get_ideal_state(state: u8, ideal: u8, conds: u32, has_enemy: bool) -> u8 {
+    match state {
+        ST_IDLE => {
+            if conds & C_NEW_ENEMY != 0 {
+                ST_COMBAT
+            } else if conds & (C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_SMELL | C_SMELL_FOOD) != 0 {
+                ST_ALERT
+            } else if conds & C_HEAR_SOUND != 0 {
+                // Only a combat or danger sound alerts; the runtime hears only those.
+                ST_ALERT
+            } else {
+                ideal
+            }
+        }
+        ST_ALERT => {
+            if conds & (C_NEW_ENEMY | C_SEE_ENEMY) != 0 {
+                ST_COMBAT
+            } else if conds & C_HEAR_SOUND != 0 {
+                ST_ALERT
+            } else {
+                ideal
+            }
+        }
+        _ => {
+            if has_enemy {
+                ideal
+            } else {
+                ST_ALERT
+            }
+        }
+    }
+}
+
+/// CBaseMonster::GetSchedule for the idle, alert and combat states: the schedule type the
+/// conditions pick. `facing` is FacingIdeal. A combat monster whose enemy died is moved to
+/// alert by the caller first (it finds no other enemy: the senses already looked).
+pub fn get_schedule(sp: &Species, state: u8, conds: u32, mem: u8, flinch_ahead: bool) -> u8 {
+    let has = |c: u32| conds & c != 0;
+    match state {
+        ST_IDLE => {
+            if has(C_HEAR_SOUND) {
+                SCHED_ALERT_FACE
+            } else {
+                // FRouteClear: an idle actor of the port keeps no route.
+                SCHED_IDLE_STAND
+            }
+        }
+        ST_ALERT => {
+            if has(C_ENEMY_DEAD) && sp.victory_dance {
+                SCHED_VICTORY_DANCE
+            } else if has(C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) {
+                // Roughly facing where the hit came from: move off; else flinch and turn.
+                if flinch_ahead {
+                    SCHED_TAKE_COVER_FROM_ORIGIN
+                } else {
+                    SCHED_ALERT_SMALL_FLINCH
+                }
+            } else if has(C_HEAR_SOUND) {
+                SCHED_ALERT_FACE
+            } else {
+                SCHED_ALERT_STAND
+            }
+        }
+        _ => {
+            if has(C_NEW_ENEMY) {
+                SCHED_WAKE_ANGRY
+            } else if has(C_LIGHT_DAMAGE) && mem & MEM_FLINCHED == 0 {
+                SCHED_SMALL_FLINCH
+            } else if !has(C_SEE_ENEMY) {
+                if !has(C_ENEMY_OCCLUDED) {
+                    SCHED_COMBAT_FACE
+                } else {
+                    SCHED_CHASE_ENEMY
+                }
+            } else if has(C_CAN_RANGE_ATTACK1) {
+                SCHED_RANGE_ATTACK1
+            } else if has(C_CAN_RANGE_ATTACK2) {
+                SCHED_RANGE_ATTACK2
+            } else if has(C_CAN_MELEE_ATTACK1) {
+                SCHED_MELEE_ATTACK1
+            } else if has(C_CAN_MELEE_ATTACK2) {
+                SCHED_MELEE_ATTACK2
+            } else {
+                // Seen but out of reach of either attack: close in.
+                SCHED_CHASE_ENEMY
+            }
+        }
+    }
+}
+
+/// Task status (TASKSTATUS_*), kept with the task index.
+pub const TS_NEW: u8 = 0;
+pub const TS_RUNNING: u8 = 1;
+pub const TS_COMPLETE: u8 = 2;
+
+/// A WAIT argument (tenths of a second) in 20 Hz ticks.
+pub const fn tenths_to_ticks(arg: u8) -> u16 {
+    arg as u16 * 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pick(sp: &Species, state: u8, conds: u32) -> u8 {
+        schedule_of_type(sp, get_schedule(sp, state, conds, 0, false), 1, conds)
+    }
+
+    #[test]
+    fn the_zombie_chases_and_claws() {
+        assert_eq!(pick(&ZOMBIE, ST_COMBAT, C_SEE_ENEMY), S_CHASE_ENEMY);
+        assert_eq!(
+            pick(&ZOMBIE, ST_COMBAT, C_SEE_ENEMY | C_CAN_MELEE_ATTACK1),
+            S_MELEE_ATTACK1
+        );
+        assert_eq!(pick(&ZOMBIE, ST_COMBAT, C_ENEMY_OCCLUDED), S_CHASE_ENEMY);
+        assert_eq!(
+            pick(&ZOMBIE, ST_COMBAT, C_NEW_ENEMY | C_SEE_ENEMY),
+            S_WAKE_ANGRY
+        );
+        assert_eq!(pick(&ZOMBIE, ST_COMBAT, 0), S_COMBAT_FACE);
+        assert_eq!(pick(&ZOMBIE, ST_IDLE, 0), S_IDLE_STAND);
+        assert_eq!(pick(&ZOMBIE, ST_ALERT, 0), S_ALERT_STAND);
+    }
+
+    #[test]
+    fn the_headcrab_leaps_on_its_own_schedule() {
+        let c = C_SEE_ENEMY | C_CAN_RANGE_ATTACK1;
+        assert_eq!(pick(&HEADCRAB, ST_COMBAT, c), S_HC_RANGE_ATTACK1);
+        assert_eq!(pick(&BABYCRAB, ST_COMBAT, c), S_HC_RANGE_ATTACK1_FAST);
+        assert_eq!(
+            schedule_of_type(&BABYCRAB, SCHED_FAIL, 1, c),
+            S_HC_RANGE_ATTACK1_FAST
+        );
+        assert_eq!(schedule_of_type(&BABYCRAB, SCHED_FAIL, 1, 0), S_FAIL);
+        assert_eq!(schedule_of_type(&HEADCRAB, SCHED_FAIL, 1, c), S_FAIL);
+    }
+
+    #[test]
+    fn states_follow_get_ideal_state() {
+        assert_eq!(
+            get_ideal_state(ST_IDLE, ST_IDLE, C_NEW_ENEMY, true),
+            ST_COMBAT
+        );
+        assert_eq!(
+            get_ideal_state(ST_IDLE, ST_IDLE, C_LIGHT_DAMAGE, false),
+            ST_ALERT
+        );
+        assert_eq!(
+            get_ideal_state(ST_ALERT, ST_ALERT, C_SEE_ENEMY, true),
+            ST_COMBAT
+        );
+        assert_eq!(get_ideal_state(ST_COMBAT, ST_COMBAT, 0, false), ST_ALERT);
+        assert_eq!(get_ideal_state(ST_COMBAT, ST_COMBAT, 0, true), ST_COMBAT);
+    }
+
+    #[test]
+    fn the_alert_flinch_and_cover_split() {
+        let sp = &ZOMBIE;
+        assert_eq!(
+            get_schedule(sp, ST_ALERT, C_LIGHT_DAMAGE, 0, true),
+            SCHED_TAKE_COVER_FROM_ORIGIN
+        );
+        assert_eq!(
+            get_schedule(sp, ST_ALERT, C_LIGHT_DAMAGE, 0, false),
+            SCHED_ALERT_SMALL_FLINCH
+        );
+        assert_eq!(
+            get_schedule(sp, ST_COMBAT, C_SEE_ENEMY | C_LIGHT_DAMAGE, 0, false),
+            SCHED_SMALL_FLINCH
+        );
+        let flinched = get_schedule(
+            sp,
+            ST_COMBAT,
+            C_SEE_ENEMY | C_LIGHT_DAMAGE,
+            MEM_FLINCHED,
+            false,
+        );
+        assert_eq!(flinched, SCHED_CHASE_ENEMY);
+    }
+
+    #[test]
+    fn the_active_idle_needs_the_species_and_the_roll() {
+        assert_eq!(
+            schedule_of_type(&ZOMBIE, SCHED_IDLE_STAND, 0, 0),
+            S_IDLE_STAND
+        );
+        let s = Species {
+            overrides: &[],
+            victory_dance: false,
+            active_idle: true,
+            fail_leaps: false,
+        };
+        assert_eq!(schedule_of_type(&s, SCHED_IDLE_STAND, 0, 0), S_ACTIVE_IDLE);
+        assert_eq!(schedule_of_type(&s, SCHED_IDLE_STAND, 3, 0), S_IDLE_STAND);
+    }
+
+    #[test]
+    fn every_table_fits_the_task_index() {
+        for s in SCHEDULES.iter() {
+            assert!(!s.tasks.is_empty() && s.tasks.len() <= 31);
+        }
+        assert_eq!(SCHEDULES[S_ACTIVE_IDLE as usize].tasks.len(), 12);
+        assert_eq!(tenths_to_ticks(50), 100);
+    }
+}
