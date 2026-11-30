@@ -8938,6 +8938,10 @@ fn collect_logic_entities_with_lightstyles(
             )
         } else if kind == LOGIC_ENV_SHAKE {
             seconds_to_ticks_u16(parse_f32_key(block, "duration", 1.0))
+        } else if kind == LOGIC_SHOOTER {
+            // m_flGibLife (CGibShooter::Spawn makes 0 into 25 s).
+            let life = parse_f32_key(block, "m_flGibLife", 0.0);
+            seconds_to_ticks_u16(if life > 0.0 { life } else { 25.0 })
         } else if kind == LOGIC_MORTAR_FIELD {
             parse_f32_key(block, "m_iCount", 0.0).clamp(0.0, 255.0) as u16
                 | ((parse_f32_key(block, "m_fControl", 0.0).clamp(0.0, 2.0) as u16) << 8)
@@ -9242,14 +9246,21 @@ fn collect_logic_entities_with_lightstyles(
             // Debris kind: 3 + GoldSrc material. gibshooter throws flesh;
             // env_shooter's shootsounds picks glass, wood, metal, flesh or
             // rocks (drawn as cinder block), none as metal.
-            LOGIC_SHOOTER => match (cls, ent_value(block, "shootsounds")) {
-                ("gibshooter", _) => 6,
-                (_, Some("0")) => 3,
-                (_, Some("1")) => 4,
-                (_, Some("3")) => 6,
-                (_, Some("4")) => 7,
-                _ => 5,
-            },
+            // Bit 8: the shootmodel is the soda can, drawn from the resident
+            // can.mdl (env_beverage's) instead of a material chunk.
+            LOGIC_SHOOTER => {
+                let material = match (cls, ent_value(block, "shootsounds")) {
+                    ("gibshooter", _) => 6,
+                    (_, Some("0")) => 3,
+                    (_, Some("1")) => 4,
+                    (_, Some("3")) => 6,
+                    (_, Some("4")) => 7,
+                    _ => 5,
+                };
+                let can = ent_value(block, "shootmodel")
+                    .is_some_and(|m| m.eq_ignore_ascii_case("models/can.mdl"));
+                material | if can { LOGIC_SHOOTER_CAN } else { 0 }
+            }
             LOGIC_ENV_FUNNEL => load_sprites_manifest()
                 .get(&(map_index, "flare6.spr".to_string()))
                 .map_or(255, |r| r.0),

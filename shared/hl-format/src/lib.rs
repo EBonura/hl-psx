@@ -488,9 +488,12 @@ pub mod logic {
     /// << 8 | index in the resident atlas, `arg1` = impact tint kind.
     pub const INFODECAL: u8 = 55;
     /// gibshooter / env_shooter (CGibShooter): `arg0` = gib count, `arg1` =
-    /// debris kind, `wait_ticks` = interval, `mins` = world gib velocity per
-    /// tick, `flags` = its per-axis jitter (variance x velocity).
+    /// debris kind (low byte) | SHOOTER_CAN, `wait_ticks` = interval, `mins` =
+    /// world gib velocity per tick, `flags` = its per-axis jitter (variance x
+    /// velocity), `speed` = gib life in ticks (m_flGibLife).
     pub const SHOOTER: u8 = 56;
+    /// `arg1` bit of a SHOOTER whose shootmodel is models/can.mdl.
+    pub const SHOOTER_CAN: u16 = 0x100;
     /// trigger_camera (CTriggerCamera, static: no path): `origin` = the view,
     /// `target` = what it looks at, `mins` = that target's cooked position,
     /// `wait_ticks` = hold, `speed` = initial yaw (q12).
@@ -578,6 +581,7 @@ pub mod logic {
     pub const LOGIC_BIGMOMMA_NODE: u8 = BIGMOMMA_NODE;
     pub const LOGIC_INFODECAL: u8 = INFODECAL;
     pub const LOGIC_SHOOTER: u8 = SHOOTER;
+    pub const LOGIC_SHOOTER_CAN: u16 = SHOOTER_CAN;
     pub const LOGIC_TRIGGER_CAMERA: u8 = TRIGGER_CAMERA;
     pub const LOGIC_ENV_BLOOD: u8 = ENV_BLOOD;
     pub const LOGIC_ENV_BUBBLES: u8 = ENV_BUBBLES;

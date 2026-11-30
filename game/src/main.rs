@@ -26575,7 +26575,8 @@ unsafe fn spawn_breakable_shards(rec: map::LogicEnt, live_center: [i32; 3]) {
 }
 
 /// CGibShooter::ShootThink: one gib along the shoot direction jittered by
-/// the variance, as material-coloured world debris; the shooter is removed
+/// the variance, as material-coloured world debris (a soda machine's cans as
+/// the can model), living m_flGibLife then fading; the shooter is removed
 /// once empty unless SF_GIBSHOOTER_REPEATABLE.
 #[inline(never)]
 #[cold]
@@ -26587,7 +26588,12 @@ unsafe fn logic_shoot(m: &Map, li: usize, now: u16) {
     for v in &mut vel {
         *v += impact_rng().below(2 * var as u32 + 1) as i32 - var;
     }
-    spawn_debris(rec.origin, vel, rec.arg1 as u8, 50);
+    let life = rec.speed.clamp(1, (u8::MAX - SHARD_FADE_TICKS) as u16) as u8;
+    spawn_debris(rec.origin, vel, rec.arg1 as u8, life + SHARD_FADE_TICKS);
+    if rec.arg1 & map::LOGIC_SHOOTER_CAN != 0 {
+        let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
+        DEBRIS[slot].blood_frame = DEBRIS_MODEL_CAN;
+    }
     LOGIC_COUNTER[li] -= 1;
     if LOGIC_COUNTER[li] > 0 {
         LOGIC_STATE[li] = LOGIC_STATE_WAITING;
@@ -26757,6 +26763,9 @@ unsafe fn queue_shards(
         if shard && matches!(kind, DEBRIS_RED_BLOOD | DEBRIS_YELLOW_BLOOD) {
             continue;
         }
+        if debris_is_can(d) && proj_fx::resident(PROP_TYPE_SODACAN).is_some() {
+            continue; // drawn from the can model (`draw_can_debris`)
+        }
         if d.ttl < SHARD_FADE_TICKS
             && (((i as u32) + SIM_NOW as u32) & 7) >= d.ttl as u32 * 8 / SHARD_FADE_TICKS as u32
         {
@@ -26782,6 +26791,92 @@ unsafe fn queue_shards(
         let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
         proj_fx::chunk(packets, ot, p, half, spin, rgb, glass, rot, base_t);
     }
+}
+
+/// A soda machine's can (env_shooter with models/can.mdl).
+fn debris_is_can(d: Debris) -> bool {
+    d.kind & DEBRIS_SHARD == 0
+        && matches!(d.kind & DEBRIS_KIND_MASK, 3..=12)
+        && d.blood_frame == DEBRIS_MODEL_CAN
+}
+
+/// Draw the soda cans an env_shooter threw from the map's resident can model
+/// (env_beverage's), spinning in flight and lying on their side once landed,
+/// dissolving with the other debris. Returns the vertices projected.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn draw_can_debris(
+    packets: &mut ModelPacketWriter<'_>,
+    eye: [i32; 3],
+    rot: &Mat3I16,
+    base_t: [i32; 3],
+    np: &mut usize,
+) -> u32 {
+    let Some(slot) = proj_fx::resident(PROP_TYPE_SODACAN) else {
+        return 0;
+    };
+    let lm = LOADED_MODELS[slot];
+    let md = loaded_model(slot);
+    let mut projected = 0u32;
+    let mut i = 0;
+    while i < MAX_DEBRIS {
+        let d = DEBRIS[i];
+        i += 1;
+        if d.ttl == 0 || !debris_is_can(d) {
+            continue;
+        }
+        if d.ttl < SHARD_FADE_TICKS
+            && (((i as u32) + SIM_NOW as u32) & 7) >= d.ttl as u32 * 8 / SHARD_FADE_TICKS as u32
+        {
+            continue;
+        }
+        let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
+        let vz = dot12(rot.m[2], [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]]);
+        if !(-24..=2000).contains(&vz) {
+            continue;
+        }
+        // CGibShooter::ShootThink spins each gib 100..300 degrees a second.
+        let seed = (i as u32).wrapping_mul(613);
+        let (yaw, tilt) = if d.kind & DEBRIS_REST != 0 {
+            ((seed & 0x0fff) as u16, 64)
+        } else {
+            let t = SIM_NOW as u32;
+            (
+                (seed.wrapping_add(t.wrapping_mul(60 + (i as u32 & 7) * 10)) & 0x0fff) as u16,
+                ((seed >> 4).wrapping_add(t.wrapping_mul(5 + (i as u32 & 3) * 2)) & 0xff) as u16,
+            )
+        };
+        CROSSFADE = (0, 0, 0);
+        projected = projected.saturating_add(draw_model(
+            packets,
+            md,
+            &POOL_TEX[lm.tex_start..lm.tex_start + lm.n_tex],
+            lm.face_indices,
+            lm.face_payloads,
+            core::ptr::addr_of!(POOL_FACE_RUNS)
+                .cast::<u32>()
+                .add(lm.run_start as usize),
+            lm.n_runs as usize,
+            lm.n_faces,
+            p,
+            yaw,
+            tilt,
+            0,
+            0,
+            0,
+            0,
+            0,
+            BlendMode::Opaque,
+            MODEL_SHADE,
+            eye,
+            rot,
+            np,
+        ));
+        CROSSFADE_BONES = 0;
+        scene::load_rotation(rot);
+        scene::load_translation(Vec3I32::new(base_t[0], base_t[1], base_t[2]));
+    }
+    projected
 }
 
 /// A debris kind that flies as a solid piece and lands: casings, gibs and
@@ -26938,6 +27033,9 @@ unsafe fn eject_casing(eye: [i32; 3], rot: &Mat3I16) {
     ];
     spawn_debris(pos, vel, DEBRIS_CASING, 50);
 }
+
+/// `Debris::blood_frame` of a shooter piece drawn as the soda can model.
+const DEBRIS_MODEL_CAN: u8 = 0x80;
 
 /// Gib families (`Debris::blood_frame` of a `DEBRIS_GIB`).
 const GIBS_HUMAN: u8 = 0;
@@ -42007,6 +42105,8 @@ fn play(
             model_projected_vertices = model_projected_vertices.saturating_add(
                 proj_fx::draw_bodies(&mut model_packets, eye, &rot, base_t, sim_frame_no, &mut np),
             );
+            model_projected_vertices = model_projected_vertices
+                .saturating_add(draw_can_debris(&mut model_packets, eye, &rot, base_t, &mut np));
             if DBG_MODEL_SHOWCASE {
                 let mut k = 0i32;
                 for slot in 0..MAX_LOADED_MODELS {
