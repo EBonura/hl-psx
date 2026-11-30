@@ -23247,6 +23247,13 @@ unsafe fn put_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8, family: usize, 
     let leaf = camera_leaf(m, pos);
     let pos = [pos[0] as i16, pos[1] as i16, pos[2] as i16];
     let i = IMPACT_MARK_CURSOR % MAX_IMPACT_MARKS;
+    MARK_HOSTS[i] = find_mark_hosts(
+        m,
+        leaf,
+        [pos[0] as i32, pos[1] as i32, pos[2] as i32],
+        hit.normal,
+        sprite::decal_rec(decal)[3] as i32,
+    );
     IMPACT_MARKS[i] = ImpactMark {
         pos,
         ttl: IMPACT_MARK_TICKS,
@@ -23265,6 +23272,91 @@ unsafe fn put_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8, family: usize, 
     };
     IMPACT_MARK_CURSOR = (IMPACT_MARK_CURSOR + 1) % MAX_IMPACT_MARKS;
     IMPACT_MARKS_LIVE = true;
+}
+
+/// Up to four small world faces under each impact mark (see `find_mark_hosts`).
+static mut MARK_HOSTS: [[u16; 4]; MAX_IMPACT_MARKS] = [[u16::MAX; 4]; MAX_IMPACT_MARKS];
+
+/// The detail faces a mark lies on: loop faces of the mark's leaf under
+/// `KEY_BIAS_LOOP_MAX_RADIUS`, facing the way the hit surface does, within 4
+/// units of the lifted mark and overlapping its square. Those faces take the
+/// detail key bias (three buckets nearer than their mean depth), so a mark has
+/// to sort against their own keys, not just its own depth.
+#[inline(never)]
+#[cold]
+#[optimize(size)]
+unsafe fn find_mark_hosts(
+    m: &Map,
+    leaf: i32,
+    pos: [i32; 3],
+    normal: [i32; 3],
+    half: i32,
+) -> [u16; 4] {
+    let mut out = [u16::MAX; 4];
+    if !valid_pvs_leaf(m, leaf) {
+        return out;
+    }
+    let (_, first, count) = m.leaf(leaf as usize);
+    let mut n = 0usize;
+    let mut j = 0usize;
+    while j < count && n < 4 {
+        let f = m.mark(first + j);
+        j += 1;
+        if f >= m.n_faces || !m.face_is_loop(f) {
+            continue;
+        }
+        let (bc, br) = m.face_bounds(f);
+        if br >= KEY_BIAS_LOOP_MAX_RADIUS {
+            continue;
+        }
+        let (fnrm, fd) = m.face_plane_cooked(f);
+        let dist = dot_plane(fnrm, pos) - fd;
+        let reach = br + half;
+        if !(0..=4).contains(&dist)
+            || dot_plane(fnrm, normal) < 2900
+            || (bc[0] - pos[0]).abs() > reach
+            || (bc[1] - pos[1]).abs() > reach
+            || (bc[2] - pos[2]).abs() > reach
+        {
+            continue;
+        }
+        out[n] = f as u16;
+        n += 1;
+    }
+    out
+}
+
+/// The nearest key any fan triangle of `hosts` takes this frame, the way the
+/// world pass keys a detail loop face (mean depth, `KEY_BIAS_LOOP`), or
+/// `OT_LEN` when there is none.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn mark_host_key(m: &Map, hosts: [u16; 4], rot: &Mat3I16, base_t: [i32; 3]) -> usize {
+    let mut best = OT_LEN as i32;
+    for f in hosts {
+        if f == u16::MAX {
+            break;
+        }
+        let (first, count) = m.face_tris(f as usize);
+        if !(3..=16).contains(&count) {
+            continue;
+        }
+        let z = |k: usize| {
+            let v = m.vert((m.loop_vert_idx(first + k) & 0x3fff) as usize);
+            dot12(rot.m[2], [v.x as i32, v.y as i32, v.z as i32]) + base_t[2]
+        };
+        let z0 = z(0);
+        let mut prev = z(1);
+        let mut k = 2;
+        while k < count {
+            let cur = z(k);
+            let key = ((z0 + prev + cur) / 3).max(1) >> OT_SHIFT;
+            best = best.min(key + KEY_BIAS_LOOP);
+            prev = cur;
+            k += 1;
+        }
+    }
+    best.max(1) as usize
 }
 
 /// Queue a bullet tracer (muzzle -> impact) for a couple of sim ticks. Ring
@@ -23512,14 +23604,17 @@ unsafe fn queue_impact_marks(
     let mut i = first;
     while i < last {
         let (pos, right, down, half, cell, rgb, packet);
+        let mut host_key = OT_LEN;
         if i < MAX_IMPACT_MARKS {
             let mark = IMPACT_MARKS[i];
+            let hosts = MARK_HOSTS[i];
             i += 1;
             if mark.ttl == 0
                 || (have_pvs && mark.leaf != 0 && !pvs_leaf_visible(m, mark.leaf as usize))
             {
                 continue;
             }
+            host_key = mark_host_key(m, hosts, rot, base_t);
             let tint = match mark.kind {
                 IMPACT_KIND_BLOOD => (40u32, 3u32, 3u32),
                 IMPACT_KIND_YBLOOD => (88, 78, 36),
@@ -23587,65 +23682,81 @@ unsafe fn queue_impact_marks(
         if (centre[0].abs() - r) * h_proj > 224 * (centre[2] + r) {
             continue;
         }
-        let mut screen = [(0i16, 0i16); 4];
-        let mut uvs = [0u16; 4];
-        let mut depth = 0i32;
-        let mut k = 0usize;
-        while k < 4 {
-            let (sr, sd) = (k & 1 != 0, k & 2 != 0);
-            let mut v = centre;
-            let mut axis = 0;
-            while axis < 3 {
-                v[axis] += if sr { ax[0][axis] } else { -ax[0][axis] }
-                    + if sd { ax[1][axis] } else { -ax[1][axis] };
-                axis += 1;
+        // One key for the whole quad (its mean depth) let the nearer faces of
+        // the surface it lies on, each keyed on its own mean depth (detail
+        // faces three buckets nearer still), paint over it face by face; worse
+        // far away and at grazing angles, where a large decal spans many
+        // buckets. So a decal draws as pieces of at most 24 units, each keyed
+        // on its nearest corner. Pieces also leave the near plane one by one.
+        let n = ((r + 11) / 12).clamp(1, 4);
+        let span = [cell[2] as i32 - 1, cell[3] as i32 - 1];
+        let mut piece = 0;
+        'piece: while piece < n * n {
+            let (gi, gj) = (piece % n, piece / n);
+            piece += 1;
+            let mut screen = [(0i16, 0i16); 4];
+            let mut uvs = [0u16; 4];
+            let mut nearest = i32::MAX;
+            let mut k = 0usize;
+            while k < 4 {
+                let (ci, cj) = (gi + (k & 1) as i32, gj + ((k >> 1) & 1) as i32);
+                let (a, b) = (2 * ci - n, 2 * cj - n);
+                let mut v = centre;
+                let mut axis = 0;
+                while axis < 3 {
+                    v[axis] += (ax[0][axis] * a + ax[1][axis] * b) / n;
+                    axis += 1;
+                }
+                if v[2] < near || v[2] > far {
+                    continue 'piece;
+                }
+                let sx = 160 + v[0] * h_proj / v[2];
+                let sy = 120 + v[1] * h_proj / v[2];
+                if sx < -1000 || sx > 1320 || sy < -1000 || sy > 1240 {
+                    continue 'piece;
+                }
+                screen[k] = (sx as i16, sy as i16);
+                uvs[k] = uv_word((
+                    cell[0] + (span[0] * ci / n) as u8,
+                    cell[1] + (span[1] * cj / n) as u8,
+                ));
+                nearest = nearest.min(v[2]);
+                k += 1;
             }
-            if v[2] < near || v[2] > far {
-                break;
+            // Detail faces (small loop faces, brush entity panels) draw
+            // three buckets nearer than their depth (KEY_BIAS_LOOP), so a
+            // piece takes that bias plus one bucket; and a mark never sorts
+            // behind a detail face it lies on, whose fan triangles reaching
+            // toward the camera can key nearer than any corner of the piece.
+            let own = ((nearest.max(4) >> OT_SHIFT) + KEY_BIAS_LOOP - 1).max(1) as usize;
+            let otz = clamp_otz(own.min(host_key.saturating_sub(2)));
+            let mut t = 0usize;
+            while t < 2 {
+                let (x, y, z) = if t == 0 { (0, 1, 2) } else { (1, 3, 2) };
+                t += 1;
+                let prim = TriTexturedGouraud {
+                    tag: 0,
+                    tex_window: packet.tex_window_word,
+                    color0_cmd: packet.color0_command_word | rgb,
+                    v0: pack_vertex_word(screen[x].0, screen[x].1),
+                    uv0_clut: uvs[x] as u32 | packet.clut_high_word,
+                    color1: rgb,
+                    v1: pack_vertex_word(screen[y].0, screen[y].1),
+                    uv1_tpage: uvs[y] as u32 | packet.tpage_high_word,
+                    color2: rgb,
+                    v2: pack_vertex_word(screen[z].0, screen[z].1),
+                    uv2: uvs[z] as u32,
+                };
+                let Some(tri) = packets.push(prim) else {
+                    note_render_packet_drop(false);
+                    return;
+                };
+                ot.resume_frame().add_raw(
+                    otz,
+                    core::ptr::from_mut(tri).cast(),
+                    TriTexturedGouraud::WORDS,
+                );
             }
-            let sx = 160 + v[0] * h_proj / v[2];
-            let sy = 120 + v[1] * h_proj / v[2];
-            if sx < -1000 || sx > 1320 || sy < -1000 || sy > 1240 {
-                break;
-            }
-            screen[k] = (sx as i16, sy as i16);
-            uvs[k] = uv_word((
-                cell[0] + if sr { cell[2] - 1 } else { 0 },
-                cell[1] + if sd { cell[3] - 1 } else { 0 },
-            ));
-            depth += v[2];
-            k += 1;
-        }
-        if k < 4 {
-            continue;
-        }
-        let otz = clamp_otz(((depth >> 2).saturating_sub(8) as usize) >> OT_SHIFT);
-        let mut t = 0usize;
-        while t < 2 {
-            let (x, y, z) = if t == 0 { (0, 1, 2) } else { (1, 3, 2) };
-            t += 1;
-            let prim = TriTexturedGouraud {
-                tag: 0,
-                tex_window: packet.tex_window_word,
-                color0_cmd: packet.color0_command_word | rgb,
-                v0: pack_vertex_word(screen[x].0, screen[x].1),
-                uv0_clut: uvs[x] as u32 | packet.clut_high_word,
-                color1: rgb,
-                v1: pack_vertex_word(screen[y].0, screen[y].1),
-                uv1_tpage: uvs[y] as u32 | packet.tpage_high_word,
-                color2: rgb,
-                v2: pack_vertex_word(screen[z].0, screen[z].1),
-                uv2: uvs[z] as u32,
-            };
-            let Some(tri) = packets.push(prim) else {
-                note_render_packet_drop(false);
-                return;
-            };
-            ot.resume_frame().add_raw(
-                otz,
-                core::ptr::from_mut(tri).cast(),
-                TriTexturedGouraud::WORDS,
-            );
         }
     }
 }
