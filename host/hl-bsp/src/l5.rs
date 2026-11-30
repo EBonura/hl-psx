@@ -24,6 +24,12 @@ pub const SECTION_MAGIC: [u8; 4] = cooked::L5_SECTION_MAGIC;
 pub const SECTION_HEADER: usize = cooked::L5_SECTION_HEADER;
 pub const DEF_BYTES: usize = cooked::L5_DEF_BYTES;
 pub const DECAL_BYTES: usize = cooked::L5_DECAL_BYTES;
+pub const MOVER_BYTES: usize = cooked::L5_MOVER_DECAL_BYTES;
+/// Brush entity kinds (`EntRec.kind` low byte) the runtime moves a decal
+/// with: static, door, visual, button (translated by the entity offset) and
+/// axial brush, pendulum and rotating button (rotated about the pivot).
+/// Fans, liquids, ladders, rotating platforms and pushables keep none.
+const MOVER_KINDS: [u8; 7] = [0, 1, 2, 3, 7, 10, 11];
 pub const ATLAS: usize = 128;
 /// A record's code keeps the definition index in its low five bits.
 pub const MAX_DEFS: usize = 32;
@@ -65,22 +71,40 @@ pub struct Stats {
     pub placed: usize,
     pub unknown_texture: usize,
     pub no_host: usize,
+    /// Placed on a brush entity (drawn with its transform).
     pub on_movers: usize,
+    /// On a brush entity the runtime has no decal transform for.
+    pub mover_dropped: usize,
     pub overflow_defs: usize,
     pub dropped_budget: usize,
+}
+
+/// A decal on a brush entity, in the entity's own frame.
+pub struct MoverRec {
+    /// Entity-local position (runtime axes and units).
+    pub pos: [i16; 3],
+    /// Index of the entity in the room's brush entity list.
+    pub ent: u16,
+    /// As `Rec::code`, the directions in the entity's frame.
+    pub code: u16,
+    /// PVS leaf at the entity's rest pose (0 = no test).
+    pub leaf: u16,
 }
 
 pub struct DecalCook {
     pub defs: Vec<Def>,
     pub half: Vec<[u8; 2]>,
     pub recs: Vec<Rec>,
+    pub movers: Vec<MoverRec>,
     pub stats: Stats,
 }
 
 impl DecalCook {
     /// Bytes this cook adds to the resident room (header excluded).
     pub fn bytes(&self) -> usize {
-        self.defs.len() * DEF_BYTES + self.recs.len() * DECAL_BYTES
+        self.defs.len() * DEF_BYTES
+            + self.recs.len() * DECAL_BYTES
+            + self.movers.len() * MOVER_BYTES
     }
 }
 
@@ -388,17 +412,20 @@ fn tex_name_of(l: &Lumps, ti: usize) -> String {
 /// every other brush entity moves, and a decal on one would have to follow it.
 struct HostModel {
     faces: std::ops::Range<usize>,
+    submodel: usize,
     /// The entity's `origin` key: submodel vertices are relative to it.
     offset: V3,
     fixed: bool,
 }
 
-/// The best host among the fixed models, and whether a moving model fits the
-/// origin better (in which case the decal belongs to it and is not drawn).
-fn find_host(l: &Lumps, o: V3, models: &[HostModel]) -> (Option<Host>, bool) {
-    let mut best: Option<(f64, Host)> = None;
-    let mut best_mover = f64::MAX;
-    for model in models {
+/// The best host face for a decal at `o` and the index of its model in
+/// `models`. A fixed model wins ties, so a decal on a door frame flush with
+/// the door stays on the frame. GoldSrc's `CDecal::StaticDecal` traces the
+/// decal's diagonal and sticks it to the brush entity that trace hits, else
+/// the world; the best-fitting face approximates that choice.
+fn find_host(l: &Lumps, o: V3, models: &[HostModel]) -> Option<(Host, usize)> {
+    let mut best: Option<(f64, bool, Host, usize)> = None;
+    for (mi, model) in models.iter().enumerate() {
         for f in model.faces.clone() {
             let fo = f * SZ_FACE;
             let ti = u16le(l.faces, fo + 10).unwrap_or(0) as usize;
@@ -429,23 +456,26 @@ fn find_host(l: &Lumps, o: V3, models: &[HostModel]) -> (Option<Host>, bool) {
                 continue;
             }
             let score = dist.abs() + outside * 2.0;
-            if !model.fixed {
-                best_mover = best_mover.min(score);
-            } else if best.as_ref().is_none_or(|(s, _)| score < *s) {
+            let better = match &best {
+                None => true,
+                Some((s, fixed, ..)) => score < *s || (score == *s && model.fixed && !fixed),
+            };
+            if better {
                 best = Some((
                     score,
+                    model.fixed,
                     Host {
                         face: f,
                         poly,
                         dist,
                         outside,
                     },
+                    mi,
                 ));
             }
         }
     }
-    let mover_wins = best.as_ref().is_none_or(|(s, _)| best_mover < *s);
-    (best.map(|(_, h)| h), mover_wins && best_mover < f64::MAX)
+    best.map(|(_, _, h, mi)| (h, mi))
 }
 
 /// Every brush model with faces, in model order: the world first, then each
@@ -459,6 +489,7 @@ fn host_models(ents: &str, g: &Geometry) -> Vec<HostModel> {
     };
     let mut out = vec![HostModel {
         faces: range(0),
+        submodel: 0,
         offset: [0.0; 3],
         fixed: true,
     }];
@@ -473,6 +504,16 @@ fn host_models(ents: &str, g: &Geometry) -> Vec<HostModel> {
             continue;
         }
         let class = crate::ent_value(block, "classname").unwrap_or("");
+        // Trigger volumes are SOLID_TRIGGER or SOLID_NOT: the decal's trace
+        // passes through them to the surface behind.
+        if class.starts_with("trigger")
+            || matches!(
+                class,
+                "func_friction" | "func_mortar_field" | "env_bubbles" | "func_monsterclip"
+            )
+        {
+            continue;
+        }
         let named = !crate::ent_value(block, "targetname")
             .unwrap_or("")
             .is_empty();
@@ -481,6 +522,7 @@ fn host_models(ents: &str, g: &Geometry) -> Vec<HostModel> {
             .map_or([0.0; 3], |v| [v[0] as f64, v[1] as f64, v[2] as f64]);
         out.push(HostModel {
             faces: range(mi),
+            submodel: mi,
             offset,
             fixed: matches!(class, "func_wall" | "func_illusionary") && !named,
         });
@@ -599,6 +641,7 @@ pub fn cook_decals(
     scale: f32,
     budget: Option<usize>,
     spawn_hl: Option<[f32; 3]>,
+    brush_ents: &[(u16, u8)],
 ) -> Option<(DecalCook, CookedTex)> {
     #[derive(Clone)]
     struct Placement {
@@ -701,6 +744,7 @@ pub fn cook_decals(
     }
 
     let mut recs: Vec<(f64, Rec)> = Vec::new();
+    let mut movers: Vec<MoverRec> = Vec::new();
     let mut level_sum = vec![0.0f64; defs.len()];
     let mut level_n = vec![0usize; defs.len()];
     for p in &placements {
@@ -708,14 +752,23 @@ pub fn cook_decals(
             stats.unknown_texture += 1;
             continue;
         };
-        let (host, on_mover) = find_host(&lumps, p.origin, &hosts);
-        let Some(host) = host.filter(|_| !on_mover) else {
-            if on_mover {
-                stats.on_movers += 1;
-            } else {
-                stats.no_host += 1;
-            }
+        let Some((host, hm)) = find_host(&lumps, p.origin, &hosts) else {
+            stats.no_host += 1;
             continue;
+        };
+        let model = &hosts[hm];
+        // A decal on a brush entity rides it: the runtime draws it with the
+        // entity's live transform and hides it with the entity.
+        let mover_ent = if model.fixed {
+            None
+        } else {
+            match brush_ents.get(model.submodel).copied() {
+                Some((ei, kind)) if ei != u16::MAX && MOVER_KINDS.contains(&kind) => Some(ei),
+                _ => {
+                    stats.mover_dropped += 1;
+                    continue;
+                }
+            }
         };
         let _ = host.outside;
         level_sum[def] += surface_level(g, &host.poly, host.face, p.origin);
@@ -779,7 +832,21 @@ pub fn cook_decals(
                 dot(d, d)
             })
             .unwrap_or(0.0);
-        recs.push((from_spawn, Rec { pos, leaf, code }));
+        match mover_ent {
+            None => recs.push((from_spawn, Rec { pos, leaf, code })),
+            Some(ent) => {
+                // Entity-local: the BSP stores an origin-brush entity's
+                // vertices about its origin key, which the runtime adds back.
+                let local = to_world3(sub(lifted, model.offset));
+                let q = |c: f64| (c / scale as f64).round().clamp(-32768.0, 32767.0) as i16;
+                movers.push(MoverRec {
+                    pos: [q(local[0]), q(local[1]), q(local[2])],
+                    ent,
+                    code,
+                    leaf,
+                });
+            }
+        }
     }
     for (i, def) in defs.iter_mut().enumerate() {
         let level = if level_n[i] == 0 {
@@ -792,10 +859,11 @@ pub fn cook_decals(
         }
     }
     stats.placed = recs.len();
+    stats.on_movers = movers.len();
     if let Some(budget) = budget {
         // Keep the decals nearest the spawn; the definitions stay (they are
         // a few bytes each) so the survivors' indices still resolve.
-        let fixed = SECTION_HEADER + defs.len() * DEF_BYTES;
+        let fixed = SECTION_HEADER + defs.len() * DEF_BYTES + movers.len() * MOVER_BYTES;
         let keep = budget.saturating_sub(fixed) / DECAL_BYTES;
         if recs.len() > keep {
             recs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
@@ -807,7 +875,7 @@ pub fn cook_decals(
     // Stable order by leaf so the runtime's PVS test walks memory forward.
     recs.sort_by_key(|(_, r)| r.leaf);
     let recs: Vec<Rec> = recs.into_iter().map(|(_, r)| r).collect();
-    if recs.is_empty() {
+    if recs.is_empty() && movers.is_empty() {
         return None;
     }
 
@@ -826,6 +894,7 @@ pub fn cook_decals(
             defs,
             half,
             recs,
+            movers,
             stats,
         },
         CookedTex {
@@ -905,7 +974,8 @@ pub fn write_section(decals: Option<&DecalCook>, atlas_tex: u8, styles: &[u8]) -
     o.push(if decals.is_some() { atlas_tex } else { 0xff });
     let style_off_pos = o.len();
     o.extend_from_slice(&0u16.to_le_bytes());
-    o.extend_from_slice(&0u16.to_le_bytes());
+    let n_movers = decals.map_or(0, |d| d.movers.len()) as u16;
+    o.extend_from_slice(&n_movers.to_le_bytes());
     if let Some(d) = decals {
         for r in &d.recs {
             for c in r.pos {
@@ -913,6 +983,14 @@ pub fn write_section(decals: Option<&DecalCook>, atlas_tex: u8, styles: &[u8]) -
             }
             o.extend_from_slice(&r.leaf.to_le_bytes());
             o.extend_from_slice(&r.code.to_le_bytes());
+        }
+        for r in &d.movers {
+            for c in r.pos {
+                o.extend_from_slice(&c.to_le_bytes());
+            }
+            o.extend_from_slice(&r.ent.to_le_bytes());
+            o.extend_from_slice(&r.code.to_le_bytes());
+            o.extend_from_slice(&r.leaf.to_le_bytes());
         }
         for (def, half) in d.defs.iter().zip(&d.half) {
             o.push(def.cell.0 as u8);
