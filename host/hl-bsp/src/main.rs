@@ -14213,6 +14213,27 @@ fn cook_pass(
             lighting: bsp.lump(LUMP_LIGHTING),
             start_styles: &start_styles,
         };
+        // Brush entity index and kind per submodel, in the order the room's
+        // entity list is written (collect_entities below).
+        let brush_ents = {
+            let models = bsp.lump(LUMP_MODELS);
+            let (tram_model, ..) = collect_tram_graph(bsp.lump(LUMP_ENTITIES), models, scale);
+            let list = collect_entities(
+                bsp.lump(LUMP_ENTITIES),
+                models,
+                bsp.lump(LUMP_NODES),
+                bsp.lump(LUMP_PLANES),
+                scale,
+                tram_model as usize,
+            );
+            let mut by_submodel = vec![(u16::MAX, 0u8); models.len() / SZ_MODEL];
+            for (ei, e) in list.iter().enumerate() {
+                if let Some(slot) = by_submodel.get_mut(e.submodel as usize) {
+                    *slot = (ei.min(u16::MAX as usize) as u16, e.kind as u8);
+                }
+            }
+            by_submodel
+        };
         match l5::cook_decals(
             &ents_text,
             &wads,
@@ -14220,13 +14241,15 @@ fn cook_pass(
             scale,
             l5_budget.as_ref().map(|b| b.section),
             spawn,
+            &brush_ents,
         ) {
             Some((cook, atlas)) => {
                 eprintln!(
-                    "  static decals: {} placed ({} no host surface, {} on moving brushes, {} unknown texture, {} budget-dropped), {} textures, {} B resident",
+                    "  static decals: {} placed ({} no host surface, {} on brush entities, {} on brush entities without a decal transform, {} unknown texture, {} budget-dropped), {} textures, {} B resident",
                     cook.stats.placed,
                     cook.stats.no_host,
                     cook.stats.on_movers,
+                    cook.stats.mover_dropped,
                     cook.stats.unknown_texture,
                     cook.stats.dropped_budget,
                     cook.defs.len(),

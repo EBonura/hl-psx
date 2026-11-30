@@ -1453,13 +1453,15 @@ impl Map {
         unsafe { *(*core::ptr::addr_of!(LIGHT_PAL_RGB)).get_unchecked(idx as usize) }
     }
 
-    /// Number of map-painted decals in this room (0 when it has none).
+    /// Number of map-painted decals in this room, world and brush entity
+    /// ones together (0 when it has none).
     #[inline(always)]
     pub fn l5_decal_count(&self) -> usize {
         if self.l5_off == 0 {
             0
         } else {
             rd_u16_aligned(self.data, self.l5_off + 4) as usize
+                + rd_u16_aligned(self.data, self.l5_off + 10) as usize
         }
     }
 
@@ -1470,12 +1472,42 @@ impl Map {
     pub fn l5_decals(&self) -> (usize, usize, usize, usize) {
         let o = self.l5_off;
         let n = rd_u16_aligned(self.data, o + 4) as usize;
+        let k = rd_u16_aligned(self.data, o + 10) as usize;
         let recs = o + cooked::L5_SECTION_HEADER;
         (
             n,
-            recs + n * cooked::L5_DECAL_BYTES,
+            recs + n * cooked::L5_DECAL_BYTES + k * cooked::L5_MOVER_DECAL_BYTES,
             recs,
             unsafe { *self.data.get_unchecked(o + 7) } as usize,
+        )
+    }
+
+    /// Decals painted on brush entities `(count, records offset)`, the
+    /// records following the world decals'.
+    #[inline]
+    pub fn l5_mover_decals(&self) -> (usize, usize) {
+        let o = self.l5_off;
+        let n = rd_u16_aligned(self.data, o + 4) as usize;
+        (
+            rd_u16_aligned(self.data, o + 10) as usize,
+            o + cooked::L5_SECTION_HEADER + n * cooked::L5_DECAL_BYTES,
+        )
+    }
+
+    /// Brush entity decal `i`: `(entity-local position, entity, code, rest
+    /// PVS leaf)`.
+    #[inline]
+    pub fn l5_mover_decal(&self, recs: usize, i: usize) -> ([i32; 3], usize, u16, usize) {
+        let o = recs + i * cooked::L5_MOVER_DECAL_BYTES;
+        (
+            [
+                rd_i16_aligned(self.data, o) as i32,
+                rd_i16_aligned(self.data, o + 2) as i32,
+                rd_i16_aligned(self.data, o + 4) as i32,
+            ],
+            rd_u16_aligned(self.data, o + 6) as usize,
+            rd_u16_aligned(self.data, o + 8),
+            rd_u16_aligned(self.data, o + 10) as usize,
         )
     }
 

@@ -23438,6 +23438,7 @@ unsafe fn queue_impact_marks(
         marks.material.with_blend_mode(BlendMode::Average),
     );
     let (n_painted, defs, recs, tex) = m.l5_decals();
+    let (n_movers, mover_recs) = m.l5_mover_decals();
     let painted = &*tex_slot_ptr(if tex < m.n_texs && tex < MAX_TEX_SLOTS {
         tex
     } else {
@@ -23454,8 +23455,8 @@ unsafe fn queue_impact_marks(
     } else {
         MAX_IMPACT_MARKS
     };
-    let last = if painted.valid && n_painted != 0 {
-        MAX_IMPACT_MARKS + n_painted
+    let last = if painted.valid && n_painted + n_movers != 0 {
+        MAX_IMPACT_MARKS + n_painted + n_movers
     } else {
         MAX_IMPACT_MARKS
     };
@@ -23490,15 +23491,30 @@ unsafe fn queue_impact_marks(
             rgb = tint.0 | (tint.1 << 8) | (tint.2 << 16);
             packet = &mark_packet;
         } else {
-            let (p, leaf, code) = m.l5_decal(recs, i - MAX_IMPACT_MARKS);
+            let k = i - MAX_IMPACT_MARKS;
             i += 1;
+            let (p, leaf, code, ent) = if k < n_painted {
+                let (p, leaf, code) = m.l5_decal(recs, k);
+                (p, leaf, code, usize::MAX)
+            } else {
+                let (p, ent, code, leaf) = m.l5_mover_decal(mover_recs, k - n_painted);
+                (p, leaf, code, ent)
+            };
             if have_pvs && leaf != 0 && !pvs_leaf_visible(m, leaf) {
                 continue;
             }
             let def = m.l5_def(defs, (code & 31) as usize);
+            let (p, r, d) = (p, dir26(code >> 5), dir26(code >> 10));
+            let Some((p, r, d)) = (if ent == usize::MAX {
+                Some((p, r, d))
+            } else {
+                mover_decal_pose(m, ent, p, r, d)
+            }) else {
+                continue;
+            };
             pos = p;
-            right = dir26(code >> 5);
-            down = dir26(code >> 10);
+            right = r;
+            down = d;
             half = [def[4] as i32, def[5] as i32];
             cell = [def[0], def[1], def[2], def[3]];
             rgb = def[6] as u32 | ((def[7] as u32) << 8) | ((def[8] as u32) << 16);
@@ -23583,6 +23599,51 @@ unsafe fn queue_impact_marks(
             );
         }
     }
+}
+
+/// A map-painted decal on brush entity `ei`, moved from the entity's own
+/// frame to the world the way the brush pass draws the entity: rotating
+/// brushes about their pivot, sliding ones and trains by their live offset,
+/// statics where they stand. None while the entity is gone or hidden (a
+/// broken window, a func_wall toggled off).
+#[cold]
+#[optimize(size)]
+unsafe fn mover_decal_pose(
+    m: &Map,
+    ei: usize,
+    p: [i32; 3],
+    r: [i32; 3],
+    d: [i32; 3],
+) -> Option<([i32; 3], [i32; 3], [i32; 3])> {
+    if ei >= m.n_ents || ei >= MAX_ENTS || ENT_ACTIVE[ei] == 0 {
+        return None;
+    }
+    let e = ENT_CACHE[ei];
+    if e.blend & 0x80 != 0 {
+        return None;
+    }
+    let off = ent_draw_offset(ei);
+    let turn = if e.kind == 7 || e.kind == ENT_KIND_ROT_BUTTON {
+        Some(axial_brush_rotation(
+            e,
+            (((ENT_PHASE[ei] * e.mv[0]) >> 12) as u16) & 0xFFF,
+        ))
+    } else if e.kind == ENT_KIND_PENDULUM {
+        Some(pendulum_rotation(e, pendulum_angle_q12(ei)))
+    } else {
+        None
+    };
+    Some(match turn {
+        Some(rm) => {
+            let t = |v: [i32; 3]| [dot12(rm.m[0], v), dot12(rm.m[1], v), dot12(rm.m[2], v)];
+            let q = t(p);
+            ([off[0] + q[0], off[1] + q[1], off[2] + q[2]], t(r), t(d))
+        }
+        None if ENT_TRAIN_SLOT[ei] != 0xFF || e.kind == 1 || e.kind == 3 => {
+            ([p[0] + off[0], p[1] + off[1], p[2] + off[2]], r, d)
+        }
+        None => (p, r, d),
+    })
 }
 
 const MELEE_HULL_RADIUS: i32 = 16; // the swept head hull of CCrowbar::Swing
