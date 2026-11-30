@@ -1,0 +1,742 @@
+//! The shared monster schedule engine's runtime (CBaseMonster::RunAI and MaintainSchedule).
+//!
+//! One think per monster: the species' senses keep or find the enemy, the conditions are
+//! gathered (the shared senses, then the species' attack checks), the current schedule is
+//! dropped when it is done, failed or interrupted by a condition in its mask, and the next one
+//! is chosen through GetIdealState, GetSchedule and the species' GetScheduleOfType. Tasks that
+//! finish at once chain within the think (at most ten, as MaintainSchedule allows); the task
+//! left running then runs. Shared tasks run here; the species' attacks run in its hook.
+//! Tables and choices: `sched_core`.
+
+use crate::sched_core::*;
+use crate::*;
+use hl_format::setpiece_audio as SP;
+
+/// The table each actor runs (`S_*`).
+static mut SCHED: [u8; LIVE_PROPS] = [S_IDLE_STAND; LIVE_PROPS];
+/// Bits 0-4 the task index, 5-6 its status (`TS_*`).
+static mut TASK: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+/// Bits 0-1 the monster state, 2-3 the ideal state, 4-5 memory (`MEM_*` << 4), 6 the move
+/// goal is the enemy, 7 the move is a run.
+static mut MIND: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+/// The schedule type a failure runs (SET_FAIL_SCHEDULE), `SCHED_NONE` for SCHED_FAIL.
+static mut FAIL: [u8; LIVE_PROPS] = [SCHED_NONE; LIVE_PROPS];
+/// The tick a WAIT task ends.
+static mut WAIT_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+/// m_vecLastPosition (STORE_LASTPOSITION), the zero vector when clear.
+static mut LAST_POS: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
+/// The point a WAIT_FOR_MOVEMENT walks to when the goal is not the enemy.
+static mut MOVE_GOAL: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
+/// m_iHintNode. No hint is ever found: the cook keeps no hint types, and CBaseMonster's
+/// FValidateHintType accepts none.
+static mut HINT: [u8; LIVE_PROPS] = [NO_HINT; LIVE_PROPS];
+const NO_HINT: u8 = 0xff;
+
+const MIND_STATE: u8 = 3;
+const MIND_IDEAL_SHIFT: u8 = 2;
+const MIND_MEM_SHIFT: u8 = 4;
+const MIND_GOAL_ENEMY: u8 = 1 << 6;
+const MIND_RUN: u8 = 1 << 7;
+const TASK_INDEX: u8 = 31;
+const TASK_STATUS_SHIFT: u8 = 5;
+
+/// A fresh actor: idle, no schedule (the first think chooses one).
+pub(crate) unsafe fn reset(pi: usize) {
+    SCHED[pi] = S_IDLE_STAND;
+    TASK[pi] = 0;
+    MIND[pi] = 0;
+    FAIL[pi] = SCHED_NONE;
+    HINT[pi] = NO_HINT;
+    LAST_POS[pi] = [0; 3];
+}
+
+/// What a task did this tick.
+#[derive(PartialEq, Clone, Copy)]
+pub(crate) enum Step {
+    Running,
+    Done,
+    Failed,
+    /// The task changed the schedule (SET_SCHEDULE).
+    Changed,
+}
+
+/// One think's view of the monster and its enemy.
+pub(crate) struct Ctx<'a> {
+    pub m: &'a Map,
+    pub movers: &'a [phys::Mover],
+    pub sight: &'a [phys::Mover],
+    pub pi: usize,
+    pub player_pos: [i32; 3],
+    pub nprops: usize,
+    pub in_pvs: bool,
+    pub health: &'a mut u16,
+    pub armor: &'a mut u16,
+    /// The enemy, `PROP_TARGET_NONE` for none.
+    pub target: u8,
+    pub visible: bool,
+    pub aim: [i32; 3],
+    pub pos: [i32; 3],
+    pub d2: i32,
+    /// The heading before the senses turned it to the enemy.
+    pub yaw_before: u16,
+}
+
+/// A species on the engine: its tables, senses, attack checks and attack tasks.
+struct Hooks {
+    sp: &'static Species,
+    /// Runs before anything else; true takes the whole think (a leap in the air).
+    pre: unsafe fn(&mut Ctx) -> bool,
+    sense: unsafe fn(&mut Ctx) -> Option<(u8, bool, [i32; 3])>,
+    /// CheckAttacks: the CAN_* conditions while the enemy is seen.
+    attacks: unsafe fn(&mut Ctx) -> u32,
+    /// The `T_SPECIES` tasks; `started` is false on the call that starts it.
+    task: unsafe fn(&mut Ctx, u8, u8, bool) -> Step,
+    /// Run speed (units per tick, as `prop_move_towards_point` takes it); 0 reads the
+    /// model row's.
+    speed: u8,
+    /// A chase holds still inside this distance of the enemy.
+    stop: u8,
+}
+
+static ZOMBIE_HOOKS: Hooks = Hooks {
+    sp: &ZOMBIE,
+    pre: no_pre,
+    sense: zombie_sense,
+    attacks: zombie_attacks,
+    task: zombie_task,
+    speed: 4,
+    stop: 0,
+};
+
+static HEADCRAB_HOOKS: Hooks = Hooks {
+    sp: &HEADCRAB,
+    pre: crab_pre,
+    sense: crab_sense,
+    attacks: crab_attacks,
+    task: crab_task,
+    speed: 0,
+    stop: HEADCRAB_STOP_RANGE as u8,
+};
+
+static BABYCRAB_HOOKS: Hooks = Hooks {
+    sp: &BABYCRAB,
+    ..HEADCRAB_HOOKS
+};
+
+/// The kinds the engine runs; every other kind keeps its own think.
+pub(crate) fn runs(kind: u8) -> bool {
+    hooks(kind).is_some()
+}
+
+fn hooks(kind: u8) -> Option<&'static Hooks> {
+    match kind {
+        5 | 55 => Some(&ZOMBIE_HOOKS),
+        PROP_TYPE_HEADCRAB => Some(&HEADCRAB_HOOKS),
+        59 => Some(&BABYCRAB_HOOKS),
+        _ => None,
+    }
+}
+
+#[inline(always)]
+unsafe fn state(pi: usize) -> u8 {
+    MIND[pi] & MIND_STATE
+}
+
+#[inline(always)]
+unsafe fn ideal(pi: usize) -> u8 {
+    (MIND[pi] >> MIND_IDEAL_SHIFT) & MIND_STATE
+}
+
+#[inline(always)]
+unsafe fn set_ideal(pi: usize, st: u8) {
+    MIND[pi] = (MIND[pi] & !(MIND_STATE << MIND_IDEAL_SHIFT)) | st << MIND_IDEAL_SHIFT;
+}
+
+#[inline(always)]
+unsafe fn memory(pi: usize) -> u8 {
+    (MIND[pi] >> MIND_MEM_SHIFT) & 3
+}
+
+/// ChangeSchedule: the table `s` from its first task, no failure schedule.
+#[inline(always)]
+unsafe fn change(pi: usize, s: u8) {
+    SCHED[pi] = s;
+    TASK[pi] = 0;
+    FAIL[pi] = SCHED_NONE;
+}
+
+/// The engine's think for a kind `runs` accepts.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn think(
+    m: &Map,
+    movers: &[phys::Mover],
+    sight: &[phys::Mover],
+    pi: usize,
+    player_pos: [i32; 3],
+    in_pvs: bool,
+    health: &mut u16,
+    armor: &mut u16,
+    nprops: usize,
+) {
+    let Some(h) = hooks(PROP_KIND[pi]) else {
+        return;
+    };
+    let mut cx = Ctx {
+        m,
+        movers,
+        sight,
+        pi,
+        player_pos,
+        nprops,
+        in_pvs,
+        health,
+        armor,
+        target: PROP_TARGET_NONE,
+        visible: false,
+        aim: PROP_POS[pi],
+        pos: PROP_POS[pi],
+        d2: 0,
+        yaw_before: PROP_YAW[pi],
+    };
+    if (h.pre)(&mut cx) {
+        return;
+    }
+    let before = PROP_AI_TARGET[pi];
+    let st = state(pi);
+    // Senses and conditions (Look, CheckEnemy, CheckAttacks).
+    let mut conds = match (h.sense)(&mut cx) {
+        Some((target, visible, aim)) => {
+            cx.target = target;
+            cx.visible = visible;
+            cx.aim = aim;
+            cx.pos = PROP_POS[pi];
+            cx.d2 = dist2_xz(cx.pos, aim);
+            // An enemy it has not been fighting: a new one, or one it was given (the
+            // attacker that hurt it) while it stood idle.
+            let mut c = if target != before || st != ST_COMBAT {
+                C_NEW_ENEMY
+            } else {
+                0
+            };
+            if visible {
+                c |= C_SEE_ENEMY | (h.attacks)(&mut cx);
+            } else {
+                c |= C_ENEMY_OCCLUDED;
+            }
+            c
+        }
+        None if st == ST_COMBAT => C_ENEMY_DEAD,
+        None => 0,
+    };
+    let has_enemy = cx.target != PROP_TARGET_NONE;
+    // MaintainSchedule.
+    let mut fresh = false;
+    let mut i = 0;
+    while i < 10 {
+        i += 1;
+        let mut t = TASK[pi];
+        if t >> TASK_STATUS_SHIFT == TS_COMPLETE {
+            // NextScheduledTask.
+            t = (t & TASK_INDEX).wrapping_add(1) & TASK_INDEX;
+            TASK[pi] = t;
+            if t as usize >= SCHEDULES[SCHED[pi] as usize].tasks.len() {
+                conds |= C_SCHEDULE_DONE;
+            }
+        }
+        let sched = &SCHEDULES[SCHED[pi] as usize];
+        let breaks = conds & (sched.interrupts | C_SCHEDULE_DONE | C_TASK_FAILED);
+        // A combat monster with no enemy chooses again (MaintainSchedule's own case).
+        let lost = state(pi) == ST_COMBAT && !has_enemy;
+        if breaks != 0 || lost || state(pi) != ideal(pi) {
+            let flags = conds & sched.interrupts;
+            if (flags != 0 && conds & C_SCHEDULE_DONE == 0) || lost {
+                let next = get_ideal_state(state(pi), ideal(pi), flags, has_enemy);
+                set_ideal(pi, next);
+            }
+            let roll = (hash(pi) % 15) as u8;
+            let ty = if conds & C_TASK_FAILED != 0 && state(pi) == ideal(pi) {
+                if FAIL[pi] != SCHED_NONE {
+                    FAIL[pi]
+                } else {
+                    SCHED_FAIL
+                }
+            } else {
+                // SetState.
+                MIND[pi] = (MIND[pi] & !MIND_STATE) | ideal(pi);
+                get_schedule(h.sp, state(pi), conds, memory(pi), false)
+            };
+            change(pi, schedule_of_type(h.sp, ty, roll, conds));
+            conds &= C_STANDING;
+        }
+        let t = TASK[pi];
+        if t >> TASK_STATUS_SHIFT != TS_NEW {
+            break;
+        }
+        let task = SCHEDULES[SCHED[pi] as usize].tasks[(t & TASK_INDEX) as usize];
+        match start_task(&mut cx, h, task) {
+            Step::Done => TASK[pi] = t | TS_COMPLETE << TASK_STATUS_SHIFT,
+            Step::Running => {
+                TASK[pi] = t | TS_RUNNING << TASK_STATUS_SHIFT;
+                // A species' attack runs from the next think (its measured ticks count from
+                // the one that started it); a shared task also runs on this one.
+                fresh = task[0] >= T_SPECIES;
+                break;
+            }
+            Step::Failed => {
+                TASK[pi] = t | TS_COMPLETE << TASK_STATUS_SHIFT;
+                conds |= C_TASK_FAILED;
+            }
+            // SET_SCHEDULE: the new table's first task starts on the next pass.
+            Step::Changed => {}
+        }
+    }
+    let t = TASK[pi];
+    if t >> TASK_STATUS_SHIFT == TS_RUNNING && !fresh {
+        let task = SCHEDULES[SCHED[pi] as usize].tasks[(t & TASK_INDEX) as usize];
+        match run_task(&mut cx, h, task) {
+            Step::Done => TASK[pi] = (t & TASK_INDEX) | TS_COMPLETE << TASK_STATUS_SHIFT,
+            Step::Failed => fail_now(pi),
+            Step::Running | Step::Changed => {}
+        }
+    }
+}
+
+/// A task failed while running: the next think runs the failure schedule.
+#[inline(never)]
+unsafe fn fail_now(pi: usize) {
+    let roll = (hash(pi) % 15) as u8;
+    let ty = if FAIL[pi] != SCHED_NONE {
+        FAIL[pi]
+    } else {
+        SCHED_FAIL
+    };
+    let sp = match hooks(PROP_KIND[pi]) {
+        Some(h) => h.sp,
+        None => return,
+    };
+    let enemy = if PROP_AI_TARGET[pi] != PROP_TARGET_NONE {
+        C_SEE_ENEMY
+    } else {
+        0
+    };
+    change(pi, schedule_of_type(sp, ty, roll, enemy));
+}
+
+/// A per-tick, per-actor random number that leaves the shared streams as they were.
+#[inline(always)]
+unsafe fn hash(pi: usize) -> u32 {
+    ((SIM_NOW as u32) ^ (pi as u32) << 8).wrapping_mul(0x9E37_79B1) >> 16
+}
+
+/// StartTask: the shared tasks, else the species' start.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
+    let pi = cx.pi;
+    let [op, arg] = task;
+    match op {
+        T_STOP_MOVING => {
+            if PROP_STATE[pi] == PROP_STATE_MOVE {
+                PROP_STATE[pi] = PROP_STATE_IDLE;
+            }
+            Step::Done
+        }
+        T_SET_ACTIVITY => {
+            PROP_STATE[pi] = PROP_STATE_IDLE;
+            Step::Done
+        }
+        T_WAIT | T_WAIT_RANDOM => {
+            let mut ticks = tenths_to_ticks(arg);
+            if op == T_WAIT_RANDOM {
+                ticks = (hash(pi) % (ticks as u32 + 1)) as u16;
+            }
+            if ticks == 0 {
+                return Step::Done;
+            }
+            WAIT_UNTIL[pi] = SIM_NOW.wrapping_add(ticks);
+            Step::Running
+        }
+        T_WAIT_INDEFINITE | T_WAIT_PVS => Step::Running,
+        // Facing: the senses already turned the actor to its enemy (the port's actors turn
+        // at once), so the ideal yaw is reached.
+        T_FACE_IDEAL | T_FACE_ENEMY | T_FACE_HINTNODE => Step::Done,
+        // The cry itself is monster_voice's, on the same think.
+        T_SOUND_WAKE => Step::Done,
+        T_SET_SCHEDULE => {
+            let roll = (hash(pi) % 15) as u8;
+            change(pi, schedule_of_type(h.sp, arg, roll, 0));
+            Step::Changed
+        }
+        T_SET_FAIL_SCHEDULE => {
+            FAIL[pi] = arg;
+            Step::Done
+        }
+        T_SUGGEST_STATE => {
+            set_ideal(pi, arg);
+            Step::Done
+        }
+        T_REMEMBER => {
+            MIND[pi] |= (arg & 3) << MIND_MEM_SHIFT;
+            Step::Done
+        }
+        T_STORE_LASTPOSITION => {
+            let p = PROP_POS[pi];
+            LAST_POS[pi] = [p[0] as i16, p[1] as i16, p[2] as i16];
+            Step::Done
+        }
+        T_CLEAR_LASTPOSITION => {
+            LAST_POS[pi] = [0; 3];
+            Step::Done
+        }
+        T_GET_PATH_TO_LASTPOSITION => {
+            MOVE_GOAL[pi] = LAST_POS[pi];
+            MIND[pi] &= !MIND_GOAL_ENEMY;
+            Step::Done
+        }
+        T_FIND_HINTNODE => {
+            // FindHintNode: no node carries a hint this actor accepts.
+            if HINT[pi] == NO_HINT {
+                Step::Failed
+            } else {
+                Step::Done
+            }
+        }
+        T_CLEAR_HINTNODE => {
+            HINT[pi] = NO_HINT;
+            Step::Done
+        }
+        T_GET_PATH_TO_HINTNODE => {
+            if HINT[pi] == NO_HINT {
+                return Step::Failed;
+            }
+            let p = cx.m.nav_node(HINT[pi] as usize).pos;
+            MOVE_GOAL[pi] = [p[0] as i16, p[1] as i16, p[2] as i16];
+            MIND[pi] &= !MIND_GOAL_ENEMY;
+            Step::Done
+        }
+        // The hint's activity: never reached without a hint.
+        T_PLAY_ACTIVE_IDLE => Step::Done,
+        T_FIND_COVER_FROM_ORIGIN => {
+            let p = PROP_POS[pi];
+            let eye = [p[0], p[1] + model_def(PROP_KIND[pi]).target_h, p[2]];
+            match nav_cover_goal(cx.m, cx.sight, pi, eye) {
+                Some(c) => {
+                    MOVE_GOAL[pi] = [c[0] as i16, c[1] as i16, c[2] as i16];
+                    MIND[pi] &= !MIND_GOAL_ENEMY;
+                    Step::Done
+                }
+                None => Step::Failed,
+            }
+        }
+        T_GET_PATH_TO_ENEMY => {
+            if cx.target == PROP_TARGET_NONE {
+                return Step::Failed;
+            }
+            MIND[pi] |= MIND_GOAL_ENEMY;
+            Step::Done
+        }
+        T_RUN_PATH | T_WALK_PATH => {
+            if op == T_RUN_PATH {
+                MIND[pi] |= MIND_RUN;
+            } else {
+                MIND[pi] &= !MIND_RUN;
+            }
+            PROP_STATE[pi] = PROP_STATE_MOVE;
+            Step::Done
+        }
+        T_WAIT_FOR_MOVEMENT => {
+            PROP_STATE[pi] = PROP_STATE_MOVE;
+            Step::Running
+        }
+        T_TURN_LEFT => {
+            let yaw = prop_yaw_value(PROP_YAW[pi]) as u32;
+            let turned = (yaw + arg as u32 * 4096 / 360) & 0x0fff;
+            PROP_YAW[pi] = prop_with_yaw(PROP_YAW[pi], turned as u16);
+            Step::Done
+        }
+        // The flinch itself plays from the damage (monster_damage's hold), before the think.
+        T_SMALL_FLINCH => Step::Done,
+        // No species on the engine has the activity (victory dance).
+        T_PLAY_SEQUENCE => Step::Done,
+        T_SPECIES.. => (h.task)(cx, op, arg, false),
+        _ => Step::Done,
+    }
+}
+
+/// RunTask: the shared tasks still running, else the species' attack.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
+    let pi = cx.pi;
+    let [op, arg] = task;
+    match op {
+        T_WAIT | T_WAIT_RANDOM => {
+            if time_reached(SIM_NOW, WAIT_UNTIL[pi]) {
+                Step::Done
+            } else {
+                Step::Running
+            }
+        }
+        T_WAIT_PVS => {
+            if cx.in_pvs {
+                Step::Done
+            } else {
+                Step::Running
+            }
+        }
+        T_WAIT_FOR_MOVEMENT => {
+            let speed = if h.speed != 0 {
+                h.speed as i32
+            } else {
+                let s = model_def(PROP_KIND[pi]).speed as i32;
+                if s > 0 {
+                    s
+                } else {
+                    HEADCRAB_SPEED
+                }
+            };
+            if MIND[pi] & MIND_GOAL_ENEMY != 0 {
+                if cx.target == PROP_TARGET_NONE {
+                    return Step::Failed;
+                }
+                PROP_STATE[pi] = PROP_STATE_MOVE;
+                let stop = h.stop as i32;
+                if cx.d2 > stop * stop {
+                    prop_move_towards_point(cx.m, cx.movers, pi, cx.aim, speed);
+                }
+                // The chase goes on until a condition interrupts it.
+                return Step::Running;
+            }
+            let g = MOVE_GOAL[pi];
+            let goal = [g[0] as i32, g[1] as i32, g[2] as i32];
+            if dist2_xz(PROP_POS[pi], goal) <= 16 * 16 {
+                PROP_STATE[pi] = PROP_STATE_IDLE;
+                return Step::Done;
+            }
+            PROP_STATE[pi] = PROP_STATE_MOVE;
+            prop_move_towards_point(cx.m, cx.movers, pi, goal, speed);
+            Step::Running
+        }
+        T_SPECIES.. => (h.task)(cx, op, arg, true),
+        _ => Step::Running,
+    }
+}
+
+unsafe fn no_pre(_: &mut Ctx) -> bool {
+    false
+}
+
+// ---- monster_zombie ----
+
+unsafe fn zombie_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
+    species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, 700)
+}
+
+/// CBaseMonster::CheckMeleeAttack1: within 64 units of the seen enemy.
+unsafe fn zombie_attacks(cx: &mut Ctx) -> u32 {
+    if cx.d2 <= 64 * 64 {
+        C_CAN_MELEE_ATTACK1
+    } else {
+        0
+    }
+}
+
+/// TASK_MELEE_ATTACK1, the claw bout: 80% two 20-damage hits at +15 and +27 ticks of a 52-tick
+/// bout (attack1), else one 40 at +11 of a 40-tick bout (attack2) (Medium). The claw ticks are
+/// the reference runtime's (one-claw swing at +15 and +27 ticks after the attack state shows,
+/// both-arms swing at +11) and the bouts are its attack-to-attack spacing of 40 to 60 ticks.
+/// `done` counts the ticks after the one that set the bout, so a claw at +N is `done == N - 1`.
+#[optimize(size)]
+unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
+    let pi = cx.pi;
+    PROP_STATE[pi] = PROP_STATE_ATTACK;
+    if !started {
+        // ACT_MELEE_ATTACK1 picks attack1 or (one time in five) attack2.
+        let heavy = impact_rng().below(5) == 0;
+        PROP_AI_TIMER[pi] = if heavy { 64 | 40 } else { 52 };
+        return Step::Running;
+    }
+    if cx.target == PROP_TARGET_NONE {
+        return Step::Failed;
+    }
+    // TASK_MELEE_ATTACK1 never turns the zombie: the bout keeps the heading it started with.
+    PROP_YAW[pi] = cx.yaw_before;
+    let t = PROP_AI_TIMER[pi]; // low 6 bits: bout ticks left, bit 6: the single heavy swing
+    let left = t & 63;
+    PROP_AI_TIMER[pi] = t - 1;
+    let done = if t & 64 != 0 { 40 - left } else { 52 - left };
+    // The claws land on attack1's events (1 right, 2 left) `done` ticks into it; the lone
+    // heavy swing (ZOMBIE_AE_BOTH_ATTACK, 3) keeps its measured +11.
+    let ev = if t & 64 != 0 {
+        (done == 10) as u8 * 3
+    } else {
+        anim_event(PROP_KIND[pi], hl_format::anim_event::ZOMBIE_ATTACK, done)
+    };
+    let (pos, aim, target) = (cx.pos, cx.aim, cx.target);
+    if ev != 0 {
+        // CheckTraceHullAttack(70): a 32-wide hull swept 70 units straight ahead; the target's
+        // centre is reached within 70 + 16 in front and 16 + 16 to the side.
+        let yaw = prop_yaw_value(PROP_YAW[pi]);
+        let (dx, dz) = (aim[0] - pos[0], aim[2] - pos[2]);
+        let (s, c) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
+        let fwd = (s * dx + c * dz) >> 12;
+        let side = (c * dx - s * dz) >> 12;
+        if (0..=86).contains(&fwd) && side.abs() <= 32 {
+            let swing = skill_hit(if t & 64 != 0 {
+                Sk::ZombieBothSlash
+            } else {
+                Sk::ZombieSlash
+            });
+            damage_target(target, swing, pos, cx.health, cx.armor);
+            if target == PROP_TARGET_PLAYER {
+                // Each claw throws the player 5 units per tick away from the zombie; the
+                // first claw also to the zombie's left, the second to its right.
+                let side = match ev {
+                    1 => -5,
+                    2 => 5,
+                    _ => 0,
+                };
+                let len = isqrt_i32(dx * dx + dz * dz).max(1);
+                species::set_knock([(dx * 5 + dz * side) / len, 0, (dz * 5 - dx * side) / len]);
+                // CZombie::HandleAnimEvent: right claw, left claw, both.
+                set_view_punch(
+                    Some(5),
+                    None,
+                    match ev {
+                        1 => Some(-18),
+                        2 => Some(18),
+                        _ => None,
+                    },
+                );
+            }
+            // The claws land with claw_strike; the second swipe of a bout (or the lone heavy
+            // one) adds the zombie's roar.
+            if setpiece_sfx::has(SP::ZO_CLAW) {
+                setpiece_sfx::play(SP::ZO_CLAW, pos);
+                if ev >= 2 {
+                    sfx::play_world(sfx::ZO_ATTACK, pos);
+                }
+            } else {
+                sfx::play_world(sfx::ZO_ATTACK, pos);
+            }
+        } else {
+            // A swing that finds nothing: claw_miss.
+            setpiece_sfx::play(SP::ZO_MISS, pos);
+        }
+    }
+    if left == 1 {
+        Step::Done
+    } else {
+        Step::Running
+    }
+}
+
+// ---- monster_headcrab, monster_babycrab ----
+
+unsafe fn crab_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
+    species::acquire_crab(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops)
+}
+
+/// CHeadCrab::CheckRangeAttack1: within 256 units (a baby crab 180) of the seen enemy and
+/// facing it within cosine 0.65; the port also waits out its measured attack spacing.
+unsafe fn crab_attacks(cx: &mut Ctx) -> u32 {
+    let pi = cx.pi;
+    let reach2 = if PROP_KIND[pi] == 59 {
+        180 * 180
+    } else {
+        HEADCRAB_LEAP_RANGE2
+    };
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let (dx, dz) = (cx.aim[0] - cx.pos[0], cx.aim[2] - cx.pos[2]);
+    let flat = isqrt_i32(dx * dx + dz * dz).max(1);
+    let facing =
+        (sincos::sin_q12(yaw) * dx + sincos::sin_q12((yaw + 1024) & 0x0fff) * dz) / flat >= 2662;
+    if cx.d2 <= reach2 && prop_attack_cooldown(pi) == 0 && facing {
+        C_CAN_RANGE_ATTACK1
+    } else {
+        0
+    }
+}
+
+/// TASK_RANGE_ATTACK1's start (CHeadCrab::StartTask): the attack cry and the leap at the
+/// enemy. The flight and the bite run in `crab_pre`.
+#[optimize(size)]
+unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
+    let pi = cx.pi;
+    if started {
+        // The leap ended in `crab_pre`.
+        return Step::Done;
+    }
+    if cx.target == PROP_TARGET_NONE {
+        return Step::Failed;
+    }
+    PROP_STATE[pi] = PROP_STATE_ATTACK;
+    PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_TICKS;
+    CRAB_LEAP[pi] = leap_step(cx.pos, cx.aim);
+    // The next bite is 2 s after the leap plus up to half a second of waiting.
+    prop_attack_cooldown_set(
+        pi,
+        HEADCRAB_ATTACK_COOLDOWN + 5 + impact_rng().below(11) as u8,
+    );
+    sfx::play_world(sfx::HC_ATTACK, cx.pos);
+    Step::Running
+}
+
+/// The leap once launched: CHeadCrab::HandleAnimEvent launches it once and LeapTouch bites
+/// what it meets in the air. The flight is the toss's, not the schedule's, so it takes the
+/// whole think until it lands; then RANGE_ATTACK1 is complete.
+#[optimize(size)]
+unsafe fn crab_pre(cx: &mut Ctx) -> bool {
+    let pi = cx.pi;
+    if PROP_STATE[pi] != PROP_STATE_ATTACK || PROP_AI_TIMER[pi] == 0 {
+        return false;
+    }
+    let target = PROP_AI_TARGET[pi];
+    if let Some(aim) = target_aim_point(target, cx.player_pos, cx.nprops) {
+        let in_flight = PROP_AI_TIMER[pi] > HEADCRAB_ATTACK_IMPACT_TICK;
+        if !in_flight {
+            prop_face_point(pi, aim);
+        }
+        if in_flight {
+            // The flight keeps the step it took at the launch, so a target that moves aside
+            // is missed.
+            let [sx, sz] = CRAB_LEAP[pi];
+            let speed = isqrt_i32(sx as i32 * sx as i32 + sz as i32 * sz as i32).max(1);
+            prop_try_step(cx.m, cx.movers, pi, sx as i32, sz as i32, speed, true);
+            if dist2_xz(PROP_POS[pi], aim) <= 40 * 40 {
+                // Touching the target in mid-air: the bite lands next tick.
+                PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_IMPACT_TICK + 1;
+            }
+        } else if PROP_AI_TIMER[pi] == HEADCRAB_ATTACK_IMPACT_TICK {
+            let pos = PROP_POS[pi];
+            let kind = PROP_KIND[pi];
+            let from = prop_target(kind, pos);
+            if dist2_xz(pos, aim) <= HEADCRAB_BITE_RANGE2
+                && melee_target_vertical_reachable(kind, pos, target, cx.player_pos, cx.nprops)
+                && actor_line_clear(cx.m, cx.sight, from, aim)
+            {
+                // Retail headcrab bite: sk_headcrab_dmg_bite, one hit per leap.
+                let damage = skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8);
+                #[cfg(feature = "interaction-probe")]
+                reference_trace::probe(
+                    SIM_NOW as u32,
+                    "melee",
+                    "",
+                    damage as i32 * 1000 + pi as i32,
+                );
+                damage_target(target, damage, pos, cx.health, cx.armor);
+                setpiece_sfx::play(SP::HC_BITE, pos);
+            }
+        }
+    }
+    PROP_AI_TIMER[pi] -= 1;
+    if PROP_AI_TIMER[pi] == 0 {
+        PROP_STATE[pi] = PROP_STATE_IDLE;
+        let t = TASK[pi];
+        if t >> TASK_STATUS_SHIFT == TS_RUNNING {
+            TASK[pi] = (t & TASK_INDEX) | TS_COMPLETE << TASK_STATUS_SHIFT;
+        }
+    }
+    true
+}

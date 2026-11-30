@@ -132,3 +132,6 @@ pub mod monster_damage;
 pub mod pose_variants;
 #[path = "../../../game/src/squid_meal.rs"]
 pub mod squid_meal;
+
+#[path = "../../../game/src/sched_core.rs"]
+pub mod sched_core;
