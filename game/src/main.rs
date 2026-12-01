@@ -24821,6 +24821,9 @@ struct Projectile {
     /// A player's RPG rocket: the heading its motor pushes along (q12).
     dir: [i16; 3],
     remainder: [i8; 3], // enemy grenade Q4 integration; existing shots remain integral
+    /// The actor that fired an enemy shot, `PROP_TARGET_NONE` for none: its own shot passes
+    /// through it (the engine never collides an entity with its pev->owner).
+    owner: u8,
 }
 const _: () = assert!(core::mem::size_of::<Projectile>() <= 40);
 
@@ -24836,6 +24839,7 @@ impl Projectile {
         aux: 255,
         dir: [0; 3],
         remainder: [0; 3],
+        owner: PROP_TARGET_NONE,
     };
 }
 
@@ -25140,6 +25144,7 @@ unsafe fn spawn_projectile_dir(
         aux: 255,
         dir: [0; 3],
         remainder: [0; 3],
+        owner: PROP_TARGET_NONE,
     };
     slot
 }
@@ -25172,6 +25177,7 @@ unsafe fn spawn_grunt_grenade(
         aux: 255,
         dir: [0; 3],
         remainder: [0; 3],
+        owner: PROP_TARGET_NONE,
     };
     true
 }
@@ -26217,6 +26223,14 @@ unsafe fn tick_projectiles(m: &Map, movers: &[phys::Mover]) {
                 player_hit = true;
                 hit = true;
                 hit_pos = new;
+            } else if spit {
+                // CSquidSpit::Touch hurts whatever it touches that takes damage, not only the
+                // player: a bullsquid's spit kills the headcrabs it hunts.
+                best = enemy_shot_struck_prop(PROJECTILES[i].owner, mid, new, reach);
+                if best != usize::MAX {
+                    hit = true;
+                    hit_pos = new;
+                }
             }
         } else {
             let mut best_d2 = PROJ_HIT_RADIUS * PROJ_HIT_RADIUS;
@@ -26358,6 +26372,8 @@ unsafe fn tick_projectiles(m: &Map, movers: &[phys::Mover]) {
                 };
                 grenade_noise(at);
                 explode(m, at, dmg, aoe, !from_enemy);
+            } else if best != usize::MAX && from_enemy {
+                damage_prop(best, PROJECTILES[i].damage, false);
             } else if best != usize::MAX {
                 DMG_BULLET_EXACT = kind == PROJ_HORNET || kind == PROJ_HORNET_FAST;
                 damage_prop(best, PROJECTILES[i].damage, true);
@@ -26377,12 +26393,40 @@ unsafe fn tick_projectiles(m: &Map, movers: &[phys::Mover]) {
                 sfx::play_world(sfx::HORNET_HIT, hit_pos);
             }
             if kind == PROJ_SPIT && hit {
-                spit_splash(m, movers, old, new, hit_pos, player_hit);
+                spit_splash(m, movers, old, new, hit_pos, player_hit || best != usize::MAX);
             }
             PROJECTILES[i].active = false;
         }
         i += 1;
     }
+}
+
+/// The living actor an enemy shot touches this step, other than the one that fired it: the
+/// nearest whose target point lies within `reach` of the step's midpoint or end
+/// (`usize::MAX` for none).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn enemy_shot_struck_prop(owner: u8, mid: [i32; 3], end: [i32; 3], reach: i32) -> usize {
+    let mut best = usize::MAX;
+    let mut best_d2 = reach * reach;
+    let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
+    let mut q = 0;
+    while q < nprops {
+        if q != owner as usize
+            && PROP_ACTIVE[q] != 0
+            && prop_start_health(PROP_KIND[q]) != 0
+            && PROP_HEALTH[q] != 0
+        {
+            let at = prop_target(PROP_KIND[q], PROP_POS[q]);
+            let d2 = dist2_3(at, mid).min(dist2_3(at, end));
+            if d2 < best_d2 {
+                best_d2 = d2;
+                best = q;
+            }
+        }
+        q += 1;
+    }
+    best
 }
 
 /// CSquidSpit::Touch: a spray of yellow flecks where the glob lands, bc_spithit,
@@ -26396,7 +26440,7 @@ unsafe fn spit_splash(
     old: [i32; 3],
     new: [i32; 3],
     at: [i32; 3],
-    on_player: bool,
+    on_creature: bool,
 ) {
     setpiece_sfx::play(hl_format::setpiece_audio::BC_SPITHIT, at);
     let mut k = 0;
@@ -26409,7 +26453,7 @@ unsafe fn spit_splash(
         spawn_debris(at, v, DEBRIS_YELLOW_BLOOD, 10);
         k += 1;
     }
-    if !on_player {
+    if !on_creature {
         if let Some(h) = phys::trace_line(m, movers, old, new) {
             spawn_impact_mark(m, &h, IMPACT_KIND_YBLOOD);
         }
