@@ -2015,12 +2015,66 @@ struct Planned<'a> {
     /// above it: the step (0, the rate that keeps its level) it must not
     /// fall below.
     climbed: bool,
+    /// Source samples [`trim_tail`] cut off (0 for speech and true loops).
+    trimmed: usize,
+}
+
+impl Planned<'_> {
+    /// The key the per-source caches use: a cut tail is a different source.
+    fn cache_key(&self) -> String {
+        let key = self.entry.wavs.join("|");
+        if self.trimmed == 0 {
+            key
+        } else {
+            format!("{key}|tail")
+        }
+    }
+}
+
+/// How far under its own peak a one-shot's tail may fall before it is cut.
+const TAIL_DB: f64 = -48.0;
+/// What is kept past the last sample above the threshold.
+const TAIL_KEEP_MS: usize = 5;
+
+/// Cut what a one-shot plays after its last sample within [`TAIL_DB`] of its
+/// peak (for an 8-bit recording, also above one step of its quantisation, so
+/// a dithered silence is not taken for sound): the SPU stores every sample at
+/// the same 16 bytes per 28 whether anyone can hear it or not. Returns the
+/// samples removed.
+fn trim_tail(source: &mut Source) -> usize {
+    let samples = &source.wav.samples;
+    let peak = samples.iter().fold(0.0f64, |m, &x| m.max(x.abs()));
+    if peak == 0.0 {
+        return 0;
+    }
+    let mut floor = peak * 10f64.powf(TAIL_DB / 20.0);
+    if source.wav.bits <= 8 {
+        floor = floor.max(256.0);
+    }
+    let Some(last) = samples.iter().rposition(|&x| x.abs() > floor) else {
+        return 0;
+    };
+    let keep = (last + 1 + source.wav.rate as usize * TAIL_KEEP_MS / 1000).min(samples.len());
+    let cut = samples.len() - keep;
+    source.wav.samples.truncate(keep);
+    cut
 }
 
 fn plan_entry<'a>(valve: &Path, entry: &'a MapAudioKey) -> Result<Planned<'a>> {
-    let source = concat_sources(valve, &entry.wavs)?
+    let mut source = concat_sources(valve, &entry.wavs)?
         .ok_or_else(|| format!("missing map-audio source for {}", entry.key))?;
     let looping = entry.class == MapAudioClass::Loop && source.has_loop_metadata;
+    // Speech keeps its length (the mouth follows it); a sound that plays once
+    // loses its inaudible tail.
+    let speech = matches!(
+        entry.class,
+        MapAudioClass::Dialogue | MapAudioClass::Chatter
+    );
+    let trimmed = if looping || speech {
+        0
+    } else {
+        trim_tail(&mut source)
+    };
     let mut ladder = entry_ladder(entry.class, source.wav.rate);
     let mut climbed = false;
     // A sound whose class top rate already erases it (a tripmine's beep, a
@@ -2053,6 +2107,7 @@ fn plan_entry<'a>(valve: &Path, entry: &'a MapAudioKey) -> Result<Planned<'a>> {
         ladder,
         bytes,
         climbed,
+        trimmed,
     })
 }
 
@@ -2803,7 +2858,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         Ok(loop {
             let mut candidates = Vec::with_capacity(planned.len());
             for p in planned.iter() {
-                let cache_key = p.entry.wavs.join("|");
+                let cache_key = p.cache_key();
                 let losses = loss_cache.entry(cache_key).or_insert_with(|| {
                     let rates: Vec<u32> = RATE_LADDER
                         .iter()
@@ -2844,7 +2899,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             let mut erase_relaxed = Vec::new();
             {
                 for (p, c) in planned.iter().zip(candidates.iter_mut()) {
-                    let key = format!("{}|{:?}", p.entry.wavs.join("|"), p.ladder);
+                    let key = format!("{}|{:?}", p.cache_key(), p.ladder);
                     let kept = kept_cache.entry(key).or_insert_with(|| {
                         let rates = p.ladder.clone();
                         let kept = levels_kept_db(&p.source, &rates);
@@ -2952,7 +3007,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 for i in 0..planned.len() {
                     if let (None, Some(prev)) = (floors[i], previous[i]) {
                         if planned[i].ladder[current[i]] < prev {
-                            let key = (planned[i].entry.wavs.join("|"), prev);
+                            let key = (planned[i].cache_key(), prev);
                             let rate = *floor_cache
                                 .entry(key)
                                 .or_insert_with(|| no_regression_rate(&planned[i], prev));
@@ -3144,7 +3199,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             let fit = (0..p.ladder.len()).find(|&s| grown + p.bytes[s] <= budget);
             match fit {
                 Some(step) if planned.len() < RUNTIME_MAX_MAP_AUDIO => {
-                    let cache_key = p.entry.wavs.join("|");
+                    let cache_key = p.cache_key();
                     let losses = loss_cache.entry(cache_key).or_insert_with(|| {
                         let rates: Vec<u32> = RATE_LADDER
                             .iter()
@@ -3209,6 +3264,14 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             .zip(&steps)
             .map(|(p, &step)| p.ladder[step])
             .collect();
+        let tails: usize = planned
+            .iter()
+            .zip(&rates)
+            .map(|(p, &rate)| p.trimmed * rate as usize / p.source.wav.rate.max(1) as usize * 16 / 28)
+            .sum();
+        if tails > 0 {
+            println!("  {map_name}: one-shot tails cut, {tails} B at the bank's rates");
+        }
         // Nothing the base disc had may be missing or slower. The floors above are
         // soft when the allocation cannot meet them, so the result is checked.
         let mut lost: Vec<String> = reference
