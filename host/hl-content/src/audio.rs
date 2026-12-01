@@ -2869,7 +2869,10 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         let mut hev_extra: Vec<u8> = Vec::new();
         let mut hev_rejected: Vec<u8> = Vec::new();
         let mut hev_trial: Option<(usize, usize, Vec<(String, u32)>)> = None;
+        // Floors of the sentence on trial, and of the last accepted state (the final
+        // plan keeps them, so it is the plan that was accepted).
         let mut hev_floor: HashMap<String, u32> = HashMap::new();
+        let mut hev_floor_kept: HashMap<String, u32> = HashMap::new();
         'hev: loop {
         let mut hev_chosen = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP);
         hev_chosen.extend(hev_extra.iter().copied());
@@ -3377,7 +3380,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         }
         let Some(steps) = steps else {
             if hev_trial.take().is_some() {
-                hev_floor.clear();
+                hev_floor = hev_floor_kept.clone();
                 reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
                 continue 'hev;
             }
@@ -3507,7 +3510,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         }));
         if !lost.is_empty() {
             if hev_trial.take().is_some() {
-                hev_floor.clear();
+                hev_floor = hev_floor_kept.clone();
                 reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
                 continue 'hev;
             }
@@ -3545,11 +3548,11 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             .map(|(p, &r)| (p.entry.key.clone(), r))
             .collect();
         if let Some((dropped, soft, before)) = hev_trial.take() {
-            hev_floor.clear();
             let slower = before.iter().any(|(key, rate)| {
                 speech.iter().find(|(k, _)| k == key).is_none_or(|(_, r)| r < rate)
             });
             if setpiece_dropped.len() > dropped || relaxed.len() > soft || slower {
+                hev_floor = hev_floor_kept.clone();
                 reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
                 continue 'hev;
             }
@@ -3557,6 +3560,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 "  {map_name}: suit sentence {} kept, paid for by rates above the base disc",
                 crate::hev::sentence_name(*hev_extra.last().expect("trial sentence"))
             );
+            hev_floor_kept = hev_floor.clone();
         }
         if hev_keep == usize::MAX {
             let next = hev_wanted.iter().copied().find(|&s| {
