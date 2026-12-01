@@ -13,6 +13,11 @@
 //! and the capture is laid over it, so everything it does not name (trains,
 //! pushables, scripted sequences in flight, boss schedules) starts over.
 //!
+//! A capture names records by position, so it carries the identity of the
+//! map it was taken on (the cook's digest of the logic, entity and prop
+//! lists, `hl_format::snapshot`). One taken on another cook of the map is not
+//! laid over it: the map starts fresh and the rest of the save still loads.
+//!
 //! Deadlines are absolute simulation ticks, so a restored map resumes the tick
 //! count its capture was taken at.
 //!
@@ -25,7 +30,8 @@ use crate::*;
 /// restarts it from its entry.
 pub const CAPACITY: usize = 1024;
 
-const VERSION: u8 = 7;
+/// 8: the map identity (hl_format::snapshot) and the broken globals lead.
+const VERSION: u8 = 8;
 const OCC_STATE: u8 = PROP_SCI_FOLLOWING
     | PROP_SCI_PROVOKED
     | PROP_SCI_PREDISASTER
@@ -62,6 +68,8 @@ static mut PROPS_AT: u16 = 0;
 /// The running map's dimensions and tick, refreshed every simulation tick so a
 /// capture can run from the pause menu, which has no map in hand.
 static mut DIMS: (u16, u16, u16) = (0, 0, 0);
+/// The running map's identity (`Map::snapshot_id`), set when it starts.
+static mut MAP_ID: u16 = hl_format::snapshot::ID_NONE;
 
 #[inline(always)]
 #[optimize(size)]
@@ -305,6 +313,33 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
         p.over = true;
         return;
     }
+    // The map this was taken on. The broken globals are game-wide (keyed by
+    // global name, not by position) and are kept even when the map is not.
+    let mut id = MAP_ID;
+    p.w(&mut id);
+    let mut n = (DEAD_N as usize).min(DEAD_CAP) as u8;
+    p.b(&mut n);
+    let mut d = 0;
+    while d < (n as usize).min(DEAD_CAP) {
+        let mut gid = dead_ids()[d];
+        p.w(&mut gid);
+        if p.read && dead {
+            dead_ids()[d] = gid;
+        }
+        d += 1;
+    }
+    if p.read && dead {
+        DEAD_N = n.min(DEAD_CAP as u8);
+    }
+    if p.read && !hl_format::snapshot::applies(id, MAP_ID) {
+        // Taken on another cook of this map: its positions name other
+        // records. The map keeps its fresh start; the player's checkpoint,
+        // arsenal and globals come from the save as usual.
+        #[cfg(feature = "interaction-probe")]
+        reference_trace::probe(0, "restore_stale", "", id as i32);
+        p.over = true;
+        return;
+    }
     let mut run = 0u8;
     let mut li = 0;
     while li < nlogic {
@@ -427,20 +462,6 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     let lights: *mut u16 = core::ptr::addr_of_mut!(LIGHTSTYLE_ACTIVE_MASK).cast();
     p.w(lights);
     p.w(lights.add(1));
-    let mut n = (DEAD_N as usize).min(DEAD_CAP) as u8;
-    p.b(&mut n);
-    let mut d = 0;
-    while d < (n as usize).min(DEAD_CAP) {
-        let mut id = dead_ids()[d];
-        p.w(&mut id);
-        if p.read && dead {
-            dead_ids()[d] = id;
-        }
-        d += 1;
-    }
-    if p.read && dead {
-        DEAD_N = n.min(DEAD_CAP as u8);
-    }
     let mut n = 0u8;
     let mut e = 0;
     if p.read {
@@ -607,10 +628,12 @@ pub unsafe fn depart(room: u16) {
     HERE ^= 1;
 }
 
-/// A new map starts. Whatever `HERE` held for another map is gone; one held
-/// for this map is its departure capture, and restores the world on entry.
+/// A new map starts (`id`: its `Map::snapshot_id`). Whatever `HERE` held for
+/// another map is gone; one held for this map is its departure capture, and
+/// restores the world on entry.
 #[optimize(size)]
-pub unsafe fn arrive(room: u16) {
+pub unsafe fn arrive(room: u16, id: u16) {
+    MAP_ID = id;
     let s = here();
     if s.room != room {
         s.room = NO_ROOM;
