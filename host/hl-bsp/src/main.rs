@@ -5441,6 +5441,24 @@ fn ambient_volume(block: &str) -> u8 {
     }
 }
 
+/// An ambient_generic's pitch and ramps (CAmbientGeneric::KeyValue's clamps;
+/// a `preset` replaces them all, as InitModulationParms does).
+fn ambient_dpv(block: &str) -> hl_format::ambient::Dpv {
+    let key = |name: &str, max: f32| parse_f32_key(block, name, 0.0).trunc().clamp(0.0, max) as u8;
+    let preset = parse_f32_key(block, "preset", 0.0)
+        .trunc()
+        .clamp(0.0, 255.0) as u8;
+    hl_format::ambient::Dpv::preset(preset).unwrap_or(hl_format::ambient::Dpv {
+        pitch: key("pitch", 255.0),
+        pitch_start: key("pitchstart", 255.0),
+        spin_up: key("spinup", 100.0),
+        spin_down: key("spindown", 100.0),
+        vol_start: key("volstart", 10.0),
+        fade_in: key("fadein", 100.0),
+        fade_out: key("fadeout", 100.0),
+    })
+}
+
 fn acoustic_volume(cls: &str, block: &str) -> u8 {
     match cls {
         "scripted_sentence" => scripted_sentence_volume(block),
@@ -8982,6 +9000,8 @@ fn collect_logic_entities_with_lightstyles(
                 .get(&key)
                 .map(|t| t.hold_ticks.max(80))
                 .unwrap_or(120)
+        } else if kind == LOGIC_MAP_SOUND {
+            ambient_dpv(block).pack()[2]
         } else if speed_default > 0.0 {
             let authored = parse_f32_key(block, "speed", speed_default);
             let authored = if authored > 0.0 {
@@ -9214,6 +9234,8 @@ fn collect_logic_entities_with_lightstyles(
                 .clamp(1.0, 1000.0) as u16,
             LOGIC_INFODECAL => infodecal_pick(ent_value(block, "texture").unwrap_or("")).0,
             LOGIC_SHOOTER => parse_f32_key(block, "m_iGibs", 0.0).clamp(0.0, 255.0) as u16,
+            // hl_format::ambient: pitch and pitchstart here, the ramps in arg1 and speed.
+            LOGIC_MAP_SOUND => ambient_dpv(block).pack()[0],
             LOGIC_MAP_FLAGS => {
                 let key = ent_value(block, "chaptertitle")
                     .unwrap_or("")
@@ -9356,6 +9378,7 @@ fn collect_logic_entities_with_lightstyles(
                 let track = parse_f32_key(block, "sounds", 0.0).round().clamp(0.0, 63.0) as u16;
                 (dark as u16) | ((title as u16) << 1) | (track << 8)
             }
+            LOGIC_MAP_SOUND => ambient_dpv(block).pack()[1],
             _ => 0,
         };
 
