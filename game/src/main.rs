@@ -19984,7 +19984,6 @@ fn prop_voice(kind: u8, dying: bool) -> u8 {
     }
 }
 
-static mut PAIN_SFX_COOLDOWN: u8 = 0;
 
 #[optimize(size)]
 /// Source `CalcDamageDirection`: compare the world-space inflictor with the
@@ -20022,12 +20021,9 @@ fn fall_damage_player(health: &mut u16, dmg: u16, kind: hev::Kind) {
     let before = *health;
     unsafe {
         // CBasePlayer::PostThink calls TakeDamage and then clears the nod it
-        // set (`punchangle.x = 0`): a damaging landing only rolls the view.
+        // set (`punchangle.x = 0`): a damaging landing only rolls the view. The
+        // only cry is PM_CheckFalling's (the caller); TakeDamage plays nothing.
         PUNCH_PITCH = 0;
-        if PAIN_SFX_COOLDOWN == 0 {
-            sfx::play(sfx::PAIN);
-            PAIN_SFX_COOLDOWN = 12;
-        }
     }
     *health = health.saturating_sub(dmg);
     hud::damage_kind(kind);
@@ -20060,12 +20056,9 @@ fn damage_player_hit(health: &mut u16, armor: &mut u16, dmg: u16) {
     if dmg == 0 || settings::debug_on(settings::DEBUG_GOD) {
         return;
     }
-    // Pain grunt, rate-limited so per-tick hazards (trigger_hurt) don't spam.
+    // No pain sound: CBasePlayer::TakeDamage plays none and nothing calls
+    // CBasePlayer::Pain (the player only cries on a hard landing and at death).
     unsafe {
-        if PAIN_SFX_COOLDOWN == 0 {
-            sfx::play(sfx::PAIN);
-            PAIN_SFX_COOLDOWN = 12;
-        }
         // GoldSrc uses the directional pain compass plus view punch, not a
         // full-screen red damage wash.
         // CBasePlayer::TakeDamage: a fixed 2 degree nod, whatever the damage.
@@ -40085,13 +40078,10 @@ fn play(
                 {
                     let d = ((li - 29) * 9 / 2).max(1) as u16;
                     // PM_CheckFalling cries pl_fallpain3 above the safe fall
-                    // speed; it stands in for the pain grunt (kept when the
-                    // bank lacks it).
+                    // speed (silent where the map's bank could not take it).
                     unsafe {
-                        if !settings::debug_on(settings::DEBUG_GOD)
-                            && setpiece_sfx::play_body(hl_format::setpiece_audio::FALLPAIN, 0, 1)
-                        {
-                            PAIN_SFX_COOLDOWN = 12;
+                        if !settings::debug_on(settings::DEBUG_GOD) {
+                            let _ = setpiece_sfx::play_body(hl_format::setpiece_audio::FALLPAIN, 0, 1);
                         }
                     }
                     fall_damage_player(&mut health, d, hev::Kind::Fall);
@@ -41083,9 +41073,6 @@ fn play(
                 sfx::update_map_loops();
                 ambient_ramp::tick(SIM_NOW);
                 speaker::tick(&m, SIM_NOW);
-                if PAIN_SFX_COOLDOWN > 0 {
-                    PAIN_SFX_COOLDOWN -= 1;
-                }
                 MOVE_TICK = MOVE_TICK.wrapping_add(1);
                 if MON_PAIN_COOLDOWN > 0 {
                     MON_PAIN_COOLDOWN -= 1;
@@ -41187,6 +41174,14 @@ fn play(
             }
             if health == 0 && death_ticks == 0 {
                 death_ticks = DEATH_TICKS; // enemies killed the player -> start the death window
+                // CBasePlayer::DeathSound: pl_pain5, 6 or 7 on three rolls of five,
+                // nothing on the other two. Only pl_pain6 is resident, so it stands
+                // in for all three.
+                unsafe {
+                    if impact_rng().below(5) < 3 {
+                        sfx::play(sfx::PAIN);
+                    }
+                }
                 // CBasePlayer::Killed tosses the body: off the ground, and up
                 // by 0 to 300 u/s (0 to 15 a tick) unless it already rises at 10.
                 player.on_ground = false;
