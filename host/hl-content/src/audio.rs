@@ -2136,6 +2136,17 @@ fn base_floor(p: &Planned<'_>, base: u32) -> u32 {
         .unwrap_or(base)
 }
 
+/// The suit sentence on trial costs the map more than its rates above the base
+/// disc can give: it leaves the block and is not tried again.
+fn reject_trial(map_name: &str, extra: &mut Vec<u8>, rejected: &mut Vec<u8>) {
+    let s = extra.pop().expect("trial sentence");
+    rejected.push(s);
+    println!(
+        "  {map_name}: suit sentence {} not kept, the map's own audio needs its SPU",
+        crate::hev::sentence_name(s)
+    );
+}
+
 /// Highest rate the spare pass may give a sample (psx_audio_cook's ladder top).
 const SPARE_RATE_TOP: u32 = 22_050;
 
@@ -2727,8 +2738,14 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // disc's rates beside the suit block, the block gives up its last
         // sentence and the map is planned again.
         let mut hev_keep = usize::MAX;
+        // Sentences past the block cap that the map's rates above the base disc pay
+        // for, one on trial at a time (see the trial below).
+        let mut hev_extra: Vec<u8> = Vec::new();
+        let mut hev_rejected: Vec<u8> = Vec::new();
+        let mut hev_trial: Option<(usize, usize, Vec<(String, u32)>)> = None;
         'hev: loop {
         let mut hev_chosen = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP);
+        hev_chosen.extend(hev_extra.iter().copied());
         hev_chosen.truncate(hev_keep);
         let (hev_block, hev_spu) = if hev_chosen.is_empty() {
             (Vec::new(), 0)
@@ -3224,6 +3241,10 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             );
         }
         let Some(steps) = steps else {
+            if hev_trial.take().is_some() {
+                reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
+                continue 'hev;
+            }
             if let Some(&last) = hev_chosen.last() {
                 hev_keep = hev_chosen.len() - 1;
                 println!(
@@ -3349,6 +3370,10 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             (rate < base_floor(p, base)).then(|| format!("{} {base} -> {rate} Hz", p.entry.key))
         }));
         if !lost.is_empty() {
+            if hev_trial.take().is_some() {
+                reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
+                continue 'hev;
+            }
             if let Some(&last) = hev_chosen.last() {
                 hev_keep = hev_chosen.len() - 1;
                 println!(
@@ -3364,6 +3389,45 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 lost.join(", ")
             )
             .into());
+        }
+        // A suit sentence the block cap left out may still be paid for by the map's
+        // rates above the base disc: it is tried, and kept only when no set-piece
+        // sound is lost to it, no dialogue line loses rate and no class needs its
+        // previous-cooker floor relaxed (a lost base-disc sample or no allocation
+        // at all rejects it above).
+        let speech: Vec<(String, u32)> = planned
+            .iter()
+            .zip(&rates)
+            .filter(|(p, _)| p.entry.class == MapAudioClass::Dialogue)
+            .map(|(p, &r)| (p.entry.key.clone(), r))
+            .collect();
+        if let Some((dropped, soft, before)) = hev_trial.take() {
+            let slower = before.iter().any(|(key, rate)| {
+                speech.iter().find(|(k, _)| k == key).is_none_or(|(_, r)| r < rate)
+            });
+            if setpiece_dropped.len() > dropped || relaxed.len() > soft || slower {
+                reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
+                continue 'hev;
+            }
+            println!(
+                "  {map_name}: suit sentence {} kept, paid for by rates above the base disc",
+                crate::hev::sentence_name(*hev_extra.last().expect("trial sentence"))
+            );
+        }
+        if hev_keep == usize::MAX {
+            let next = hev_wanted.iter().copied().find(|&s| {
+                !hev_chosen.contains(&s) && !hev_rejected.contains(&s) && hev_words.sentence_ready(s)
+            });
+            if let Some(s) = next {
+                let mut with = hev_chosen.clone();
+                with.push(s);
+                // Spare SPU takes it without a trial (below).
+                if hev_words.spu_cost(&with) > hev_spu + spare_after as u32 {
+                    hev_trial = Some((setpiece_dropped.len(), relaxed.len(), speech));
+                    hev_extra.push(s);
+                    continue 'hev;
+                }
+            }
         }
         let hev_spu_planned = hev_spu;
         // SPU RAM the bank leaves over goes to the suit: the sentences the block cap
