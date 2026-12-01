@@ -9076,6 +9076,15 @@ fn collect_logic_entities_with_lightstyles(
             LOGIC_FUNC_TRACKTRAIN => {
                 map_audio_id(&voices, map_index, "plats/ttrain_start1.wav", false)
             }
+            // Doors never send their record's use type either: it carries the
+            // unlocked sound (CBaseDoor::DoorActivate plays it as the door opens).
+            LOGIC_FUNC_DOOR if matches!(cls, "func_door" | "func_door_rotating") => map_audio_id(
+                &voices,
+                map_index,
+                ordinal_sound(block, "unlocked_sound", &BUTTON_SOUNDS),
+                false,
+            ),
+            LOGIC_FUNC_DOOR => u8::MAX,
             _ => USE_TOGGLE,
         };
         let arg0 = match kind {

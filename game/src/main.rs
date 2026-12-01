@@ -10576,6 +10576,11 @@ unsafe fn logic_activate_door(nents: usize, li: usize, rec: map::LogicEnt, use_t
     };
     if state == start {
         LOGIC_STATE[li] = leave_start;
+        // CBaseDoor::DoorActivate: the unlocked sound as the door opens (the cook
+        // keeps its id in the record's use type, which a door never sends).
+        if rec.use_type != u8::MAX {
+            sfx::play_map_world(rec.use_type, logic_center(rec));
+        }
         if ENT_CACHE[ei].kind == 7 {
             rotating_door_swing_away(ei, rec.spawnflags);
         }
