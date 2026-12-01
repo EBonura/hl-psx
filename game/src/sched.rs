@@ -142,11 +142,12 @@ struct Hooks {
     /// Run speed (units per tick, as `prop_move_towards_point` takes it); 0 reads the
     /// model row's.
     speed: u8,
-    /// A chase holds still inside this distance of the enemy.
-    stop: u16,
-    /// The hold needs the enemy in sight and stands idle (the port's measured bullsquid,
-    /// which holds within 500 units where CBullsquid chases: OPEN.md, until a retail capture).
-    hold_seen_idle: bool,
+    /// A chase holds still while this says so: the headcrab inside its stop range, and the
+    /// port's measured holds where the SDK chases on (the bullsquid within 500 units of an
+    /// enemy in sight, the vortigaunt beyond 350: OPEN.md, until a retail capture).
+    hold: unsafe fn(&Ctx) -> bool,
+    /// The hold stands idle (else it keeps the run pose).
+    hold_idle: bool,
     /// Damage does not break the attack for 2 s after a flinch (CZombie::IgnoreConditions).
     flinch_guard: bool,
     /// The species' GetSchedule (state, conditions, memory, facing the attacker).
@@ -170,6 +171,18 @@ unsafe fn never_busy(_: &mut Ctx) -> bool {
     false
 }
 
+unsafe fn never_hold(_: &Ctx) -> bool {
+    false
+}
+
+unsafe fn crab_hold(cx: &Ctx) -> bool {
+    cx.d2 <= HEADCRAB_STOP_RANGE * HEADCRAB_STOP_RANGE
+}
+
+unsafe fn squid_hold(cx: &Ctx) -> bool {
+    cx.visible && cx.d2 <= 500 * 500
+}
+
 fn no_clip(_: u8) -> u8 {
     NO_CLIP
 }
@@ -181,8 +194,8 @@ static ZOMBIE_HOOKS: Hooks = Hooks {
     attacks: zombie_attacks,
     task: zombie_task,
     speed: 4,
-    stop: 0,
-    hold_seen_idle: false,
+    hold: never_hold,
+    hold_idle: false,
     flinch_guard: true,
     schedule: base_schedule,
     busy: never_busy,
@@ -197,13 +210,30 @@ static HEADCRAB_HOOKS: Hooks = Hooks {
     attacks: crab_attacks,
     task: crab_task,
     speed: 0,
-    stop: HEADCRAB_STOP_RANGE as u16,
-    hold_seen_idle: false,
+    hold: crab_hold,
+    hold_idle: false,
     flinch_guard: false,
     schedule: base_schedule,
     busy: never_busy,
     clip: no_clip,
     sound_mask: BASE_SOUNDS,
+};
+
+static SLAVE_HOOKS: Hooks = Hooks {
+    sp: &SLAVE,
+    pre: no_pre,
+    sense: slave_sense,
+    attacks: slave_attacks,
+    task: slave_task,
+    speed: 9,
+    hold: slave_hold,
+    hold_idle: true,
+    flinch_guard: false,
+    schedule: slave_get_schedule,
+    busy: never_busy,
+    clip: no_clip,
+    // CISlave::ISoundMask.
+    sound_mask: BASE_SOUNDS | senses::SND_DANGER,
 };
 
 static SQUID_HOOKS: Hooks = Hooks {
@@ -213,8 +243,8 @@ static SQUID_HOOKS: Hooks = Hooks {
     attacks: squid_attacks,
     task: squid_task,
     speed: 15,
-    stop: 500,
-    hold_seen_idle: true,
+    hold: squid_hold,
+    hold_idle: true,
     flinch_guard: false,
     schedule: squid_get_schedule,
     busy: squid_busy,
@@ -239,6 +269,7 @@ fn hooks(kind: u8) -> Option<&'static Hooks> {
         PROP_TYPE_HEADCRAB => Some(&HEADCRAB_HOOKS),
         59 => Some(&BABYCRAB_HOOKS),
         PROP_TYPE_BULLSQUID => Some(&SQUID_HOOKS),
+        9 => Some(&SLAVE_HOOKS),
         _ => None,
     }
 }
@@ -581,9 +612,25 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         }
         // The hint's activity: never reached without a hint.
         T_PLAY_ACTIVE_IDLE => Step::Done,
-        T_FIND_COVER_FROM_ORIGIN => {
-            let p = PROP_POS[pi];
-            let eye = [p[0], p[1] + model_def(PROP_KIND[pi]).target_h, p[2]];
+        T_FIND_COVER_FROM_ORIGIN | T_FIND_COVER_FROM_BEST_SOUND | T_FIND_COVER_FROM_ENEMY => {
+            // FindCover from the threat's eye: its own origin, the best sound the species
+            // listens for, or the enemy.
+            let eye = match op {
+                T_FIND_COVER_FROM_ORIGIN => {
+                    let p = PROP_POS[pi];
+                    [p[0], p[1] + model_def(PROP_KIND[pi]).target_h, p[2]]
+                }
+                T_FIND_COVER_FROM_BEST_SOUND => match noise_heard_kind(PROP_POS[pi], h.sound_mask) {
+                    Some((p, _)) => p,
+                    None => return Step::Failed,
+                },
+                _ => {
+                    if cx.target == PROP_TARGET_NONE {
+                        return Step::Failed;
+                    }
+                    [cx.aim[0], cx.aim[1] + VIEW_HEIGHT, cx.aim[2]]
+                }
+            };
             match nav_cover_goal(cx.m, cx.sight, pi, eye) {
                 Some(c) => {
                     MOVE_GOAL[pi] = [c[0] as i16, c[1] as i16, c[2] as i16];
@@ -703,10 +750,9 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
                     return Step::Failed;
                 }
                 PROP_STATE[pi] = PROP_STATE_MOVE;
-                let stop = h.stop as i32;
-                if cx.d2 > stop * stop || (h.hold_seen_idle && !cx.visible) {
+                if !(h.hold)(cx) {
                     prop_move_towards_point(cx.m, cx.movers, pi, cx.aim, speed);
-                } else if h.hold_seen_idle {
+                } else if h.hold_idle {
                     PROP_STATE[pi] = PROP_STATE_IDLE;
                 }
                 // The chase goes on until a condition interrupts it.
@@ -1080,4 +1126,116 @@ unsafe fn crab_leap_touches(pi: usize, target: u8, aim: [i32; 3], player_pos: [i
     let player_low = player_pos[1] - PLAYER_HULL_HALF_HEIGHT;
     let player_high = player_pos[1] + PLAYER_HULL_HALF_HEIGHT;
     dx <= 28 && dz <= 28 && crab_low <= player_high && crab_high >= player_low
+}
+
+// ---- monster_alien_slave ----
+
+/// CISlave::CheckRangeAttack1's reach, also its waking distance.
+const SLAVE_RANGE: i32 = 784;
+/// The claw's reach as the port measured it.
+const SLAVE_CLAW: i32 = 70;
+/// The zap sequence (zapattack1), in ticks.
+const SLAVE_ZAP: u8 = 46;
+
+unsafe fn slave_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
+    species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, SLAVE_RANGE)
+}
+
+/// The port's measured hold: a vortigaunt that sees its enemy beyond 350 units and cannot
+/// zap yet stands and waits; nearer, it closes in.
+unsafe fn slave_hold(cx: &Ctx) -> bool {
+    cx.visible && cx.d2 >= 350 * 350
+}
+
+/// The claw within 70 units; the zap from 64 to 784 units at an enemy in sight once the last
+/// zap's wait (m_flNextAttack, kept as the attack cooldown) is over.
+unsafe fn slave_attacks(cx: &mut Ctx) -> u32 {
+    let pi = cx.pi;
+    let t = TASK[pi];
+    let zapping = t >> TASK_STATUS_SHIFT == TS_RUNNING
+        && SCHEDULES[SCHED[pi] as usize].tasks[(t & TASK_INDEX) as usize][0] == T_RANGE_ATTACK1;
+    if zapping && PROP_AI_TIMER[pi] != 0 {
+        return 0;
+    }
+    // A zap broken off (a claw chance, a heavy hit, a danger sound) leaves no count behind.
+    PROP_AI_TIMER[pi] = 0;
+    if cx.d2 <= SLAVE_CLAW * SLAVE_CLAW {
+        C_CAN_MELEE_ATTACK1
+    } else if cx.d2 <= SLAVE_RANGE * SLAVE_RANGE
+        && cx.d2 > 64 * 64
+        && prop_attack_cooldown(cx.pi) == 0
+    {
+        C_CAN_RANGE_ATTACK1
+    } else {
+        0
+    }
+}
+
+unsafe fn slave_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
+    let pi = cx.pi;
+    let danger = conds & C_HEAR_SOUND != 0
+        && noise_heard_kind(PROP_POS[pi], senses::SND_DANGER).is_some();
+    // ENEMY_FACING_ME: the enemy's own view cone (the player's fov 0.5) holds it.
+    let faced = cx.target == PROP_TARGET_PLAYER && {
+        let yaw = LOGIC_PLAYER_YAW;
+        senses::within_cone(
+            2048,
+            sincos::sin_q12(yaw),
+            sincos::sin_q12((yaw + 1024) & 0x0fff),
+            cx.pos[0] - cx.aim[0],
+            cx.pos[2] - cx.aim[2],
+        )
+    };
+    slave_schedule(st, conds, mem, ahead, danger, PROP_HEALTH[pi] < 20, faced)
+}
+
+/// The zap (RANGE_ATTACK1): zapattack1 from its first pose, the charge cry at +2, the arm
+/// beams while it charges, the two beams and their sounds from +33 for the 7 ticks the
+/// sequence keeps them out, the damage at +34; the next zap 53 ticks on, or 69 at a target
+/// within 350 units (closed on first). The claw (MELEE_ATTACK1): the 30-tick attack1 loop,
+/// three claws at its events, for as long as the enemy stays within 70 units (the loop's
+/// count is the attack cooldown, as the port measured it).
+#[optimize(size)]
+unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
+    let pi = cx.pi;
+    let (pos, aim, target, visible) = (cx.pos, cx.aim, cx.target, cx.visible);
+    if target == PROP_TARGET_NONE {
+        return Step::Failed;
+    }
+    let d2 = cx.d2;
+    if op == T_RANGE_ATTACK1 {
+        if !started {
+            PROP_STATE[pi] = PROP_STATE_ATTACK;
+            PROP_AI_TIMER[pi] = SLAVE_ZAP;
+            prop_attack_cooldown_set(
+                pi,
+                if d2 < 350 * 350 {
+                    SLAVE_ZAP + 23
+                } else {
+                    SLAVE_ZAP + 7
+                },
+            );
+            return Step::Running;
+        }
+        let casting = PROP_AI_TIMER[pi];
+        if casting == 0 {
+            return Step::Done;
+        }
+        PROP_STATE[pi] = PROP_STATE_ATTACK;
+        PROP_AI_TIMER[pi] = casting - 1;
+        if casting == 1 {
+            // The sequence is over: no claw pose on the tick before the next decision.
+            PROP_STATE[pi] = PROP_STATE_MOVE;
+        }
+        species::slave_zap_tick(cx.m, cx.movers, pi, SLAVE_ZAP - casting + 1, target, visible, aim, d2, cx.health, cx.armor);
+        return if casting == 1 { Step::Done } else { Step::Running };
+    }
+    // The claw loop.
+    if d2 > SLAVE_CLAW * SLAVE_CLAW {
+        return Step::Done;
+    }
+    PROP_STATE[pi] = PROP_STATE_ATTACK;
+    PROP_AI_TIMER[pi] = 0;
+    species::slave_claw_tick(pi, target, pos, cx.health, cx.armor);
+    Step::Running
 }
