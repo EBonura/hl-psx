@@ -982,11 +982,71 @@ fn push_voice_key(
     }
 }
 
+fn spawnflags(entity: &HashMap<String, String>) -> u32 {
+    entity
+        .get("spawnflags")
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .unwrap_or(0)
+}
+
+fn has_value(entity: &HashMap<String, String>, key: &str) -> bool {
+    entity
+        .get(key)
+        .is_some_and(|value| !value.trim().is_empty())
+}
+
+/// Names something in the map can fire (lower case): every keyvalue of every
+/// entity but its own `targetname`, and every multi_manager key less its `#n`
+/// suffix. Wider than what fires (a `killtarget` counts), so a sound it lets
+/// through may still be unreachable, never the other way round.
+fn fired_names(entities: &[HashMap<String, String>], events: &HashSet<String>) -> HashSet<String> {
+    let mut out = events.clone();
+    for entity in entities {
+        let manager = entity.get("classname").map(String::as_str) == Some("multi_manager");
+        for (key, value) in entity {
+            if key != "targetname" {
+                out.insert(value.trim().to_ascii_lowercase());
+            }
+            if manager {
+                let name = key.split('#').next().unwrap_or(key);
+                out.insert(name.trim().to_ascii_lowercase());
+            }
+        }
+    }
+    out
+}
+
+/// Whether an entity that plays when it is triggered can ever be triggered: it
+/// has a name something fires.
+fn is_fired(entity: &HashMap<String, String>, fired: &HashSet<String>) -> bool {
+    entity
+        .get("targetname")
+        .map(|name| name.trim().to_ascii_lowercase())
+        .is_some_and(|name| !name.is_empty() && fired.contains(&name))
+}
+
+/// Whether the map can make this entity's sound play at all (the bank audit:
+/// a sample only something that never plays asks for is not banked).
+/// CAmbientGeneric::Spawn starts a looping sound that is not start-silent (16);
+/// anything else plays on a trigger. CScriptedSentence::Spawn runs a sentence
+/// without a name by itself, a named one on a trigger.
+fn entity_sound_can_play(entity: &HashMap<String, String>, fired: &HashSet<String>) -> bool {
+    match entity.get("classname").map(String::as_str) {
+        Some("ambient_generic") => {
+            let flags = spawnflags(entity);
+            (flags & 32 == 0 && flags & 16 == 0) || is_fired(entity, fired)
+        }
+        Some("scripted_sentence") => !has_value(entity, "targetname") || is_fired(entity, fired),
+        _ => true,
+    }
+}
+
 fn voice_keys(
     _valve: &Path,
     map: &Path,
     map_index: u16,
     sentences: &HashMap<String, Vec<String>>,
+    audit: Option<&HashSet<String>>,
 ) -> Result<Vec<MapAudioKey>> {
     const VOICE_DIRS: [&str; 8] = [
         "barney/",
@@ -999,6 +1059,7 @@ fn voice_keys(
         "holo/",
     ];
     let entities = bsp_entities(map)?;
+    let fired = fired_names(&entities, audit.unwrap_or(&HashSet::new()));
     let mut seen = HashSet::new();
     let mut result = Vec::new();
     prepend_use_replies(&entities, sentences, &mut seen, &mut result)?;
@@ -1049,6 +1110,9 @@ fn voice_keys(
         }
     }
     for entity in entities {
+        if audit.is_some() && !entity_sound_can_play(&entity, &fired) {
+            continue;
+        }
         match entity.get("classname").map(String::as_str) {
             Some("scripted_sentence") => {
                 let key = entity
@@ -1355,11 +1419,41 @@ fn map_audio_keys(
     map: &Path,
     map_index: u16,
     sentences: &HashMap<String, Vec<String>>,
+    audit: Option<&HashSet<String>>,
 ) -> Result<Vec<MapAudioKey>> {
-    let mut result = voice_keys(valve, map, map_index, sentences)?;
+    let mut result = voice_keys(valve, map, map_index, sentences, audit)?;
     let mut seen: HashSet<String> = result.iter().map(|entry| entry.key.clone()).collect();
-    for entity in bsp_entities(map)? {
+    let entities = bsp_entities(map)?;
+    let fired = fired_names(&entities, audit.unwrap_or(&HashSet::new()));
+    let audit = audit.is_some();
+    for entity in entities {
         let class = entity.get("classname").map(String::as_str).unwrap_or("");
+        if audit && !entity_sound_can_play(&entity, &fired) {
+            continue;
+        }
+        // The audit's lock rule: CBaseButton plays its locked sound only while a
+        // master holds it; CBaseDoor::DoorTouch also when the door is named (a
+        // button's target) and touchable (not SF_DOOR_USE_ONLY, 256).
+        let is_door = matches!(class, "func_door" | "func_door_rotating" | "momentary_door");
+        let locked_plays = !audit
+            || has_value(&entity, "master")
+            || (is_door && has_value(&entity, "targetname") && spawnflags(&entity) & 256 == 0);
+        let locked = |table: &'static [&'static str]| -> &'static str {
+            if locked_plays {
+                ordinal_sound(&entity, "locked_sound", table)
+            } else {
+                "common/null.wav"
+            }
+        };
+        // CBreakable::Die has no sound for unbreakable glass (7) or none (9), and a
+        // func_pushable dies only when it is breakable (128).
+        let material = entity
+            .get("material")
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        let dies = !audit
+            || (!matches!(material, 7 | 9)
+                && (class == "func_breakable" || spawnflags(&entity) & 128 != 0));
         match class {
             "env_beverage" => push_map_sound(
                 &mut result,
@@ -1377,7 +1471,7 @@ fn map_audio_keys(
                 push_map_sound(
                     &mut result,
                     &mut seen,
-                    ordinal_sound(&entity, "locked_sound", &BUTTON_SOUNDS),
+                    locked(&BUTTON_SOUNDS),
                     MapAudioClass::OneShot,
                 );
                 push_map_sound(
@@ -1403,7 +1497,7 @@ fn map_audio_keys(
                 push_map_sound(
                     &mut result,
                     &mut seen,
-                    ordinal_sound(&entity, "locked_sound", &BUTTON_SOUNDS),
+                    locked(&BUTTON_SOUNDS),
                     MapAudioClass::OneShot,
                 );
             }
@@ -1449,12 +1543,8 @@ fn map_audio_keys(
                     .unwrap_or_else(|| ordinal_sound(&entity, "sounds", &FAN_SOUNDS));
                 push_map_sound(&mut result, &mut seen, path, MapAudioClass::Loop);
             }
-            "func_breakable" | "func_pushable" => {
-                let material = entity
-                    .get("material")
-                    .and_then(|value| value.parse::<usize>().ok())
-                    .unwrap_or(0)
-                    .min(BREAK_SOUNDS.len() - 1);
+            "func_breakable" | "func_pushable" if dies => {
+                let material = material.min(BREAK_SOUNDS.len() - 1);
                 push_map_sound(
                     &mut result,
                     &mut seen,
@@ -2141,6 +2231,85 @@ fn base_floor(p: &Planned<'_>, base: u32) -> u32 {
 fn pre_cue_step(p: &Planned<'_>, pre_cue: &HashMap<&str, u32>) -> Option<usize> {
     let &rate = pre_cue.get(p.entry.key.as_str())?;
     Some(p.ladder.iter().rposition(|&r| r >= rate).unwrap_or(0))
+}
+
+/// The most a sample's rate may fall below its pre-cue rate to make room for the
+/// player's steps, in percent.
+const STEP_ROOM_MAX_DROP_PERCENT: u32 = 15;
+
+/// Floors for the steps' last resort (Manny 12-01: only where a map's step
+/// families do not fit at the pre-cue rates): a map loop or effect may go one
+/// step down [`RATE_LADDER`] from its pre-cue rate when that step is at most
+/// [`STEP_ROOM_MAX_DROP_PERCENT`] lower, and never under the lowest rate its
+/// class (loops, effects) had in the map at the pre-cue cook. Speech (dialogue,
+/// small talk, voice samples) keeps its floor.
+fn relaxed_floors(pre_cue: &HashMap<&'static str, u32>) -> HashMap<&'static str, u32> {
+    let class_of = |key: &str| -> Option<&'static str> {
+        let (class, path) = if let Some(path) = key.strip_prefix("sfx:loop:") {
+            ("loop", path)
+        } else if let Some(path) = key.strip_prefix("sfx:shot:") {
+            ("shot", path)
+        } else {
+            return None;
+        };
+        (!is_voice_sound_path(path)).then_some(class)
+    };
+    let mut class_min: HashMap<&'static str, u32> = HashMap::new();
+    for (&key, &rate) in pre_cue {
+        let class = if key.starts_with("sfx:loop:") {
+            "loop"
+        } else if key.starts_with("sfx:shot:") {
+            "shot"
+        } else {
+            continue;
+        };
+        let entry = class_min.entry(class).or_insert(rate);
+        *entry = (*entry).min(rate);
+    }
+    pre_cue
+        .iter()
+        .map(|(&key, &rate)| {
+            let floor = class_of(key)
+                .and_then(|class| {
+                    let below = RATE_LADDER.iter().copied().find(|&r| r < rate)?;
+                    (below * 100 >= rate * (100 - STEP_ROOM_MAX_DROP_PERCENT))
+                        .then(|| below.max(class_min[class]))
+                })
+                .unwrap_or(rate);
+            (key, floor)
+        })
+        .collect()
+}
+
+/// `psx_audio_cook::rate::allocate` with a highest rate per sample: the rate in
+/// `ceiling` for a key it lists, the ladder's lowest step for one it does not
+/// (never under the sample's own floor, `max_step`). The steps above a ceiling
+/// are priced out of reach (the allocator descends through them first and never
+/// climbs back); the candidates the caller keeps are not changed.
+fn capped_allocate(
+    planned: &[Planned<'_>],
+    cands: &[psx_audio_cook::rate::Candidate],
+    ceiling: Option<&HashMap<String, u32>>,
+    overhead: usize,
+    budget: usize,
+) -> Option<Vec<usize>> {
+    let Some(ceiling) = ceiling else {
+        return psx_audio_cook::rate::allocate(cands, overhead, budget);
+    };
+    let mut capped = cands.to_vec();
+    for (p, c) in planned.iter().zip(capped.iter_mut()) {
+        let last = p.ladder.len() - 1;
+        let top = ceiling
+            .get(&p.entry.key)
+            .map_or(last, |&rate| {
+                p.ladder.iter().position(|&r| r <= rate).unwrap_or(last)
+            })
+            .min(c.max_step);
+        for bytes in &mut c.bytes[..top] {
+            *bytes = budget + 1;
+        }
+    }
+    psx_audio_cook::rate::allocate(&capped, overhead, budget)
 }
 
 /// The suit sentence on trial costs the map more than its rates above the base
@@ -2836,6 +3005,8 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
     }
     let hev_words = crate::hev::Cooked::new(valve)?;
     let sentences = load_sentences(valve)?;
+    // Targets and samples studio events can fire (the bank audit counts them as reachable).
+    let event_targets = crate::generators::all_event_targets(&valve.join("models"))?;
     // Maps are independent of each other: only the memoised band losses, blobs and
     // floors are shared, and they depend on the source alone. Each worker thread
     // takes a contiguous run of maps (neighbouring maps share sounds) with its own
@@ -2853,8 +3024,15 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         let handles: Vec<_> = all_maps
             .chunks(per_thread)
             .map(|run| {
-                let (valve, output, sentences, hev_words, core_profiles, previous_core) =
-                    (valve, output, &sentences, &hev_words, &core_profiles, &previous_core);
+                let (valve, output, sentences, hev_words, core_profiles, previous_core, event_targets) = (
+                    valve,
+                    output,
+                    &sentences,
+                    &hev_words,
+                    &core_profiles,
+                    &previous_core,
+                    &event_targets,
+                );
                 scope.spawn(move || -> std::result::Result<Part, String> {
                     (|| -> Result<Part> {
     let mut manifest = Vec::new();
@@ -2873,11 +3051,43 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         if !bsp.exists() {
             continue;
         }
-        let keys = map_audio_keys(valve, &bsp, map_index as u16, &sentences)?;
+        // The bank audit (Manny 12-01: load only what the map needs): a sample only an
+        // entity that can never play asks for is not banked. A sample a studio event can
+        // play stays (a scripted clip binds its sound events to the bank by path).
+        let mut keys = map_audio_keys(valve, &bsp, map_index as u16, &sentences, None)?;
+        let audited = map_audio_keys(valve, &bsp, map_index as u16, &sentences, Some(event_targets))?;
+        let unreachable: Vec<String> = keys
+            .iter()
+            .map(|entry| entry.key.clone())
+            .filter(|key| !audited.iter().any(|entry| &entry.key == key))
+            .filter(|key| {
+                let path = key
+                    .strip_prefix("sfx:shot:")
+                    .or_else(|| key.strip_prefix("sfx:loop:"))
+                    .unwrap_or(key);
+                !event_targets.contains(&format!("*snd:{path}"))
+            })
+            .collect();
+        keys.retain(|entry| !unreachable.contains(&entry.key));
+        if !unreachable.is_empty() {
+            println!(
+                "  {map_name}: bank audit removed {} sample(s) nothing in the map can play: {}",
+                unreachable.len(),
+                unreachable.join(", ")
+            );
+        }
         // A sentence-group speaker's announcements take only what the rest leaves.
         let speaker = speaker_keys(&bsp_entities(&bsp)?, &sentences);
-        let reference = voice_reference(map_name);
-        let pre_cue = reference_rates(PRE_CUE_REFERENCE, map_name);
+        // The reference cooks' floors cover only what the map can still play.
+        let mut reference = voice_reference(map_name);
+        let mut pre_cue = reference_rates(PRE_CUE_REFERENCE, map_name);
+        reference.retain(|key, _| !unreachable.iter().any(|k| k == key));
+        pre_cue.retain(|key, _| !unreachable.iter().any(|k| k == key));
+        let pre_cue_relaxed = relaxed_floors(&pre_cue);
+        let reference_relaxed: HashMap<&'static str, u32> = reference
+            .iter()
+            .map(|(&key, &rate)| (key, pre_cue_relaxed.get(key).map_or(rate, |&r| rate.min(r))))
+            .collect();
         // The suit's own sentences, from what this map can make it say.
         let hev_wanted = crate::hev::wanted(map_name, &bsp_entities(&bsp)?, &map_classes(&bsp)?);
         // The map's own audio comes first: when it cannot keep the base
@@ -3095,12 +3305,24 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // The previous cooker left the full HEV logon out of maps whose other
         // speech filled the bank. Keep that choice when including it would
         // push the map's other sounds below their previous quality.
+        // Set while the player's steps take the last resort (relaxed_floors).
+        let relax = std::cell::Cell::new(false);
+        // Rates no sample may go above while it is set: the plan before the last resort
+        // (a step that joins there is held at its lowest rate), so the relaxed floors
+        // only take what the steps need and nothing is raised with it.
+        let ceilings = std::cell::RefCell::new(HashMap::<String, u32>::new());
         let mut allocate = |planned: &mut Vec<Planned<'_>>| -> Result<(
             Vec<psx_audio_cook::rate::Candidate>,
             Option<Vec<usize>>,
             Vec<MapAudioClass>,
         )> {
         Ok(loop {
+            let (reference, pre_cue) = if relax.get() {
+                (&reference_relaxed, &pre_cue_relaxed)
+            } else {
+                (&reference, &pre_cue)
+            };
+            let ceiling = relax.get().then(|| ceilings.borrow());
             let mut candidates = Vec::with_capacity(planned.len());
             for p in planned.iter() {
                 let cache_key = p.cache_key();
@@ -3169,7 +3391,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     MapAudioClass::OneShot,
                     MapAudioClass::Dialogue,
                 ] {
-                    if psx_audio_cook::rate::allocate(&candidates, overhead, budget).is_some() {
+                    if capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, budget).is_some() {
                         break;
                     }
                     for (p, c) in planned.iter().zip(candidates.iter_mut()) {
@@ -3262,7 +3484,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             }
             let overhead = pack_overhead(planned.len());
             let mut floors: Vec<Option<usize>> = vec![None; planned.len()];
-            let mut steps = psx_audio_cook::rate::allocate(&candidates, overhead, budget);
+            let mut steps = capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, budget);
             let mut relaxed = Vec::new();
             while let Some(current) = steps.clone() {
                 let mut added = false;
@@ -3292,7 +3514,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         c.max_step = c.max_step.min(*f);
                     }
                 }
-                let mut result = psx_audio_cook::rate::allocate(&attempt, overhead, budget);
+                let mut result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, budget);
                 for class in [
                     MapAudioClass::Loop,
                     MapAudioClass::Chatter,
@@ -3309,7 +3531,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         }
                     }
                     relaxed.push(class);
-                    result = psx_audio_cook::rate::allocate(&attempt, overhead, budget);
+                    result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, budget);
                 }
                 steps = result;
             }
@@ -3411,15 +3633,52 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             spare.extend(cues.drain(..));
         }
         // The cues the pre-cue cook did not have take only what its rates leave (the
-        // floor in `allocate`): each joins in slot order if the bank still fits with no
-        // dialogue line slower and no more floors relaxed, at the rate the allocator
-        // gives it within its own ladder. A sample whose family's previous slot stayed
-        // out stays out too: a step family is its pair, or its first sample alone (both
-        // feet), or the resident concrete pair; a breakable family is a leading run. A
-        // cue that does not join is dropped, not spare: the spare bytes are the floors'.
-        if !new_cues.is_empty() {
+        // floor in `allocate`): each joins if the bank still fits with no dialogue line
+        // slower and no more floors relaxed, at the rate the allocator gives it within
+        // its own ladder. The player's steps come first, the first sample of every
+        // family before any second one (Manny 12-01: steps per surface the map has,
+        // one sample for both feet where a pair does not fit); then the rest in slot
+        // order. A sample whose family's previous slot stayed out stays out too: a
+        // step family is its pair, or its first sample alone (both feet), or the
+        // resident concrete pair; a breakable family is a leading run. Steps that do
+        // not join at the pre-cue floors get one more pass at `relaxed_floors` (map
+        // loops and effects one ladder step down, at most 15 %, no class under its
+        // pre-cue low end; speech never lower). A cue that does not join is dropped,
+        // not spare: the spare bytes are the floors'.
+        let step_slots = hl_format::setpiece_audio::STEP_METAL as usize
+            ..hl_format::setpiece_audio::FALLPAIN as usize;
+        let mut pending = new_cues;
+        pending.sort_by_key(|c| {
+            let slot = cue_slot(c);
+            if step_slots.contains(&slot) {
+                ((slot - step_slots.start) % 2, slot)
+            } else {
+                (2, slot)
+            }
+        });
+        for pass in 0..2 {
+            if pending.is_empty() {
+                break;
+            }
+            if pass == 1 {
+                // A suit sentence on trial never gets the steps' room.
+                if hev_trial.is_some() {
+                    break;
+                }
+                let Some(steps) = base.1.as_ref() else { break };
+                *ceilings.borrow_mut() = planned
+                    .iter()
+                    .zip(steps)
+                    .map(|(p, &s)| (p.entry.key.clone(), p.ladder[s]))
+                    .collect();
+                relax.set(true);
+                base = allocate(&mut planned)?;
+            }
             let before = speech_rates(&planned, &base.1);
-            for cue in new_cues {
+            let relaxed_before = base.2.len();
+            let mut retry = Vec::new();
+            let mut joined_here = 0usize;
+            for cue in pending.drain(..) {
                 let slot = cue_slot(&cue);
                 let sounds = &hl_format::setpiece_audio::SOUNDS;
                 let after_gap = slot > 0
@@ -3428,40 +3687,58 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         *s == slot - 1 && planned.iter().any(|p| p.entry.key == e.key)
                     });
                 // The least the bank can take with every floored sample at its floor.
+                let floors = if relax.get() { &pre_cue_relaxed } else { &pre_cue };
                 let floored_min = pack_overhead(planned.len() + 1)
                     + cue.bytes.last().copied().unwrap_or(0)
                     + planned
                         .iter()
-                        .map(|p| p.bytes[pre_cue_step(p, &pre_cue).unwrap_or(p.ladder.len() - 1)])
+                        .map(|p| p.bytes[pre_cue_step(p, floors).unwrap_or(p.ladder.len() - 1)])
                         .sum::<usize>();
-                if after_gap
-                    || base.1.is_none()
-                    || floored_min > budget
-                    || planned.len() + 1 > RUNTIME_MAX_MAP_AUDIO
-                {
-                    setpiece_dropped.push(format!("{} (pre-cue rates)", cue.entry.wavs[0]));
-                    continue;
-                }
-                let relaxed_before = base.2.len();
-                let count = planned.len();
-                planned.push(cue);
-                let trial = allocate(&mut planned)?;
-                let after = speech_rates(&planned, &trial.1);
-                let intact = trial.1.is_some()
-                    && trial.2.len() <= relaxed_before
-                    && planned.len() == count + 1
-                    && before.iter().all(|(key, rate)| {
-                        after.iter().find(|(a, _)| a == key).is_none_or(|(_, r)| r >= rate)
-                    });
-                if intact {
-                    base = trial;
+                let fits = !after_gap
+                    && base.1.is_some()
+                    && floored_min <= budget
+                    && planned.len() < RUNTIME_MAX_MAP_AUDIO;
+                let cue = if fits {
+                    let count = planned.len();
+                    planned.push(cue);
+                    let trial = allocate(&mut planned)?;
+                    let after = speech_rates(&planned, &trial.1);
+                    // At the relaxed floors a no-regression class may give way: the
+                    // relaxed floor is the bound there.
+                    let intact = trial.1.is_some()
+                        && (pass == 1 || trial.2.len() <= relaxed_before)
+                        && planned.len() == count + 1
+                        && before.iter().all(|(key, rate)| {
+                            after.iter().find(|(a, _)| a == key).is_none_or(|(_, r)| r >= rate)
+                        });
+                    if intact {
+                        base = trial;
+                        joined_here += 1;
+                        continue;
+                    }
+                    planned.pop().expect("trial cue")
                 } else {
-                    let cue = planned.pop().expect("trial cue");
-                    setpiece_dropped.push(format!("{} (pre-cue rates)", cue.entry.wavs[0]));
+                    cue
+                };
+                if pass == 0 && step_slots.contains(&slot) {
+                    retry.push(cue);
+                } else {
+                    let why = if pass == 1 { "relaxed rates" } else { "pre-cue rates" };
+                    setpiece_dropped.push(format!("{} ({why})", cue.entry.wavs[0]));
                 }
+            }
+            if pass == 1 && joined_here == 0 {
+                relax.set(false);
+            }
+            if pass == 1 && joined_here > 0 {
+                println!("  {map_name}: {joined_here} step sample(s) joined at the relaxed floors");
             }
             // Settle on what joined (a rejected trial may have changed the plan).
             base = allocate(&mut planned)?;
+            pending = retry;
+        }
+        for cue in pending {
+            setpiece_dropped.push(format!("{} (pre-cue rates)", cue.entry.wavs[0]));
         }
         for p in planned.iter().filter(|p| cue_keys.contains(&p.entry.key)) {
             setpiece_kept.push(format!("{} (cue)", p.entry.wavs[0]));
@@ -3593,19 +3870,25 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             println!("  {map_name}: one-shot tails cut, {tails} B at the bank's rates");
         }
         // Nothing the base disc had may be missing or slower. The floors above are
-        // soft when the allocation cannot meet them, so the result is checked.
-        let mut lost: Vec<String> = reference
+        // soft when the allocation cannot meet them, so the result is checked (against
+        // the relaxed floors where the steps took them).
+        let (reference_floor, pre_cue_floor) = if relax.get() {
+            (&reference_relaxed, &pre_cue_relaxed)
+        } else {
+            (&reference, &pre_cue)
+        };
+        let mut lost: Vec<String> = reference_floor
             .iter()
             .filter(|(key, _)| !planned.iter().any(|p| p.entry.key == **key))
             .map(|(key, rate)| format!("{key} ({rate} Hz) missing"))
             .collect();
         lost.extend(planned.iter().zip(&rates).filter_map(|(p, &rate)| {
-            let base = *reference.get(p.entry.key.as_str())?;
+            let base = *reference_floor.get(p.entry.key.as_str())?;
             (rate < base_floor(p, base)).then(|| format!("{} {base} -> {rate} Hz", p.entry.key))
         }));
         // Nor anything slower than the pre-cue cook (the floor is hard; this is the proof).
         lost.extend(planned.iter().zip(&rates).filter_map(|(p, &rate)| {
-            let floor = *pre_cue.get(p.entry.key.as_str())?;
+            let floor = *pre_cue_floor.get(p.entry.key.as_str())?;
             (rate < floor).then(|| format!("{} {floor} -> {rate} Hz (pre-cue)", p.entry.key))
         }));
         let pre_cue_missing: Vec<&str> = pre_cue
@@ -4304,5 +4587,66 @@ mod tests {
         assert_eq!(c2a2["sfx:shot:barnacle/bcl_bite3.wav"], 4500);
         assert_eq!(c2a2["sfx:shot:barnacle/bcl_die1.wav"], 3200);
         assert!(voice_reference("no-such-map").is_empty());
+    }
+
+    fn entity(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn bank_audit_keeps_only_sounds_that_can_play() {
+        let manager = entity(&[("classname", "multi_manager"), ("lit#1", "0.5")]);
+        let relay = entity(&[("classname", "trigger_relay"), ("target", "Fired")]);
+        let events: HashSet<String> = ["stomp".to_string()].into_iter().collect();
+        let fired = fired_names(&[manager, relay], &events);
+        let ambient = |name: &str, flags: &str| {
+            entity(&[
+                ("classname", "ambient_generic"),
+                ("targetname", name),
+                ("spawnflags", flags),
+            ])
+        };
+        // A looping ambient that is not start-silent plays from the start.
+        assert!(entity_sound_can_play(&ambient("", "2"), &fired));
+        // Start-silent (16) or a one-shot (32) needs a name something fires.
+        assert!(!entity_sound_can_play(&ambient("hwind1", "20"), &fired));
+        assert!(!entity_sound_can_play(&ambient("", "48"), &fired));
+        assert!(entity_sound_can_play(&ambient("fired", "48"), &fired));
+        assert!(entity_sound_can_play(&ambient("lit", "16"), &fired));
+        assert!(entity_sound_can_play(&ambient("stomp", "48"), &fired));
+        // A scripted_sentence without a name runs by itself.
+        let sentence =
+            |name: &str| entity(&[("classname", "scripted_sentence"), ("targetname", name)]);
+        assert!(entity_sound_can_play(&sentence(""), &fired));
+        assert!(!entity_sound_can_play(&sentence("never"), &fired));
+    }
+
+    #[test]
+    fn step_room_floors_go_one_step_down_at_most() {
+        let pre_cue: HashMap<&'static str, u32> = [
+            ("sfx:shot:houndeye/he_alert2.wav", 5_000),
+            ("sfx:shot:buttons/blip1.wav", 3_600),
+            ("sfx:loop:ambience/wind1.wav", 2_400),
+            ("sfx:loop:ambience/flies.wav", 1_800),
+            ("sfx:shot:scientist/nooo.wav", 6_000),
+            ("SC_HELLO5", 6_000),
+        ]
+        .into_iter()
+        .collect();
+        let floors = relaxed_floors(&pre_cue);
+        // 5,000 -> 4,500 Hz is 10 %.
+        assert_eq!(floors["sfx:shot:houndeye/he_alert2.wav"], 4_500);
+        // 3,600 Hz is the lowest effect rate the map had: no new floor under it.
+        assert_eq!(floors["sfx:shot:buttons/blip1.wav"], 3_600);
+        // 2,400 -> 2,000 Hz would be 17 %.
+        assert_eq!(floors["sfx:loop:ambience/wind1.wav"], 2_400);
+        // The loops' low end stays the low end.
+        assert_eq!(floors["sfx:loop:ambience/flies.wav"], 1_800);
+        // Speech keeps its rate.
+        assert_eq!(floors["sfx:shot:scientist/nooo.wav"], 6_000);
+        assert_eq!(floors["SC_HELLO5"], 6_000);
     }
 }
