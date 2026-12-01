@@ -34,12 +34,23 @@ pub const C_CAN_MELEE_ATTACK1: u32 = 1 << 15;
 pub const C_CAN_MELEE_ATTACK2: u32 = 1 << 16;
 pub const C_TASK_FAILED: u32 = 1 << 17;
 pub const C_SCHEDULE_DONE: u32 = 1 << 18;
+/// The player is in view (bits_COND_SEE_CLIENT).
+pub const C_SEE_CLIENT: u32 = 1 << 19;
+/// The player pushes a talk monster (bits_COND_CLIENT_PUSH).
+pub const C_CLIENT_PUSH: u32 = 1 << 20;
+/// CTalkMonster::PrescheduleThink: the player is not in view (bits_COND_CLIENT_UNSEEN).
+pub const C_CLIENT_UNSEEN: u32 = 1 << 21;
 pub const C_CAN_ATTACK: u32 =
     C_CAN_RANGE_ATTACK1 | C_CAN_RANGE_ATTACK2 | C_CAN_MELEE_ATTACK1 | C_CAN_MELEE_ATTACK2;
 /// Conditions that describe this tick's view of the world. A schedule change keeps them for
 /// the rest of the think: the port gathers its senses every tick, where ChangeSchedule's
 /// clearing would make the next selection in the same think blind.
-pub const C_STANDING: u32 = C_SEE_ENEMY | C_ENEMY_OCCLUDED | C_ENEMY_TOOFAR | C_CAN_ATTACK;
+pub const C_STANDING: u32 = C_SEE_ENEMY
+    | C_ENEMY_OCCLUDED
+    | C_ENEMY_TOOFAR
+    | C_CAN_ATTACK
+    | C_SEE_CLIENT
+    | C_CLIENT_UNSEEN;
 
 // ---- Monster states (MONSTERSTATE_*) the engine runs; dead and scripted stay outside ----
 pub const ST_IDLE: u8 = 0;
@@ -54,6 +65,10 @@ pub const MEM_INCOVER: u8 = 1 << 1;
 pub const ACT_IDLE: u8 = 0;
 pub const ACT_VICTORY_DANCE: u8 = 1;
 pub const ACT_EXCITED: u8 = 2;
+/// Barney's gun draw.
+pub const ACT_ARM: u8 = 3;
+/// The talk gesture (no cooked clip: the idle pose).
+pub const ACT_SIGNAL3: u8 = 4;
 
 // ---- Task opcodes (TASK_*) ----
 pub const T_STOP_MOVING: u8 = 1;
@@ -95,6 +110,34 @@ pub const T_SMALL_FLINCH: u8 = 28;
 pub const T_PLAY_SEQUENCE: u8 = 29;
 pub const T_FIND_COVER_FROM_BEST_SOUND: u8 = 30;
 pub const T_FIND_COVER_FROM_ENEMY: u8 = 31;
+// ---- CTalkMonster's tasks ----
+/// Forget the talk target (the head looks ahead again).
+pub const T_TLK_HEADRESET: u8 = 32;
+/// FIdleStare: the "you're staring" line when it may speak.
+pub const T_TLK_STARE: u8 = 33;
+/// Watch the player `arg` tenths, failing when he walks off or looks away.
+pub const T_TLK_CLIENT_STARE: u8 = 34;
+/// Look at the talk target while talking.
+pub const T_TLK_EYECONTACT: u8 = 35;
+/// The "stop shooting" line.
+pub const T_TLK_STOPSHOOTING: u8 = 36;
+/// Watch the player `arg` tenths.
+pub const T_TLK_LOOK_AT_CLIENT: u8 = 37;
+/// Turn to within 45 degrees of the talk target.
+pub const T_TLK_IDEALYAW: u8 = 38;
+/// FIdleSpeak.
+pub const T_TLK_SPEAK: u8 = 39;
+/// Walk (or run when far) to within `arg` units of the target entity (the leader).
+pub const T_MOVE_TO_TARGET_RANGE: u8 = 40;
+pub const T_FACE_TARGET: u8 = 41;
+/// Play the activity `arg` once, facing the enemy.
+pub const T_PLAY_SEQUENCE_FACE_ENEMY: u8 = 42;
+/// A goal `arg` units behind the facing (the push's way).
+pub const T_MOVE_AWAY_PATH: u8 = 43;
+/// Walk toward the move-away goal until `arg` units from the stored position.
+pub const T_WALK_PATH_FOR_UNITS: u8 = 44;
+/// Face the player for at least `arg` tenths.
+pub const T_FACE_PLAYER: u8 = 45;
 /// Opcodes from here on are the species' attacks, run by its task hook.
 pub const T_SPECIES: u8 = 0x40;
 pub const T_RANGE_ATTACK1: u8 = 0x40;
@@ -128,6 +171,12 @@ pub const SCHED_SQUID_HURTHOP: u8 = 17;
 pub const SCHED_SQUID_SEECRAB: u8 = 18;
 pub const SCHED_TAKE_COVER_FROM_BEST_SOUND: u8 = 19;
 pub const SCHED_TAKE_COVER_FROM_ENEMY: u8 = 20;
+pub const SCHED_ARM_WEAPON: u8 = 21;
+pub const SCHED_TARGET_FACE: u8 = 22;
+pub const SCHED_TARGET_CHASE: u8 = 23;
+pub const SCHED_MOVE_AWAY: u8 = 24;
+pub const SCHED_MOVE_AWAY_FOLLOW: u8 = 25;
+pub const SCHED_MOVE_AWAY_FAIL: u8 = 26;
 
 pub type Task = [u8; 2];
 
@@ -167,6 +216,18 @@ pub const S_SLAVE_ATTACK1: u8 = 23;
 pub const S_TAKE_COVER_FROM_BEST_SOUND: u8 = 24;
 pub const S_TAKE_COVER_FROM_ENEMY: u8 = 25;
 pub const S_CHASE_ENEMY_FAILED: u8 = 26;
+pub const S_BA_FOLLOW: u8 = 27;
+pub const S_BA_ENEMY_DRAW: u8 = 28;
+pub const S_BA_FACE_TARGET: u8 = 29;
+pub const S_IDLE_BA_STAND: u8 = 30;
+pub const S_IDLE_STOP_SHOOTING: u8 = 31;
+pub const S_MOVE_AWAY: u8 = 32;
+pub const S_MOVE_AWAY_FAIL: u8 = 33;
+pub const S_MOVE_AWAY_FOLLOW: u8 = 34;
+pub const S_TLK_WATCH_CLIENT: u8 = 35;
+pub const S_TLK_WATCH_CLIENT_STARE: u8 = 36;
+pub const S_TLK_EYECONTACT: u8 = 37;
+pub const S_IDLE_SPEAK_WAIT: u8 = 38;
 
 const IDLE_BREAK: u32 = C_NEW_ENEMY
     | C_SEE_FEAR
@@ -178,8 +239,21 @@ const IDLE_BREAK: u32 = C_NEW_ENEMY
     | C_PROVOKED;
 const ATTACK_BREAK: u32 =
     C_NEW_ENEMY | C_ENEMY_DEAD | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_ENEMY_OCCLUDED;
+/// The talk monsters' idle watch schedules' mask.
+const WATCH_BREAK: u32 = C_NEW_ENEMY
+    | C_LIGHT_DAMAGE
+    | C_HEAVY_DAMAGE
+    | C_HEAR_SOUND
+    | C_SMELL
+    | C_CLIENT_PUSH
+    | C_CLIENT_UNSEEN
+    | C_PROVOKED;
+/// The sounds a talk monster's idle schedules hear ("change these, and you'll break the
+/// talking code").
+const TALK_SOUNDS: u8 = SND_COMBAT | SND_DANGER | SND_MEAT | SND_CARCASS | SND_GARBAGE;
+const TALK_BREAK: u32 = C_NEW_ENEMY | C_CLIENT_PUSH | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE;
 
-pub static SCHEDULES: [Schedule; 27] = [
+pub static SCHEDULES: [Schedule; 39] = [
     // slFail
     Schedule {
         tasks: &[
@@ -475,6 +549,139 @@ pub static SCHEDULES: [Schedule; 27] = [
         interrupts: C_NEW_ENEMY | C_CAN_ATTACK | C_HEAR_SOUND,
         sounds: SND_DANGER,
     },
+    // slBaFollow: close to 128 units of the leader, then face him.
+    Schedule {
+        tasks: &[[T_MOVE_TO_TARGET_RANGE, 128], [T_SET_SCHEDULE, SCHED_TARGET_FACE]],
+        interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_HEAR_SOUND | C_PROVOKED,
+        sounds: SND_DANGER,
+    },
+    // slBarneyEnemyDraw
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_FACE_ENEMY, 0],
+            [T_PLAY_SEQUENCE_FACE_ENEMY, ACT_ARM],
+        ],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slBaFaceTarget: face the leader, then follow him.
+    Schedule {
+        tasks: &[
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_FACE_TARGET, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_SET_SCHEDULE, SCHED_TARGET_CHASE],
+        ],
+        interrupts: C_CLIENT_PUSH
+            | C_NEW_ENEMY
+            | C_LIGHT_DAMAGE
+            | C_HEAVY_DAMAGE
+            | C_HEAR_SOUND
+            | C_PROVOKED,
+        sounds: SND_DANGER,
+    },
+    // slIdleBaStand: repicked every two seconds.
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_WAIT, 20],
+            [T_TLK_HEADRESET, 0],
+        ],
+        interrupts: C_NEW_ENEMY
+            | C_LIGHT_DAMAGE
+            | C_HEAVY_DAMAGE
+            | C_HEAR_SOUND
+            | C_SMELL
+            | C_PROVOKED,
+        sounds: TALK_SOUNDS,
+    },
+    // slIdleStopShooting: a friend the player hurt asks him to stop.
+    Schedule {
+        tasks: &[[T_TLK_STOPSHOOTING, 0]],
+        interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_HEAR_SOUND,
+        sounds: 0,
+    },
+    // slMoveAway
+    Schedule {
+        tasks: &[
+            [T_SET_FAIL_SCHEDULE, SCHED_MOVE_AWAY_FAIL],
+            [T_STORE_LASTPOSITION, 0],
+            [T_MOVE_AWAY_PATH, 100],
+            [T_WALK_PATH_FOR_UNITS, 100],
+            [T_STOP_MOVING, 0],
+            [T_FACE_PLAYER, 5],
+        ],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slMoveAwayFail
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_FACE_PLAYER, 5]],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slMoveAwayFollow
+    Schedule {
+        tasks: &[
+            [T_SET_FAIL_SCHEDULE, SCHED_TARGET_FACE],
+            [T_STORE_LASTPOSITION, 0],
+            [T_MOVE_AWAY_PATH, 100],
+            [T_WALK_PATH_FOR_UNITS, 100],
+            [T_STOP_MOVING, 0],
+            [T_SET_SCHEDULE, SCHED_TARGET_FACE],
+        ],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slTlkIdleWatchClient
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_TLK_LOOK_AT_CLIENT, 60],
+        ],
+        interrupts: WATCH_BREAK,
+        sounds: TALK_SOUNDS,
+    },
+    // slTlkIdleWatchClient's stare: the player close and looking back.
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_TLK_CLIENT_STARE, 60],
+            [T_TLK_STARE, 0],
+            [T_TLK_IDEALYAW, 0],
+            [T_FACE_IDEAL, 0],
+            [T_SET_ACTIVITY, ACT_SIGNAL3],
+            [T_TLK_EYECONTACT, 0],
+        ],
+        interrupts: WATCH_BREAK,
+        sounds: TALK_SOUNDS,
+    },
+    // slTlkIdleEyecontact
+    Schedule {
+        tasks: &[
+            [T_TLK_IDEALYAW, 0],
+            [T_FACE_IDEAL, 0],
+            [T_SET_ACTIVITY, ACT_SIGNAL3],
+            [T_TLK_EYECONTACT, 0],
+        ],
+        interrupts: TALK_BREAK,
+        sounds: 0,
+    },
+    // slIdleSpeakWait
+    Schedule {
+        tasks: &[
+            [T_SET_ACTIVITY, ACT_SIGNAL3],
+            [T_TLK_SPEAK, 0],
+            [T_TLK_EYECONTACT, 0],
+            [T_WAIT, 20],
+        ],
+        interrupts: TALK_BREAK,
+        sounds: 0,
+    },
 ];
 
 /// A species on the engine: what its own GetScheduleOfType changes and what its model has.
@@ -589,6 +796,102 @@ pub fn slave_schedule(state: u8, conds: u32, mem: u8, ahead: bool, danger: bool,
         }
     }
     get_schedule(&SLAVE, state, conds, mem, ahead)
+}
+
+/// monster_barney: CBarney::GetScheduleOfType's fixed picks (the idle stand and the leader
+/// face depend on the talk state: `talk_idle_stand`, `barney_target_face`).
+pub static BARNEY: Species = Species {
+    overrides: &[
+        (SCHED_ARM_WEAPON, S_BA_ENEMY_DRAW),
+        (SCHED_TARGET_CHASE, S_BA_FOLLOW),
+        (SCHED_MOVE_AWAY, S_MOVE_AWAY),
+        (SCHED_MOVE_AWAY_FOLLOW, S_MOVE_AWAY_FOLLOW),
+        (SCHED_MOVE_AWAY_FAIL, S_MOVE_AWAY_FAIL),
+    ],
+    victory_dance: false,
+    active_idle: false,
+    fail_leaps: false,
+    fail_melee: false,
+};
+
+/// What CBarney::GetSchedule knows beyond the conditions.
+#[derive(Clone, Copy)]
+pub struct BarneyView {
+    /// The best sound heard is a danger sound.
+    pub danger: bool,
+    /// m_fGunDrawn.
+    pub gun_drawn: bool,
+    /// IsFollowing.
+    pub following: bool,
+    pub has_enemy: bool,
+}
+
+/// CBarney::GetSchedule: cover from a danger sound; in combat, a flinch at a new enemy that
+/// hurt him, the draw before anything else, cover from a heavy hit; idle or alert, a flinch
+/// when hurt, the leader's schedules, the push's move away. Else CBaseMonster's.
+pub fn barney_schedule(state: u8, conds: u32, mem: u8, ahead: bool, v: BarneyView) -> u8 {
+    let has = |c: u32| conds & c != 0;
+    if has(C_HEAR_SOUND) && v.danger {
+        return SCHED_TAKE_COVER_FROM_BEST_SOUND;
+    }
+    match state {
+        ST_COMBAT if !has(C_ENEMY_DEAD) => {
+            if has(C_NEW_ENEMY) && has(C_LIGHT_DAMAGE) {
+                return SCHED_SMALL_FLINCH;
+            }
+            if !v.gun_drawn {
+                return SCHED_ARM_WEAPON;
+            }
+            if has(C_HEAVY_DAMAGE) {
+                return SCHED_TAKE_COVER_FROM_ENEMY;
+            }
+        }
+        ST_ALERT | ST_IDLE => {
+            if has(C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) {
+                return SCHED_SMALL_FLINCH;
+            }
+            if !v.has_enemy && v.following {
+                return if has(C_CLIENT_PUSH) {
+                    SCHED_MOVE_AWAY_FOLLOW
+                } else {
+                    SCHED_TARGET_FACE
+                };
+            }
+            if has(C_CLIENT_PUSH) {
+                return SCHED_MOVE_AWAY;
+            }
+        }
+        _ => {}
+    }
+    get_schedule(&BARNEY, state, conds, mem, ahead)
+}
+
+/// CTalkMonster::GetScheduleOfType(SCHED_IDLE_STAND) once the hello and wound lines are
+/// past: while not talking and with the player in view, one time in seven (`roll7` 0) it
+/// watches him, staring back when he is close and looking at it (`stared`); talking, it keeps
+/// eye contact; else the species' plain stand (`stand`).
+pub fn talk_idle_stand(talking: bool, see_client: bool, roll7: u8, stared: bool, stand: u8) -> u8 {
+    if !talking && see_client && roll7 == 0 {
+        if stared {
+            S_TLK_WATCH_CLIENT_STARE
+        } else {
+            S_TLK_WATCH_CLIENT
+        }
+    } else if talking {
+        S_TLK_EYECONTACT
+    } else {
+        stand
+    }
+}
+
+/// CBarney::GetScheduleOfType(SCHED_TARGET_FACE): two times in a hundred (`roll100`) the
+/// talk monster's pause to speak, else Barney's face-then-follow loop.
+pub fn barney_target_face(roll100: u8) -> u8 {
+    if roll100 < 2 {
+        S_IDLE_SPEAK_WAIT
+    } else {
+        S_BA_FACE_TARGET
+    }
 }
 
 /// CBaseMonster::GetScheduleOfType with the species' changes. `roll15` is RANDOM_LONG(0, 14)
@@ -881,6 +1184,47 @@ mod tests {
         assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY | C_CAN_MELEE_ATTACK1, false, true, true), S_MELEE_ATTACK1);
         assert_eq!(schedule_of_type(&SLAVE, SCHED_FAIL, 1, C_CAN_MELEE_ATTACK1), S_MELEE_ATTACK1);
         assert_eq!(schedule_of_type(&SLAVE, SCHED_CHASE_ENEMY_FAILED, 1, 0), S_CHASE_ENEMY_FAILED);
+    }
+
+    #[test]
+    fn barney_draws_once_then_shoots_and_follows_his_leader() {
+        let v = BarneyView { danger: false, gun_drawn: false, following: false, has_enemy: true };
+        let drawn = BarneyView { gun_drawn: true, ..v };
+        let pick = |st, c, v| schedule_of_type(&BARNEY, barney_schedule(st, c, 0, false, v), 1, c);
+        let shoot = C_SEE_ENEMY | C_CAN_RANGE_ATTACK1;
+        assert_eq!(pick(ST_COMBAT, shoot | C_NEW_ENEMY, v), S_BA_ENEMY_DRAW);
+        assert_eq!(pick(ST_COMBAT, shoot | C_NEW_ENEMY | C_LIGHT_DAMAGE, v), S_SMALL_FLINCH);
+        assert_eq!(pick(ST_COMBAT, shoot, drawn), S_RANGE_ATTACK1);
+        assert_eq!(pick(ST_COMBAT, shoot | C_HEAVY_DAMAGE, drawn), S_TAKE_COVER_FROM_ENEMY);
+        assert_eq!(pick(ST_COMBAT, shoot | C_NEW_ENEMY, drawn), S_WAKE_ANGRY);
+        let idle = BarneyView { has_enemy: false, ..drawn };
+        let led = BarneyView { following: true, ..idle };
+        assert_eq!(barney_schedule(ST_IDLE, 0, 0, false, led), SCHED_TARGET_FACE);
+        assert_eq!(barney_schedule(ST_IDLE, C_CLIENT_PUSH, 0, false, led), SCHED_MOVE_AWAY_FOLLOW);
+        assert_eq!(pick(ST_IDLE, C_CLIENT_PUSH, idle), S_MOVE_AWAY);
+        assert_eq!(pick(ST_ALERT, C_LIGHT_DAMAGE, idle), S_SMALL_FLINCH);
+        assert_eq!(barney_schedule(ST_IDLE, 0, 0, false, idle), SCHED_IDLE_STAND);
+        let heard = BarneyView { danger: true, ..led };
+        assert_eq!(pick(ST_IDLE, C_HEAR_SOUND, heard), S_TAKE_COVER_FROM_BEST_SOUND);
+        assert_eq!(pick(ST_IDLE, 0, led), S_IDLE_STAND);
+        assert_eq!(schedule_of_type(&BARNEY, SCHED_TARGET_CHASE, 1, 0), S_BA_FOLLOW);
+    }
+
+    #[test]
+    fn a_talk_monster_watches_stares_back_and_keeps_eye_contact() {
+        let s = S_IDLE_BA_STAND;
+        assert_eq!(talk_idle_stand(false, true, 0, false, s), S_TLK_WATCH_CLIENT);
+        assert_eq!(talk_idle_stand(false, true, 0, true, s), S_TLK_WATCH_CLIENT_STARE);
+        assert_eq!(talk_idle_stand(false, true, 3, true, s), s);
+        assert_eq!(talk_idle_stand(false, false, 0, true, s), s);
+        assert_eq!(talk_idle_stand(true, true, 0, true, s), S_TLK_EYECONTACT);
+        assert_eq!(barney_target_face(1), S_IDLE_SPEAK_WAIT);
+        assert_eq!(barney_target_face(2), S_BA_FACE_TARGET);
+        let stare = &SCHEDULES[S_TLK_WATCH_CLIENT_STARE as usize];
+        assert_eq!(stare.tasks[2], [T_TLK_CLIENT_STARE, 60]);
+        assert!(stare.interrupts & C_CLIENT_UNSEEN != 0);
+        assert_eq!(SCHEDULES[S_IDLE_BA_STAND as usize].tasks[3][0], T_TLK_HEADRESET);
+        assert_eq!(SCHEDULES[S_IDLE_STOP_SHOOTING as usize].tasks[0][0], T_TLK_STOPSHOOTING);
     }
 
     #[test]

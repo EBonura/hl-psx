@@ -18438,6 +18438,9 @@ unsafe fn prop_can_gib(pi: usize) -> bool {
 /// The friend the player just killed (CTalkMonster::Killed), handled once per
 /// tick by tick_props; 255 when none.
 static mut ALERT_FRIENDS: u8 = 255;
+/// The talk monster the player just hurt (CTalkMonster::TakeDamage), handled once per tick
+/// by tick_props; 255 when none.
+static mut FRIEND_SHOT: u8 = 255;
 
 /// The player hurt a talk monster. CScientist::TakeDamage provokes at once.
 /// CBarney::TakeDamage only does when he meant it (see barney_hurt_reaction).
@@ -18768,7 +18771,15 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         talk_hurt_by_player(pi);
     }
     // CBarney::GetSchedule in combat: bits_COND_HEAVY_DAMAGE sends him to cover.
+    if player_inflicted
+        && prop_is_human(PROP_KIND[pi])
+        && PROP_HEALTH[pi] != 0
+        && FRIEND_SHOT == 255
+    {
+        FRIEND_SHOT = pi as u8; // CTalkMonster::TakeDamage, run by tick_props
+    }
     if PROP_KIND[pi] == PROP_TYPE_BARNEY
+        && !sched::runs(PROP_TYPE_BARNEY)
         && PROP_HEALTH[pi] != 0
         && dmg >= monster_damage::HEAVY_DAMAGE
         && PROP_AI_TARGET[pi] != PROP_TARGET_NONE
@@ -20997,6 +21008,12 @@ unsafe fn try_start_talk_move_away(pi: usize) -> bool {
         return false;
     }
     prop_client_push_set(pi, false); // ChangeSchedule clears conditions.
+    talk_move_away_begin(pi)
+}
+
+/// TASK_MOVE_AWAY_PATH: the walk to the point 100 units behind the push's facing.
+#[inline(never)]
+unsafe fn talk_move_away_begin(pi: usize) -> bool {
     let away_yaw = (PROP_SCRIPT_YAW[pi] & PROP_SCRIPT_YAW_MASK).wrapping_add(2048) & 0x0fff;
     let goal = scientist_logic::move_away_goal(
         PROP_POS[pi],
@@ -21015,6 +21032,48 @@ unsafe fn try_start_talk_move_away(pi: usize) -> bool {
     #[cfg(feature = "reference-trace")]
     reference_trace::talk(SIM_NOW, "move_away_path", pi, 0xff, 0, PROP_POS[pi], goal);
     true
+}
+
+/// One shot of Barney's pistol at `target`: the muzzle flash, the 9 mm round, the sound.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn barney_fire(
+    m: &Map,
+    pi: usize,
+    target: u8,
+    nprops: usize,
+    health: &mut u16,
+    armor: &mut u16,
+) {
+    // Muzzle flash (event 5001) at the gun, a short bright streak.
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let fwd = [sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff)];
+    let gun = prop_eye(m, pi);
+    let gun = [
+        gun[0] + ((fwd[0] * 14) >> 12),
+        gun[1] - 10,
+        gun[2] + ((fwd[1] * 14) >> 12),
+    ];
+    push_tracer_styled(
+        gun,
+        [
+            gun[0] + ((fwd[0] * 10) >> 12),
+            gun[1],
+            gun[2] + ((fwd[1] * 10) >> 12),
+        ],
+        TRACER_FLASH,
+    );
+    // CZombie::TakeDamage retains only 30% of DMG_BULLET. Barney's
+    // pistol is the first campaign-visible case (c1a1); without
+    // this the ally deletes its scripted opponent before Gordon
+    // reaches the room.
+    let damage = if (target as usize) < nprops && prop_is_zombie(PROP_KIND[target as usize]) {
+        ((skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE) as u16 * 3 + 5) / 10).max(1) as u8
+    } else {
+        skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE)
+    };
+    damage_target(target, damage, PROP_POS[pi], health, armor);
+    sfx::play_world(sfx::BARNEY_ATTACK, PROP_POS[pi]);
 }
 
 #[optimize(size)]
@@ -21073,37 +21132,7 @@ unsafe fn tick_barney(
                 PROP_STATE[pi] = PROP_STATE_ATTACK;
                 PROP_AI_TIMER[pi] = BARNEY_ATTACK_TICKS;
                 prop_attack_cooldown_set(pi, BARNEY_ATTACK_COOLDOWN);
-                // Muzzle flash (event 5001) at the gun, a short bright streak.
-                let yaw = prop_yaw_value(PROP_YAW[pi]);
-                let fwd = [sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff)];
-                let gun = prop_eye(m, pi);
-                let gun = [
-                    gun[0] + ((fwd[0] * 14) >> 12),
-                    gun[1] - 10,
-                    gun[2] + ((fwd[1] * 14) >> 12),
-                ];
-                push_tracer_styled(
-                    gun,
-                    [
-                        gun[0] + ((fwd[0] * 10) >> 12),
-                        gun[1],
-                        gun[2] + ((fwd[1] * 10) >> 12),
-                    ],
-                    TRACER_FLASH,
-                );
-                // CZombie::TakeDamage retains only 30% of DMG_BULLET. Barney's
-                // pistol is the first campaign-visible case (c1a1); without
-                // this the ally deletes its scripted opponent before Gordon
-                // reaches the room.
-                let damage =
-                    if (target as usize) < nprops && prop_is_zombie(PROP_KIND[target as usize]) {
-                        ((skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE) as u16 * 3 + 5) / 10)
-                            .max(1) as u8
-                    } else {
-                        skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE)
-                    };
-                damage_target(target, damage, PROP_POS[pi], health, armor);
-                sfx::play_world(sfx::BARNEY_ATTACK, PROP_POS[pi]);
+                barney_fire(m, pi, target, nprops, health, armor);
             } else if PROP_AI_TIMER[pi] > 0 {
                 PROP_STATE[pi] = PROP_STATE_ATTACK;
             } else {
@@ -21850,6 +21879,11 @@ unsafe fn tick_props(
         ALERT_FRIENDS = 255;
         alert_friends(m, movers, nprops, victim);
     }
+    if FRIEND_SHOT != 255 {
+        let victim = FRIEND_SHOT as usize;
+        FRIEND_SHOT = 255;
+        sched::friend_shot(m, movers, nprops, victim);
+    }
     // The player's PVS comes from simulation state alone: the same row at the
     // same tick whatever the renderer has or has not drawn yet.
     let player_pvs_current = sim_pvs_refresh(m, player_pos);
@@ -22099,6 +22133,9 @@ unsafe fn tick_props(
                 nprops,
             ),
             AI_TURRET => tick_shooter(m, pm, movers, pi, player_pos, health, armor, nprops, false),
+            AI_ALLY if sched::runs(ty) => {
+                sched::think(m, pm, movers, pi, player_pos, in_player_pvs, health, armor, nprops)
+            }
             AI_ALLY => tick_barney(m, pm, movers, pi, player_pos, health, armor, nprops),
             AI_FLEE => tick_scientist(
                 m,

@@ -48,6 +48,18 @@ const ZOMBIE_FLINCH_GUARD: u8 = 40;
 static mut SHOW: [u8; LIVE_PROPS] = [NO_CLIP; LIVE_PROPS];
 const NO_CLIP: u8 = 0x7f;
 const SHOW_DANCED: u8 = 0x80;
+/// The talk monsters' state: `TF_*` bits.
+static mut TALK: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+/// m_fGunDrawn (Barney).
+const TF_GUN: u8 = 1 << 0;
+/// IsFollowing as the last think saw it (StartFollowing and StopFollowing clear the schedule).
+const TF_LED: u8 = 1 << 1;
+/// The line to the player's eye was clear at the last look.
+const TF_CLIENT_LOS: u8 = 1 << 2;
+/// IsTalking: a line of its own runs until `TALK_UNTIL`.
+const TF_TALKING: u8 = 1 << 3;
+/// m_flStopTalkTime for a line that has no cooked voice.
+static mut TALK_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 
 /// The clip an engine task plays on actor `pi`, if any.
 #[inline(always)]
@@ -77,6 +89,56 @@ pub(crate) unsafe fn reset(pi: usize) {
     HURT[pi] = 0;
     FLINCH_GUARD[pi] = 0;
     SHOW[pi] = NO_CLIP;
+    TALK[pi] = 0;
+}
+
+/// CTalkMonster::TakeDamage: the player hurt talk monster `vi`; its nearest friend
+/// (FindNearestFriend(FALSE): a living talk monster not in a script, within 500 units
+/// between the tops of their hulls and in clear sight) asks him to stop shooting.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn friend_shot(m: &Map, sight: &[phys::Mover], nprops: usize, vi: usize) {
+    let from = [PROP_POS[vi][0], PROP_POS[vi][1] + 72, PROP_POS[vi][2]];
+    let mut best = usize::MAX;
+    let mut best_d2 = scientist_logic::TALK_RANGE_MIN * scientist_logic::TALK_RANGE_MIN;
+    let mut fi = 0usize;
+    while fi < nprops {
+        if fi != vi
+            && PROP_ACTIVE[fi] != 0
+            && PROP_HEALTH[fi] != 0
+            && prop_is_human(PROP_KIND[fi])
+            && PROP_SCRIPT_MODE[fi] == 0
+        {
+            let to = [PROP_POS[fi][0], PROP_POS[fi][1] + 72, PROP_POS[fi][2]];
+            let d2 = dist2_3(from, to);
+            if d2 < best_d2 && actor_line_clear(m, sight, from, to) {
+                best = fi;
+                best_d2 = d2;
+            }
+        }
+        fi += 1;
+    }
+    if best != usize::MAX && runs(PROP_KIND[best]) {
+        change(best, S_IDLE_STOP_SHOOTING);
+    }
+}
+
+/// ClearSchedule: the next think chooses a new schedule.
+#[inline(always)]
+unsafe fn clear_schedule(pi: usize) {
+    let last = SCHEDULES[SCHED[pi] as usize].tasks.len() as u8 - 1;
+    TASK[pi] = last | TS_COMPLETE << TASK_STATUS_SHIFT;
+}
+
+/// IsTalking: a line of its own, or the voice channel's.
+unsafe fn talking(pi: usize) -> bool {
+    if TALK[pi] & TF_TALKING != 0 {
+        if !time_reached(SIM_NOW, TALK_UNTIL[pi]) {
+            return true;
+        }
+        TALK[pi] &= !TF_TALKING;
+    }
+    prop_is_talking(pi, SIM_NOW)
 }
 
 /// CBaseMonster::TakeDamage's conditions for a monster on the engine: `cond` is
@@ -158,6 +220,20 @@ struct Hooks {
     clip: fn(u8) -> u8,
     /// ISoundMask.
     sound_mask: u8,
+    /// The species' GetScheduleOfType: the table for a schedule type (`base_of_type` takes
+    /// the fixed overrides of `sp`).
+    of_type: unsafe fn(&mut Ctx, u8, u32) -> u8,
+    /// Conditions of the species' own (the talk monsters' player conditions).
+    extra: unsafe fn(&mut Ctx) -> u32,
+}
+
+unsafe fn base_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
+    let sp = hooks(PROP_KIND[cx.pi]).map_or(&ZOMBIE, |h| h.sp);
+    schedule_of_type(sp, ty, (hash(cx.pi) % 15) as u8, conds)
+}
+
+unsafe fn no_extra(_: &mut Ctx) -> u32 {
+    0
 }
 
 /// CBaseMonster::ISoundMask.
@@ -201,6 +277,8 @@ static ZOMBIE_HOOKS: Hooks = Hooks {
     busy: never_busy,
     clip: no_clip,
     sound_mask: BASE_SOUNDS,
+    of_type: base_of_type,
+    extra: no_extra,
 };
 
 static HEADCRAB_HOOKS: Hooks = Hooks {
@@ -217,6 +295,8 @@ static HEADCRAB_HOOKS: Hooks = Hooks {
     busy: never_busy,
     clip: no_clip,
     sound_mask: BASE_SOUNDS,
+    of_type: base_of_type,
+    extra: no_extra,
 };
 
 static SLAVE_HOOKS: Hooks = Hooks {
@@ -234,6 +314,8 @@ static SLAVE_HOOKS: Hooks = Hooks {
     clip: no_clip,
     // CISlave::ISoundMask.
     sound_mask: BASE_SOUNDS | senses::SND_DANGER,
+    of_type: base_of_type,
+    extra: no_extra,
 };
 
 static SQUID_HOOKS: Hooks = Hooks {
@@ -251,6 +333,8 @@ static SQUID_HOOKS: Hooks = Hooks {
     clip: squid_clip,
     // CBullsquid::ISoundMask (the scents are not kept in the table: squid_meal).
     sound_mask: BASE_SOUNDS | senses::SND_CARCASS | senses::SND_MEAT | senses::SND_GARBAGE,
+    of_type: base_of_type,
+    extra: no_extra,
 };
 
 static BABYCRAB_HOOKS: Hooks = Hooks {
@@ -270,6 +354,7 @@ fn hooks(kind: u8) -> Option<&'static Hooks> {
         59 => Some(&BABYCRAB_HOOKS),
         PROP_TYPE_BULLSQUID => Some(&SQUID_HOOKS),
         9 => Some(&SLAVE_HOOKS),
+        PROP_TYPE_BARNEY => Some(&BARNEY_HOOKS),
         _ => None,
     }
 }
@@ -301,6 +386,8 @@ unsafe fn change(pi: usize, s: u8) {
     TASK[pi] = 0;
     FAIL[pi] = SCHED_NONE;
     SHOW[pi] |= NO_CLIP;
+    // It clears every condition: a talk monster's push is consumed.
+    prop_client_push_set(pi, false);
 }
 
 /// The engine's think for a kind `runs` accepts.
@@ -385,6 +472,7 @@ pub(crate) unsafe fn think(
     if (h.busy)(&mut cx) {
         return;
     }
+    conds |= (h.extra)(&mut cx);
     let hurt = cx.hurt;
     if hurt & crate::monster_damage::LIGHT != 0 {
         conds |= C_LIGHT_DAMAGE;
@@ -445,7 +533,6 @@ pub(crate) unsafe fn think(
                 let next = get_ideal_state(state(pi), ideal(pi), flags, has_enemy, sound);
                 set_ideal(pi, next);
             }
-            let roll = (hash(pi) % 15) as u8;
             let ty = if conds & C_TASK_FAILED != 0 && state(pi) == ideal(pi) {
                 if FAIL[pi] != SCHED_NONE {
                     FAIL[pi]
@@ -461,7 +548,8 @@ pub(crate) unsafe fn think(
                     && prop_faces_player_for_flinch(pi);
                 (h.schedule)(&mut cx, state(pi), conds, memory(pi), ahead)
             };
-            change(pi, schedule_of_type(h.sp, ty, roll, conds));
+            let table = (h.of_type)(&mut cx, ty, conds);
+            change(pi, table);
             conds &= C_STANDING;
         }
         let t = TASK[pi];
@@ -491,7 +579,7 @@ pub(crate) unsafe fn think(
         let task = SCHEDULES[SCHED[pi] as usize].tasks[(t & TASK_INDEX) as usize];
         match run_task(&mut cx, h, task) {
             Step::Done => TASK[pi] = (t & TASK_INDEX) | TS_COMPLETE << TASK_STATUS_SHIFT,
-            Step::Failed => fail_now(pi),
+            Step::Failed => fail_now(&mut cx, h),
             Step::Running | Step::Changed => {}
         }
     }
@@ -499,23 +587,20 @@ pub(crate) unsafe fn think(
 
 /// A task failed while running: the next think runs the failure schedule.
 #[inline(never)]
-unsafe fn fail_now(pi: usize) {
-    let roll = (hash(pi) % 15) as u8;
+unsafe fn fail_now(cx: &mut Ctx, h: &Hooks) {
+    let pi = cx.pi;
     let ty = if FAIL[pi] != SCHED_NONE {
         FAIL[pi]
     } else {
         SCHED_FAIL
-    };
-    let sp = match hooks(PROP_KIND[pi]) {
-        Some(h) => h.sp,
-        None => return,
     };
     let enemy = if PROP_AI_TARGET[pi] != PROP_TARGET_NONE {
         C_SEE_ENEMY
     } else {
         0
     };
-    change(pi, schedule_of_type(sp, ty, roll, enemy));
+    let table = (h.of_type)(cx, ty, enemy);
+    change(pi, table);
 }
 
 /// A per-tick, per-actor random number that leaves the shared streams as they were.
@@ -559,8 +644,8 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         // The cry itself is monster_voice's, on the same think.
         T_SOUND_WAKE => Step::Done,
         T_SET_SCHEDULE => {
-            let roll = (hash(pi) % 15) as u8;
-            change(pi, schedule_of_type(h.sp, arg, roll, 0));
+            let table = (h.of_type)(cx, arg, 0);
+            change(pi, table);
             Step::Changed
         }
         T_SET_FAIL_SCHEDULE => {
@@ -685,7 +770,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             Step::Running
         }
         // The activity's clip, played once (a species without it goes on at once).
-        T_PLAY_SEQUENCE | T_SQUID_HOPTURN => {
+        T_PLAY_SEQUENCE | T_SQUID_HOPTURN | T_PLAY_SEQUENCE_FACE_ENEMY => {
             let clip = (h.clip)(if op == T_SQUID_HOPTURN { op } else { arg });
             let ticks = if clip == NO_CLIP {
                 0
@@ -693,12 +778,63 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
                 actor_clip_ticks(pi, clip as usize)
             };
             if ticks == 0 {
+                played(pi, op, arg);
                 return Step::Done;
             }
             PROP_STATE[pi] = PROP_STATE_IDLE;
             SHOW[pi] = (SHOW[pi] & SHOW_DANCED) | clip;
             WAIT_UNTIL[pi] = SIM_NOW.wrapping_add(ticks);
             Step::Running
+        }
+        // ---- the talk monsters' tasks (CTalkMonster::StartTask) ----
+        T_TLK_HEADRESET | T_TLK_STOPSHOOTING => {
+            // No head controller to reset; the "stop shooting" line has no cooked voice
+            // (OPEN.md), so the schedule passes as the SDK's does once the line is queued.
+            Step::Done
+        }
+        T_TLK_STARE => {
+            // FIdleStare: while it may speak, the stare line and its 5 to 7.5 s of talking
+            // (the line itself is not cooked: OPEN.md).
+            if ok_to_speak(cx) {
+                TALK[pi] |= TF_TALKING;
+                TALK_UNTIL[pi] = SIM_NOW.wrapping_add(100 + (hash(pi) % 51) as u16);
+            }
+            Step::Done
+        }
+        T_TLK_SPEAK => Step::Done,
+        T_TLK_LOOK_AT_CLIENT | T_TLK_CLIENT_STARE | T_FACE_PLAYER => {
+            if op == T_FACE_PLAYER && PROP_STATE[pi] != PROP_STATE_MOVE_AWAY_FACE {
+                // The move away's face (a move away that failed has not begun it).
+                PROP_STATE[pi] = PROP_STATE_MOVE_AWAY_FACE;
+                PROP_MOVE_COOLDOWN[pi] = MOVE_AWAY_FACE_TICKS;
+            }
+            WAIT_UNTIL[pi] = SIM_NOW.wrapping_add(tenths_to_ticks(arg));
+            Step::Running
+        }
+        T_TLK_EYECONTACT | T_WALK_PATH_FOR_UNITS => Step::Running,
+        T_TLK_IDEALYAW => {
+            // Turn to within 45 degrees of the talk target (the player), at once: the port's
+            // actors reach their ideal yaw in the same think.
+            let pos = PROP_POS[pi];
+            let to = yaw_from_vec(cx.player_pos[0] - pos[0], cx.player_pos[2] - pos[2]) as i32;
+            let yaw = prop_yaw_value(PROP_YAW[pi]) as i32;
+            let mut d = (to - yaw) & 0x0fff;
+            if d >= 2048 {
+                d -= 4096;
+            }
+            let turn = if d < 0 { (d + 512).min(0) } else { (d - 512).max(0) };
+            PROP_YAW[pi] = prop_with_yaw(PROP_YAW[pi], ((yaw + turn) & 0x0fff) as u16);
+            Step::Done
+        }
+        T_MOVE_TO_TARGET_RANGE => follow_step(cx, arg),
+        T_FACE_TARGET => {
+            let p = cx.player_pos;
+            prop_face_point(pi, [p[0], p[1] + VIEW_HEIGHT, p[2]]);
+            Step::Done
+        }
+        T_MOVE_AWAY_PATH => {
+            talk_move_away_begin(pi);
+            Step::Done
         }
         T_SPECIES.. => (h.task)(cx, op, arg, false),
         _ => Step::Done,
@@ -719,12 +855,59 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
                 Step::Running
             }
         }
-        T_PLAY_SEQUENCE | T_SQUID_HOPTURN => {
+        T_PLAY_SEQUENCE | T_SQUID_HOPTURN | T_PLAY_SEQUENCE_FACE_ENEMY => {
             if time_reached(SIM_NOW, WAIT_UNTIL[pi]) {
                 SHOW[pi] |= NO_CLIP;
+                played(pi, op, arg);
                 Step::Done
             } else {
                 Step::Running
+            }
+        }
+        // ---- CTalkMonster::RunTask ----
+        T_TLK_LOOK_AT_CLIENT | T_TLK_CLIENT_STARE => {
+            // Only an idle monster that stands and is silent watches.
+            if state(pi) != ST_IDLE || PROP_STATE[pi] == PROP_STATE_MOVE || talking(pi) {
+                return Step::Failed;
+            }
+            let p = cx.player_pos;
+            // IdleHeadTurn: no head controller, the body turns (as the port's idle look did).
+            prop_face_point(pi, [p[0], p[1] + VIEW_HEIGHT, p[2]]);
+            if op == T_TLK_CLIENT_STARE
+                && (dist2_xz(p, PROP_POS[pi]) > TLK_STARE_DIST * TLK_STARE_DIST || !player_looks_at(pi))
+            {
+                return Step::Failed;
+            }
+            if time_reached(SIM_NOW, WAIT_UNTIL[pi]) {
+                Step::Done
+            } else {
+                Step::Running
+            }
+        }
+        T_TLK_EYECONTACT => {
+            if PROP_STATE[pi] != PROP_STATE_MOVE && talking(pi) {
+                let p = cx.player_pos;
+                prop_face_point(pi, [p[0], p[1] + VIEW_HEIGHT, p[2]]);
+                Step::Running
+            } else {
+                Step::Done
+            }
+        }
+        T_MOVE_TO_TARGET_RANGE => follow_step(cx, arg),
+        T_WALK_PATH_FOR_UNITS => {
+            // The port's move away walks its 100 units; it ends facing the player.
+            if PROP_STATE[pi] == PROP_STATE_MOVE_AWAY {
+                tick_talk_move_away(cx.m, cx.movers, pi, cx.player_pos);
+                Step::Running
+            } else {
+                Step::Done
+            }
+        }
+        T_FACE_PLAYER => {
+            if tick_talk_move_away(cx.m, cx.movers, pi, cx.player_pos) {
+                Step::Running
+            } else {
+                Step::Done
             }
         }
         T_WAIT_PVS => {
@@ -775,6 +958,246 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
 
 unsafe fn no_pre(_: &mut Ctx) -> bool {
     false
+}
+
+/// A played sequence's effect: Barney's draw leaves the gun drawn (BARNEY_AE_DRAW).
+unsafe fn played(pi: usize, op: u8, arg: u8) {
+    if op == T_PLAY_SEQUENCE_FACE_ENEMY && arg == ACT_ARM {
+        TALK[pi] |= TF_GUN;
+    }
+}
+
+// ---- the talk monsters (CTalkMonster) ----
+
+/// TLK_STARE_DIST: closer than this and looking at it, the player is staring.
+const TLK_STARE_DIST: i32 = 128;
+
+/// FOkToSpeak: nobody else talking, the player alive and in its PVS, no enemy in sight.
+unsafe fn ok_to_speak(cx: &Ctx) -> bool {
+    talk_wait_ready(SIM_NOW)
+        && cx.in_pvs
+        && LOGIC_PLAYER_HEALTH != 0
+        && !(cx.target != PROP_TARGET_NONE && cx.visible)
+}
+
+/// UTIL_DotPoints from the player's view to actor `pi` against the actor's own field of view
+/// (the test CTalkMonster uses for "looking at me").
+unsafe fn player_looks_at(pi: usize) -> bool {
+    let yaw = LOGIC_PLAYER_YAW;
+    let (p, q) = (LOGIC_PLAYER_POS, PROP_POS[pi]);
+    senses::in_view_cone(
+        PROP_KIND[pi],
+        sincos::sin_q12(yaw),
+        sincos::sin_q12((yaw + 1024) & 0x0fff),
+        q[0] - p[0],
+        q[2] - p[2],
+    )
+}
+
+/// TASK_MOVE_TO_TARGET_RANGE toward the leader (the player): the port's follow, walking or
+/// running by distance, done within `range` units on his floor.
+#[optimize(size)]
+unsafe fn follow_step(cx: &mut Ctx, range: u8) -> Step {
+    let pi = cx.pi;
+    let (pos, p) = (PROP_POS[pi], cx.player_pos);
+    let eye = [p[0], p[1] + VIEW_HEIGHT, p[2]];
+    prop_face_point(pi, if TALK[pi] & TF_CLIENT_LOS != 0 { eye } else { p });
+    let d2 = follower_distance2(pos, p);
+    let r = range as i32;
+    if d2 <= r * r {
+        PROP_STATE[pi] = PROP_STATE_IDLE;
+        return Step::Done;
+    }
+    PROP_STATE[pi] = PROP_STATE_MOVE;
+    let speed = scientist_logic::follow_move_speed(d2, MOVE_TICK, PROP_KIND[pi] == PROP_TYPE_BARNEY);
+    prop_move_towards_point(cx.m, cx.movers, pi, p, speed);
+    Step::Running
+}
+
+/// The talk monsters' player conditions: SEE_CLIENT (in the view cone, in sight at the last
+/// look, within the look distance) or CLIENT_UNSEEN (PrescheduleThink), and CLIENT_PUSH
+/// from the push, taken on the 10 Hz think as the port's move away did.
+unsafe fn talk_conds(cx: &mut Ctx) -> u32 {
+    let pi = cx.pi;
+    let (pos, p) = (PROP_POS[pi], cx.player_pos);
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let seen = TALK[pi] & TF_CLIENT_LOS != 0
+        && dist2_xz(pos, p) <= senses::LOOK_DISTANCE * senses::LOOK_DISTANCE
+        && senses::in_view_cone(
+            PROP_KIND[pi],
+            sincos::sin_q12(yaw),
+            sincos::sin_q12((yaw + 1024) & 0x0fff),
+            p[0] - pos[0],
+            p[2] - pos[2],
+        );
+    let mut c = if seen { C_SEE_CLIENT } else { C_CLIENT_UNSEEN };
+    if prop_client_push(pi) && MOVE_TICK & 1 == 0 {
+        c |= C_CLIENT_PUSH;
+    }
+    c
+}
+
+/// The look at the player, on the actor's staggered look ticks.
+unsafe fn look_at_client(cx: &Ctx) {
+    let pi = cx.pi;
+    let p = cx.player_pos;
+    let from = prop_target(PROP_KIND[pi], PROP_POS[pi]);
+    if actor_line_clear(cx.m, cx.sight, from, [p[0], p[1] + VIEW_HEIGHT, p[2]]) {
+        TALK[pi] |= TF_CLIENT_LOS;
+    } else {
+        TALK[pi] &= !TF_CLIENT_LOS;
+    }
+}
+
+// ---- monster_barney ----
+
+static BARNEY_HOOKS: Hooks = Hooks {
+    sp: &BARNEY,
+    pre: barney_pre,
+    sense: barney_sense,
+    attacks: barney_attacks,
+    task: barney_task,
+    speed: BARNEY_RUN_SPEED as u8,
+    hold: never_hold,
+    hold_idle: false,
+    flinch_guard: false,
+    schedule: barney_get_schedule,
+    busy: never_busy,
+    clip: barney_clip,
+    // CBarney::ISoundMask.
+    sound_mask: BASE_SOUNDS
+        | senses::SND_CARCASS
+        | senses::SND_MEAT
+        | senses::SND_GARBAGE
+        | senses::SND_DANGER,
+    of_type: barney_of_type,
+    extra: talk_conds,
+};
+
+/// StartFollowing and StopFollowing clear the schedule: a +use (or a provocation) is acted
+/// on at once.
+unsafe fn barney_pre(cx: &mut Ctx) -> bool {
+    let pi = cx.pi;
+    let led = prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
+    if led != (TALK[pi] & TF_LED != 0) {
+        TALK[pi] ^= TF_LED;
+        clear_schedule(pi);
+    }
+    false
+}
+
+/// Barney's look, on his staggered look ticks: the nearest hostile in clear sight within
+/// 1,024 units (or the player once provoked). A provoked Barney keeps the player as an
+/// unseen enemy within 2,048 units, so he closes in (the port's measured provoked range).
+unsafe fn barney_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
+    let pi = cx.pi;
+    let (target, visible) = if ai_reacquire(pi) {
+        look_at_client(cx);
+        let mut t = find_barney_target(cx.m, cx.sight, pi, cx.player_pos, cx.nprops);
+        let v = t != PROP_TARGET_NONE;
+        if !v
+            && prop_scientist_flag(pi, PROP_SCI_PROVOKED)
+            && dist2_xz(PROP_POS[pi], cx.player_pos) < BARNEY_ATTACK_RANGE2 * 4
+        {
+            t = PROP_TARGET_PLAYER;
+        }
+        prop_ai_set_target_visible(pi, v);
+        (t, v)
+    } else {
+        (PROP_AI_TARGET[pi], prop_ai_target_visible(pi))
+    };
+    let aim = if target == PROP_TARGET_NONE {
+        None
+    } else {
+        target_aim_point(target, cx.player_pos, cx.nprops)
+    };
+    let Some(aim) = aim else {
+        PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
+        return None;
+    };
+    PROP_AI_TARGET[pi] = target;
+    if visible {
+        prop_face_point(pi, aim);
+    }
+    Some((target, visible, aim))
+}
+
+/// CBarney::CheckRangeAttack1: an enemy in sight within 1,024 units (the senses face him).
+unsafe fn barney_attacks(cx: &mut Ctx) -> u32 {
+    if cx.d2 <= BARNEY_ATTACK_RANGE2 {
+        C_CAN_RANGE_ATTACK1
+    } else {
+        0
+    }
+}
+
+unsafe fn barney_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
+    let pi = cx.pi;
+    let v = BarneyView {
+        danger: conds & C_HEAR_SOUND != 0
+            && noise_heard_kind(PROP_POS[pi], senses::SND_DANGER).is_some(),
+        gun_drawn: TALK[pi] & TF_GUN != 0,
+        following: prop_scientist_flag(pi, PROP_SCI_FOLLOWING),
+        has_enemy: cx.target != PROP_TARGET_NONE,
+    };
+    barney_schedule(st, conds, mem, ahead, v)
+}
+
+/// CBarney::GetScheduleOfType: the talk monster's idle stand (no hello, wound or idle line
+/// for Barney: none is cooked, OPEN.md) and the leader's face; else the fixed tables.
+unsafe fn barney_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
+    let pi = cx.pi;
+    let r = hash(pi);
+    match ty {
+        SCHED_IDLE_STAND => {
+            let stared = dist2_xz(cx.player_pos, PROP_POS[pi]) < TLK_STARE_DIST * TLK_STARE_DIST
+                && player_looks_at(pi);
+            talk_idle_stand(
+                talking(pi),
+                conds & C_SEE_CLIENT != 0,
+                ((r >> 4) % 7) as u8,
+                stared,
+                S_IDLE_BA_STAND,
+            )
+        }
+        SCHED_TARGET_FACE => barney_target_face(((r >> 2) % 100) as u8),
+        _ => schedule_of_type(&BARNEY, ty, (r % 15) as u8, conds),
+    }
+}
+
+/// The draw (ACT_ARM) is the clip after his five.
+fn barney_clip(what: u8) -> u8 {
+    match what {
+        ACT_ARM => PROP_CLIP_ALT as u8,
+        _ => NO_CLIP,
+    }
+}
+
+/// TASK_RANGE_ATTACK1: one shot as the task starts (the muzzle flash, the 9 mm round, the
+/// pistol sound), then the rest of the shoot sequence: a shot every 14 ticks while it goes on,
+/// as retail Barney fires.
+#[optimize(size)]
+unsafe fn barney_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
+    let pi = cx.pi;
+    if started {
+        PROP_STATE[pi] = PROP_STATE_ATTACK;
+        let t = PROP_AI_TIMER[pi].saturating_sub(1);
+        PROP_AI_TIMER[pi] = t;
+        return if t <= 1 {
+            PROP_AI_TIMER[pi] = 0;
+            Step::Done
+        } else {
+            Step::Running
+        };
+    }
+    let target = cx.target;
+    if target == PROP_TARGET_NONE {
+        return Step::Failed;
+    }
+    PROP_STATE[pi] = PROP_STATE_ATTACK;
+    PROP_AI_TIMER[pi] = BARNEY_ATTACK_TICKS;
+    barney_fire(cx.m, pi, target, cx.nprops, cx.health, cx.armor);
+    Step::Running
 }
 
 // ---- monster_zombie ----
