@@ -735,6 +735,7 @@ pub(crate) unsafe fn draw_bodies(
             &POOL_TEX[lm.tex_start..lm.tex_start + lm.n_tex],
             lm.face_indices,
             lm.face_payloads,
+            lm.face_normals,
             core::ptr::addr_of!(POOL_FACE_RUNS)
                 .cast::<u32>()
                 .add(lm.run_start as usize),

@@ -1668,7 +1668,7 @@ fn cook_models(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
         let texture = model_pack.join(format!("chunk_{}.psxm", 1100 + model_type));
         run(
             Command::new(&bins.bsp)
-                .arg("--mdl7")
+                .arg("--mdl7-normals")
                 .arg(valve.join("models").join(format!("{model}.mdl")))
                 .arg(&geometry)
                 .arg(sequences)
@@ -1703,7 +1703,7 @@ fn cook_models(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
             let carry_sequences = carry_model_sequences(sequences);
             run(
                 Command::new(&bins.bsp)
-                    .arg("--mdl7")
+                    .arg("--mdl7-normals")
                     .arg(valve.join("models").join(format!("{model}.mdl")))
                     .arg(&carry_geometry)
                     .arg(&carry_sequences)
