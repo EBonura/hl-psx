@@ -238,9 +238,7 @@ struct Hooks {
     /// Run speed (units per tick, as `prop_move_towards_point` takes it); 0 reads the
     /// model row's.
     speed: u8,
-    /// A chase holds still while this says so: the headcrab inside its stop range, and the
-    /// port's measured hold where the SDK chases on (the bullsquid within 500 units of an
-    /// enemy in sight: OPEN.md).
+    /// A chase holds still while this says so: the headcrab inside its stop range.
     hold: unsafe fn(&Ctx) -> bool,
     /// The hold stands idle (else it keeps the run pose).
     hold_idle: bool,
@@ -294,10 +292,6 @@ unsafe fn never_hold(_: &Ctx) -> bool {
 
 unsafe fn crab_hold(cx: &Ctx) -> bool {
     cx.d2 <= HEADCRAB_STOP_RANGE * HEADCRAB_STOP_RANGE
-}
-
-unsafe fn squid_hold(cx: &Ctx) -> bool {
-    cx.visible && cx.d2 <= 500 * 500
 }
 
 fn no_clip(_: u8) -> u8 {
@@ -369,8 +363,8 @@ static SQUID_HOOKS: Hooks = Hooks {
     attacks: squid_attacks,
     task: squid_task,
     speed: 15,
-    hold: squid_hold,
-    hold_idle: true,
+    hold: never_hold,
+    hold_idle: false,
     flinch_guard: false,
     schedule: squid_get_schedule,
     busy: squid_busy,
@@ -1045,7 +1039,18 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
                 }
                 PROP_STATE[pi] = PROP_STATE_MOVE;
                 if !(h.hold)(cx) {
-                    prop_move_towards_point(cx.m, cx.movers, pi, cx.aim, speed);
+                    let paused = PROP_MOVE_COOLDOWN[pi] != 0;
+                    if !prop_move_towards_point(cx.m, cx.movers, pi, cx.aim, speed)
+                        && !paused
+                        && PROP_MOVE_COOLDOWN[pi] != 0
+                    {
+                        // MoveExecute: neither the straight walk nor a node route goes on
+                        // (a wall, an edge it will not walk off), so the route cannot be
+                        // refreshed and the task fails: the schedule's failure runs (the
+                        // bullsquid spits from where it stands).
+                        PROP_STATE[pi] = PROP_STATE_IDLE;
+                        return Step::Failed;
+                    }
                 } else if h.hold_idle {
                     PROP_STATE[pi] = PROP_STATE_IDLE;
                 }
