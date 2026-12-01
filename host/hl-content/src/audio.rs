@@ -3265,6 +3265,17 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         let mut pre_cue = reference_rates(PRE_CUE_REFERENCE, map_name);
         reference.retain(|key, _| !unreachable.iter().any(|k| k == key));
         pre_cue.retain(|key, _| !unreachable.iter().any(|k| k == key));
+        // A map sound no entity asks for any more (an unbreakable-glass breakable
+        // once banked bustglass1) has no floor either.
+        let setpiece_keys: Vec<String> =
+            setpiece_candidates(&bsp)?.into_iter().map(|(_, e)| e.key).collect();
+        let asked = |key: &str| {
+            !key.starts_with("sfx:")
+                || keys.iter().any(|e| e.key == key)
+                || setpiece_keys.iter().any(|k| k == key)
+        };
+        reference.retain(|key, _| asked(key));
+        pre_cue.retain(|key, _| asked(key));
         let pre_cue_relaxed = relaxed_floors(&pre_cue);
         let reference_relaxed: HashMap<&'static str, u32> = reference
             .iter()
