@@ -453,6 +453,10 @@ pub mod logic {
     pub const GLOBAL_BREAKABLE: u8 = 67;
     /// Inert equipment metadata: arg0 is the cooked grunt index, arg1 its authored weapons.
     pub const GRUNT_EQUIPMENT: u8 = 68;
+    /// A `speaker` that announces from a sentence group (its `preset`, or a
+    /// `message` naming a group): the group's banked lines are its aux
+    /// targets, local voice ids (see `crate::ambient`).
+    pub const SPEAKER: u8 = 69;
 
     // CBaseMonster TriggerCondition values (monsters.h AITRIGGER_*). The
     // cooker emits only the ones the runtime evaluates.
@@ -593,6 +597,7 @@ pub mod logic {
     pub const LOGIC_TRIGGER_AUTOSAVE: u8 = TRIGGER_AUTOSAVE;
     pub const LOGIC_GLOBAL_BREAKABLE: u8 = GLOBAL_BREAKABLE;
     pub const LOGIC_GRUNT_EQUIPMENT: u8 = GRUNT_EQUIPMENT;
+    pub const LOGIC_SPEAKER: u8 = SPEAKER;
 
     pub const KINDS: [u8; 68] = [
         FUNC_DOOR,
