@@ -275,11 +275,13 @@ fn scripted_only_variant(ty: u8) -> bool {
 fn base_clip_count(ty: u8) -> usize {
     match ty {
         14 => 2,
-        // Barney's draw and run follow his five.
-        1 => 7,
+        // Barney's draw and run, then his five other deaths (game/src/pose_variants.rs), follow
+        // his five.
+        1 => 12,
         // The scientist's scared run (run1), his crouch, crouch idle and stand (the cover
-        // and hide schedules, CScientist) and his run follow his five.
-        0 => 10,
+        // and hide schedules, CScientist), his run and his five other deaths
+        // (game/src/pose_variants.rs) follow his five.
+        0 => 15,
         // The bullsquid's bite, tail whip, ACT_DIESIMPLE death (die1), and its meal's eat,
         // sniff and walk (game/src/squid_meal.rs) follow its five.
         7 => 11,

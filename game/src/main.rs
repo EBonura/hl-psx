@@ -19053,13 +19053,16 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
         PROP_STATE[pi] = PROP_STATE_DEAD;
         PROP_DEATH_START[pi] = SIM_NOW; // play the death clip forward from now
-        PROP_POSE_VARIANT[pi] = pose_variants::death(
-            PROP_KIND[pi],
-            death_group,
-            attacker_side(pi, player_inflicted),
-            impact_rng().below(16),
-        )
-        .unwrap_or(0);
+        PROP_POSE_VARIANT[pi] = cooked_death(
+            pi,
+            pose_variants::death(
+                PROP_KIND[pi],
+                death_group,
+                attacker_side(pi, player_inflicted),
+                impact_rng().below(16),
+            )
+            .unwrap_or(0),
+        );
         // ShouldFadeOnDeath: a monstermaker's child (it has an owner) fades after its death clip.
         if pi < LIVE_PROPS && PROP_MAKER[pi] != 0 {
             PROP_FADING[pi] = 1 + death_clip_ticks(pi);
@@ -21855,8 +21858,18 @@ unsafe fn death_pose_room_check(m: &Map, movers: &[phys::Mover], pi: usize) {
         if phys::line_clear_world(m, from, to) && phys::line_clear_movers(m, movers, from, to) {
             v & !(pose_variants::ROOM_FORWARD | pose_variants::ROOM_BACKWARD)
         } else {
-            pose_variants::simple(PROP_KIND[pi], SIM_NOW as u32)
+            cooked_death(pi, pose_variants::simple(PROP_KIND[pi], SIM_NOW as u32))
         };
+}
+
+/// A death variant whose clip the map's model carries, else the slot-4 death.
+unsafe fn cooked_death(pi: usize, v: u8) -> u8 {
+    let slot = (v & pose_variants::SLOT) as usize;
+    if v & pose_variants::DEATH != 0 && actor_clip_ticks(pi, slot) == 0 {
+        PROP_CLIP_DEAD as u8 | pose_variants::DEATH
+    } else {
+        v
+    }
 }
 
 #[optimize(size)]
