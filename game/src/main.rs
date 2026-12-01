@@ -15599,7 +15599,7 @@ fn prop_clip(pi: usize, state: u8, hit_flash: bool) -> usize {
     // the houndeye's rest after a blast (idle with its cooldown running), the
     // vortigaunt's claw (attacking with no zap in flight) and the bullsquid's
     // bite (the melee flag of its bout timer); the houndeye's hop back has a clip of its own.
-    if unsafe { PROP_KIND[pi] == PROP_TYPE_HOUNDEYE && species::houndeye_hopping(pi, state) } {
+    if unsafe { PROP_KIND[pi] == PROP_TYPE_HOUNDEYE && sched::houndeye_hopping(pi, state) } {
         return HOUNDEYE_HOP_CLIP;
     }
     if unsafe {
@@ -15744,7 +15744,7 @@ fn prop_anim_frame(
     }
     // The houndeye's hop back replaces its flinch (CHoundeye::GetSchedule in combat).
     let hopping =
-        unsafe { PROP_KIND[pi] == PROP_TYPE_HOUNDEYE && species::houndeye_hopping(pi, state) };
+        unsafe { PROP_KIND[pi] == PROP_TYPE_HOUNDEYE && sched::houndeye_hopping(pi, state) };
     let hit_flash = if hopping { 0 } else { hit_flash };
     let clip = prop_clip(pi, state, hit_flash > 0);
     // Scripted override: one-shot gesture while its window runs, else the
