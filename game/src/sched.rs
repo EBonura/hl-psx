@@ -239,8 +239,8 @@ struct Hooks {
     /// model row's.
     speed: u8,
     /// A chase holds still while this says so: the headcrab inside its stop range, and the
-    /// port's measured holds where the SDK chases on (the bullsquid within 500 units of an
-    /// enemy in sight, the vortigaunt beyond 350: OPEN.md, until a retail capture).
+    /// port's measured hold where the SDK chases on (the bullsquid within 500 units of an
+    /// enemy in sight: OPEN.md).
     hold: unsafe fn(&Ctx) -> bool,
     /// The hold stands idle (else it keeps the run pose).
     hold_idle: bool,
@@ -349,8 +349,8 @@ static SLAVE_HOOKS: Hooks = Hooks {
     attacks: slave_attacks,
     task: slave_task,
     speed: 9,
-    hold: slave_hold,
-    hold_idle: true,
+    hold: never_hold,
+    hold_idle: false,
     flinch_guard: false,
     schedule: slave_get_schedule,
     busy: never_busy,
@@ -1998,12 +1998,6 @@ const SLAVE_ZAP: u8 = 46;
 
 unsafe fn slave_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, SLAVE_RANGE)
-}
-
-/// The port's measured hold: a vortigaunt that sees its enemy beyond 350 units and cannot
-/// zap yet stands and waits; nearer, it closes in.
-unsafe fn slave_hold(cx: &Ctx) -> bool {
-    cx.visible && cx.d2 >= 350 * 350
 }
 
 /// The claw within 70 units; the zap from 64 to 784 units at an enemy in sight once the last
