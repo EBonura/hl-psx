@@ -335,6 +335,34 @@ fn extract_events(data: &[u8], sequence: usize) -> Result<Vec<(u16, u16, String)
     Ok(result)
 }
 
+/// Every target any sequence of any studio model in `models` can fire on its events (1003),
+/// and every sample it can play (1004/1008, as `*snd:<path>`), lower case. The map bank audit
+/// counts these as fired and played wherever a map could run the sequence, so it reads them
+/// from every model rather than from the scripted roster.
+pub fn all_event_targets(models: &Path) -> Result<HashSet<String>> {
+    let mut out = HashSet::new();
+    let Ok(entries) = fs::read_dir(models) else {
+        return Ok(out);
+    };
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("mdl") {
+            continue;
+        }
+        let data = fs::read(&path)?;
+        // Texture and sequence-group files have no sequence table of their own.
+        let Ok((_, count, _)) = sequences(&data) else {
+            continue;
+        };
+        for sequence in 0..count {
+            for (_, _, target) in extract_events(&data, sequence).unwrap_or_default() {
+                out.insert(target.to_ascii_lowercase());
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn studio_events(models: &Path, roster: &Path, output: &Path) -> Result<()> {
     let mut records = Vec::new();
     let mut seen = HashSet::new();
