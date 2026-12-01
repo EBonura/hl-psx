@@ -899,6 +899,12 @@ fn resident_core_chunk(map_index: usize) -> u32 {
     }
 }
 
+/// Whether a sentence's `_comma`/`_period` pauses are banked. Off: with them the
+/// suit logon (HEV_AAx, nine pauses) costs c1a0d about 10 KB, which took four of
+/// its step and fear samples (voice cook g1v3, 12-01). Manny's sound rule: a new
+/// sound does not cut the others, so its cost is recorded instead.
+const VOX_PAUSES: bool = false;
+
 fn load_sentences(valve: &Path) -> Result<HashMap<String, Vec<String>>> {
     let path = valve.join("sound/sentences.txt");
     if !path.exists() {
@@ -907,12 +913,13 @@ fn load_sentences(valve: &Path) -> Result<HashMap<String, Vec<String>>> {
     let text: String = fs::read(path)?.iter().map(|&b| b as char).collect();
     let mut sentences = parse_sentences(&text);
     // A pause word plays nothing where its directory has no `_comma`/`_period`.
+    // The pauses are left out of the banks for now ([`VOX_PAUSES`]).
     let sound = valve.join("sound");
     for words in sentences.values_mut() {
         words.retain(|w| {
             let file = normalized_sound_path(w);
             let pause = file.rsplit('/').next().is_some_and(|f| f.starts_with('_'));
-            !pause || sound.join(&file).is_file()
+            !pause || (VOX_PAUSES && sound.join(&file).is_file())
         });
     }
     Ok(sentences)
