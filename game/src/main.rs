@@ -1349,7 +1349,6 @@ const BARNEY_RUN_SPEED: i32 = 18;
 const BARNEY_DAMAGE: u8 = 5; // sk_9mm_bullet 5/5/8 (skill.cfg), scaled by skill
 const SCIENTIST_FEAR_RANGE2: i32 = 896 * 896;
 const SCIENTIST_FEAR_TICKS: u8 = 80;
-const SCIENTIST_FACE_RANGE2: i32 = 192 * 192;
 const SCIENTIST_FOLLOW_STOP_RANGE2: i32 = 128 * 128;
 /// A follower has arrived when it is within the stop range on the plane and on
 /// the player's floor: a scientist 150 units under a platform is not beside him.
@@ -4062,28 +4061,6 @@ const SCI_CLIP_CROUCH_IDLE: usize = 7;
 const SCI_CLIP_STAND: usize = 8;
 const SCI_CLIP_RUN: usize = 9;
 
-/// The clip a scientist's fear schedules play, if one is running.
-unsafe fn scientist_fear_clip(pi: usize) -> Option<usize> {
-    use scientist_logic::FearPhase as P;
-    let f = SCI_FEAR[pi];
-    let crouched = |t: u16| {
-        if t < scientist_logic::CROUCH_TICKS {
-            SCI_CLIP_CROUCH
-        } else {
-            SCI_CLIP_CROUCH_IDLE
-        }
-    };
-    match f.phase {
-        P::Cover => Some(SCI_CLIP_RUN_SCARED),
-        P::Hide | P::Startle => Some(crouched(f.ticks)),
-        P::Stand => Some(SCI_CLIP_STAND),
-        _ => None,
-    }
-}
-
-/// Each scientist's place in CScientist's fear schedules (`scientist_logic::fear_step`).
-static mut SCI_FEAR: [scientist_logic::Fear; LIVE_PROPS] =
-    [scientist_logic::Fear::NONE; LIVE_PROPS];
 /// SUB_FadeOut: renderamt 255 down by 7 every 0.1 s think (36 thinks), then removed
 /// 0.2 s later: 3.8 s.
 const CORPSE_FADE_TICKS: u16 = 76;
@@ -9771,7 +9748,6 @@ unsafe fn restore_transition_actors(
         PROP_HIT_FLASH[pi] = 0;
         PROP_POSE_VARIANT[pi] = 0;
         PROP_FADING[pi] = 0;
-        SCI_FEAR[pi] = scientist_logic::Fear::NONE;
         species::SQUID_MEAL[pi] = squid_meal::Meal::NONE;
         PROP_DEATH_START[pi] = if health == 0 {
             0u16.wrapping_sub(300)
@@ -15599,11 +15575,6 @@ fn prop_clip(pi: usize, state: u8, hit_flash: bool) -> usize {
             PROP_CLIP_PAIN
         };
     }
-    if unsafe { PROP_KIND[pi] } <= 1 {
-        if let Some(clip) = unsafe { scientist_fear_clip(pi) } {
-            return clip;
-        }
-    }
     if let Some(clip) = unsafe { sched::shown_clip(pi) } {
         return clip;
     }
@@ -17991,7 +17962,6 @@ unsafe fn release_loot(
             PROP_HIT_FLASH[pi] = 0;
             PROP_POSE_VARIANT[pi] = 0;
             PROP_FADING[pi] = 0;
-            SCI_FEAR[pi] = scientist_logic::Fear::NONE;
             species::SQUID_MEAL[pi] = squid_meal::Meal::NONE;
             PROP_DEATH_START[pi] = 0;
             PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
@@ -20968,18 +20938,6 @@ unsafe fn tick_talk_move_away(
     false
 }
 
-#[optimize(size)]
-/// Consume CLIENT_PUSH on the next 10 Hz monster think and build the exact
-/// 100-unit endpoint behind the latest MakeIdealYaw direction.
-#[inline(never)]
-unsafe fn try_start_talk_move_away(pi: usize) -> bool {
-    if !prop_client_push(pi) || MOVE_TICK & 1 != 0 {
-        return false;
-    }
-    prop_client_push_set(pi, false); // ChangeSchedule clears conditions.
-    talk_move_away_begin(pi)
-}
-
 /// TASK_MOVE_AWAY_PATH: the walk to the point 100 units behind the push's facing.
 #[inline(never)]
 unsafe fn talk_move_away_begin(pi: usize) -> bool {
@@ -21082,271 +21040,6 @@ unsafe fn scientist_heal_tick(pi: usize, left: u8, player_pos: [i32; 3], health:
     }
 }
 
-/// TASK_RUN_PATH away from `threat_pos` (a cover search's run): straight away while the way
-/// is open, else toward the node graph's best flee goal.
-#[inline(never)]
-#[optimize(size)]
-unsafe fn prop_run_from(
-    m: &Map,
-    movers: &[phys::Mover],
-    pi: usize,
-    threat_pos: [i32; 3],
-    speed: i32,
-) {
-    let pos = PROP_POS[pi];
-    let mut dx = pos[0] - threat_pos[0];
-    let dz = pos[2] - threat_pos[2];
-    if dx == 0 && dz == 0 {
-        dx = 1;
-    }
-    // Slew toward the away-heading like every other actor (M40) instead of
-    // snapping -- a fleeing scientist was still teleport-rotating.
-    let yaw = turn_toward(
-        prop_yaw_value(PROP_YAW[pi]),
-        yaw_from_vec(dx, dz),
-        senses::turn_rate_q12(PROP_KIND[pi]),
-    );
-    PROP_YAW[pi] = prop_with_yaw(PROP_YAW[pi], yaw);
-    PROP_STATE[pi] = PROP_STATE_MOVE;
-    if !prop_try_step(m, movers, pi, dx, dz, speed, true) {
-        if let Some(goal) = nav_flee_goal(m, threat_pos, pos) {
-            prop_move_towards_point(m, movers, pi, goal, speed);
-        }
-    }
-}
-
-#[optimize(size)]
-unsafe fn tick_scientist(
-    m: &Map,
-    movers: &[phys::Mover],
-    sight_movers: &[phys::Mover],
-    pi: usize,
-    player_pos: [i32; 3],
-    nprops: usize,
-    map_index: u16,
-    in_player_pvs: bool,
-    health: &mut u16,
-) {
-    let heal_left = prop_attack_cooldown(pi);
-    if heal_left != 0 {
-        scientist_heal_tick(pi, heal_left, player_pos, health);
-        return;
-    }
-    if tick_talk_move_away(m, movers, pi, player_pos) {
-        return;
-    }
-    // GoldSrc runs monster thinking at 10 Hz and suppresses sensory work outside
-    // the player PVS. Keep movement at this port's 20 Hz cadence, but share its
-    // 5 Hz staggered target acquisition instead of tracing every scientist
-    // against every headcrab on every sim tick (at most 150 ms extra latency).
-    let reacquire = ai_reacquire(pi);
-    let fear = SCI_FEAR[pi];
-    let idle = matches!(
-        fear.phase,
-        scientist_logic::FearPhase::None | scientist_logic::FearPhase::Stand
-    );
-    let mut new_enemy = false;
-    if reacquire {
-        let threat = find_scientist_threat(m, sight_movers, pi, nprops);
-        let sees = if threat != PROP_TARGET_NONE {
-            new_enemy = idle || PROP_AI_TARGET[pi] != threat;
-            PROP_AI_TARGET[pi] = threat;
-            PROP_AI_TIMER[pi] = SCIENTIST_FEAR_TICKS;
-            true
-        } else if PROP_AI_TARGET[pi] == PROP_TARGET_PLAYER && !idle {
-            // An attacking player: in sight while the line to his eye is clear.
-            let eye = [PROP_POS[pi][0], PROP_POS[pi][1] + 64, PROP_POS[pi][2]];
-            actor_line_clear(
-                m,
-                sight_movers,
-                eye,
-                [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]],
-            )
-        } else {
-            false
-        };
-        prop_ai_set_target_visible(pi, sees);
-    }
-    // A hit or a nearby shot (PROP_AI_TIMER set elsewhere) frightens a calm scientist too.
-    if idle && PROP_AI_TIMER[pi] > 0 && PROP_AI_TARGET[pi] != PROP_TARGET_NONE {
-        new_enemy = true;
-    }
-
-    let remembered = PROP_AI_TARGET[pi];
-    let flee_from = if PROP_AI_TIMER[pi] > 0 || !idle {
-        target_org(remembered, player_pos, nprops)
-    } else {
-        None
-    };
-    // CScientist cowers from bits_SOUND_COMBAT and _DANGER: the fight noises.
-    let heard = flee_from.is_none()
-        && fear.phase == scientist_logic::FearPhase::None
-        && fear.calm >= scientist_logic::STARTLE_EVERY
-        && (*core::ptr::addr_of!(SOUNDS))
-            .heard([PROP_POS[pi][0], PROP_POS[pi][1] + 64, PROP_POS[pi][2]])
-            .is_some();
-    let roll = impact_rng().below(u16::MAX as u32) as u16;
-    let next = scientist_logic::fear_step(
-        fear,
-        flee_from.is_some(),
-        new_enemy,
-        prop_ai_target_visible(pi),
-        heard,
-        roll,
-    );
-    SCI_FEAR[pi] = next;
-    #[cfg(feature = "interaction-probe")]
-    if next.phase != fear.phase {
-        reference_trace::probe_vals(
-            SIM_NOW as u32,
-            "fear",
-            &[
-                pi as i32,
-                next.phase as i32,
-                next.wait as i32,
-                remembered as i32,
-                flee_from.is_some() as i32,
-            ],
-        );
-    }
-    if next.phase == scientist_logic::FearPhase::Startle {
-        if next.ticks == 0 && scientist_logic::startle_screams(roll) {
-            setpiece_sfx::play(hl_format::setpiece_audio::SCI_SCREAM, PROP_POS[pi]);
-        }
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        return;
-    }
-    if matches!(
-        next.phase,
-        scientist_logic::FearPhase::None | scientist_logic::FearPhase::Stand
-    ) {
-        // Forgotten, or the enemy is gone.
-        if !idle {
-            PROP_AI_TIMER[pi] = 0;
-            PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
-        }
-    }
-    if next.phase == scientist_logic::FearPhase::Stand {
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        return;
-    }
-    if let (Some(threat_pos), scientist_logic::FearPhase::Fear | scientist_logic::FearPhase::Hide) =
-        (flee_from, next.phase)
-    {
-        // slFear faces the enemy; the hide turns 179 degrees from the run, toward it.
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        PROP_AI_TIMER[pi] = PROP_AI_TIMER[pi].max(1);
-        prop_face_point(pi, threat_pos);
-        return;
-    }
-    if let (Some(threat_pos), scientist_logic::FearPhase::Cover) = (flee_from, next.phase) {
-        PROP_AI_TIMER[pi] = PROP_AI_TIMER[pi].max(1);
-        prop_run_from(m, movers, pi, threat_pos, scientist_logic::COVER_SPEED);
-        return;
-    }
-    // The remembered threat can die while the fear timer is active. Do not
-    // retain an invalid target forever (which would also keep this actor awake
-    // outside the player's PVS).
-    if PROP_AI_TIMER[pi] > 0 {
-        PROP_AI_TIMER[pi] = 0;
-        PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
-    }
-
-    if try_start_talk_move_away(pi) {
-        return;
-    }
-    if scientist_try_response(pi, map_index, in_player_pvs, m.n_props) {
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        return;
-    }
-    if scientist_try_hello(
-        m,
-        sight_movers,
-        pi,
-        player_pos,
-        map_index,
-        in_player_pvs,
-        false,
-    ) {
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        return;
-    }
-    if scientist_try_idle_speak(
-        m,
-        sight_movers,
-        pi,
-        player_pos,
-        map_index,
-        in_player_pvs,
-        false,
-    ) {
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        return;
-    }
-
-    let pos = PROP_POS[pi];
-    if prop_scientist_flag(pi, PROP_SCI_FOLLOWING) {
-        // slHeal comes before the plain follow: a follower within 128 units of
-        // a player at half health or less (and past its minute) walks up to 50
-        // units, faces him and gives the shot.
-        if scientist_logic::heal_wanted(*health) && heal_clock().ready(pi as u8, SIM_NOW) {
-            let reach2 = dist2_3(pos, player_pos);
-            let offer = scientist_logic::HEAL_OFFER_RANGE;
-            let near = scientist_logic::HEAL_WALK_RANGE;
-            if reach2 <= near * near {
-                #[cfg(feature = "probe-fixes")]
-                reference_trace::probe(SIM_NOW as u32, "heal_start", "", *health as i32);
-                prop_attack_cooldown_set(pi, scientist_logic::HEAL_TOTAL_TICKS);
-                PROP_STATE[pi] = PROP_STATE_IDLE;
-                prop_face_point(
-                    pi,
-                    [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]],
-                );
-                return;
-            }
-            if reach2 <= offer * offer {
-                PROP_STATE[pi] = PROP_STATE_MOVE;
-                let speed =
-                    scientist_logic::follow_move_speed(dist2_xz(pos, player_pos), MOVE_TICK, false);
-                prop_move_towards_point(m, movers, pi, player_pos, speed);
-                return;
-            }
-        }
-        let d2 = follower_distance2(pos, player_pos);
-        if d2 > SCIENTIST_FOLLOW_STOP_RANGE2 {
-            PROP_STATE[pi] = PROP_STATE_MOVE;
-            let speed = scientist_logic::follow_move_speed(d2, MOVE_TICK, false);
-            prop_move_towards_point(m, movers, pi, player_pos, speed);
-        } else {
-            PROP_STATE[pi] = PROP_STATE_IDLE;
-            prop_face_point(
-                pi,
-                [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]],
-            );
-        }
-        return;
-    }
-    if dist2_xz(pos, player_pos) < SCIENTIST_FACE_RANGE2 {
-        let player_eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
-        let sees_player = if reacquire {
-            let clear = actor_line_clear(
-                m,
-                sight_movers,
-                prop_target(PROP_TYPE_SCIENTIST, pos),
-                player_eye,
-            );
-            prop_ai_set_target_visible(pi, clear);
-            clear
-        } else {
-            prop_ai_target_visible(pi)
-        };
-        if sees_player {
-            prop_face_point(pi, player_eye);
-        }
-    }
-    PROP_STATE[pi] = PROP_STATE_IDLE;
-}
-
 // Cold map-load work. Keeping it out of the already-large gameplay function
 // also keeps MIPS PC-relative branches within their 16-bit reach.
 #[inline(never)]
@@ -21400,7 +21093,6 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         PROP_HIT_FLASH[i] = 0;
         PROP_POSE_VARIANT[i] = 0;
         PROP_FADING[i] = 0;
-        SCI_FEAR[i] = scientist_logic::Fear::NONE;
         species::SQUID_MEAL[i] = squid_meal::Meal::NONE;
         PROP_DEATH_START[i] = 0;
         PROP_OCC_VIS[i] = PROP_OCC_VISIBLE | PROP_OCC_DIRTY;
@@ -21977,20 +21669,9 @@ unsafe fn tick_props(
             AI_ALLY => {
                 sched::think(m, pm, movers, pi, player_pos, in_player_pvs, health, armor, nprops)
             }
-            AI_FLEE if sched::runs(ty) => {
+            AI_FLEE => {
                 sched::think(m, pm, movers, pi, player_pos, in_player_pvs, health, armor, nprops)
             }
-            AI_FLEE => tick_scientist(
-                m,
-                pm,
-                movers,
-                pi,
-                player_pos,
-                nprops,
-                map_index,
-                in_player_pvs,
-                health,
-            ),
             _ => species::idle_think(m, movers, pi, ty, player_pos, in_player_pvs, health, armor),
         }
         if voiced {
