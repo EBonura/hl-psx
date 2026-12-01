@@ -1891,6 +1891,42 @@ fn step_classes(map: &Path) -> Result<HashSet<String>> {
     Ok(out)
 }
 
+/// The breakable sound families (hl_format::setpiece_audio `@break_*` and
+/// `@bust_*`) a func_breakable, or a breakable func_pushable, can play. Materials
+/// as CBreakable::KeyValue (0..8, anything else wood). DamageSound: computer is
+/// glass or metal, unbreakable glass takes no damage, ceiling tile has no shard
+/// sound; Die's second sample: computer is metal, unbreakable glass never dies.
+/// A trigger-only breakable takes no damage but still dies.
+fn breakable_sound_classes(entity: &HashMap<String, String>) -> Vec<&'static str> {
+    let flags = entity
+        .get("spawnflags")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    let damaged = match entity.get("classname").map(String::as_str) {
+        Some("func_breakable") => flags & 1 == 0,
+        Some("func_pushable") if flags & 128 != 0 => true,
+        _ => return Vec::new(),
+    };
+    let material = entity
+        .get("material")
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .map_or(0, |v| v.round() as i32);
+    let (hit, bust): (&[&'static str], Option<&'static str>) = match material {
+        0 => (&["@break_glass"], Some("@bust_glass")),
+        2 => (&["@break_metal"], Some("@bust_metal")),
+        3 => (&["@break_flesh"], Some("@bust_flesh")),
+        4 | 8 => (&["@break_concrete"], Some("@bust_concrete")),
+        6 => (&["@break_glass", "@break_metal"], Some("@bust_metal")),
+        5 | 7 | 9 => (&[], None),
+        _ => (&["@break_wood"], Some("@bust_wood")),
+    };
+    let mut out: Vec<&'static str> = bust.into_iter().collect();
+    if damaged {
+        out.extend_from_slice(hit);
+    }
+    out
+}
+
 /// Set-piece sounds (hl_format::setpiece_audio) whose class this map places
 /// directly or through a monstermaker, as (slot, bank key).
 fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
@@ -1940,6 +1976,9 @@ fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
             != 0
         {
             classes.insert("@button_spark".to_string());
+        }
+        for class in breakable_sound_classes(&entity) {
+            classes.insert(class.to_string());
         }
     }
     let mut out = Vec::new();
@@ -3378,6 +3417,43 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn breakables_bring_their_material_sound_families() {
+        let ent = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let glass = ent(&[("classname", "func_breakable")]);
+        assert_eq!(breakable_sound_classes(&glass), ["@bust_glass", "@break_glass"]);
+        let computer = ent(&[("classname", "func_breakable"), ("material", "6")]);
+        assert_eq!(
+            breakable_sound_classes(&computer),
+            ["@bust_metal", "@break_glass", "@break_metal"]
+        );
+        // Trigger-only: dies, takes no damage.
+        let trigger = ent(&[("classname", "func_breakable"), ("material", "1"), ("spawnflags", "1")]);
+        assert_eq!(breakable_sound_classes(&trigger), ["@bust_wood"]);
+        let unbreakable = ent(&[("classname", "func_breakable"), ("material", "7")]);
+        assert!(breakable_sound_classes(&unbreakable).is_empty());
+        let odd = ent(&[("classname", "func_breakable"), ("material", "12")]);
+        assert_eq!(breakable_sound_classes(&odd), ["@bust_wood", "@break_wood"]);
+        let pushable = ent(&[("classname", "func_pushable"), ("material", "4")]);
+        assert!(breakable_sound_classes(&pushable).is_empty());
+        let breakable_crate = ent(&[("classname", "func_pushable"), ("spawnflags", "128")]);
+        assert_eq!(breakable_sound_classes(&breakable_crate), ["@bust_glass", "@break_glass"]);
+        // Every family named here has slots in the set-piece table.
+        for class in ["glass", "metal", "wood", "concrete", "flesh"] {
+            for prefix in ["@break_", "@bust_"] {
+                let name = format!("{prefix}{class}");
+                assert!(hl_format::setpiece_audio::SOUNDS
+                    .iter()
+                    .any(|s| s.class == name));
+            }
+        }
+    }
 
     #[test]
     fn campaign_and_training_use_replies_keep_stable_aliases() {
