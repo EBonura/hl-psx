@@ -78,7 +78,7 @@ impl Cooked {
         Ok(Self { words })
     }
 
-    fn sentence_ready(&self, id: u8) -> bool {
+    pub fn sentence_ready(&self, id: u8) -> bool {
         SENTENCES[id as usize]
             .iter()
             .filter(|&&w| w != NO_WORD)

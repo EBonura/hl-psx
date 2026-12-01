@@ -3148,17 +3148,15 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 )),
             }
         }
-        println!(
-            "  {map_name}: spare SPU {} B of {budget} after the bank",
-            budget.saturating_sub(
-                pack_overhead(planned.len())
-                    + planned
-                        .iter()
-                        .zip(&steps)
-                        .map(|(q, &s)| q.bytes[s])
-                        .sum::<usize>()
-            )
+        let spare_after = budget.saturating_sub(
+            pack_overhead(planned.len())
+                + planned
+                    .iter()
+                    .zip(&steps)
+                    .map(|(q, &s)| q.bytes[s])
+                    .sum::<usize>(),
         );
+        println!("  {map_name}: spare SPU {spare_after} B of {budget} after the bank");
         if !setpiece_kept.is_empty() || !setpiece_dropped.is_empty() {
             println!(
                 "  {map_name}: set-piece audio kept [{}] dropped [{}]",
@@ -3200,6 +3198,32 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             )
             .into());
         }
+        // SPU RAM the bank leaves over goes to the suit: the sentences the block cap
+        // left out join in priority order while they fit those bytes. The bank's
+        // rates are already settled, so nothing else changes.
+        let (hev_block, hev_spu) = {
+            let cap = hev_spu + spare_after as u32;
+            let mut grown = hev_chosen.clone();
+            for &s in &hev_wanted {
+                if grown.contains(&s) || !hev_words.sentence_ready(s) {
+                    continue;
+                }
+                grown.push(s);
+                if hev_words.spu_cost(&grown) > cap {
+                    grown.pop();
+                }
+            }
+            if grown.len() > hev_chosen.len() {
+                println!(
+                    "  {map_name}: suit block grows into spare SPU: +{} sentence(s)",
+                    grown.len() - hev_chosen.len()
+                );
+                hev_chosen = grown;
+                hev_words.block(&hev_chosen)
+            } else {
+                (hev_block, hev_spu)
+            }
+        };
         let blob_key = |p: &Planned<'_>, rate: u32| (p.entry.wavs.join("|"), rate, p.looping);
         // One job per distinct (sound, rate, loop): a map can list the same
         // sound under two keys (an NPC use reply and its sentence).
