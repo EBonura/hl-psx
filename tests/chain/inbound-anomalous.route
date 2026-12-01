@@ -2474,6 +2474,19 @@ map c1a1c next c1a1d
   8
   @checkpoint k-n80
   @probe
+  # The bullsquid spits the squid_fodder headcrabs on its platform dead (CSquidSpit::Touch hurts any creature), takes the player when it
+  # sees him here, walks to its bank and spits across the canal: no walkable line or node route crosses the water to this platform, so
+  # its chase fails into slSquidRangeAttack1. It is shot from this platform (about 460 units) before the swim; a swimmer it follows
+  # down its sloped bank into the canal and spits to death.
+  @hold f127 until y>=170 timeout=40
+  8
+  @weapon glock
+  @checkpoint k-squid-edge
+  @probe
+  @fight near=600 kind=7 below=200 above=200 aimup=30 for=900 sleep=2 stance=400,0,700 reload=3 until="u8(PROP_HEALTH[3]) == 0"
+  @checkpoint k-squid-north
+  @probe
+  @face 60 left
   # No crates: walk off the platform's south edge (y 250) into the canal at x -1156, as the walkthrough says ("jump into the canal"), and swim south-west to the lane
   # (the barnacle over (-1150,474) hooks a hull within 24 units, so the dive angles away from it: it is passed 100 units to the west).
   @hold f127 until y>=262 timeout=40
