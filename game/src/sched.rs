@@ -1210,7 +1210,9 @@ unsafe fn look_at_client(cx: &Ctx) {
     let pi = cx.pi;
     let p = cx.player_pos;
     let from = prop_target(PROP_KIND[pi], PROP_POS[pi]);
-    if actor_sight_clear(cx.m, cx.sight, from, [p[0], p[1] + VIEW_HEIGHT, p[2]]) {
+    if actor_sight_clear(cx.m, cx.sight, from, [p[0], p[1] + VIEW_HEIGHT, p[2]])
+        && player_seen_by_waiter(pi, p)
+    {
         TALK[pi] |= TF_CLIENT_LOS;
     } else {
         TALK[pi] &= !TF_CLIENT_LOS;

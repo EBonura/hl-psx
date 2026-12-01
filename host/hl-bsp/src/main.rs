@@ -5147,6 +5147,8 @@ const CARRY_GLOBAL_BIT: u16 = 0x8000;
 const PROP_NAME_INCOMING_ONLY: u16 = 0x8000;
 /// Type-word bit 11: a talk monster with SF_MONSTER_PRISONER (game main.rs PROP_TALK_PRISONER_BIT).
 const TALK_PRISONER: u16 = 0x0800;
+/// Type-word bit 10: SF_MONSTER_WAIT_TILL_SEEN (game main.rs PROP_WAIT_TILL_SEEN_BIT).
+const WAIT_TILL_SEEN: u16 = 0x0400;
 
 /// Stable actor identity stored in PropRec's former padding word. Ordinary
 /// targetnames and globalnames share the same folded hash, with bit 15 keeping
@@ -11565,7 +11567,7 @@ fn collect_grunt_equipment(
                 && names.get(prop.4 as usize - 1).is_some_and(|n| n == name)
         };
         let valid = |prop: &(u16, [i32; 3], i32, i16, u16, u16)| {
-            prop.0 & 0x0fff == 8 && prop.0 & 0x8000 == 0
+            prop.0 & 0xff == 8 && prop.0 & 0x8000 == 0
         };
         let exact: Vec<_> = props
             .iter()
@@ -12185,7 +12187,15 @@ fn collect_props_trimmed(
             } else {
                 0
             };
-        out.push((ty | talk_prisoner, origin, orientation, leaf, name_id, carry_id));
+        // SF_MONSTER_WAIT_TILL_SEEN (1): Look ignores the player until he faces the monster.
+        let wait_till_seen =
+            if cls.starts_with("monster_") && ty & DEAD == 0 && spawnflags & 1 != 0 {
+                WAIT_TILL_SEEN
+            } else {
+                0
+            };
+        let type_word = ty | talk_prisoner | wait_till_seen;
+        out.push((type_word, origin, orientation, leaf, name_id, carry_id));
         if ty & DEAD == 0 && cls.starts_with("monster_") {
             if let Some((condition, target)) = monster_trigger_condition(block) {
                 trigger_links.push(MonsterTriggerLink {
@@ -16094,7 +16104,7 @@ fn cook_pass(
                 .ok_or_else(|| format!("{path}: missing corpse clip {label}; recook models"))?;
             prop.5 = cooked::PROP_CORPSE_CLIP | clip.slot as u16;
         }
-        if prop.0 & 0x0fff == 25 {
+        if prop.0 & 0xff == 25 {
             let raw = [
                 prop.1[0] as f32 / scale,
                 prop.1[2] as f32 / scale,

@@ -105,7 +105,9 @@ pub fn identity(d: &[u8]) -> Option<u16> {
     };
     h = step(h, n_props as u16);
     for i in 0..n_props {
-        h = step(h, u16_at(d, prop_off + 4 + i * cooked::PROP_RECORD_SIZE)?);
+        // Bits 10 and 11 of the type word are Look flags (WAIT_TILL_SEEN, a talk prisoner), not
+        // which actor holds the slot: a capture stays valid across them.
+        h = step(h, u16_at(d, prop_off + 4 + i * cooked::PROP_RECORD_SIZE)? & !0x0c00);
     }
     h = step(h, n_sprites);
     Some(finish(h))
