@@ -15,8 +15,10 @@
 //! rule). The flinch lives in
 //! the actor's hit flash (`PROP_HIT_FLASH`): plain values are the 4-tick pain
 //! pose every hit shows, [`FLINCH`] marks a flinch and its low bits count its
-//! ticks. The record is not kept per actor; the schedule engine that will
-//! read the conditions keeps its own per-actor state.
+//! ticks. A monster on the schedule engine (`sched.rs`) does not flinch here:
+//! the record goes to its next think as bits_COND_LIGHT_DAMAGE and
+//! HEAVY_DAMAGE, and its schedule decides (TASK_SMALL_FLINCH sets the same
+//! hit flash).
 
 pub const GROUP: u8 = 7;
 pub const LIGHT: u8 = 8;

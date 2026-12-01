@@ -18557,27 +18557,8 @@ unsafe fn prop_flinch_ticks(pi: usize, player_inflicted: bool) -> u8 {
         if PROP_DEATH_START[pi] != 0 {
             return 0;
         }
-    } else if player_inflicted {
-        // Out of combat: a monster already facing the attacker, within
-        // (1 - fov) x 60 degrees, takes cover from it rather than flinching.
-        // cos((1 - fov) x 60 degrees) for the flinching types' view cones.
-        let cos = match ty {
-            2 | 5 | 6 | 55 | 59 => 3547, // fov 0.5: 30 degrees
-            7 | 8 | 10 => 2741,          // 0.2: 48
-            11 => -2048,                 // all around: 120
-            _ => -852,                   // -0.7 (talk monsters, vortigaunt, ichthyosaur): 102
-        };
-        let yaw = prop_yaw_value(PROP_YAW[pi]);
-        let p = PROP_POS[pi];
-        if senses::within_cone(
-            cos,
-            sincos::sin_q12(yaw),
-            sincos::sin_q12((yaw + 1024) & 0x0fff),
-            LOGIC_PLAYER_POS[0] - p[0],
-            LOGIC_PLAYER_POS[2] - p[2],
-        ) {
-            return 0;
-        }
+    } else if player_inflicted && prop_faces_player_for_flinch(pi) {
+        return 0;
     }
     if !prop_is_human(ty) {
         PROP_DEATH_START[pi] = 1;
@@ -18587,7 +18568,56 @@ unsafe fn prop_flinch_ticks(pi: usize, player_inflicted: bool) -> u8 {
         // A running flinch is not restarted (flash_after_hit): keep its clip.
         return pain_clip_ticks(md);
     }
-    match pose_variants::flinch(ty, NEXT_HIT_GROUP) {
+    prop_flinch_clip(pi, NEXT_HIT_GROUP)
+}
+
+/// Out of combat, a monster already facing the player, within (1 - fov) x 60
+/// degrees, takes cover from him rather than flinching (CBaseMonster::GetSchedule's
+/// FlYawDiff test in MONSTERSTATE_ALERT).
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn prop_faces_player_for_flinch(pi: usize) -> bool {
+    // cos((1 - fov) x 60 degrees) for the flinching types' view cones.
+    let cos = match PROP_KIND[pi] {
+        2 | 5 | 6 | 55 | 59 => 3547, // fov 0.5: 30 degrees
+        7 | 8 | 10 => 2741,          // 0.2: 48
+        11 => -2048,                 // all around: 120
+        _ => -852,                   // -0.7 (talk monsters, vortigaunt, ichthyosaur): 102
+    };
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let p = PROP_POS[pi];
+    senses::within_cone(
+        cos,
+        sincos::sin_q12(yaw),
+        sincos::sin_q12((yaw + 1024) & 0x0fff),
+        LOGIC_PLAYER_POS[0] - p[0],
+        LOGIC_PLAYER_POS[2] - p[2],
+    )
+}
+
+/// Whether actor `pi` can play its small flinch now: its type has one, no script holds
+/// it and it is not in the air.
+#[inline(never)]
+pub(crate) unsafe fn prop_can_flinch(pi: usize) -> bool {
+    let ty = PROP_KIND[pi];
+    PROP_HEALTH[pi] != 0
+        && ty < 64
+        && FLINCH_TYPES.test(ty as usize)
+        && TYPE_TO_SLOT[(ty as usize).min(N_MODEL_TYPES - 1)] != MODEL_SLOT_NONE
+        && PROP_SCRIPT_MODE[pi] == 0
+        && PROP_DORMANT[pi] & PROP_RUNTIME_AIRBORNE == 0
+        && !PROP_JUMP[pi].active
+}
+
+/// The small flinch's clip for a hit on `group` (GetSmallFlinchActivity): the limb's own
+/// pose when the model keeps one, else the pain clip. Returns its ticks.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn prop_flinch_clip(pi: usize, group: u8) -> u8 {
+    let ty = PROP_KIND[pi];
+    let slot = TYPE_TO_SLOT[(ty as usize).min(N_MODEL_TYPES - 1)];
+    let md = loaded_model(slot as usize);
+    match pose_variants::flinch(ty, group) {
         Some(limb) if (limb as usize) < md.clip_count() => {
             #[cfg(feature = "interaction-probe")]
             reference_trace::probe_vals(
@@ -18696,12 +18726,17 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
     }
     let health_before = PROP_HEALTH[pi];
     PROP_HEALTH[pi] = PROP_HEALTH[pi].saturating_sub(dmg);
-    PROP_HIT_FLASH[pi] = monster_damage::flash_after_hit(
-        PROP_HIT_FLASH[pi],
-        monster_damage::conditions(dmg, NEXT_HIT_GROUP),
-        prop_flinch_ticks(pi, player_inflicted),
-        PROP_HIT_FLASH_TICKS,
-    );
+    let cond = monster_damage::conditions(dmg, NEXT_HIT_GROUP);
+    // A monster on the schedule engine takes the damage conditions to its next think,
+    // which picks the flinch (TASK_SMALL_FLINCH); the others flinch here.
+    let flinch = if sched::runs(PROP_KIND[pi]) {
+        sched::hurt(pi, cond, player_inflicted);
+        0
+    } else {
+        prop_flinch_ticks(pi, player_inflicted)
+    };
+    PROP_HIT_FLASH[pi] =
+        monster_damage::flash_after_hit(PROP_HIT_FLASH[pi], cond, flinch, PROP_HIT_FLASH_TICKS);
     let death_group = NEXT_HIT_GROUP;
     NEXT_HIT_GROUP = 0;
     if MONSTER_TRIGGER_END != 0 {
@@ -18873,6 +18908,12 @@ unsafe fn noise_heard_with(
     first_vol: u16,
 ) -> Option<[i32; 3]> {
     (*core::ptr::addr_of!(SOUNDS)).heard_with(ear, sensitivity, first, first_vol)
+}
+
+/// Whether a carrying noise reaches `ear` at the usual hearing (bits_COND_HEAR_SOUND).
+#[inline(never)]
+pub(crate) unsafe fn noise_heard(ear: [i32; 3]) -> bool {
+    (*core::ptr::addr_of!(SOUNDS)).heard(ear).is_some()
 }
 
 /// The player's own sound slot: his footsteps and his last shot. Only the

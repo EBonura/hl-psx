@@ -31,6 +31,18 @@ static mut MOVE_GOAL: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
 /// FValidateHintType accepts none.
 static mut HINT: [u8; LIVE_PROPS] = [NO_HINT; LIVE_PROPS];
 const NO_HINT: u8 = 0xff;
+/// The hits since the last think: monster_damage's conditions (the last hit's group, light,
+/// heavy) plus `HURT_BY_PLAYER` and `HURT_GAVE_ENEMY`. A think takes them and clears them
+/// (RunAI drops the damage conditions after MaintainSchedule).
+static mut HURT: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+const HURT_BY_PLAYER: u8 = 1 << 5;
+/// The hit made the player its enemy (main's squad alert) while it had none: TakeDamage
+/// itself gives no enemy, only the damage conditions.
+const HURT_GAVE_ENEMY: u8 = 1 << 6;
+/// CZombie's m_flNextFlinch, as the thinks left in which damage does not break its claw bout.
+static mut FLINCH_GUARD: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+/// ZOMBIE_FLINCH_DELAY, 2 s.
+const ZOMBIE_FLINCH_GUARD: u8 = 40;
 
 const MIND_STATE: u8 = 3;
 const MIND_IDEAL_SHIFT: u8 = 2;
@@ -48,6 +60,25 @@ pub(crate) unsafe fn reset(pi: usize) {
     FAIL[pi] = SCHED_NONE;
     HINT[pi] = NO_HINT;
     LAST_POS[pi] = [0; 3];
+    HURT[pi] = 0;
+    FLINCH_GUARD[pi] = 0;
+}
+
+/// CBaseMonster::TakeDamage's conditions for a monster on the engine: `cond` is
+/// monster_damage's record of the hit. Hits during a flinch are dropped, as the flinch's own
+/// thinks (which interrupt nothing) would drop them.
+pub(crate) unsafe fn hurt(pi: usize, cond: u8, by_player: bool) {
+    if PROP_HEALTH[pi] == 0 || PROP_HIT_FLASH[pi] & crate::monster_damage::FLINCH != 0 {
+        return;
+    }
+    let mut c = (HURT[pi] & !crate::monster_damage::GROUP) | cond;
+    if by_player {
+        c |= HURT_BY_PLAYER;
+        if PROP_AI_TARGET[pi] == PROP_TARGET_NONE {
+            c |= HURT_GAVE_ENEMY;
+        }
+    }
+    HURT[pi] = c;
 }
 
 /// What a task did this tick.
@@ -79,6 +110,8 @@ pub(crate) struct Ctx<'a> {
     pub d2: i32,
     /// The heading before the senses turned it to the enemy.
     pub yaw_before: u16,
+    /// This think's `HURT`.
+    pub hurt: u8,
 }
 
 /// A species on the engine: its tables, senses, attack checks and attack tasks.
@@ -96,6 +129,8 @@ struct Hooks {
     speed: u8,
     /// A chase holds still inside this distance of the enemy.
     stop: u8,
+    /// Damage does not break the attack for 2 s after a flinch (CZombie::IgnoreConditions).
+    flinch_guard: bool,
 }
 
 static ZOMBIE_HOOKS: Hooks = Hooks {
@@ -106,6 +141,7 @@ static ZOMBIE_HOOKS: Hooks = Hooks {
     task: zombie_task,
     speed: 4,
     stop: 0,
+    flinch_guard: true,
 };
 
 static HEADCRAB_HOOKS: Hooks = Hooks {
@@ -116,6 +152,7 @@ static HEADCRAB_HOOKS: Hooks = Hooks {
     task: crab_task,
     speed: 0,
     stop: HEADCRAB_STOP_RANGE as u8,
+    flinch_guard: false,
 };
 
 static BABYCRAB_HOOKS: Hooks = Hooks {
@@ -198,7 +235,22 @@ pub(crate) unsafe fn think(
         pos: PROP_POS[pi],
         d2: 0,
         yaw_before: PROP_YAW[pi],
+        hurt: HURT[pi],
     };
+    HURT[pi] = 0;
+    if FLINCH_GUARD[pi] != 0 {
+        FLINCH_GUARD[pi] -= 1;
+    }
+    // A running flinch ends when its clip has played (main holds the think until then).
+    let t = TASK[pi];
+    if t >> TASK_STATUS_SHIFT == TS_RUNNING
+        && SCHEDULES[SCHED[pi] as usize].tasks[(t & TASK_INDEX) as usize][0] == T_SMALL_FLINCH
+    {
+        if PROP_HIT_FLASH[pi] & crate::monster_damage::FLINCH != 0 {
+            return;
+        }
+        TASK[pi] = (t & TASK_INDEX) | TS_COMPLETE << TASK_STATUS_SHIFT;
+    }
     if (h.pre)(&mut cx) {
         return;
     }
@@ -229,6 +281,33 @@ pub(crate) unsafe fn think(
         None if st == ST_COMBAT => C_ENEMY_DEAD,
         None => 0,
     };
+    let hurt = cx.hurt;
+    if hurt & crate::monster_damage::LIGHT != 0 {
+        conds |= C_LIGHT_DAMAGE;
+    }
+    if hurt & crate::monster_damage::HEAVY != 0 {
+        conds |= C_HEAVY_DAMAGE;
+    }
+    if h.flinch_guard && PROP_STATE[pi] == PROP_STATE_ATTACK && FLINCH_GUARD[pi] != 0 {
+        conds &= !(C_LIGHT_DAMAGE | C_HEAVY_DAMAGE);
+    }
+    if hurt & HURT_GAVE_ENEMY != 0 && st != ST_COMBAT && cx.target == PROP_TARGET_PLAYER {
+        // The enemy came from the hit, not from Look: unless it is in the view cone and in
+        // sight, this think knows only the damage (it turns no further and fights from the
+        // next think).
+        let yaw = prop_yaw_value(cx.yaw_before);
+        let (dx, dz) = (cx.aim[0] - cx.pos[0], cx.aim[2] - cx.pos[2]);
+        let (fx, fz) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
+        if !(cx.visible && senses::in_view_cone(PROP_KIND[pi], fx, fz, dx, dz)) {
+            PROP_YAW[pi] = cx.yaw_before;
+            conds &= !(C_NEW_ENEMY | C_SEE_ENEMY | C_ENEMY_OCCLUDED | C_CAN_ATTACK);
+        }
+    }
+    // Listen: outside combat (no danger sounds are kept, the only kind a combat schedule
+    // hears), while the player's PVS holds it, as RunAI listens.
+    if st != ST_COMBAT && in_pvs && noise_heard(PROP_POS[pi]) {
+        conds |= C_HEAR_SOUND;
+    }
     let has_enemy = cx.target != PROP_TARGET_NONE;
     // MaintainSchedule.
     let mut fresh = false;
@@ -264,7 +343,11 @@ pub(crate) unsafe fn think(
             } else {
                 // SetState.
                 MIND[pi] = (MIND[pi] & !MIND_STATE) | ideal(pi);
-                get_schedule(h.sp, state(pi), conds, memory(pi), false)
+                // Facing the attacker already: cover rather than a flinch.
+                let ahead = conds & (C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) != 0
+                    && hurt & HURT_BY_PLAYER != 0
+                    && prop_faces_player_for_flinch(pi);
+                get_schedule(h.sp, state(pi), conds, memory(pi), ahead)
             };
             change(pi, schedule_of_type(h.sp, ty, roll, conds));
             conds &= C_STANDING;
@@ -455,8 +538,24 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             PROP_YAW[pi] = prop_with_yaw(PROP_YAW[pi], turned as u16);
             Step::Done
         }
-        // The flinch itself plays from the damage (monster_damage's hold), before the think.
-        T_SMALL_FLINCH => Step::Done,
+        // GetSmallFlinchActivity: the hit limb's pain pose; main holds the think while the
+        // hit flash plays it, and the next think ends the task.
+        T_SMALL_FLINCH => {
+            PROP_STATE[pi] = PROP_STATE_IDLE;
+            if !prop_can_flinch(pi) {
+                return Step::Done;
+            }
+            let n = prop_flinch_clip(pi, cx.hurt & crate::monster_damage::GROUP);
+            if n <= 1 {
+                return Step::Done;
+            }
+            // The flash counts from this tick, as the hit's own flash would have.
+            PROP_HIT_FLASH[pi] = crate::monster_damage::FLINCH | (n - 1).min(127);
+            if h.flinch_guard {
+                FLINCH_GUARD[pi] = (ZOMBIE_FLINCH_GUARD + 1).saturating_sub(n);
+            }
+            Step::Running
+        }
         // No species on the engine has the activity (victory dance).
         T_PLAY_SEQUENCE => Step::Done,
         T_SPECIES.. => (h.task)(cx, op, arg, false),
@@ -550,13 +649,19 @@ unsafe fn zombie_attacks(cx: &mut Ctx) -> u32 {
 #[optimize(size)]
 unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
-    PROP_STATE[pi] = PROP_STATE_ATTACK;
     if !started {
+        if PROP_STATE[pi] == PROP_STATE_ATTACK && PROP_AI_TIMER[pi] & 63 > 1 {
+            // A bout broken by damage and chosen again: the activity is unchanged, so its
+            // sequence plays on (SetActivity does not restart it), this think included.
+            return zombie_task(cx, _op, _arg, true);
+        }
+        PROP_STATE[pi] = PROP_STATE_ATTACK;
         // ACT_MELEE_ATTACK1 picks attack1 or (one time in five) attack2.
         let heavy = impact_rng().below(5) == 0;
         PROP_AI_TIMER[pi] = if heavy { 64 | 40 } else { 52 };
         return Step::Running;
     }
+    PROP_STATE[pi] = PROP_STATE_ATTACK;
     if cx.target == PROP_TARGET_NONE {
         return Step::Failed;
     }
