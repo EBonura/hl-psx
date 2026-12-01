@@ -9167,7 +9167,11 @@ fn collect_logic_entities_with_lightstyles(
                     .to_ascii_uppercase();
                 match voices.get(&(map_index, s)) {
                     Some(&id) => id,
-                    None => continue, // this line isn't in the per-map voice pack
+                    // A line missing from the per-map voice pack still fires its target
+                    // (CScriptedSentence::StartSentence uses its targets as the line starts):
+                    // c1a0c's retinal_goodluck sends the console scientist back. Silent then.
+                    None if !ent_value(block, "target").unwrap_or("").is_empty() => u16::MAX,
+                    None => continue,
                 }
             }
             LOGIC_AMBIENT => {
