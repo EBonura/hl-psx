@@ -5218,6 +5218,28 @@ fn prop_type_crosses_transition(ty: u16) -> bool {
 /// (map_index, key) -> per-map local voice id, from the VOICES_MANIFEST env file
 /// written by `host/hl-content`. key = UPPERCASE sentence name (scripted_
 /// sentence) or lowercase wav path (ambient_generic).
+/// (map_index, bank key) the voice cook's bank audit left out (`unbanked.txt` beside
+/// VOICES_MANIFEST): samples only entities that can never play asked for. Their
+/// entities still cook, silent, so a map's logic does not change with the audit.
+fn load_unbanked_audio() -> std::collections::HashSet<(u16, String)> {
+    let mut out = std::collections::HashSet::new();
+    let Ok(path) = std::env::var("VOICES_MANIFEST") else {
+        return out;
+    };
+    let path = std::path::Path::new(&path).with_file_name("unbanked.txt");
+    let Ok(txt) = std::fs::read_to_string(&path) else {
+        return out;
+    };
+    for line in txt.lines() {
+        if let Some((map, key)) = line.trim().split_once('|') {
+            if let Ok(map) = map.parse::<u16>() {
+                out.insert((map, key.to_string()));
+            }
+        }
+    }
+    out
+}
+
 fn load_voices_manifest() -> std::collections::HashMap<(u16, String), u16> {
     let mut out = std::collections::HashMap::new();
     let Ok(path) = std::env::var("VOICES_MANIFEST") else {
@@ -5742,6 +5764,16 @@ fn ordinal_sound<'a>(block: &str, key: &str, table: &'a [&str]) -> &'a str {
         .get(ordinal)
         .copied()
         .unwrap_or_else(|| table.last().copied().unwrap_or("common/null.wav"))
+}
+
+/// The bank key a map sound is cooked under (`sfx:loop:` or `sfx:shot:` and its path).
+fn map_audio_key(path: &str, looping: bool) -> String {
+    let path = path
+        .trim()
+        .trim_start_matches(['/', '\\', '*'])
+        .to_ascii_lowercase();
+    let mode = if looping { "loop" } else { "shot" };
+    format!("sfx:{mode}:{path}")
 }
 
 fn map_audio_id(
@@ -8569,6 +8601,7 @@ fn collect_logic_entities_with_lightstyles(
     let clips = load_clips_manifest();
     let studio_events = load_studio_events_manifest();
     let voices = load_voices_manifest();
+    let unbanked = load_unbanked_audio();
     // This map's MAPLIST index -- keys the per-map voice manifest (set by the
     // rooms recipe alongside VOICES_MANIFEST).
     let map_index: u16 = std::env::var("MAP_INDEX")
@@ -8722,7 +8755,14 @@ fn collect_logic_entities_with_lightstyles(
                     map_index,
                     ent_value(block, "message").unwrap_or(""),
                     parse_spawnflags(block) & 32 == 0,
-                ) != u8::MAX =>
+                ) != u8::MAX
+                    || unbanked.contains(&(
+                        map_index,
+                        map_audio_key(
+                            ent_value(block, "message").unwrap_or(""),
+                            parse_spawnflags(block) & 32 == 0,
+                        ),
+                    )) =>
             {
                 LOGIC_MAP_SOUND
             }
@@ -9202,8 +9242,11 @@ fn collect_logic_entities_with_lightstyles(
                     .unwrap_or("")
                     .trim_start_matches('!')
                     .to_ascii_uppercase();
+                let audited = unbanked.contains(&(map_index, s.clone()));
                 match voices.get(&(map_index, s)) {
                     Some(&id) => id,
+                    // Left out by the bank audit (it can never play): kept, silent.
+                    None if audited => u16::MAX,
                     // A line missing from the per-map voice pack still fires its target
                     // (CScriptedSentence::StartSentence uses its targets as the line starts):
                     // c1a0c's retinal_goodluck sends the console scientist back. Silent then.
@@ -9213,8 +9256,10 @@ fn collect_logic_entities_with_lightstyles(
             }
             LOGIC_AMBIENT => {
                 let key = voice_manifest_key(ent_value(block, "message").unwrap_or(""));
+                let audited = unbanked.contains(&(map_index, key.clone()));
                 match voices.get(&(map_index, key)) {
                     Some(&id) => id,
+                    None if audited => u16::MAX,
                     None => continue,
                 }
             }
