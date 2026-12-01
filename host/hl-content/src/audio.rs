@@ -1515,6 +1515,15 @@ fn map_audio_keys(
                     locked(&BUTTON_SOUNDS),
                     MapAudioClass::OneShot,
                 );
+                // CBaseDoor::DoorActivate plays it each time the door opens.
+                if class != "momentary_door" {
+                    push_map_sound(
+                        &mut result,
+                        &mut seen,
+                        ordinal_sound(&entity, "unlocked_sound", &BUTTON_SOUNDS),
+                        MapAudioClass::OneShot,
+                    );
+                }
             }
             "func_plat" | "func_platrot" | "func_train" => {
                 push_map_sound(
