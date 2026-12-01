@@ -843,6 +843,8 @@ pub unsafe fn step(
                 &[player.pos[0], player.pos[1], player.pos[2], *health as i32],
             ),
             61 => HOLD_ROLL = (c.a[0] as i32, now + c.a[1] as u32),
+            // suit : the player wears the HEV suit (a map loaded alone starts without it)
+            62 => crate::LOGIC_PLAYER_SUIT = 1,
             60 => {
                 player.clear_velocity();
                 player.vel[1] = -(c.a[0] as i32 / 20);

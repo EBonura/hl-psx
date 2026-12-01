@@ -1589,6 +1589,7 @@ fn write_probe_script(out_dir: &std::path::Path) {
                     String::new(),
                 ),
                 "fallv" => (60, [num(2) as i32, 0, 0, 0, 0, 0], String::new()),
+                "suit" => (62, [0; 6], String::new()),
                 // hit KIND DMG : a hit on the player (1 fall 2 crush 3 bullet 4 slash
                 // 5 sonic 6 poison 7 acid 8 nerve gas 9 radiation)
                 "hit" => (
