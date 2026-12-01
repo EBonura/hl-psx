@@ -18388,8 +18388,8 @@ unsafe fn corpse_takes_hits(pi: usize) -> bool {
         && prop_can_gib(pi)
 }
 
-/// A club hit on body `pi`, as CBaseMonster::DeadTakeDamage takes DMG_CLUB (one of
-/// DMG_GIB_CORPSE): a hit at least the body's health bursts it, a weaker one takes a tenth
+/// A club or sonic hit on body `pi`, as CBaseMonster::DeadTakeDamage takes DMG_CLUB or
+/// DMG_SONIC (both in DMG_GIB_CORPSE): a hit at least the body's health bursts it, a weaker one takes a tenth
 /// of its damage from it. A placed corpse (monster_scientist_dead and its kin) starts at 4.
 #[inline(never)]
 #[optimize(size)]
@@ -25395,6 +25395,24 @@ unsafe fn houndeye_blast(m: &Map, pi: usize, radius: i32, dmg: u8, pack: i32) {
                     DMG_ALWAYSGIB = true;
                     damage_prop(q, scaled, false);
                     DMG_ALWAYSGIB = false;
+                }
+            }
+        } else if q != pi
+            && PROP_ACTIVE[q] != 0
+            && PROP_HEALTH[q] == 0
+            && PROP_KIND[q] != PROP_TYPE_HOUNDEYE
+            && corpse_takes_hits(q)
+        {
+            // A body keeps DAMAGE_YES, so SonicAttack reaches it too, and DMG_SONIC is
+            // one of DMG_GIB_CORPSE: CBaseMonster::DeadTakeDamage bursts it on a blow at
+            // least its health, as a club does (corpse_club). A dead houndeye is still
+            // a monster_houndeye and is skipped like a live one.
+            let t = prop_target(PROP_KIND[q], PROP_POS[q]);
+            let d = isqrt_i32(dist2_3(t, src));
+            if d < radius && blast_line_clear(m, src, t) {
+                let scaled = falloff(d, dmg as i32);
+                if scaled != 0 {
+                    corpse_club(q, scaled);
                 }
             }
         }
