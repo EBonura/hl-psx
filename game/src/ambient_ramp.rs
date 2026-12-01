@@ -186,6 +186,9 @@ unsafe fn apply(s: &mut Slot) {
     }
     let pitch = (s.base_pitch as u32 * s.ramp.pitch as u32 / 100).clamp(1, 0x3fff);
     psx_spu::Voice::new(v).set_pitch(psx_spu::Pitch::raw(pitch as u16));
+    if keyed {
+        trace(s, crate::SIM_NOW);
+    }
 
     let level = read(at + reg::VOL_LEFT) & 0x7fff;
     if keyed || level != s.vol_written {
@@ -208,7 +211,9 @@ unsafe fn apply(s: &mut Slot) {
 }
 
 /// Interaction-probe trace: `probe event=amb` with the record, the voice
-/// (255 none), the pitch and level percentages, and whether it still thinks.
+/// (255 none), the pitch and level percentages, and whether it still thinks,
+/// the sample's own pitch register, the level Hsfx gave the voice and the
+/// level written over it (0 none).
 #[cfg(feature = "interaction-probe")]
 fn trace(s: &Slot, now: u16) {
     crate::reference_trace::probe_vals(
@@ -220,6 +225,9 @@ fn trace(s: &Slot, now: u16) {
             s.ramp.pitch as i32,
             s.ramp.vol as i32,
             s.thinking as i32,
+            s.base_pitch as i32,
+            s.base_vol as i32,
+            s.vol_written as i32,
         ],
     );
 }
