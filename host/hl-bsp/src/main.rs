@@ -5441,6 +5441,19 @@ fn ambient_volume(block: &str) -> u8 {
     }
 }
 
+/// A `speaker`'s sentence group: its `preset`'s (1..=12), else a `message`
+/// without `!` naming one (CSpeaker::SpeakerThink).
+fn speaker_group(block: &str) -> Option<String> {
+    let preset = parse_f32_key(block, "preset", 0.0)
+        .trunc()
+        .clamp(0.0, 255.0) as u8;
+    if let Some(group) = hl_format::ambient::speaker_preset_group(preset) {
+        return Some(group.to_string());
+    }
+    let message = ent_value(block, "message").unwrap_or("").trim();
+    (!message.is_empty() && !message.starts_with('!')).then(|| message.to_ascii_uppercase())
+}
+
 /// An ambient_generic's pitch and ramps (CAmbientGeneric::KeyValue's clamps;
 /// a `preset` replaces them all, as InitModulationParms does).
 fn ambient_dpv(block: &str) -> hl_format::ambient::Dpv {
@@ -8719,6 +8732,8 @@ fn collect_logic_entities_with_lightstyles(
             "speaker" if is_voice_message(ent_value(block, "message").unwrap_or("")) => {
                 LOGIC_AMBIENT
             }
+            // CSpeaker::SpeakerThink: a random line of a sentence group, now and then.
+            "speaker" if speaker_group(block).is_some() => LOGIC_SPEAKER,
             "env_shake" => LOGIC_ENV_SHAKE,
             "func_wall_toggle" => LOGIC_WALL_TOGGLE,
             // CFuncWall::Use toggles pev->frame, swapping the brush's textures
@@ -9549,7 +9564,10 @@ fn collect_logic_entities_with_lightstyles(
         {
             record_flags |= LOGIC_SCRIPTED_HAS_PLAY;
         }
-        if matches!(kind, LOGIC_SENTENCE | LOGIC_AMBIENT | LOGIC_MAP_SOUND) {
+        if matches!(
+            kind,
+            LOGIC_SENTENCE | LOGIC_AMBIENT | LOGIC_MAP_SOUND | LOGIC_SPEAKER
+        ) {
             record_flags = acoustic_volume(cls, block);
         }
         if kind == LOGIC_ENV_MESSAGE
@@ -9579,6 +9597,24 @@ fn collect_logic_entities_with_lightstyles(
                         }
                         aux.push(LogicAuxRec {
                             target: brush,
+                            delay_ticks: 0,
+                        });
+                        aux_count += 1;
+                    }
+                }
+            }
+        }
+        if kind == LOGIC_SPEAKER {
+            // The group's banked lines, in the group's order.
+            if let Some(group) = speaker_group(block) {
+                for n in 0..64 {
+                    let key = format!("{}{group}{n}", hl_format::ambient::SPEAKER_KEY);
+                    if let Some(&id) = voices.get(&(map_index, key)) {
+                        if aux_count == u8::MAX {
+                            break;
+                        }
+                        aux.push(LogicAuxRec {
+                            target: id,
                             delay_ticks: 0,
                         });
                         aux_count += 1;

@@ -150,6 +150,7 @@ use tank::{
 mod settings;
 mod ambient_ramp;
 mod sfx;
+mod speaker;
 mod sprite;
 use psx_goldsrc::telemetry;
 mod tram_logic;
@@ -4030,6 +4031,10 @@ static mut PROP_AI_TARGET: [u8; MAX_PROPS] = [PROP_TARGET_NONE; MAX_PROPS];
 const TALKING_PROP_NONE: u8 = 0xff;
 /// `sentence_speaker`: the named speaker is dead and nobody else qualifies.
 const SENTENCE_SPEAKER_DEAD: u8 = 0xfe;
+/// A sentence-group speaker holds talk (CSpeaker sets g_talkWaitTime); no prop.
+const TALKING_PROP_SPEAKER: u8 = 0xfd;
+/// Talk may start this long after the last line ends.
+const TALK_WAIT_TICKS: u16 = 40;
 static mut TALKING_PROP: u8 = TALKING_PROP_NONE;
 static mut TALKING_UNTIL: u16 = 0;
 static mut TALKING_VOICE: u8 = 0;
@@ -12157,6 +12162,7 @@ unsafe fn logic_use_entity(
         map::LOGIC_AMBIENT => {
             sfx::play_voice_authored(rec.arg0 as u8, rec.origin, rec.flags, rec.sound1);
         }
+        map::LOGIC_SPEAKER => speaker::use_speaker(li as u16, use_type, now),
         map::LOGIC_ENV_SHAKE => {
             let reach = dist2_3(rec.origin, LOGIC_PLAYER_POS);
             if trigger_rules::shake_reaches(PLAYER_ON_GROUND, rec.arg1 as i32, reach) {
@@ -14768,6 +14774,7 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
     GAMETITLE_TICKS = 0;
     setpiece_sfx::clear();
     ambient_ramp::clear();
+    speaker::clear();
     FADE_ACTIVE = false;
     FADE_STARTDARK = 0;
     REVERT_MSG_AT = 0;
@@ -15110,6 +15117,7 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                     }
                 }
             }
+            map::LOGIC_SPEAKER => speaker::register(li as u16, rec.spawnflags, now),
             map::LOGIC_MAP_SOUND => {
                 ambient_ramp::register(li as u16, [rec.arg0, rec.arg1, rec.speed], rec.flags);
                 if rec.spawnflags & SF_AMBIENT_NOT_LOOPING == 0
@@ -20731,7 +20739,7 @@ unsafe fn tick_headcrab(
 
 #[inline(always)]
 unsafe fn talk_wait_ready(now: u16) -> bool {
-    TALKING_PROP == TALKING_PROP_NONE || time_reached(now, TALKING_UNTIL.wrapping_add(40))
+    TALKING_PROP == TALKING_PROP_NONE || time_reached(now, TALKING_UNTIL.wrapping_add(TALK_WAIT_TICKS))
 }
 
 #[inline(always)]
@@ -40909,6 +40917,7 @@ fn play(
                 sfx::set_ear(player.pos);
                 sfx::update_map_loops();
                 ambient_ramp::tick(SIM_NOW);
+                speaker::tick(&m, SIM_NOW);
                 if PAIN_SFX_COOLDOWN > 0 {
                     PAIN_SFX_COOLDOWN -= 1;
                 }

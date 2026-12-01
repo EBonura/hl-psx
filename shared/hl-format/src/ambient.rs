@@ -251,6 +251,31 @@ impl Ramp {
     }
 }
 
+/// CSpeaker::SpeakerThink's sentence group for `preset` 1..=12.
+pub const fn speaker_preset_group(preset: u8) -> Option<&'static str> {
+    const GROUPS: [&str; 12] = [
+        "C1A0_", "C1A1_", "C1A2_", "C1A3_", "C1A4_", "C2A1_", "C2A2_", "C2A3_", "C2A4_", "C2A5_",
+        "C3A1_", "C3A2_",
+    ];
+    if preset == 0 || preset as usize > GROUPS.len() {
+        None
+    } else {
+        Some(GROUPS[preset as usize - 1])
+    }
+}
+
+/// Map-audio key prefix of a speaker's sentence (`spk:C1A1_3`).
+pub const SPEAKER_KEY: &str = "spk:";
+/// Sentences of one group a map may bank (SENTENCEG groups run to 32 or so).
+pub const SPEAKER_MAX_LINES: usize = 32;
+/// SpeakerThink at 20 Hz: the first announcement 5 to 15 s after spawn, then
+/// one every 15 s to 2.25 min (ANNOUNCE_MINUTES_MIN, _MAX); behind a talker it
+/// waits 5 to 10 s past the talk, and an announcement holds talk for 5 s.
+pub const SPEAKER_FIRST_TICKS: (u16, u16) = (100, 300);
+pub const SPEAKER_NEXT_TICKS: (u16, u16) = (300, 2700);
+pub const SPEAKER_BEHIND_TALK_TICKS: (u16, u16) = (100, 200);
+pub const SPEAKER_TALK_HOLD_TICKS: u16 = 100;
+
 #[cfg(test)]
 mod tests {
     use super::*;

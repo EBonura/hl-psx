@@ -2147,6 +2147,130 @@ fn reject_trial(map_name: &str, extra: &mut Vec<u8>, rejected: &mut Vec<u8>) {
     );
 }
 
+/// The sentences of every sentence-group `speaker` in a map (CSpeaker: its
+/// `preset`, or a `message` without `!` naming the group), keyed
+/// `spk:<sentence>` in the group's order. SENTENCEG groups a sentence by its
+/// name less the trailing number.
+fn speaker_keys(
+    entities: &[crate::generators::Entity],
+    sentences: &HashMap<String, Vec<String>>,
+) -> Vec<MapAudioKey> {
+    let mut groups: Vec<String> = Vec::new();
+    for entity in entities {
+        if entity.get("classname").map(String::as_str) != Some("speaker") {
+            continue;
+        }
+        let preset = entity
+            .get("preset")
+            .and_then(|v| v.trim().parse::<u8>().ok())
+            .unwrap_or(0);
+        let message = entity.get("message").map(|m| m.trim()).unwrap_or("");
+        let group = match hl_format::ambient::speaker_preset_group(preset) {
+            Some(group) => group.to_string(),
+            None if !message.is_empty() && !message.starts_with('!') => message.to_ascii_uppercase(),
+            None => continue,
+        };
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+    }
+    let mut keys = Vec::new();
+    for group in groups {
+        let mut members: Vec<(u32, &String)> = sentences
+            .keys()
+            .filter_map(|name| {
+                let n = name.strip_prefix(group.as_str())?;
+                (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+                    .then(|| (n.parse().unwrap_or(u32::MAX), name))
+            })
+            .collect();
+        members.sort();
+        members.truncate(hl_format::ambient::SPEAKER_MAX_LINES);
+        keys.extend(members.into_iter().map(|(_, name)| MapAudioKey {
+            key: format!("{}{name}", hl_format::ambient::SPEAKER_KEY),
+            // A word with no directory is a vox/ word (parse_sentences leaves it bare).
+            wavs: sentences[name]
+                .iter()
+                .map(|w| if w.contains('/') { w.clone() } else { format!("vox/{w}") })
+                .collect(),
+            class: MapAudioClass::Dialogue,
+        }));
+    }
+    keys
+}
+
+/// Lowest rate a speaker's announcement is banked at: under it the radio voice
+/// stops being words.
+const SPEAKER_RATE_FLOOR: u32 = 4_000;
+
+/// Bank a map's speaker sentences into `left` spare SPU bytes, after the suit:
+/// every line at the highest rate (to the source, not under
+/// [`SPEAKER_RATE_FLOOR`]) at which all of them fit, else as many as fit at the
+/// floor, in the group's order. Returns (lines banked, rate, bytes taken).
+#[allow(clippy::too_many_arguments)]
+fn place_speaker<'a>(
+    valve: &Path,
+    speaker: &'a [MapAudioKey],
+    planned: &mut Vec<Planned<'a>>,
+    steps: &mut Vec<usize>,
+    candidates: &mut Vec<psx_audio_cook::rate::Candidate>,
+    left: usize,
+    room: usize,
+) -> Result<(usize, u32, usize)> {
+    if speaker.is_empty() {
+        return Ok((0, 0, 0));
+    }
+    // A line whose words this install lacks is left out.
+    let mut lines = Vec::with_capacity(speaker.len());
+    for key in speaker {
+        if concat_sources(valve, &key.wavs)?.is_some() {
+            lines.push(plan_entry(valve, key)?);
+        }
+    }
+    let size = |p: &Planned<'_>, rate: u32| psau_size(&p.source, rate.min(p.source.wav.rate), false) + 8;
+    let top = lines.iter().map(|p| p.source.wav.rate).max().unwrap_or(11_025).min(11_025);
+    let rates: Vec<u32> = RATE_LADDER
+        .iter()
+        .copied()
+        .filter(|&r| r <= top && r >= SPEAKER_RATE_FLOOR)
+        .collect();
+    let mut pick = None;
+    for &rate in &rates {
+        let total: usize = lines.iter().map(|p| size(p, rate)).sum();
+        if total <= left && lines.len() <= room {
+            pick = Some((rate, lines.len()));
+            break;
+        }
+    }
+    let (rate, count) = pick.unwrap_or_else(|| {
+        let rate = *rates.last().unwrap_or(&SPEAKER_RATE_FLOOR);
+        let (mut total, mut n) = (0, 0);
+        while n < lines.len().min(room) && total + size(&lines[n], rate) <= left {
+            total += size(&lines[n], rate);
+            n += 1;
+        }
+        (rate, n)
+    });
+    let mut taken = 0;
+    for mut p in lines.into_iter().take(count) {
+        let rate = rate.min(p.source.wav.rate);
+        let bytes = psau_size(&p.source, rate, false);
+        let loss = psx_audio_cook::rate::band_loss(&p.source.wav.samples, p.source.wav.rate, &[rate]);
+        taken += bytes + 8;
+        p.ladder = vec![rate];
+        p.bytes = vec![bytes];
+        candidates.push(psx_audio_cook::rate::Candidate {
+            bytes: vec![bytes],
+            loss,
+            weight: class_weight(p.entry) * p.source.seconds(),
+            max_step: 0,
+        });
+        steps.push(0);
+        planned.push(p);
+    }
+    Ok((count, rate, taken))
+}
+
 /// Highest rate the spare pass may give a sample (psx_audio_cook's ladder top).
 const SPARE_RATE_TOP: u32 = 22_050;
 
@@ -2731,6 +2855,8 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             continue;
         }
         let keys = map_audio_keys(valve, &bsp, map_index as u16, &sentences)?;
+        // A sentence-group speaker's announcements take only what the rest leaves.
+        let speaker = speaker_keys(&bsp_entities(&bsp)?, &sentences);
         let reference = voice_reference(map_name);
         // The suit's own sentences, from what this map can make it say.
         let hev_wanted = crate::hev::wanted(map_name, &bsp_entities(&bsp)?, &map_classes(&bsp)?);
@@ -3456,8 +3582,23 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 (hev_block, hev_spu)
             }
         };
-        // What the suit leaves goes to rates above the class tops.
+        // What the suit leaves goes to the speaker's announcements, then to rates
+        // above the class tops.
         let left = (spare_after as u32 + hev_spu_planned).saturating_sub(hev_spu) as usize;
+        let room = RUNTIME_MAX_MAP_AUDIO.saturating_sub(planned.len());
+        let (lines, line_rate, taken) =
+            place_speaker(valve, &speaker, &mut planned, &mut steps, &mut candidates, left, room)?;
+        if !speaker.is_empty() {
+            let floor: usize = speaker
+                .iter()
+                .map(|k| concat_sources(valve, &k.wavs).ok().flatten().map_or(0, |s| psau_size(&s, SPEAKER_RATE_FLOOR.min(s.wav.rate), false) + 8))
+                .sum();
+            println!(
+                "  {map_name}: speaker announcements: {lines} of {} banked at {line_rate} Hz, {taken} B ({floor} B for all at {SPEAKER_RATE_FLOOR} Hz, {left} B left by the bank and suit)",
+                speaker.len()
+            );
+        }
+        let left = left - taken;
         let (raised, added) = raise_into_spare(&mut planned, &mut steps, &mut candidates, left);
         let rates: Vec<u32> = if raised == 0 {
             rates

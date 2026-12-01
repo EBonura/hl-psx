@@ -251,6 +251,7 @@ fn class(kind: u8) -> u8 {
         map::LOGIC_MAP_FLAGS
         | map::LOGIC_MAP_SOUND
         | map::LOGIC_AMBIENT
+        | map::LOGIC_SPEAKER
         | map::LOGIC_CDTRACK
         | map::LOGIC_ENV_SOUND
         | map::LOGIC_SCRIPTED
