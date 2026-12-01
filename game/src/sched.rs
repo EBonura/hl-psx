@@ -1951,7 +1951,24 @@ unsafe fn squid_attacks(cx: &mut Ctx) -> u32 {
         };
     }
     let running = PROP_STATE[pi] == PROP_STATE_MOVE;
-    if cx.d2 <= 784 * 784 && prop_attack_cooldown(pi) == 0 && !(running && cx.d2 >= 512 * 512) {
+    // CBullsquid::CheckRangeAttack1 also needs the enemy within 60 degrees of its facing
+    // (flDot >= 0.5, flat) and no more than 256 units above or below it.
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let (dx, dz) = (cx.aim[0] - cx.pos[0], cx.aim[2] - cx.pos[2]);
+    let flat = isqrt_i32(dx * dx + dz * dz).max(1);
+    let facing =
+        (sincos::sin_q12(yaw) * dx + sincos::sin_q12((yaw + 1024) & 0x0fff) * dz) / flat >= 2048;
+    let origin = if cx.target == PROP_TARGET_PLAYER {
+        cx.player_pos
+    } else {
+        PROP_POS[cx.target as usize]
+    };
+    if cx.d2 <= 784 * 784
+        && facing
+        && (origin[1] - cx.pos[1]).abs() <= 256
+        && prop_attack_cooldown(pi) == 0
+        && !(running && cx.d2 >= 512 * 512)
+    {
         prop_attack_cooldown_set(pi, if running { 100 } else { 10 });
         return C_CAN_RANGE_ATTACK1;
     }
