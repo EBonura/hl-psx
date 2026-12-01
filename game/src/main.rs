@@ -12400,8 +12400,8 @@ unsafe fn maker_tag(li: usize) -> u8 {
 
 /// CMonsterMaker::MakeMonster: respect m_iMaxLiveChildren (living children,
 /// DeathNotice), wake one dormant stock copy, count it down and fire the
-/// target. The cooker stocks at most four copies; a maker making more
-/// remakes its faded dead children.
+/// target. The cooker stocks the whole monstercount (four when the map is
+/// over the live-prop cap); a maker making more remakes its faded dead children.
 #[inline(never)]
 #[optimize(size)]
 unsafe fn maker_make(
@@ -12460,7 +12460,8 @@ unsafe fn maker_make(
         pass += 1;
     }
     if found == usize::MAX && rec.arg0 != 1 {
-        // The stock is at most four copies. A maker making more fades its
+        // The stock ran out (four on a map over the live-prop cap, or an
+        // endless maker). A maker making more fades its
         // dead children (m_fFadeChildren); once a corpse has lain five
         // seconds, remake that copy at the maker for the next monster.
         let mut pi = 0usize;
