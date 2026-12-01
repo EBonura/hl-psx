@@ -864,6 +864,9 @@ static mut PROP_LIGHT: [u8; LIVE_PROPS] = [MODEL_SHADE; LIVE_PROPS];
 static mut PROP_LIGHT_LEAF: [i16; LIVE_PROPS] = [-1; LIVE_PROPS];
 /// The viewmodel's room light: the leaf under the eye, refreshed with the actors'.
 static mut VM_LIGHT: u8 = MODEL_SHADE;
+/// World up in view space (the view rotation's up column, Q12), for the viewmodel's
+/// directional shade (`vm_normal_shade`); set with VM_LIGHT each frame.
+static mut VM_UP: [i16; 3] = [0, -4096, 0];
                              // Blend liquid surfaces (water/toxic/fluid) instead of drawing them opaque. OFF:
                              // with no underwater scene drawn behind the surface, an Average blend goes near-
                              // black over the void below a liquid brush. Needs real underwater rendering to
@@ -1264,6 +1267,9 @@ struct LoadedModel {
     /// arena's face region.
     face_indices: *const u32,
     face_payloads: *const ModelRenderFacePayload,
+    /// One packed face normal per face (`pack_face_normal`), null when the model was
+    /// cooked without normals.
+    face_normals: *const u16,
     n_faces: usize,
     tex_start: usize, // index into POOL_TEX
     n_tex: usize,
@@ -1276,6 +1282,7 @@ impl LoadedModel {
         n_runs: 0,
         face_indices: core::ptr::null(),
         face_payloads: core::ptr::null(),
+        face_normals: core::ptr::null(),
         n_faces: 0,
         tex_start: 0,
         n_tex: 0,
@@ -2914,6 +2921,8 @@ fn c_mix(a: &mut [i32; 3], b: &[i32; 3], v: i32, w: i32) {
 
 static mut WEAPON_CACHE_VERTS: usize = 0;
 static mut WEAPON_CACHE_SCALE: u16 = 0;
+/// The viewmodel light the cached sort records were shaded with (`vm_light_key`).
+static mut WEAPON_CACHE_LIGHT: u32 = u32::MAX;
 
 #[inline(always)]
 unsafe fn weapon_projected_ptrs() -> (*mut u32, *mut u16) {
@@ -2945,6 +2954,7 @@ unsafe fn invalidate_weapon_tri_cache() {
     WEAPON_CACHE_POS = u32::MAX;
     WEAPON_CACHE_VERTS = 0;
     WEAPON_CACHE_SCALE = 0;
+    WEAPON_CACHE_LIGHT = u32::MAX;
 }
 static mut PROJ_TOKEN: u16 = 1; // shared world/submodel projection token
                                 // Telemetry only (see `WorldCounters`): kept out of builds that cannot report
@@ -5271,6 +5281,16 @@ unsafe fn stream_map_models(
             model_faces,
             visible_bodies,
         );
+        // Face normals for the directional shade, in the face order just baked (the
+        // same source order and body filter), read before the tail is dropped.
+        let face_normals = face_indices
+            .add(model_faces + (model_faces * 6).div_ceil(4))
+            .cast::<u16>();
+        let face_normals = if bake_face_normals(&md, face_normals, nf, visible_bodies) {
+            face_normals.cast_const()
+        } else {
+            core::ptr::null()
+        };
         // The pool draw reads topology from the face block (baked above) and only
         // verts/clips from the blob, so the TriRec tail is dead weight now.
         // Keep just the frame section; the NEXT type's chunk loads over the
@@ -5401,6 +5421,7 @@ unsafe fn stream_map_models(
             n_runs: nr as u8,
             face_indices: face_indices.cast_const(),
             face_payloads: face_payloads.cast_const(),
+            face_normals,
             n_faces: nf,
             tex_start: tex_off,
             n_tex: ntex,
@@ -26792,6 +26813,7 @@ unsafe fn draw_can_debris(
             &POOL_TEX[lm.tex_start..lm.tex_start + lm.n_tex],
             lm.face_indices,
             lm.face_payloads,
+            lm.face_normals,
             core::ptr::addr_of!(POOL_FACE_RUNS)
                 .cast::<u32>()
                 .add(lm.run_start as usize),
@@ -33909,6 +33931,7 @@ unsafe fn draw_model(
     slots: &[TexSlot],
     face_indices: *const u32,
     face_payloads: *const ModelRenderFacePayload,
+    face_normals: *const u16,
     face_runs: *const u32,
     run_count: usize,
     face_count: usize,
@@ -33929,9 +33952,8 @@ unsafe fn draw_model(
     if slots.is_empty() {
         return 0;
     }
-    // Studio models carry one tint per draw, so the options screen's brightness
-    // curve lands here rather than on any per-vertex or per-pixel path: one call
-    // per model (a load and a compare at the middle level, the curve otherwise).
+    // The options screen's brightness curve lands on the draw shade (one call per
+    // model); the per-face directional shade then scales it on the GTE.
     let shade = settings::bright(shade);
     // OoT/Crash vertex-precision trick. Vertices are baked at `s`x (cook), so
     // keep the rotation matrix FULL precision and inflate the view-space
@@ -33949,6 +33971,11 @@ unsafe fn draw_model(
     // yaw - 1024, so add a quarter turn to line actors up with their authored
     // (and AI-updated) world yaw.
     let mr = rot.mul(&prop_model_rotation(yaw, tilt));
+    // Faces with cooked normals take the directional shade (R_StudioLighting) on the GTE.
+    let lit = !face_normals.is_null();
+    if lit {
+        load_model_light_rig(&prop_model_rotation(yaw, tilt));
+    }
     let es = [eye[0] - pos[0], eye[1] - pos[1], eye[2] - pos[2]];
     // Translation uses the view rotation only (model yaw spins verts about the
     // origin, not the origin itself); scale it into the same `s`x view space.
@@ -34000,7 +34027,7 @@ unsafe fn draw_model(
             r += 1;
             continue;
         }
-        // Studio models use one uniform tint per draw. Build the flat FT3
+        // One tint per face (the directional shade) or per draw. Build the flat FT3
         // packet from the source material so the Hazard Course hologram can
         // retain the model texture while using the PS1 additive blend bit.
         let base_material =
@@ -34011,6 +34038,10 @@ unsafe fn draw_model(
             clut_high_word: base_material.clut_high_word,
             tpage_high_word: base_material.tpage_high_word,
         };
+        if lit {
+            // RGBC: the draw shade and the packet command byte, so NCCS returns the word.
+            psx_gte::write_data!(6, flat_material.color_command_word);
+        }
         let mut t = run_first;
         while t < run_end {
             let packed = *face_indices.add(t);
@@ -34079,7 +34110,11 @@ unsafe fn draw_model(
             let prim = TriTextured {
                 tag: 0,
                 tex_window: flat_material.tex_window_word,
-                color_cmd: flat_material.color_command_word,
+                color_cmd: if lit {
+                    lit_face_word(*face_normals.add(t))
+                } else {
+                    flat_material.color_command_word
+                },
                 v0: pa_xy,
                 uv0_clut: payload.uv_words[0] as u32 | flat_material.clut_high_word,
                 v1: pb_xy,
@@ -35898,19 +35933,33 @@ fn viewmodel_offset(recoil: i32, phase: u32) -> [i32; 2] {
     [bob_x, bob_y - recoil / 4]
 }
 
-/// Camera-space key light from packed cooked face normals. VM_BASE maps a
-/// cooked normal (x,y,z) to view (-z,-y,x); the integer weights below are an
-/// upper-left/front light without a per-face normalize or divide. A zero normal
-/// denotes GoldSrc FLATSHADE and remains texture-neutral.
+/// The viewmodel's directional shade, lit as the actors are (`load_model_light_rig`):
+/// light from straight above, `c` the world up component of the face normal. VM_BASE
+/// maps a cooked normal (x,y,z) to view (-z,-y,x) and VM_UP is world up in view space,
+/// so c is one dot product per face. Returns the lit fraction in the 128 = room light
+/// scale `vm_room_shade` takes: 0.5 + 0.5 x lambert, the lambert's slopes 1/3 above
+/// c = 0 and 2/3 below. A zero normal (FLATSHADE textures) keeps a fixed level near the lit
+/// side.
 #[inline(always)]
 fn vm_normal_shade(normal: [i8; 3]) -> u8 {
     let (x, y, z) = (normal[0] as i32, normal[1] as i32, normal[2] as i32);
     if (x | y | z) == 0 {
-        return 128;
+        return 115;
     }
-    let dot = -(x << 2) + y * 3 + (z << 1);
+    let up = unsafe { VM_UP };
+    let c = (-(up[0] as i32) * z - up[1] as i32 * y + up[2] as i32 * x) >> 12;
+    let lit = if c >= 0 { 107 + c * 21 / 127 } else { 107 + c * 43 / 127 };
     let (lo, hi) = (brightness::VM_SHADE_MIN as i32, brightness::VM_SHADE_MAX as i32);
-    (104 + ((dot * 15) >> 8)).clamp(lo, hi) as u8
+    lit.clamp(lo, hi) as u8
+}
+
+/// What the cached viewmodel sort records were shaded with: the room light and world
+/// up in view space to a sixteenth.
+#[inline]
+fn vm_light_key() -> u32 {
+    let (l, up) = unsafe { (VM_LIGHT, VM_UP) };
+    let q = |v: i16| ((v as i32 >> 8) & 0x3f) as u32;
+    l as u32 | q(up[0]) << 8 | q(up[1]) << 14 | q(up[2]) << 20
 }
 
 /// The light of the room in leaf `leaf`, the way GoldSrc lights a studio model by the
@@ -35952,6 +36001,102 @@ fn leaf_room_light(m: &Map, leaf: i32) -> u8 {
         return MODEL_SHADE;
     }
     (sum / n).clamp(MODEL_LIGHT_MIN, MODEL_LIGHT_MAX) as u8
+}
+
+/// A face normal (i8 per axis) as 5:5:5 signed thirty-seconds in one halfword.
+#[inline(always)]
+fn pack_face_normal(n: [i8; 3]) -> u16 {
+    let c = |v: i8| ((v as i32 + 4) >> 3).clamp(-15, 15) as u16 & 31;
+    c(n[0]) | c(n[1]) << 5 | c(n[2]) << 10
+}
+
+/// Write `faces` packed face normals in the order `fill_render_faces_split_raw` baked the
+/// faces (source order, `visible_bodies` filter). False when the model carries none
+/// (cooked without normals): the draw then keeps one flat shade.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn bake_face_normals(md: &Model, out: *mut u16, faces: usize, visible_bodies: u8) -> bool {
+    let mut any = false;
+    let (mut t, mut k) = (0usize, 0usize);
+    while t < md.triangle_count() && k < faces {
+        let tri = md.triangle(t);
+        t += 1;
+        if tri.body_mask & visible_bodies == 0 {
+            continue;
+        }
+        any |= tri.normal != [0; 3];
+        out.add(k).write(pack_face_normal(tri.normal));
+        k += 1;
+    }
+    any
+}
+
+/// The studio light rig for one model (R_StudioLighting): the light comes from straight
+/// above, so a face's shade follows the up component of its normal in world space, `c`.
+/// Lit side (c >= 0.5 in the original, here c = 1) takes the room light, the far side
+/// half of it: illum = ambient + shade x lambert, ambient and shade each half the room
+/// light (that split is this port's choice; the engine's split is not in the SDK).
+/// The original's lambert falls linearly from c = 0.5 to 0 at c = -1; NCCS with two
+/// opposite lights (light 0 along up, light 1 along down, both clamped at zero by lm)
+/// gives two slopes meeting at c = 0: 1/3 above (reaching 1 at c = 1, 0.83 where the
+/// original is already 1 at c = 0.5) and 2/3 below (exact). `model_rot` is the model's
+/// own rotation (model to world, no view), whose up row puts the light in model space.
+#[inline(never)]
+#[optimize(size)]
+fn load_model_light_rig(model_rot: &Mat3I16) {
+    let up = model_rot.m[1];
+    scene::load_light_matrix(&Mat3I16 {
+        m: [up, [-up[0], -up[1], -up[2]], [0; 3]],
+    });
+    // Colour = BK + LCM * IR, in 4.12: 0.5 + 0.5 x lambert.
+    const ABOVE: i16 = 4096 / 6; // 0.5 x 1/3
+    const BELOW: i16 = -4096 / 3; // 0.5 x 2/3, against the clamped -c
+    scene::load_light_color_matrix(&Mat3I16 {
+        m: [[ABOVE, BELOW, 0]; 3],
+    });
+    let bk = 4096 * 5 / 6; // 0.5 + 0.5 x 2/3 at c = 0
+    scene::load_background_color(Vec3I32::new(bk, bk, bk));
+}
+
+/// One face's colour word through the loaded rig (`load_model_light_rig`): NCCS (lm) of
+/// its packed normal, modulated by RGBC (the draw's shade and command byte, so the
+/// result is the packet's colour word as is).
+#[inline(always)]
+unsafe fn lit_face_word(n: u16) -> u32 {
+    let n = n as u32;
+    let x = ((n << 27) as i32 >> 27) * 273;
+    let y = ((n << 22) as i32 >> 27) * 273;
+    let z = ((n << 17) as i32 >> 27) * 273;
+    let xy = (x as u32 & 0xffff) | ((y as u32) << 16);
+    #[cfg(target_arch = "mips")]
+    {
+        let out: u32;
+        core::arch::asm!(
+            ".word {w0}",
+            ".word {w1}",
+            // The console-confirmed V0 commit distance (see psx-bsp gte_dot_one).
+            ".word 0",
+            ".word 0",
+            ".word {op}",
+            ".word {rd}",
+            ".word 0",
+            w0 = const psx_gte::encoding::mtc2(8, 0),
+            w1 = const psx_gte::encoding::mtc2(9, 1),
+            op = const psx_gte::encoding::command::NCCS_LM,
+            rd = const psx_gte::encoding::mfc2(8, 22),
+            inlateout("$8") xy => out,
+            in("$9") z as u32,
+            options(nostack, nomem, preserves_flags),
+        );
+        out
+    }
+    #[cfg(not(target_arch = "mips"))]
+    {
+        psx_gte::write_data!(0, xy);
+        psx_gte::write_data!(1, z as u32);
+        psx_gte::ops::light_color_single_lm();
+        psx_gte::read_data!(22)
+    }
 }
 
 /// Actor `pi`'s room light (`leaf_room_light` of the leaf it stands in), kept per actor
@@ -36038,7 +36183,8 @@ unsafe fn draw_viewmodel(
     let rebuild_cache = WEAPON_CACHE_POSE != pose_key
         || WEAPON_CACHE_POS != frac16
         || WEAPON_CACHE_VERTS != nv
-        || WEAPON_CACHE_SCALE != local_to_world;
+        || WEAPON_CACHE_SCALE != local_to_world
+        || WEAPON_CACHE_LIGHT != vm_light_key();
     if rebuild_cache {
         let r = viewmodel_rot();
         // Project the muzzle through the very transform the vertices use, so
@@ -36077,6 +36223,7 @@ unsafe fn draw_viewmodel(
         WEAPON_CACHE_POS = frac16;
         WEAPON_CACHE_VERTS = nv;
         WEAPON_CACHE_SCALE = local_to_world;
+        WEAPON_CACHE_LIGHT = vm_light_key();
         // The held model is camera-locked. Its procedural bob/recoil is a GPU
         // draw offset, so a stable authored frame has stable cull/depth order.
         // Keep the bucket links beside the projected-vertex cache instead of
@@ -42197,6 +42344,7 @@ fn play(
                     slots,
                     face_indices,
                     face_payloads,
+                    lm.face_normals,
                     face_runs,
                     lm.n_runs as usize,
                     face_count,
@@ -42258,6 +42406,7 @@ fn play(
                         slots,
                         face_indices,
                         face_payloads,
+                        lm.face_normals,
                         face_runs,
                         lm.n_runs as usize,
                         lm.n_faces,
@@ -42303,6 +42452,7 @@ fn play(
             if SIM_NOW & 7 == 0 {
                 VM_LIGHT = leaf_room_light(&m, VIS_ROW_LEAF);
             }
+            VM_UP = [rot.m[0][1], rot.m[1][1], rot.m[2][1]];
             // ---- Sprite billboards (env_sprite / env_glow) ----
             // Independent compact records keep dense effects from consuming actor
             // slots. Drawn as camera-facing additive quads and PVS-culled by leaf.
