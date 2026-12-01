@@ -15651,6 +15651,10 @@ unsafe fn blink_skin(pi: usize, ty: u8) -> u8 {
     if ty == PROP_TYPE_BULLSQUID {
         return (roll(think) % 40 == 0) as u8;
     }
+    if sched::hound_eye_shut(pi) {
+        // TASK_HOUND_CLOSE_EYE: the eye shut while it sleeps (no blinking).
+        return 3;
+    }
     let mut back = 0u32;
     while back < 3 {
         if roll(think.wrapping_sub(back)) % 128 == 0 {
@@ -18924,6 +18928,13 @@ pub(crate) unsafe fn grenade_noise(pos: [i32; 3]) {
 #[inline(never)]
 pub(crate) unsafe fn noise_heard_kind(ear: [i32; 3], mask: u8) -> Option<([i32; 3], u8)> {
     (*core::ptr::addr_of!(SOUNDS)).heard_kind(ear, mask)
+}
+
+/// FLSoundVolume of the best sound of a kind in `mask` heard at `ear`: its loudness less its
+/// distance, with where it is.
+pub(crate) unsafe fn noise_heard_volume(ear: [i32; 3], mask: u8) -> Option<([i32; 3], i32)> {
+    let (p, vol, d2) = (*core::ptr::addr_of!(SOUNDS)).heard_loudness(ear, mask)?;
+    Some((p, vol - isqrt_i32(d2)))
 }
 
 /// The nearest carrying noise an ear `sensitivity` times as keen hears,

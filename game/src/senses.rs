@@ -319,7 +319,14 @@ impl Sounds {
     /// over the monster's `ISoundMask`), with its kind.
     #[inline]
     pub fn heard_kind(&self, ear: [i32; 3], mask: u8) -> Option<([i32; 3], u8)> {
-        self.best(ear, 1, [0; 3], 0, mask)
+        self.best(ear, 1, [0; 3], 0, mask).map(|b| (b.0, b.1))
+    }
+
+    /// `heard_kind` with the noise's loudness and its distance squared from `ear` (what
+    /// `FLSoundVolume` takes: m_iVolume less the distance).
+    #[inline]
+    pub fn heard_loudness(&self, ear: [i32; 3], mask: u8) -> Option<([i32; 3], i32, i32)> {
+        self.best(ear, 1, [0; 3], 0, mask).map(|b| (b.0, b.2, b.3))
     }
 
     #[optimize(size)]
@@ -330,8 +337,8 @@ impl Sounds {
         first: [i32; 3],
         first_vol: u16,
         mask: u8,
-    ) -> Option<([i32; 3], u8)> {
-        let mut best: Option<([i32; 3], i32, u8)> = None;
+    ) -> Option<([i32; 3], u8, i32, i32)> {
+        let mut best: Option<([i32; 3], i32, u8, i32)> = None;
         for i in 0..=SLOTS {
             let (pos, vol, kind) = if i == 0 {
                 (first, first_vol, SND_PLAYER)
@@ -351,10 +358,10 @@ impl Sounds {
             }
             let d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
             if d2 <= r * r && best.map_or(true, |b| d2 < b.1) {
-                best = Some((pos, d2, kind));
+                best = Some((pos, d2, kind, vol as i32));
             }
         }
-        best.map(|b| (b.0, b.2))
+        best.map(|b| (b.0, b.2, b.3, b.1))
     }
 }
 
