@@ -3622,8 +3622,8 @@ unsafe fn reset_emit_policy() {
 // Refined UV-grid children use their own centroid depth. Only a cook-tagged
 // regular cell may share that local key across its two explicitly coplanar
 // triangles, and the quad path still rejects a pair whose child keys diverge.
-static mut WAVE_DU: u8 = 0;
-static mut WAVE_DV: u8 = 0;
+/// This frame's phase of the liquid turbulence (`sway_uv`), one step of WAVE_TAB.
+static mut WAVE_T: u8 = 0;
 /// Set while a water brush is emitted. The cook keeps every water cell that is
 /// open at any height the flood reaches; this drops the ones that are in solid
 /// rock right now (the triangle's centroid, two units above the surface, in
@@ -3656,8 +3656,8 @@ unsafe fn water_tri_hidden(m: &Map, tt: usize) -> bool {
 const WORLD_BAND_NEEDS: u8 = 1;
 const WORLD_BAND_OVERFLOW: u8 = 2;
 static mut WORLD_BAND_STATE: u8 = 0;
-// Gentle 128-frame sway cycle for liquid surfaces (+-4 texels; the GP0-E2
-// texture window wraps coordinates, so the byte add is always safe).
+// Liquid turbulence: a 128-tick cycle (+-4 texels; the GP0-E2 texture window wraps
+// coordinates, so the byte add is always safe).
 const WAVE_TAB: [i8; 16] = [0, 2, 3, 4, 4, 4, 3, 2, 0, -2, -3, -4, -4, -4, -3, -2];
 
 #[cfg(any(feature = "emulator-telemetry", feature = "performance-telemetry"))]
@@ -3837,8 +3837,14 @@ unsafe fn emit_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMat
 
 #[inline(always)]
 unsafe fn sway_uv(w: u16) -> u16 {
-    let u = (w as u8).wrapping_add(WAVE_DU);
-    let v = ((w >> 8) as u8).wrapping_add(WAVE_DV);
+    // Turbulent texture (the engine's water polys): each vertex moves along u by a
+    // sine of its own v and along v by a sine of its own u, both advancing with time,
+    // so the texture ripples across the surface instead of sliding as one piece. One
+    // step of the 16-entry sine per four texels.
+    let (u0, v0) = (w as u8, (w >> 8) as u8);
+    let t = WAVE_T as usize;
+    let u = u0.wrapping_add(WAVE_TAB[((v0 as usize >> 2) + t) & 15] as u8);
+    let v = v0.wrapping_add(WAVE_TAB[((u0 as usize >> 2) + t + 4) & 15] as u8);
     u as u16 | ((v as u16) << 8)
 }
 
@@ -41395,9 +41401,7 @@ fn play(
                                                  // Liquid sway phase for this frame; blend state starts opaque.
                                                  // Decoupled presentation animates sway at simulation rate so
                                                  // water speed no longer scales with presented frame rate.
-                let wi = ((sim_frame_no >> 3) & 15) as usize;
-                WAVE_DU = WAVE_TAB[wi] as u8;
-                WAVE_DV = WAVE_TAB[(wi + 4) & 15] as u8;
+                WAVE_T = ((sim_frame_no >> 3) & 15) as u8;
                 light_tick(&m, sim_frame_no);
                 reset_emit_policy();
 
