@@ -2150,8 +2150,41 @@ static HOUND_HOOKS: Hooks = Hooks {
     sound_mask: BASE_SOUNDS,
     of_type: hound_of_type,
     extra: no_extra,
-    ideal: base_ideal,
+    ideal: squad_ideal,
 };
+
+/// CSquadMonster::GetIdealState: idle or alert with a new enemy, the squad takes it
+/// (SquadMakeEnemy), then the base rules.
+unsafe fn squad_ideal(cx: &mut Ctx, st: u8, ideal: u8, conds: u32, has_enemy: bool, sound: u8) -> u8 {
+    if (st == ST_IDLE || st == ST_ALERT) && conds & C_NEW_ENEMY != 0 && in_squad(cx.pi) {
+        squad_make_enemy(cx);
+    }
+    base_ideal(cx, st, ideal, conds, has_enemy, sound)
+}
+
+/// CSquadMonster::SquadMakeEnemy: every member that is not fighting this enemy and does not
+/// see its own takes it (a NEW_ENEMY on its next think). The member's old enemy is not kept
+/// (no PushEnemy memory).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn squad_make_enemy(cx: &Ctx) {
+    let (pi, enemy) = (cx.pi, cx.target);
+    if enemy == PROP_TARGET_NONE {
+        return;
+    }
+    let mut q = 0usize;
+    while q < cx.nprops.min(LIVE_PROPS) {
+        if q != pi
+            && squad_mate(pi, q)
+            && PROP_AI_TARGET[q] != enemy
+            && !(PROP_AI_TARGET[q] != PROP_TARGET_NONE && prop_ai_target_visible(q))
+        {
+            PROP_AI_TARGET[q] = enemy;
+            prop_ai_set_target_visible(q, false);
+        }
+        q += 1;
+    }
+}
 
 /// The houndeye's eye is shut in its sleep (the skin `blink_skin` draws).
 pub(crate) unsafe fn hound_eye_shut(pi: usize) -> bool {
