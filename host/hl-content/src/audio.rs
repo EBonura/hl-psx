@@ -3312,6 +3312,9 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // block left: the map is planned again with that block fixed and the new
         // samples among the cues, so they get the relaxed floors and never the suit.
         let mut late_in_bank = false;
+        // The rates that replan may not go under: each sample of the plan before it one
+        // ladder step down where that is at most 15 %, speech not at all.
+        let mut late_floor: HashMap<String, u32> = HashMap::new();
         'hev: loop {
         let mut hev_chosen = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP);
         hev_chosen.extend(hev_extra.iter().copied());
@@ -3670,6 +3673,10 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             // rates they had without it.
             for (p, c) in planned.iter().zip(candidates.iter_mut()) {
                 if let Some(&rate) = hev_floor.get(&p.entry.key) {
+                    let step = p.ladder.iter().rposition(|&r| r >= rate).unwrap_or(0);
+                    c.max_step = c.max_step.min(step);
+                }
+                if let Some(&rate) = late_floor.get(&p.entry.key) {
                     let step = p.ladder.iter().rposition(|&r| r >= rate).unwrap_or(0);
                     c.max_step = c.max_step.min(step);
                 }
@@ -4359,6 +4366,21 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             // Plan again with the grown suit block fixed (its sentences held as
             // extras) and the new samples among the cues, for the relaxed floors.
             hev_extra.extend(hev_chosen[chosen_before_growth..].iter().copied());
+            // Every sample keeps its rate in this plan, less one ladder step at most
+            // 15 % (Manny 12-01); speech keeps it whole.
+            late_floor = planned
+                .iter()
+                .zip(&rates)
+                .map(|(p, &rate)| {
+                    let below = RATE_LADDER.iter().copied().find(|&r| r < rate);
+                    let speech = matches!(p.entry.class, MapAudioClass::Dialogue | MapAudioClass::Chatter);
+                    let floor = match below {
+                        Some(r) if !speech && r * 100 >= rate * (100 - STEP_ROOM_MAX_DROP_PERCENT) => r,
+                        _ => rate,
+                    };
+                    (p.entry.key.clone(), floor)
+                })
+                .collect();
             late_in_bank = true;
             println!("  {map_name}: new samples planned again at the relaxed floors, suit block kept");
             continue 'hev;
