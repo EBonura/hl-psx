@@ -1620,6 +1620,8 @@ unsafe fn impact_rng() -> &'static mut LcgRng {
 }
 
 static mut CROWBAR_HIT_VOLUME_DEN: u16 = 1;
+/// Ticks until a missed crowbar swing tries again (CCrowbar::SwingAgain), 0 for none.
+static mut CROWBAR_RETRY: u8 = 0;
 static mut IMPACT_PARTICLE_RECTS: [RectFlat; MAX_IMPACT_PARTICLES] =
     [const { RectFlat::new(0, 0, 0, 0, 0, 0, 0) }; MAX_IMPACT_PARTICLES];
 // Bullet tracers: a hitscan pushes a muzzle->impact world segment here; the
@@ -22567,6 +22569,8 @@ const CROWBAR_MISS_COOLDOWN_TICKS: u8 = 10; // CCrowbar::Swing miss: 0.5 s
                                             // 0.25 s + 1.0 s after a hit, 0.5 s + 1.0 s after a miss (crowbar.cpp Swing).
 const CROWBAR_FULL_DAMAGE_HIT_TICKS: u8 = 25;
 const CROWBAR_FULL_DAMAGE_MISS_TICKS: u8 = 30;
+/// CCrowbar::PrimaryAttack: a swing that met nothing runs Swing once more 0.1 s later.
+const CROWBAR_RETRY_TICKS: u8 = 2;
 
 #[inline]
 fn wdef_of(id: usize) -> &'static WeaponDef {
@@ -23832,6 +23836,7 @@ unsafe fn mover_decal_pose(
 }
 
 const MELEE_HULL_RADIUS: i32 = 16; // the swept head hull of CCrowbar::Swing
+const CROWBAR_LINE: i32 = 32; // CCrowbar::Swing's line trace from the gun position
 const MELEE_HULL_HALF_HEIGHT: i32 = 18; // head_hull (-16,-16,-18)..(16,16,18)
 const MELEE_AIM_PIX: i32 = 53; // crowbar swing: a 16 unit hull radius at its 48 unit reach
 
@@ -24001,25 +24006,33 @@ unsafe fn prop_studio_segment(
 /// The hitbox the last successful `prop_studio_hit_fraction` entered first.
 static mut STUDIO_HIT_BOX: u8 = 0;
 
-/// Bullet damage after the hit group of box `hitbox` on an actor of type `ty`
-/// (`hl_format::hitgroup`): heads multiply, helmets and armour plates absorb.
+/// Damage after the hit group of box `hitbox` on an actor of type `ty`
+/// (`hl_format::hitgroup`): heads multiply, helmets and armour plates absorb,
+/// Barney's vest halves a bullet. `club` is a crowbar strike (DMG_CLUB).
 #[inline(never)]
 #[optimize(size)]
-fn hit_group_damage(ty: u8, hitbox: u8, dmg: u8) -> u8 {
+fn hit_group_damage(ty: u8, hitbox: u8, dmg: u8, club: bool) -> u8 {
     let mut i = 0;
     unsafe { NEXT_HIT_GROUP = 0 };
     while i < skill_table::HIT_MASKS.len() {
         let (t, group, mask) = skill_table::HIT_MASKS[i];
         if t == ty && hitbox < 32 && mask >> hitbox & 1 != 0 {
-            // m_LastHitGroup: the HL groups 0-7; helmet and plates read as generic.
-            if group <= monster_damage::GROUP {
-                unsafe { NEXT_HIT_GROUP = group };
+            // m_LastHitGroup: the HL groups 0-7 (a helmet hit is a head shot); the
+            // alien grunt's plates read as generic.
+            let last = hl_format::hitgroup::last_hit_group(hl_format::hitgroup::rule_group(ty, group));
+            if last <= monster_damage::GROUP {
+                unsafe { NEXT_HIT_GROUP = last };
             }
             if ty == PROP_TYPE_BIGMOMMA {
                 return dmg; // her sack takes a bullet whole
             }
-            let scaled =
-                hl_format::hitgroup::scale(group, dmg as u16, skill_value(Sk::MonsterHead));
+            let scaled = hl_format::hitgroup::scale_for(
+                ty,
+                group,
+                dmg as u16,
+                skill_value(Sk::MonsterHead),
+                club,
+            );
             return scaled.min(u8::MAX as u16) as u8;
         }
         i += 1;
@@ -24144,6 +24157,7 @@ unsafe fn fire_hitscan(
         let slot = TYPE_TO_SLOT[(ty as usize).min(N_MODEL_TYPES - 1)];
         let has_studio_boxes =
             slot != MODEL_SLOT_NONE && loaded_model(slot as usize).hitbox_count() != 0;
+        let mut club_box = u8::MAX;
         let hit_frac = if has_studio_boxes && !club_damage {
             prop_studio_hit_fraction(m, pi, eye, end)
         } else {
@@ -24181,6 +24195,21 @@ unsafe fn fire_hitscan(
                     dx.abs() <= (hit_r * H_PROJ as i32).max(vz * aim_x)
                         && dy.abs() <= (hit_hh * H_PROJ as i32).max(vz * aim_y)
                 };
+                if hit && club_damage && has_studio_boxes {
+                    // CCrowbar::Swing traces its 32 unit line first: when that line meets
+                    // the actor it strikes a hitbox and carries the box's hit group (a
+                    // head takes sk_monster_head); only the hull sweep strikes generic.
+                    let line_end = [
+                        eye[0] + mul_div_i32(end[0] - eye[0], CROWBAR_LINE, range.max(1)),
+                        eye[1] + mul_div_i32(end[1] - eye[1], CROWBAR_LINE, range.max(1)),
+                        eye[2] + mul_div_i32(end[2] - eye[2], CROWBAR_LINE, range.max(1)),
+                    ];
+                    club_box = if prop_studio_segment(m, pi, eye, line_end, 0).is_some() {
+                        STUDIO_HIT_BOX
+                    } else {
+                        u8::MAX
+                    };
+                }
                 hit.then(|| mul_div_i32(vz, 4096, range.max(1)).min(4096))
             }
         };
@@ -24196,7 +24225,9 @@ unsafe fn fire_hitscan(
             best = pi;
             best_frac = hit_frac;
             // Only a studio-box hit knows which box it entered.
-            best_box = if has_studio_boxes && !club_damage {
+            best_box = if club_damage {
+                club_box
+            } else if has_studio_boxes {
                 STUDIO_HIT_BOX
             } else {
                 u8::MAX
@@ -24305,7 +24336,7 @@ unsafe fn fire_hitscan(
             eye[2] + mul_shr_i32(end[2] - eye[2], best_frac, 12),
         ];
         let damage =
-            logic_state::club_damage_for(ty, club_damage, hit_group_damage(ty, best_box, damage));
+            logic_state::club_damage_for(ty, club_damage, hit_group_damage(ty, best_box, damage, club_damage));
         let corpse = PROP_HEALTH[best] == 0;
         if !corpse {
             damage_prop(best, damage, true);
@@ -24685,7 +24716,7 @@ unsafe fn gauss_beam(
             seen = (f, pi);
             let ty = PROP_KIND[pi];
             let at = prop_target(ty, PROP_POS[pi]);
-            let hurt = hit_group_damage(ty, bx, dmg.min(255) as u8);
+            let hurt = hit_group_damage(ty, bx, dmg.min(255) as u8, false);
             #[cfg(feature = "interaction-probe")]
             reference_trace::probe_vals(
                 SIM_NOW as u32,
@@ -25746,7 +25777,7 @@ unsafe fn tick_bolt(m: &Map, movers: &[phys::Mover], i: usize) {
         let ty = PROP_KIND[best];
         let at = prop_target(ty, PROP_POS[best]);
         DMG_NEVERGIB = true;
-        damage_prop(best, hit_group_damage(ty, best_box, p.damage), true);
+        damage_prop(best, hit_group_damage(ty, best_box, p.damage, false), true);
         DMG_NEVERGIB = false;
         sfx::play_world(sfx::XBOW_HITBOD, at);
         PROP_AI_TARGET[best] = PROP_TARGET_PLAYER;
@@ -40517,6 +40548,56 @@ fn play(
                     debug_line("satchel secondary", &[("tick=", sim_frame_no as i32)]);
                 }
             }
+            // CCrowbar::SwingAgain: the retry of a swing that met nothing, along the view at
+            // this moment. It is silent and still unless it connects; it always does half
+            // damage (the miss left the attack timer at 0.5 s, inside the one-second rule),
+            // and a hit restarts the 0.25 s attack timer as any hit does.
+            unsafe {
+                if CROWBAR_RETRY != 0 {
+                    CROWBAR_RETRY -= 1;
+                    if CROWBAR_RETRY == 0
+                        && weapon.current == W_CROWBAR
+                        && weapon.switch_ticks == 0
+                        && MOUNTED_TANK < 0
+                    {
+                        let rot = aim_rotation(yaw, pitch);
+                        let base_t = [
+                            -dot12(rot.m[0], eye),
+                            -dot12(rot.m[1], eye),
+                            -dot12(rot.m[2], eye),
+                        ];
+                        let d = wdef_of(W_CROWBAR);
+                        CROWBAR_HIT_VOLUME_DEN = 1;
+                        let hit = fire_hitscan(
+                            &m,
+                            movers,
+                            eye,
+                            &rot,
+                            base_t,
+                            d.damage / 2,
+                            true,
+                            d.range,
+                            MELEE_AIM_PIX,
+                            MELEE_AIM_PIX,
+                            0,
+                            0,
+                        )
+                        .is_some();
+                        if hit {
+                            let volume = senses::weapon_volume(W_CROWBAR);
+                            make_noise(eye, volume);
+                            (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
+                            viewmodel_anim = VM_ANIM_ALT;
+                            viewmodel_anim_start = sim_frame_no;
+                            weapon.cooldown = CROWBAR_HIT_COOLDOWN_TICKS;
+                            weapon.dry_ticks = CROWBAR_FULL_DAMAGE_HIT_TICKS;
+                            if CROWBAR_HIT_VOLUME_DEN != 0 {
+                                sfx::play_vol(sfx::CBAR_HIT, CROWBAR_HIT_VOLUME_DEN);
+                            }
+                        }
+                    }
+                }
+            }
             if unsafe { MOUNTED_TANK } >= 0 {
                 // CFuncTank::ControllerPostFrame: while attack is held, fire
                 // one round of the tank's class along its own angles every
@@ -40661,6 +40742,7 @@ fn play(
                         } else {
                             CROWBAR_FULL_DAMAGE_MISS_TICKS
                         };
+                        CROWBAR_RETRY = if hit { 0 } else { CROWBAR_RETRY_TICKS };
                     }
                     let start_sound = weapon.current != W_EGON || !egon_firing;
                     if weapon.current == W_EGON {
