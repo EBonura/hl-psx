@@ -485,8 +485,12 @@ pub(crate) unsafe fn think(
     }
     let before = PROP_AI_TARGET[pi];
     let st = state(pi);
-    // Senses and conditions (Look, CheckEnemy, CheckAttacks).
-    let mut conds = match (h.sense)(&mut cx) {
+    // Senses and conditions (Look, CheckEnemy, CheckAttacks). RunAI looks only while the
+    // player's PVS holds the monster or it fights: an idle one outside with no enemy keeps
+    // its conditions and runs its schedule.
+    let blind = !in_pvs && st != ST_COMBAT && PROP_AI_TARGET[pi] == PROP_TARGET_NONE;
+    let sensed = if blind { None } else { (h.sense)(&mut cx) };
+    let mut conds = match sensed {
         Some((target, visible, aim)) => {
             cx.target = target;
             cx.visible = visible;
