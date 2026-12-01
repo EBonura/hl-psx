@@ -21306,14 +21306,24 @@ unsafe fn talk_move_away_begin(pi: usize) -> bool {
     true
 }
 
-/// One shot of Barney's pistol at `target`: the muzzle flash, the 9 mm round, the sound.
+/// One shot of Barney's pistol at `target` (aim point `aim`): the muzzle flash, the 9 mm
+/// round, the sound. CBarney::BarneyFirePistol: ShootAtEnemy, then FireBullets with
+/// VECTOR_CONE_2DEGREES over 1024 units. The round strikes the first thing on its line:
+/// the world (a hole, a ricochet, a hit on a brush entity), the player standing in the way,
+/// or the enemy's hitboxes (hit groups as the player's rounds); past the enemy's boxes it
+/// misses. DMG_BULLET | DMG_NEVERGIB is never exactly DMG_BULLET, so CZombie::TakeDamage's
+/// 30% bullet cut does not apply to it (nor to the player's rounds).
 #[inline(never)]
 #[optimize(size)]
+#[allow(clippy::too_many_arguments)]
 unsafe fn barney_fire(
     m: &Map,
+    movers: &[phys::Mover],
     pi: usize,
     target: u8,
+    aim: [i32; 3],
     nprops: usize,
+    player_pos: [i32; 3],
     health: &mut u16,
     armor: &mut u16,
 ) {
@@ -21335,17 +21345,65 @@ unsafe fn barney_fire(
         ],
         TRACER_FLASH,
     );
-    // CZombie::TakeDamage retains only 30% of DMG_BULLET. Barney's
-    // pistol is the first campaign-visible case (c1a1); without
-    // this the ally deletes its scripted opponent before Gordon
-    // reaches the room.
-    let damage = if (target as usize) < nprops && prop_is_zombie(PROP_KIND[target as usize]) {
-        ((skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE) as u16 * 3 + 5) / 10).max(1) as u8
-    } else {
-        skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE)
-    };
-    damage_target(target, damage, PROP_POS[pi], health, armor);
     sfx::play_world(sfx::BARNEY_ATTACK, PROP_POS[pi]);
+    let damage = skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE);
+    // The shot line: from the gun toward the aim point, out to 1024 units, turned by the
+    // cone. FireBullets' spread is (RANDOM_FLOAT(-0.5,0.5) + RANDOM_FLOAT(-0.5,0.5)) times
+    // 0.01745 on the right and up axes: at 1024 units up to 17.87 units either way.
+    let d = [aim[0] - gun[0], aim[1] - gun[1], aim[2] - gun[2]];
+    let len = isqrt_i32(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).max(1);
+    let lxz = isqrt_i32(d[0] * d[0] + d[2] * d[2]).max(1);
+    let h1 = ((SIM_NOW as u32) ^ (pi as u32) << 8).wrapping_mul(0x9E37_79B1);
+    let h2 = h1.wrapping_mul(0x85EB_CA6B) ^ (h1 >> 13);
+    let sx = (h1 & 0xfff) as i32 + ((h1 >> 12) & 0xfff) as i32 - 4096;
+    let sy = (h2 & 0xfff) as i32 + ((h2 >> 12) & 0xfff) as i32 - 4096;
+    let ox = mul_div_i32(sx, 1787, 409_600);
+    let oy = mul_div_i32(sy, 1787, 409_600);
+    let end = [
+        gun[0] + mul_div_i32(d[0], 1024, len) - mul_div_i32(d[2], ox, lxz),
+        gun[1] + mul_div_i32(d[1], 1024, len) + oy,
+        gun[2] + mul_div_i32(d[2], 1024, len) + mul_div_i32(d[0], ox, lxz),
+    ];
+    let world = phys::trace_line(m, movers, gun, end);
+    let mut best = world.map_or(4097, |h| h.frac);
+    let mut struck = PROP_TARGET_NONE;
+    let mut group = u8::MAX;
+    // The player in the line of fire (a hull of 32 wide, 72 tall).
+    if LOGIC_PLAYER_HEALTH != 0 {
+        let half = LOGIC_PLAYER_HALF_HEIGHT;
+        if let Some(f) = segment_box_frac(
+            gun,
+            end,
+            [player_pos[0] - 16, player_pos[1] - half, player_pos[2] - 16],
+            [player_pos[0] + 16, player_pos[1] + half, player_pos[2] + 16],
+        ) {
+            if f < best {
+                best = f;
+                struck = PROP_TARGET_PLAYER;
+            }
+        }
+    }
+    let ti = target as usize;
+    if ti < nprops && PROP_ACTIVE[ti] != 0 && PROP_HEALTH[ti] != 0 {
+        if let Some(f) = prop_studio_hit_fraction(m, ti, gun, end) {
+            if f < best {
+                struck = target;
+                group = STUDIO_HIT_BOX;
+            }
+        }
+    }
+    if struck == PROP_TARGET_PLAYER {
+        damage_target(struck, damage, PROP_POS[pi], health, armor);
+    } else if struck != PROP_TARGET_NONE {
+        damage_prop(ti, hit_group_damage(PROP_KIND[ti], group, damage, false), false);
+    } else if let Some(hit) = world {
+        // DecalGunshot and the ricochet; a brush entity takes the round.
+        put_impact_mark(m, &hit, IMPACT_KIND_WORLD, sprite::DECAL_SHOT, impact_rng().next_mixed());
+        sfx::play_world(sfx::RIC, hit.pos);
+        if hit.mover >= 0 {
+            damage_brush_ent(m, m.n_logic, m.n_ents, hit.mover as usize, damage, false, SIM_NOW);
+        }
+    }
 }
 
 /// Each following scientist's one-minute clock between shots (m_healTime).
