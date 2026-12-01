@@ -2291,11 +2291,15 @@ map c1a1c next c1a1d
   @probe
   @aim rel=0,-20,-300 lat=20 vlat=40 timeout=60
   # The lift deck is model *16 (x 400..688, 240 deep) and the player stands 48 from its front east corner. On b092eb5 the
-  # 20 crabs cost 50 of the 70 health from a card start and all of it in the chain: every bite came from a crab 33..45
-  # units away at the end of its leap (OPEN: the port bites at the impact tick within 48 units even after a leap that
-  # touched nothing; retail LeapTouch bites only on contact in the air). Tried and dropped: the crowbar (died, a swing
-  # took 5 of a crab's 10), rounds=1, strafing across leaps (5 to 7 bites, two walks off the deck).
-  @fight near=480 kind=2 below=70 aimup=6 stance=0,-20,-300 for=1500 sleep=3 reload=11 reloadquiet=330 until="i16(TRAIN_OFF[2]) >= 1890"
+  # 20 crabs cost 50 of the 70 health from a card start and all of it in the chain, every bite from a crab 33..45 units
+  # away at the end of its leap; 38b4f83 bites only on a touch in the air (CHeadCrab::LeapTouch). Tried and dropped: the
+  # crowbar for the whole ride (died, a swing took 5 of a crab's 10), rounds=1, strafing across leaps (5 to 7 bites, two
+  # walks off the deck).
+  # The 20 crabs can take every glock round (the chain on rt4 ran dry at iteration 85 and held attack on an empty gun):
+  # stop shooting at 10 rounds, which the canal bullsquid needs, and finish the ride with the crowbar.
+  @fight near=480 kind=2 below=70 aimup=6 stance=0,-20,-300 for=1500 sleep=3 reload=11 reloadquiet=330 stopif="i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 10" until="i16(TRAIN_OFF[2]) >= 1890"
+  @weapon crowbar
+  @fight near=480 kind=2 below=70 melee=56 meleeduck=true meleeonly=true meleefor=20 stance=0,-20,-300 for=1500 sleep=2 until="i16(TRAIN_OFF[2]) >= 1890"
   @checkpoint qz1
   @probe
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
@@ -2445,7 +2449,7 @@ map c1a1c next c1a1d
   60
   @checkpoint m-down
   @probe
-  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 40"
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 30"
   @assert expr="i32(LOGIC_PLAYER_POS[1]) <= -2990 && i32(LOGIC_PLAYER_POS[0]) >= -1060 && i32(LOGIC_PLAYER_POS[0]) <= -1000 && i32(LOGIC_PLAYER_POS[2]) >= -130 && i32(LOGIC_PLAYER_POS[2]) <= -60"
   @face 2048 right
   @hold f127 until y<=-190 timeout=60
@@ -2494,6 +2498,11 @@ map c1a1c next c1a1d
   @probe
   @hold f127 jump until x<=-2000 timeout=200
   @checkpoint k-w2000
+  @probe
+  # Past the barnacles, back out to y 588..600: the pillars at x -2675..-2625 cover y 490..540, and a hull at y 557
+  # stuck on them at x -2608 (rt4).
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=588 hi=600 timeout=60 settle=8
+  @checkpoint k-lane3
   @probe
   @hold f127 jump until x<=-2500 timeout=200
   @checkpoint k-w2500
