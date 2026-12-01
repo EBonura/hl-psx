@@ -3902,8 +3902,9 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // not spare: the spare bytes are the floors'.
         let step_slots = hl_format::setpiece_audio::STEP_METAL as usize
             ..hl_format::setpiece_audio::FALLPAIN as usize;
-        // The fall cry and the new map samples come after the steps and before the
-        // breakable noises, and like the steps they get the relaxed floors' pass.
+        // The fall cry comes after the steps and before the breakable noises, the new
+        // map samples (in a replan) after every cue; like the steps they get the
+        // relaxed floors' pass.
         let fallpain = hl_format::setpiece_audio::FALLPAIN as usize;
         // The new map samples and the casing go last of all: into what the bank and
         // the suit block leave (below), so they never cost a sound or a suit
@@ -3926,7 +3927,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         pending.sort_by_key(|c| {
             let slot = cue_slot(c);
             if late_keys.contains(&c.entry.key) {
-                (2, fallpain, 1)
+                (3, 0, 0)
             } else if step_slots.contains(&slot) {
                 ((slot - step_slots.start) % 2, slot, 0)
             } else {
