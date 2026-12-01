@@ -75,6 +75,8 @@ pub const ACT_CROUCHIDLE: u8 = 6;
 pub const ACT_STAND: u8 = 7;
 /// The scientist puts the needle away.
 pub const ACT_DISARM: u8 = 8;
+/// The houndeye's quick rise from its sleep (wakefast).
+pub const ACT_HOP: u8 = 9;
 
 // ---- Task opcodes (TASK_*) ----
 pub const T_STOP_MOVING: u8 = 1;
@@ -163,6 +165,8 @@ pub const T_SAY_FEAR: u8 = 52;
 pub const T_RUN_PATH_SCARED: u8 = 53;
 /// Follow the leader to within `arg` units, scared (walk or run by distance, screaming).
 pub const T_MOVE_TO_TARGET_RANGE_SCARED: u8 = 54;
+/// Wait `arg` tenths of a second facing the enemy.
+pub const T_WAIT_FACE_ENEMY: u8 = 55;
 /// Opcodes from here on are the species' attacks, run by its task hook.
 pub const T_SPECIES: u8 = 0x40;
 pub const T_RANGE_ATTACK1: u8 = 0x40;
@@ -171,6 +175,22 @@ pub const T_MELEE_ATTACK1: u8 = 0x42;
 pub const T_MELEE_ATTACK2: u8 = 0x43;
 /// The bullsquid's hop and turn toward the enemy (ACT_HOP).
 pub const T_SQUID_HOPTURN: u8 = 0x44;
+// ---- CHoundeye's tasks ----
+/// The eye shuts and stays shut (blinking off); never completes.
+pub const T_HOUND_CLOSE_EYE: u8 = 0x45;
+/// Blinking back on (the eye opens).
+pub const T_HOUND_OPEN_EYE: u8 = 0x46;
+/// ACT_IDLE_ANGRY (madidle2) played through, turning to the enemy.
+pub const T_HOUND_THREAT_DISPLAY: u8 = 0x47;
+/// m_fAsleep set: it lies down and must stand before anything else.
+pub const T_HOUND_FALL_ASLEEP: u8 = 0x48;
+/// m_fAsleep cleared.
+pub const T_HOUND_WAKE_UP: u8 = 0x49;
+/// The jump back (ACT_LEAP, jumpback).
+pub const T_HOUND_HOP_BACK: u8 = 0x4a;
+/// The port's measured slide straight back from the enemy and its rest (the houndeye's
+/// cover: OPEN.md).
+pub const T_HOUND_SLIDE: u8 = 0x4b;
 
 // ---- Schedule types (SCHED_*), the argument of SET_SCHEDULE and SET_FAIL_SCHEDULE ----
 pub const SCHED_NONE: u8 = 0xff;
@@ -212,6 +232,8 @@ pub const SCHED_FEAR: u8 = 33;
 /// CScientist::GetSchedule's direct picks (slHeal, slScientistCover).
 pub const SCHED_SCI_HEAL: u8 = 34;
 pub const SCHED_SCI_COVER: u8 = 35;
+pub const SCHED_HOUND_AGITATED: u8 = 36;
+pub const SCHED_HOUND_HOP_RETREAT: u8 = 37;
 
 pub type Task = [u8; 2];
 
@@ -277,6 +299,16 @@ pub const S_SCI_STARTLE: u8 = 49;
 pub const S_SCI_FEAR: u8 = 50;
 /// The crouchstand transition out of a crouch (no SDK table: the studio transition).
 pub const S_SCI_STAND: u8 = 51;
+pub const S_HOUND_RANGE_ATTACK: u8 = 52;
+pub const S_HOUND_SLEEP: u8 = 53;
+pub const S_HOUND_WAKE_LAZY: u8 = 54;
+pub const S_HOUND_WAKE_URGENT: u8 = 55;
+pub const S_HOUND_AGITATED: u8 = 56;
+pub const S_HOUND_HOP_RETREAT: u8 = 57;
+pub const S_HOUND_COMBAT_FAIL_PVS: u8 = 58;
+pub const S_HOUND_COMBAT_FAIL_NO_PVS: u8 = 59;
+/// The houndeye's cover (the port's slide: OPEN.md), no SDK table.
+pub const S_HOUND_COVER: u8 = 60;
 
 const IDLE_BREAK: u32 = C_NEW_ENEMY
     | C_SEE_FEAR
@@ -302,7 +334,7 @@ const WATCH_BREAK: u32 = C_NEW_ENEMY
 const TALK_SOUNDS: u8 = SND_COMBAT | SND_DANGER | SND_MEAT | SND_CARCASS | SND_GARBAGE;
 const TALK_BREAK: u32 = C_NEW_ENEMY | C_CLIENT_PUSH | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE;
 
-pub static SCHEDULES: [Schedule; 52] = [
+pub static SCHEDULES: [Schedule; 61] = [
     // slFail
     Schedule {
         tasks: &[
@@ -867,6 +899,99 @@ pub static SCHEDULES: [Schedule; 52] = [
         interrupts: 0,
         sounds: 0,
     },
+    // slHoundRangeAttack (the first: the blast, then the threat display)
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_FACE_IDEAL, 0],
+            [T_RANGE_ATTACK1, 0],
+            [T_SET_SCHEDULE, SCHED_HOUND_AGITATED],
+        ],
+        interrupts: C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
+        sounds: 0,
+    },
+    // slHoundSleep: lie down, shut the eye after up to 2.5 s.
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_WAIT_RANDOM, 50],
+            [T_PLAY_SEQUENCE, ACT_CROUCH],
+            [T_SET_ACTIVITY, ACT_CROUCHIDLE],
+            [T_HOUND_FALL_ASLEEP, 0],
+            [T_WAIT_RANDOM, 25],
+            [T_HOUND_CLOSE_EYE, 0],
+        ],
+        interrupts: C_HEAR_SOUND | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_NEW_ENEMY,
+        sounds: SND_COMBAT | SND_PLAYER | SND_WORLD,
+    },
+    // slHoundWakeLazy
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_HOUND_OPEN_EYE, 0],
+            [T_WAIT_RANDOM, 25],
+            [T_PLAY_SEQUENCE, ACT_STAND],
+            [T_HOUND_WAKE_UP, 0],
+        ],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slHoundWakeUrgent
+    Schedule {
+        tasks: &[
+            [T_HOUND_OPEN_EYE, 0],
+            [T_PLAY_SEQUENCE, ACT_HOP],
+            [T_FACE_IDEAL, 0],
+            [T_HOUND_WAKE_UP, 0],
+        ],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slHoundAgitated
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_HOUND_THREAT_DISPLAY, 0]],
+        interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
+        sounds: 0,
+    },
+    // slHoundHopRetreat
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_HOUND_HOP_BACK, 0],
+            [T_SET_SCHEDULE, SCHED_TAKE_COVER_FROM_ENEMY],
+        ],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slHoundCombatFailPVS
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_HOUND_THREAT_DISPLAY, 0],
+            [T_WAIT_FACE_ENEMY, 10],
+        ],
+        interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
+        sounds: 0,
+    },
+    // slHoundCombatFailNoPVS
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_HOUND_THREAT_DISPLAY, 0],
+            [T_WAIT_FACE_ENEMY, 20],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_WAIT_PVS, 0],
+        ],
+        interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
+        sounds: 0,
+    },
+    // The houndeye's cover: the port's slide back and rest, with slTakeCoverFromEnemy's mask.
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_HOUND_SLIDE, 0], [T_REMEMBER, MEM_INCOVER]],
+        interrupts: C_NEW_ENEMY,
+        sounds: 0,
+    },
 ];
 
 /// A species on the engine: what its own GetScheduleOfType changes and what its model has.
@@ -981,6 +1106,91 @@ pub fn slave_schedule(state: u8, conds: u32, mem: u8, ahead: bool, danger: bool,
         }
     }
     get_schedule(&SLAVE, state, conds, mem, ahead)
+}
+
+/// monster_houndeye: CHoundeye::GetScheduleOfType's fixed picks over CSquadMonster's chase
+/// failure (the sleep, the wakes and the failures in combat: `hound_schedule_of_type`). Its
+/// FCanActiveIdle says yes (no squad member holds a hint node: none ever does).
+pub static HOUNDEYE: Species = Species {
+    overrides: &[
+        (SCHED_RANGE_ATTACK1, S_HOUND_RANGE_ATTACK),
+        (SCHED_HOUND_AGITATED, S_HOUND_AGITATED),
+        (SCHED_HOUND_HOP_RETREAT, S_HOUND_HOP_RETREAT),
+        (SCHED_TAKE_COVER_FROM_ENEMY, S_HOUND_COVER),
+        (SCHED_CHASE_ENEMY_FAILED, S_CHASE_ENEMY_FAILED),
+    ],
+    victory_dance: false,
+    active_idle: true,
+    fail_leaps: false,
+    fail_melee: false,
+};
+
+/// CHoundeye::GetSchedule: in combat a hit sends it hopping back (`hop`: 40% of the time
+/// with 128 units clear behind it) or to cover; a blast it can make takes an attack slot of
+/// its squad (`slot`: OccupySlot(bits_SLOTS_HOUND_ATTACK)), else it grows agitated. Else
+/// CSquadMonster's (CBaseMonster's).
+pub fn hound_schedule(state: u8, conds: u32, mem: u8, ahead: bool, hop: bool, slot: bool) -> u8 {
+    let has = |c: u32| conds & c != 0;
+    if state == ST_COMBAT && !has(C_ENEMY_DEAD) {
+        if has(C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) {
+            return if hop {
+                SCHED_HOUND_HOP_RETREAT
+            } else {
+                SCHED_TAKE_COVER_FROM_ENEMY
+            };
+        }
+        if has(C_CAN_RANGE_ATTACK1) {
+            return if slot {
+                SCHED_RANGE_ATTACK1
+            } else {
+                SCHED_HOUND_AGITATED
+            };
+        }
+    }
+    get_schedule(&HOUNDEYE, state, conds, mem, ahead)
+}
+
+/// What CHoundeye::GetScheduleOfType knows beyond the type and the conditions.
+#[derive(Clone, Copy)]
+pub struct HoundView {
+    /// m_fAsleep.
+    pub asleep: bool,
+    /// The best sound heard is at least HOUNDEYE_SOUND_STARTLE_VOLUME loud where it lies.
+    pub loud: bool,
+    /// In a squad, not its leader, and the 1 in 30 roll came up.
+    pub may_sleep: bool,
+    pub combat: bool,
+    /// A player in its PVS (FIND_CLIENT_IN_PVS).
+    pub client_in_pvs: bool,
+}
+
+/// CHoundeye::GetScheduleOfType: a sleeping houndeye wakes first (in a hurry at a loud
+/// sound or a new enemy); an idle stand may become a sleep; a failure in combat is a threat
+/// display (waiting for the player's PVS when he has gone). Else the fixed picks.
+pub fn hound_schedule_of_type(ty: u8, v: HoundView, roll15: u8, conds: u32) -> u8 {
+    if v.asleep {
+        let urgent = if conds & C_HEAR_SOUND != 0 {
+            v.loud
+        } else {
+            conds & C_NEW_ENEMY != 0
+        };
+        return if urgent {
+            S_HOUND_WAKE_URGENT
+        } else {
+            S_HOUND_WAKE_LAZY
+        };
+    }
+    match ty {
+        SCHED_IDLE_STAND if v.may_sleep => S_HOUND_SLEEP,
+        SCHED_FAIL if v.combat => {
+            if v.client_in_pvs {
+                S_HOUND_COMBAT_FAIL_PVS
+            } else {
+                S_HOUND_COMBAT_FAIL_NO_PVS
+            }
+        }
+        _ => schedule_of_type(&HOUNDEYE, ty, roll15, conds),
+    }
 }
 
 /// monster_barney: CBarney::GetScheduleOfType's fixed picks (the idle stand and the leader
@@ -1563,6 +1773,36 @@ mod tests {
         assert_eq!(scientist_ideal_state(ST_IDLE, ST_IDLE, C_NEW_ENEMY, true, 0, false), (ST_COMBAT, false));
         assert_eq!(SCHEDULES[S_SCI_COVER as usize].tasks[0], [T_SET_FAIL_SCHEDULE, SCHED_PANIC]);
         assert_eq!(SCHEDULES[S_SCI_PANIC as usize].tasks[2][0], T_SCREAM);
+    }
+
+    #[test]
+    fn the_houndeye_blasts_from_a_slot_sleeps_wakes_and_hops_back() {
+        let v = HoundView { asleep: false, loud: false, may_sleep: false, combat: true, client_in_pvs: true };
+        let pick = |st, c, hop, slot, v| hound_schedule_of_type(hound_schedule(st, c, 0, false, hop, slot), v, 1, c);
+        let sees = C_SEE_ENEMY | C_CAN_RANGE_ATTACK1;
+        assert_eq!(pick(ST_COMBAT, sees, false, true, v), S_HOUND_RANGE_ATTACK);
+        // No attack slot left in its squad: the threat display.
+        assert_eq!(pick(ST_COMBAT, sees, false, false, v), S_HOUND_AGITATED);
+        assert_eq!(pick(ST_COMBAT, sees | C_LIGHT_DAMAGE, true, true, v), S_HOUND_HOP_RETREAT);
+        assert_eq!(pick(ST_COMBAT, sees | C_LIGHT_DAMAGE, false, true, v), S_HOUND_COVER);
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY, false, true, v), S_CHASE_ENEMY);
+        assert_eq!(SCHEDULES[S_HOUND_RANGE_ATTACK as usize].tasks[3], [T_SET_SCHEDULE, SCHED_HOUND_AGITATED]);
+        assert_eq!(SCHEDULES[S_HOUND_HOP_RETREAT as usize].tasks[2], [T_SET_SCHEDULE, SCHED_TAKE_COVER_FROM_ENEMY]);
+        // Idle: a squad member may lie down; asleep, it wakes before anything else.
+        let idle = HoundView { combat: false, ..v };
+        assert_eq!(pick(ST_IDLE, 0, false, false, HoundView { may_sleep: true, ..idle }), S_HOUND_SLEEP);
+        assert_eq!(hound_schedule_of_type(SCHED_IDLE_STAND, idle, 1, 0), S_IDLE_STAND);
+        assert_eq!(hound_schedule_of_type(SCHED_IDLE_STAND, idle, 0, 0), S_ACTIVE_IDLE);
+        let asleep = HoundView { asleep: true, ..idle };
+        assert_eq!(hound_schedule_of_type(SCHED_ALERT_FACE, asleep, 1, C_HEAR_SOUND), S_HOUND_WAKE_LAZY);
+        assert_eq!(hound_schedule_of_type(SCHED_ALERT_FACE, HoundView { loud: true, ..asleep }, 1, C_HEAR_SOUND), S_HOUND_WAKE_URGENT);
+        assert_eq!(hound_schedule_of_type(SCHED_WAKE_ANGRY, asleep, 1, C_NEW_ENEMY), S_HOUND_WAKE_URGENT);
+        assert_eq!(hound_schedule_of_type(SCHED_ALERT_SMALL_FLINCH, asleep, 1, C_LIGHT_DAMAGE), S_HOUND_WAKE_LAZY);
+        // A failure in combat: the threat display, with or without the player in its PVS.
+        assert_eq!(hound_schedule_of_type(SCHED_FAIL, v, 1, 0), S_HOUND_COMBAT_FAIL_PVS);
+        assert_eq!(hound_schedule_of_type(SCHED_FAIL, HoundView { client_in_pvs: false, ..v }, 1, 0), S_HOUND_COMBAT_FAIL_NO_PVS);
+        assert_eq!(hound_schedule_of_type(SCHED_FAIL, idle, 1, 0), S_FAIL);
+        assert_eq!(SCHEDULES[S_HOUND_SLEEP as usize].tasks[7][0], T_HOUND_CLOSE_EYE);
     }
 
     #[test]

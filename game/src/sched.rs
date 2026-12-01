@@ -62,6 +62,21 @@ const TF_TALKING: u8 = 1 << 3;
 const TF_CROUCHED: u8 = 1 << 4;
 /// `FEAR_TIME` holds a time (m_fearTime has been set).
 const TF_FEARED: u8 = 1 << 5;
+/// m_fAsleep (a houndeye, in `TALK`).
+const HF_ASLEEP: u8 = 1 << 6;
+/// m_fDontBlink with the eye shut (TASK_HOUND_CLOSE_EYE, a houndeye, in `TALK`).
+const HF_EYE_SHUT: u8 = 1 << 7;
+/// m_hSquadLeader: the leader's actor index (the leader holds its own), `SQUAD_NONE` for no
+/// squad, `SQUAD_UNFORMED` before its first think (CSquadMonster::StartMonster recruits then).
+/// A squad holds while its leader lives (SquadRemove of the leader frees the others).
+static mut SQUAD: [u8; LIVE_PROPS] = [SQUAD_UNFORMED; LIVE_PROPS];
+const SQUAD_NONE: u8 = 0xff;
+const SQUAD_UNFORMED: u8 = 0xfe;
+/// m_iMySlot: the squad slot it holds (bits_SLOT_HOUND_ATTACK1..3 as bits 0-2,
+/// `SLOT_SPLIT` for bits_SLOT_SQUAD_SPLIT). The leader's m_afSquadSlots is the members' own.
+static mut SLOT: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+const SLOT_HOUND_ATTACK: u8 = 7;
+const SLOT_SPLIT: u8 = 1 << 3;
 /// m_fearTime: the tick the scientist last saw its enemy or cowered.
 static mut FEAR_TIME: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 /// The map's index for the port's talk ids (tick_props sets it every tick).
@@ -77,7 +92,11 @@ static mut TALK_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 #[inline(always)]
 pub(crate) unsafe fn shown_clip(pi: usize) -> Option<usize> {
     match SHOW[pi] & NO_CLIP {
-        NO_CLIP if TALK[pi] & TF_CROUCHED != 0 => Some(SCI_CLIP_CROUCH_IDLE),
+        NO_CLIP if TALK[pi] & TF_CROUCHED != 0 => Some(if PROP_KIND[pi] == PROP_TYPE_HOUNDEYE {
+            HOUND_CLIP_SLEEP as usize
+        } else {
+            SCI_CLIP_CROUCH_IDLE
+        }),
         NO_CLIP => None,
         c => Some(c as usize),
     }
@@ -103,6 +122,8 @@ pub(crate) unsafe fn reset(pi: usize) {
     FLINCH_GUARD[pi] = 0;
     SHOW[pi] = NO_CLIP;
     TALK[pi] = 0;
+    SQUAD[pi] = SQUAD_UNFORMED;
+    SLOT[pi] = 0;
 }
 
 /// CTalkMonster::TakeDamage: the player hurt talk monster `vi`; its nearest friend
@@ -380,6 +401,7 @@ fn hooks(kind: u8) -> Option<&'static Hooks> {
         9 => Some(&SLAVE_HOOKS),
         PROP_TYPE_BARNEY => Some(&BARNEY_HOOKS),
         PROP_TYPE_SCIENTIST | PROP_TYPE_SCRIPTED_SITTING_SCI => Some(&SCIENTIST_HOOKS),
+        PROP_TYPE_HOUNDEYE => Some(&HOUND_HOOKS),
         _ => None,
     }
 }
@@ -553,6 +575,8 @@ pub(crate) unsafe fn think(
         // A combat monster with no enemy chooses again (MaintainSchedule's own case).
         let lost = state(pi) == ST_COMBAT && !has_enemy;
         if breaks != 0 || lost || state(pi) != ideal(pi) {
+            // ScheduleChange: a squad member gives its slot back before it chooses again.
+            SLOT[pi] = 0;
             let flags = conds & sched.interrupts;
             if (flags != 0 && conds & C_SCHEDULE_DONE == 0) || lost {
                 let next = (h.ideal)(&mut cx, state(pi), ideal(pi), flags, has_enemy, sound);
@@ -624,6 +648,7 @@ unsafe fn fail_now(cx: &mut Ctx, h: &Hooks) {
     } else {
         0
     };
+    SLOT[pi] = 0;
     let table = (h.of_type)(cx, ty, enemy);
     change(pi, table);
 }
@@ -655,7 +680,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             }
             Step::Done
         }
-        T_WAIT | T_WAIT_RANDOM => {
+        T_WAIT | T_WAIT_RANDOM | T_WAIT_FACE_ENEMY => {
             let mut ticks = tenths_to_ticks(arg);
             if op == T_WAIT_RANDOM {
                 ticks = (hash(pi) % (ticks as u32 + 1)) as u16;
@@ -934,7 +959,7 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
     let pi = cx.pi;
     let [op, arg] = task;
     match op {
-        T_WAIT | T_WAIT_RANDOM => {
+        T_WAIT | T_WAIT_RANDOM | T_WAIT_FACE_ENEMY => {
             if time_reached(SIM_NOW, WAIT_UNTIL[pi]) {
                 Step::Done
             } else {
@@ -2072,4 +2097,409 @@ unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
     PROP_AI_TIMER[pi] = 0;
     species::slave_claw_tick(pi, target, pos, cx.health, cx.armor);
     Step::Running
+}
+
+// ---- monster_houndeye ----
+
+/// The houndeye's sleep clips after its jumpwindow (host/hl-content/model-roster.txt):
+/// gotosleep, sleep, sleeptostand, wakefast.
+const HOUND_CLIP_GOTOSLEEP: u8 = 12;
+const HOUND_CLIP_SLEEP: u8 = 13;
+const HOUND_CLIP_STAND: u8 = 14;
+const HOUND_CLIP_WAKEFAST: u8 = 15;
+/// The hop back's AI timer runs from `HOUND_HOP_END + HOUND_HOP_TICKS` down to
+/// `HOUND_HOP_END`; the slide's stays at 30 and under.
+const HOUND_HOP_END: u8 = 100;
+const HOUND_HOP_TICKS: u8 = 19;
+/// The slide back: 30 ticks at 5 units a tick, then a 54-tick rest (the port's measure).
+const HOUND_SLIDE_TICKS: u8 = 30;
+/// CHoundeye::CheckRangeAttack1 at half its 384-unit blast (192), as the port measured it.
+const HOUND_REACH: i32 = 190;
+/// HOUNDEYE_SOUND_STARTLE_VOLUME.
+const HOUND_STARTLE_VOLUME: i32 = 128;
+/// The actor's state before this think (the hunting cry counts the run from it).
+static mut HOUND_WAS: u8 = 0;
+
+static HOUND_HOOKS: Hooks = Hooks {
+    sp: &HOUNDEYE,
+    pre: hound_pre,
+    sense: hound_sense,
+    attacks: hound_attacks,
+    task: hound_task,
+    speed: 17,
+    hold: hound_hold,
+    hold_idle: true,
+    flinch_guard: false,
+    schedule: hound_get_schedule,
+    busy: never_busy,
+    clip: hound_clip,
+    sound_mask: BASE_SOUNDS,
+    of_type: hound_of_type,
+    extra: no_extra,
+    ideal: base_ideal,
+};
+
+/// The houndeye's eye is shut in its sleep (the skin `blink_skin` draws).
+pub(crate) unsafe fn hound_eye_shut(pi: usize) -> bool {
+    PROP_KIND[pi] == PROP_TYPE_HOUNDEYE && TALK[pi] & HF_EYE_SHUT != 0
+}
+
+/// InSquad: its leader holds the squad and lives.
+unsafe fn in_squad(pi: usize) -> bool {
+    let l = SQUAD[pi] as usize;
+    l < LIVE_PROPS && SQUAD[l] as usize == l && PROP_ACTIVE[l] != 0 && PROP_HEALTH[l] != 0
+}
+
+/// Whether `q` is a living member of the squad `pi` is in (`pi` itself included).
+unsafe fn squad_mate(pi: usize, q: usize) -> bool {
+    SQUAD[q] == SQUAD[pi] && PROP_ACTIVE[q] != 0 && PROP_HEALTH[q] != 0
+}
+
+/// The blast's pack: every living houndeye within 1,024 units (itself included), 1 to 4.
+unsafe fn hound_pack(cx: &Ctx) -> i32 {
+    let pos = PROP_POS[cx.pi];
+    let mut n = 0;
+    let mut q = 0usize;
+    while q < cx.nprops {
+        if PROP_KIND[q] == PROP_TYPE_HOUNDEYE
+            && PROP_ACTIVE[q] != 0
+            && PROP_HEALTH[q] > 0
+            && dist2_3(PROP_POS[q], pos) < 1024 * 1024
+        {
+            n += 1;
+        }
+        q += 1;
+    }
+    n.clamp(1, 4)
+}
+
+/// CSquadMonster::StartMonster's SquadRecruit(1024, 4): every houndeye within 1,024 units,
+/// alive, out of a script and of any squad, that a line from it reaches past the world, up to
+/// four more; a squad of one is none.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn hound_recruit(cx: &Ctx) {
+    let pi = cx.pi;
+    SQUAD[pi] = SQUAD_NONE;
+    let p = PROP_POS[pi];
+    let eye = [p[0], p[1] + 16, p[2]];
+    let mut n = 1;
+    let mut q = 0usize;
+    while q < cx.nprops.min(LIVE_PROPS) && n < 5 {
+        let r = PROP_POS[q];
+        if q != pi
+            && PROP_KIND[q] == PROP_TYPE_HOUNDEYE
+            && PROP_ACTIVE[q] != 0
+            && PROP_HEALTH[q] != 0
+            && PROP_SCRIPT_MODE[q] == 0
+            && !in_squad(q)
+            && dist2_3(r, p) <= 1024 * 1024
+            && blast_line_clear(cx.m, eye, [r[0], r[1] + 16, r[2]])
+        {
+            SQUAD[q] = pi as u8;
+            n += 1;
+        }
+        q += 1;
+    }
+    if n > 1 {
+        SQUAD[pi] = pi as u8;
+    }
+}
+
+/// OccupySlot(bits_SLOTS_HOUND_ATTACK): out of a squad, or with the squad split over its
+/// enemies, always; else a free one of the three attack slots.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn hound_occupy_slot(cx: &Ctx) -> bool {
+    let pi = cx.pi;
+    if !in_squad(pi) {
+        return true;
+    }
+    let lead = PROP_AI_TARGET[SQUAD[pi] as usize];
+    let mut taken = 0u8;
+    let mut q = 0usize;
+    while q < cx.nprops.min(LIVE_PROPS) {
+        if squad_mate(pi, q) {
+            let e = PROP_AI_TARGET[q];
+            if e != PROP_TARGET_NONE && e != lead {
+                // SquadEnemySplit: slots are off.
+                SLOT[pi] = SLOT_SPLIT;
+                return true;
+            }
+            if q != pi {
+                taken |= SLOT[q];
+            }
+        }
+        q += 1;
+    }
+    let free = SLOT_HOUND_ATTACK & !taken;
+    if free == 0 {
+        return false;
+    }
+    SLOT[pi] = free & free.wrapping_neg();
+    true
+}
+
+/// CHoundeye::PrescheduleThink's part the engine keeps: the first think forms the squad
+/// (StartMonster); a threat display ends when its rest is over.
+unsafe fn hound_pre(cx: &mut Ctx) -> bool {
+    let pi = cx.pi;
+    HOUND_WAS = PROP_STATE[pi];
+    if SQUAD[pi] == SQUAD_UNFORMED {
+        hound_recruit(cx);
+    }
+    let t = TASK[pi];
+    if t >> TASK_STATUS_SHIFT == TS_RUNNING
+        && SCHEDULES[SCHED[pi] as usize].tasks[(t & TASK_INDEX) as usize][0] == T_HOUND_THREAT_DISPLAY
+        && prop_attack_cooldown(pi) == 0
+    {
+        TASK[pi] = (t & TASK_INDEX) | TS_COMPLETE << TASK_STATUS_SHIFT;
+    }
+    false
+}
+
+/// Look within 900 units; the alert cry at first sight.
+unsafe fn hound_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
+    let pi = cx.pi;
+    let had = PROP_AI_TARGET[pi] != PROP_TARGET_NONE;
+    let seen = species::acquire(cx.m, cx.sight, pi, cx.player_pos, cx.nprops, 900);
+    match seen {
+        Some(_) if !had => species::cue(SP::HE_ALERT, PROP_POS[pi]),
+        None => PROP_AI_TIMER[pi] = 0,
+        _ => {}
+    }
+    seen
+}
+
+/// The blast within `HOUND_REACH` of the seen enemy once its rest is over.
+unsafe fn hound_attacks(cx: &mut Ctx) -> u32 {
+    if cx.d2 <= HOUND_REACH * HOUND_REACH && prop_attack_cooldown(cx.pi) == 0 {
+        C_CAN_RANGE_ATTACK1
+    } else {
+        0
+    }
+}
+
+/// The chase: within reach of an enemy it sees (its rest running) it stands in madidle2 and
+/// growls at the clip's sound events (7, 17 and 34 of 46 frames at 37 fps, counted in the AI
+/// timer); on the run, the hunting cry five ticks in (CHoundeye::PrescheduleThink's WarnSound
+/// as the port measured it).
+unsafe fn hound_hold(cx: &Ctx) -> bool {
+    let pi = cx.pi;
+    if cx.visible && cx.d2 <= HOUND_REACH * HOUND_REACH {
+        if prop_attack_cooldown(pi) != 0 {
+            let age = PROP_AI_TIMER[pi].wrapping_add(1);
+            PROP_AI_TIMER[pi] = age;
+            hound_growl(pi, age);
+        } else {
+            PROP_AI_TIMER[pi] = 0;
+        }
+        return true;
+    }
+    let run = if HOUND_WAS == PROP_STATE_MOVE {
+        PROP_AI_TIMER[pi].saturating_add(1)
+    } else {
+        1
+    };
+    PROP_AI_TIMER[pi] = run;
+    if run == 5 {
+        species::cue(SP::HE_HUNT, PROP_POS[pi]);
+    }
+    false
+}
+
+unsafe fn hound_growl(pi: usize, age: u8) {
+    match age % 25 {
+        2 | 8 => species::cue(SP::HE_GROWL, PROP_POS[pi]),
+        18 => species::cue(SP::HE_GROWL2, PROP_POS[pi]),
+        _ => {}
+    }
+}
+
+fn hound_clip(what: u8) -> u8 {
+    match what {
+        ACT_CROUCH => HOUND_CLIP_GOTOSLEEP,
+        ACT_CROUCHIDLE => HOUND_CLIP_SLEEP,
+        ACT_STAND => HOUND_CLIP_STAND,
+        ACT_HOP => HOUND_CLIP_WAKEFAST,
+        _ => NO_CLIP,
+    }
+}
+
+/// CHoundeye::GetSchedule. The hop's roll and its look behind (a line 128 units straight back
+/// at mid height for the hull trace) and the slot are taken only where the SDK takes them.
+unsafe fn hound_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
+    let live = st == ST_COMBAT && conds & C_ENEMY_DEAD == 0;
+    let hurt = conds & (C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) != 0;
+    let hop = live && hurt && impact_rng().below(10) < 4 && {
+        let pi = cx.pi;
+        let from = prop_target(PROP_KIND[pi], PROP_POS[pi]);
+        let back = hound_back(pi, cx.aim);
+        blast_line_clear(cx.m, from, [from[0] + (back[0] >> 5), from[1], from[2] + (back[2] >> 5)])
+    };
+    let slot = live && !hurt && conds & C_CAN_RANGE_ATTACK1 != 0 && hound_occupy_slot(cx);
+    hound_schedule(st, conds, mem, ahead, hop, slot)
+}
+
+/// CHoundeye::GetScheduleOfType: a sleeper wakes toward the sound that woke it.
+unsafe fn hound_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
+    let pi = cx.pi;
+    let asleep = TALK[pi] & HF_ASLEEP != 0;
+    let mut loud = false;
+    if asleep && conds & C_HEAR_SOUND != 0 {
+        let mask = BASE_SOUNDS & SCHEDULES[SCHED[pi] as usize].sounds;
+        if let Some((p, vol)) = noise_heard_volume(PROP_POS[pi], mask) {
+            prop_face_point(pi, p);
+            loud = vol >= HOUND_STARTLE_VOLUME;
+        }
+    }
+    let h = hash(pi);
+    let v = HoundView {
+        asleep,
+        loud,
+        may_sleep: ty == SCHED_IDLE_STAND && in_squad(pi) && SQUAD[pi] as usize != pi && (h >> 4) % 30 == 0,
+        combat: state(pi) == ST_COMBAT,
+        client_in_pvs: cx.in_pvs,
+    };
+    hound_schedule_of_type(ty, v, (h % 15) as u8, conds)
+}
+
+/// The level direction straight away from `aim`, in Q12.
+unsafe fn hound_back(pi: usize, aim: [i32; 3]) -> [i32; 3] {
+    let pos = PROP_POS[pi];
+    dir_q12([aim[0], pos[1], aim[2]], pos)
+}
+
+/// The houndeye's tasks. The blast (RANGE_ATTACK1) keeps the port's measured charge: the
+/// attack sequence for 49 ticks, a warm-up cry at +2 and SonicAttack at +45 (15 x
+/// (1 - distance / 384), 1.1 more for each squad member past the first), then a rest of 24 to
+/// 31 ticks that the threat display plays out. The hop back is jumpback (29 frames at 30 fps,
+/// 19 ticks) with HOUND_AE_HOPBACK at frame 6 (200 u/s back, 0.3 g up); its airborne ticks are
+/// spent in prop_air_tick. The cover is the port's slide.
+#[optimize(size)]
+unsafe fn hound_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
+    let pi = cx.pi;
+    match op {
+        T_HOUND_CLOSE_EYE => {
+            TALK[pi] |= HF_EYE_SHUT;
+            Step::Running
+        }
+        T_HOUND_OPEN_EYE => {
+            TALK[pi] &= !HF_EYE_SHUT;
+            Step::Done
+        }
+        T_HOUND_FALL_ASLEEP => {
+            TALK[pi] |= HF_ASLEEP;
+            Step::Done
+        }
+        T_HOUND_WAKE_UP => {
+            TALK[pi] &= !(HF_ASLEEP | TF_CROUCHED);
+            Step::Done
+        }
+        T_HOUND_THREAT_DISPLAY => {
+            PROP_STATE[pi] = PROP_STATE_IDLE;
+            if !started && prop_attack_cooldown(pi) == 0 {
+                // No rest running (a failure, no free slot): madidle2 once through.
+                let ticks = actor_clip_ticks(pi, PROP_CLIP_ALT).clamp(1, 255) as u8;
+                prop_attack_cooldown_set(pi, ticks);
+            }
+            if started && prop_attack_cooldown(pi) == 0 {
+                return Step::Done;
+            }
+            let age = PROP_AI_TIMER[pi].wrapping_add(1);
+            PROP_AI_TIMER[pi] = age;
+            hound_growl(pi, age);
+            Step::Running
+        }
+        T_HOUND_HOP_BACK => {
+            if !started {
+                PROP_STATE[pi] = PROP_STATE_MOVE_AWAY;
+                PROP_AI_TIMER[pi] = HOUND_HOP_END + HOUND_HOP_TICKS;
+                return Step::Running;
+            }
+            let left = PROP_AI_TIMER[pi];
+            if left <= HOUND_HOP_END {
+                return Step::Done;
+            }
+            PROP_STATE[pi] = PROP_STATE_MOVE_AWAY;
+            PROP_AI_TIMER[pi] = left - 1;
+            if left == HOUND_HOP_END + HOUND_HOP_TICKS - 4 {
+                let back = hound_back(pi, cx.aim);
+                PROP_JUMP[pi].start();
+                PROP_JUMP[pi].launch(
+                    [(back[0] * 160 >> 12) as i16, 192, (back[2] * 160 >> 12) as i16],
+                    true,
+                );
+                prop_take_off(cx.m, pi);
+                // The AI sleeps through the 12 airborne ticks; 3 are left after the landing.
+                PROP_AI_TIMER[pi] = HOUND_HOP_END + 3;
+            } else if left == HOUND_HOP_END + 1 {
+                // On into the slide (SET_SCHEDULE, SCHED_TAKE_COVER_FROM_ENEMY).
+                PROP_AI_TIMER[pi] = HOUND_SLIDE_TICKS;
+                return Step::Done;
+            }
+            Step::Running
+        }
+        T_HOUND_SLIDE => {
+            if !started {
+                let after_hop = PROP_STATE[pi] == PROP_STATE_MOVE_AWAY && PROP_AI_TIMER[pi] == HOUND_SLIDE_TICKS;
+                PROP_STATE[pi] = PROP_STATE_MOVE_AWAY;
+                if !after_hop {
+                    // A hit: the slide starts on the next think.
+                    PROP_AI_TIMER[pi] = HOUND_SLIDE_TICKS;
+                    return Step::Running;
+                }
+            }
+            let left = PROP_AI_TIMER[pi];
+            if left == 0 || PROP_STATE[pi] != PROP_STATE_MOVE_AWAY {
+                return Step::Done;
+            }
+            PROP_AI_TIMER[pi] = left - 1;
+            let pos = PROP_POS[pi];
+            prop_try_step(cx.m, cx.movers, pi, pos[0] - cx.aim[0], pos[2] - cx.aim[2], 5, true);
+            if left == 1 {
+                PROP_STATE[pi] = PROP_STATE_IDLE;
+                prop_attack_cooldown_set(pi, 54);
+                return Step::Done;
+            }
+            Step::Running
+        }
+        // RANGE_ATTACK1, the blast.
+        _ => {
+            if cx.target == PROP_TARGET_NONE {
+                return Step::Failed;
+            }
+            if !started {
+                PROP_STATE[pi] = PROP_STATE_ATTACK;
+                PROP_AI_TIMER[pi] = 48;
+                return Step::Running;
+            }
+            let left = PROP_AI_TIMER[pi];
+            if left == 0 {
+                return Step::Done;
+            }
+            PROP_STATE[pi] = PROP_STATE_ATTACK;
+            PROP_AI_TIMER[pi] = left - 1;
+            let pos = PROP_POS[pi];
+            if left == 47 {
+                // One of its two warm-up cries, picked per animal and charge.
+                let pick = (pos[0] ^ pos[2] ^ SIM_NOW as i32) & 1;
+                species::cue(if pick == 0 { SP::HE_WARM1 } else { SP::HE_WARM3 }, pos);
+            } else if left == 4 {
+                // The pack the port measured (every living houndeye within 1,024 units, up to
+                // four) where SonicAttack takes SquadCount: OPEN.md.
+                let pack = hound_pack(cx);
+                let dmg = skill_hit(Sk::HoundeyeBlast) as i32;
+                let squad = dmg * (10 + 11 * (pack.min(4) - 1)) / 10;
+                houndeye_blast(cx.m, pi, 384, squad.min(255) as u8, pack);
+                sfx::play_world(sfx::HE_BLAST, pos);
+            } else if left == 1 {
+                // The rest: madidle2 while the cooldown runs (the threat display that follows).
+                PROP_STATE[pi] = PROP_STATE_IDLE;
+                prop_attack_cooldown_set(pi, 24 + impact_rng().below(8) as u8);
+                return Step::Done;
+            }
+            Step::Running
+        }
+    }
 }
