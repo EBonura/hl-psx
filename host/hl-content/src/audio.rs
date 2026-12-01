@@ -3116,6 +3116,11 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // plan keeps them, so it is the plan that was accepted).
         let mut hev_floor: HashMap<String, u32> = HashMap::new();
         let mut hev_floor_kept: HashMap<String, u32> = HashMap::new();
+        // A suit sentence on trial is planned at the relaxed floors (Manny 12-01: one
+        // ladder step, at most 15 %, speech never lower), every sample capped at its
+        // rate in the plan before the trial; once one is kept, the map stays there.
+        let mut suit_relaxed = false;
+        let mut suit_ceilings: HashMap<String, u32> = HashMap::new();
         'hev: loop {
         let mut hev_chosen = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP);
         hev_chosen.extend(hev_extra.iter().copied());
@@ -3359,7 +3364,11 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // (a step that joins there is held at its lowest rate), so the relaxed floors
         // only take what the steps need and nothing is raised with it.
         let ceilings = std::cell::RefCell::new(HashMap::<String, u32>::new());
-        let mut allocate = |planned: &mut Vec<Planned<'_>>| -> Result<(
+        if hev_trial.is_some() || suit_relaxed {
+            relax.set(true);
+            *ceilings.borrow_mut() = suit_ceilings.clone();
+        }
+        let mut allocate =|planned: &mut Vec<Planned<'_>>| -> Result<(
             Vec<psx_audio_cook::rate::Candidate>,
             Option<Vec<usize>>,
             Vec<MapAudioClass>,
@@ -3788,7 +3797,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     ));
                 }
             }
-            if pass == 1 && joined_here == 0 {
+            if pass == 1 && joined_here == 0 && !suit_relaxed {
                 relax.set(false);
             }
             if pass == 1 && joined_here > 0 {
@@ -4021,10 +4030,11 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 continue 'hev;
             }
             println!(
-                "  {map_name}: suit sentence {} kept, paid for by rates above the base disc",
+                "  {map_name}: suit sentence {} kept, paid for by rates above the relaxed floors",
                 crate::hev::sentence_name(*hev_extra.last().expect("trial sentence"))
             );
             hev_floor_kept = hev_floor.clone();
+            suit_relaxed = true;
         }
         if hev_keep == usize::MAX {
             // The most loops, effects and small talk could give up: each down to the
@@ -4035,7 +4045,12 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 .zip(&steps)
                 .zip(&candidates)
                 .filter(|((p, _), _)| !speech.iter().any(|(k, _)| k == &p.entry.key))
-                .map(|((p, &s), c)| p.bytes[s].saturating_sub(p.bytes[c.max_step.max(s)]))
+                .map(|((p, &s), c)| {
+                    // The relaxed floor may sit a step under the floors of this plan
+                    // (an estimate: it only decides whether a trial is worth running).
+                    let floor = pre_cue_step(p, &pre_cue_relaxed).map_or(c.max_step, |r| r.max(c.max_step));
+                    p.bytes[s].saturating_sub(p.bytes[floor.max(s)])
+                })
                 .sum();
             while let Some(s) = hev_wanted.iter().copied().find(|&s| {
                 !hev_chosen.contains(&s) && !hev_rejected.contains(&s) && hev_words.sentence_ready(s)
@@ -4057,6 +4072,11 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     continue;
                 }
                 hev_floor = speech.iter().cloned().collect();
+                suit_ceilings = planned
+                    .iter()
+                    .zip(&rates)
+                    .map(|(p, &r)| (p.entry.key.clone(), r))
+                    .collect();
                 hev_trial = Some((setpiece_dropped.len(), relaxed.len(), speech));
                 hev_extra.push(s);
                 continue 'hev;
