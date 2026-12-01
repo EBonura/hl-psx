@@ -4337,6 +4337,8 @@ struct SpawnCandidate {
 fn standalone_spawn_candidates(ents: &[u8]) -> Vec<SpawnCandidate> {
     let s = entity_text(ents);
     let mut out = Vec::new();
+    // Maker stock past four copies, appended after every other actor.
+    let mut deferred_stock: Vec<((u16, [i32; 3], i32, i16, u16, u16), [u16; 2])> = Vec::new();
     // Only MoveTo=4 teleports an auto-start scripted actor to the mark.
     // MoveTo=0 waits at its authored origin; 1/2 walk/run there at runtime.
     let mut script_marks: Vec<(String, [f32; 3], Option<f32>)> = Vec::new();
@@ -11646,6 +11648,8 @@ fn collect_props_trimmed(
 ) -> Vec<(u16, [i32; 3], i32, i16, u16, u16)> {
     let s = entity_text(ents);
     let mut out = Vec::new();
+    // Maker stock past four copies, appended after every other actor.
+    let mut deferred_stock: Vec<((u16, [i32; 3], i32, i16, u16, u16), [u16; 2])> = Vec::new();
     let snark_total: usize = s
         .split('{')
         .filter(|block| {
@@ -11875,12 +11879,29 @@ fn collect_props_trimmed(
                     .and_then(|tn| logic_names.iter().position(|n| n == tn))
                     .map(|p| (p + 1).min(u16::MAX as usize) as u16)
                     .unwrap_or(0);
-                for _ in 0..count {
+                for copy in 0..count {
                     if mt == "monster_snark" {
                         snark_seen += 1;
                         if snark_seen > snark_total.saturating_sub(drop_snark) {
                             continue;
                         }
+                    }
+                    // Copies past the first four go after every other actor, so the rows
+                    // (and saves and routes keyed by row) of every other actor keep their
+                    // place.
+                    if copy >= MAKER_SHORT_STOCK {
+                        deferred_stock.push((
+                            (
+                                base | 0x4000,
+                                spawn,
+                                orientation,
+                                point_leaf(spawn_hl, nodes, planes),
+                                maker_name,
+                                0,
+                            ),
+                            monster_loot_types(mt, block),
+                        ));
+                        continue;
                     }
                     let owner_index = out.len();
                     out.push((
@@ -12119,6 +12140,11 @@ fn collect_props_trimmed(
                 monster_loot_types(cls, block),
             );
         }
+    }
+    for (row, loot) in deferred_stock {
+        let owner_index = out.len();
+        out.push(row);
+        append_monster_loot_slots(&mut out, owner_index, row.1, row.2, row.3, loot);
     }
     out
 }
@@ -20694,11 +20720,15 @@ mod tests {
         let ents = br#"
         { "classname" "monstermaker" "targetname" "hck2" "monstertype" "monster_headcrab"
           "monstercount" "5" "m_imaxlivechildren" "2" "origin" "0 0 0" }
+        { "classname" "monster_zombie" "origin" "64 0 0" }
         "#;
         let mut names = vec!["hck2".to_string()];
         let props = collect_props(ents, &[], &[], &[], 1.0, &mut names, &mut Vec::new());
-        assert_eq!(props.len(), 5);
-        assert!(props.iter().all(|p| p.0 & 0x4000 != 0));
+        assert_eq!(props.len(), 6);
+        // The fifth copy goes after every other actor: the zombie keeps row 4.
+        assert_eq!(props[4].0 & 0x3fff, 5);
+        assert_eq!(props[5].0, 0x4000 | 2);
+        assert!(props.iter().filter(|p| p.0 & 0x4000 != 0).count() == 5);
         let short = collect_props_trimmed(
             ents,
             &[],
@@ -20710,7 +20740,7 @@ mod tests {
             0,
             MAKER_SHORT_STOCK,
         );
-        assert_eq!(short.len(), 4);
+        assert_eq!(short.len(), 5);
     }
 
     #[test]
