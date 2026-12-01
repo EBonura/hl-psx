@@ -3,14 +3,7 @@
 //! Parses the lump table and reports the geometry + texture budget that
 //! decides PS1 feasibility (Milestone 1): vertex/face counts, texture count
 //! and total texels, embedded-vs-WAD split, lightmap/vis sizes, and the map
-//! bounding box. Seed of the ev        // func_friction is SOLID_TRIGGER without EF_NODRAW (CFrictionModifier::Spawn):
-        // drawn, never solid, so it cooks as a non-solid static brush (kind 2).
-        assert_eq!(cooked.len(), 2, "the func_wall and the drawn func_friction");
-        assert_eq!(cooked[0].submodel, 1);
-        assert_eq!(cooked[0].kind & 0xff, 0, "control remains a solid brush");
-        assert_eq!(cooked[1].submodel, 2);
-        assert_eq!(cooked[1].kind & 0xff, 2, "func_friction draws but never blocks");
-ual map extractor; for now it only reads and
+//! bounding box. Seed of the eventual map extractor; for now it only reads and
 //! reports (no cooking).
 //!
 //! Usage:  hl-bsp <path/to/map.bsp>
@@ -24435,10 +24428,13 @@ mod tests {
         let models = vec![0u8; 5 * SZ_MODEL];
         let cooked = collect_entities(ents, &models, &[], &[], 1.0, 0);
 
-        assert_eq!(cooked.len(), 1, "only the visible func_wall is emitted");
+        // func_friction is SOLID_TRIGGER without EF_NODRAW (CFrictionModifier::Spawn):
+        // drawn, never solid, so it cooks as a non-solid static brush (kind 2).
+        assert_eq!(cooked.len(), 2, "the func_wall and the drawn func_friction");
         assert_eq!(cooked[0].submodel, 1);
         assert_eq!(cooked[0].kind & 0xff, 0, "control remains a solid brush");
-        assert!(cooked.iter().all(|ent| ent.submodel != 2));
+        assert_eq!(cooked[1].submodel, 2);
+        assert_eq!(cooked[1].kind & 0xff, 2, "func_friction draws but never blocks");
         assert!(cooked.iter().all(|ent| ent.submodel != 3));
         assert!(cooked.iter().all(|ent| ent.submodel != 4));
     }
