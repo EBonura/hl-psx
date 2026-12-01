@@ -21713,6 +21713,7 @@ unsafe fn tick_props(
     map_index: u16,
 ) {
     AI_TICK = AI_TICK.wrapping_add(1); // drives staggered AI target re-acquisition
+    sched::set_map(map_index);
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     if ALERT_FRIENDS != 255 {
         let victim = ALERT_FRIENDS as usize;
@@ -21974,6 +21975,9 @@ unsafe fn tick_props(
             ),
             AI_TURRET => tick_shooter(m, pm, movers, pi, player_pos, health, armor, nprops, false),
             AI_ALLY => {
+                sched::think(m, pm, movers, pi, player_pos, in_player_pvs, health, armor, nprops)
+            }
+            AI_FLEE if sched::runs(ty) => {
                 sched::think(m, pm, movers, pi, player_pos, in_player_pvs, health, armor, nprops)
             }
             AI_FLEE => tick_scientist(

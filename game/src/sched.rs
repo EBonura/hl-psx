@@ -58,6 +58,18 @@ const TF_LED: u8 = 1 << 1;
 const TF_CLIENT_LOS: u8 = 1 << 2;
 /// IsTalking: a line of its own runs until `TALK_UNTIL`.
 const TF_TALKING: u8 = 1 << 3;
+/// The scientist is down in its crouch: the crouch idle shows until the crouchstand.
+const TF_CROUCHED: u8 = 1 << 4;
+/// `FEAR_TIME` holds a time (m_fearTime has been set).
+const TF_FEARED: u8 = 1 << 5;
+/// m_fearTime: the tick the scientist last saw its enemy or cowered.
+static mut FEAR_TIME: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+/// The map's index for the port's talk ids (tick_props sets it every tick).
+static mut MAP_INDEX: u16 = 0;
+
+pub(crate) unsafe fn set_map(map_index: u16) {
+    MAP_INDEX = map_index;
+}
 /// m_flStopTalkTime for a line that has no cooked voice.
 static mut TALK_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 
@@ -65,6 +77,7 @@ static mut TALK_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 #[inline(always)]
 pub(crate) unsafe fn shown_clip(pi: usize) -> Option<usize> {
     match SHOW[pi] & NO_CLIP {
+        NO_CLIP if TALK[pi] & TF_CROUCHED != 0 => Some(SCI_CLIP_CROUCH_IDLE),
         NO_CLIP => None,
         c => Some(c as usize),
     }
@@ -225,6 +238,9 @@ struct Hooks {
     of_type: unsafe fn(&mut Ctx, u8, u32) -> u8,
     /// Conditions of the species' own (the talk monsters' player conditions).
     extra: unsafe fn(&mut Ctx) -> u32,
+    /// The species' GetIdealState (state, ideal, interrupting conditions, has an enemy,
+    /// the best sound's kind).
+    ideal: unsafe fn(&mut Ctx, u8, u8, u32, bool, u8) -> u8,
 }
 
 unsafe fn base_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
@@ -234,6 +250,10 @@ unsafe fn base_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
 
 unsafe fn no_extra(_: &mut Ctx) -> u32 {
     0
+}
+
+unsafe fn base_ideal(_: &mut Ctx, st: u8, ideal: u8, conds: u32, has_enemy: bool, sound: u8) -> u8 {
+    get_ideal_state(st, ideal, conds, has_enemy, sound)
 }
 
 /// CBaseMonster::ISoundMask.
@@ -279,6 +299,7 @@ static ZOMBIE_HOOKS: Hooks = Hooks {
     sound_mask: BASE_SOUNDS,
     of_type: base_of_type,
     extra: no_extra,
+    ideal: base_ideal,
 };
 
 static HEADCRAB_HOOKS: Hooks = Hooks {
@@ -297,6 +318,7 @@ static HEADCRAB_HOOKS: Hooks = Hooks {
     sound_mask: BASE_SOUNDS,
     of_type: base_of_type,
     extra: no_extra,
+    ideal: base_ideal,
 };
 
 static SLAVE_HOOKS: Hooks = Hooks {
@@ -316,6 +338,7 @@ static SLAVE_HOOKS: Hooks = Hooks {
     sound_mask: BASE_SOUNDS | senses::SND_DANGER,
     of_type: base_of_type,
     extra: no_extra,
+    ideal: base_ideal,
 };
 
 static SQUID_HOOKS: Hooks = Hooks {
@@ -335,6 +358,7 @@ static SQUID_HOOKS: Hooks = Hooks {
     sound_mask: BASE_SOUNDS | senses::SND_CARCASS | senses::SND_MEAT | senses::SND_GARBAGE,
     of_type: base_of_type,
     extra: no_extra,
+    ideal: base_ideal,
 };
 
 static BABYCRAB_HOOKS: Hooks = Hooks {
@@ -355,6 +379,7 @@ fn hooks(kind: u8) -> Option<&'static Hooks> {
         PROP_TYPE_BULLSQUID => Some(&SQUID_HOOKS),
         9 => Some(&SLAVE_HOOKS),
         PROP_TYPE_BARNEY => Some(&BARNEY_HOOKS),
+        PROP_TYPE_SCIENTIST | PROP_TYPE_SCRIPTED_SITTING_SCI => Some(&SCIENTIST_HOOKS),
         _ => None,
     }
 }
@@ -530,7 +555,7 @@ pub(crate) unsafe fn think(
         if breaks != 0 || lost || state(pi) != ideal(pi) {
             let flags = conds & sched.interrupts;
             if (flags != 0 && conds & C_SCHEDULE_DONE == 0) || lost {
-                let next = get_ideal_state(state(pi), ideal(pi), flags, has_enemy, sound);
+                let next = (h.ideal)(&mut cx, state(pi), ideal(pi), flags, has_enemy, sound);
                 set_ideal(pi, next);
             }
             let ty = if conds & C_TASK_FAILED != 0 && state(pi) == ideal(pi) {
@@ -624,6 +649,10 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         }
         T_SET_ACTIVITY => {
             PROP_STATE[pi] = PROP_STATE_IDLE;
+            if arg == ACT_CROUCHIDLE && (h.clip)(arg) != NO_CLIP {
+                // The crouch idle loops on until the crouch is left (`crouched`).
+                TALK[pi] |= TF_CROUCHED;
+            }
             Step::Done
         }
         T_WAIT | T_WAIT_RANDOM => {
@@ -772,6 +801,13 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         // The activity's clip, played once (a species without it goes on at once).
         T_PLAY_SEQUENCE | T_SQUID_HOPTURN | T_PLAY_SEQUENCE_FACE_ENEMY => {
             let clip = (h.clip)(if op == T_SQUID_HOPTURN { op } else { arg });
+            if TALK[pi] & TF_CROUCHED != 0 && (arg == ACT_CROUCH || arg == ACT_CROUCHIDLE) {
+                // Already down: the crouch idle goes on.
+                return Step::Done;
+            }
+            if arg == ACT_STAND {
+                TALK[pi] &= !TF_CROUCHED;
+            }
             let ticks = if clip == NO_CLIP {
                 0
             } else {
@@ -836,6 +872,56 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             talk_move_away_begin(pi);
             Step::Done
         }
+        T_CANT_FOLLOW => {
+            // StopFollowing(FALSE); the "can't follow" line (SC_STOP) is not cooked.
+            prop_scientist_set_flag(pi, PROP_SCI_FOLLOWING, false);
+            Step::Done
+        }
+        T_PLAY_SEQUENCE_FACE_TARGET | T_HEAL => {
+            if op == T_PLAY_SEQUENCE_FACE_TARGET && arg == ACT_ARM {
+                prop_attack_cooldown_set(pi, scientist_logic::HEAL_TOTAL_TICKS);
+            }
+            PROP_STATE[pi] = PROP_STATE_IDLE;
+            Step::Running
+        }
+        T_SAY_HEAL => {
+            // Talk(2) and SC_HEAL (not cooked: silent).
+            talk_for(pi, 40);
+            Step::Done
+        }
+        T_SCREAM => {
+            scream(cx);
+            Step::Done
+        }
+        T_RANDOM_SCREAM => {
+            if (hash(pi) % 10) < arg as u32 {
+                scream(cx);
+            }
+            Step::Done
+        }
+        T_SAY_FEAR => {
+            // While it may speak, Talk(2) and SC_FEAR / SC_PLFEAR (not cooked). The task is held
+            // for the port's measured fear (slFear's stop, turn and line before the run,
+            // FEAR_TICKS) where the SDK's FACE_ENEMY turns at the yaw speed.
+            if ok_to_speak(cx) {
+                talk_for(pi, 40);
+            }
+            WAIT_UNTIL[pi] = SIM_NOW.wrapping_add(scientist_logic::FEAR_TICKS);
+            PROP_STATE[pi] = PROP_STATE_IDLE;
+            Step::Running
+        }
+        T_RUN_PATH_SCARED => {
+            let g = MOVE_GOAL[pi];
+            if dist2_xz(PROP_POS[pi], [g[0] as i32, g[1] as i32, g[2] as i32]) <= 16 * 16 {
+                // Already in cover: a crouch stays a crouch.
+                return Step::Done;
+            }
+            MIND[pi] |= MIND_RUN;
+            TALK[pi] &= !TF_CROUCHED;
+            SHOW[pi] = (SHOW[pi] & SHOW_DANCED) | (h.clip)(T_RUN_PATH_SCARED);
+            Step::Running
+        }
+        T_MOVE_TO_TARGET_RANGE_SCARED => follow_scared_step(cx, arg),
         T_SPECIES.. => (h.task)(cx, op, arg, false),
         _ => Step::Done,
     }
@@ -941,14 +1027,40 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
                 // The chase goes on until a condition interrupts it.
                 return Step::Running;
             }
-            let g = MOVE_GOAL[pi];
-            let goal = [g[0] as i32, g[1] as i32, g[2] as i32];
-            if dist2_xz(PROP_POS[pi], goal) <= 16 * 16 {
-                PROP_STATE[pi] = PROP_STATE_IDLE;
+            goal_step(cx, speed)
+        }
+        T_RUN_PATH_SCARED => {
+            // CScientist::RunTask: a scream 8 times in 32 thinks (10 Hz), half that a tick.
+            if hash(pi) % 32 < 4 {
+                scream(cx);
+            }
+            let s = goal_step(cx, h.speed as i32);
+            if s == Step::Done {
+                SHOW[pi] |= NO_CLIP;
+            }
+            s
+        }
+        T_MOVE_TO_TARGET_RANGE_SCARED => follow_scared_step(cx, arg),
+        T_SAY_FEAR => {
+            if time_reached(SIM_NOW, WAIT_UNTIL[pi]) {
+                Step::Done
+            } else {
+                Step::Running
+            }
+        }
+        T_PLAY_SEQUENCE_FACE_TARGET | T_HEAL => {
+            // slHeal's needle: the port's measured shot (scientist_heal_tick) over the three
+            // tasks, its ticks left on the attack cooldown byte (it counts down by itself).
+            let left = prop_attack_cooldown(pi);
+            let floor = match (op, arg) {
+                (T_HEAL, _) => scientist_logic::HEAL_RETURN_TICKS,
+                (_, ACT_ARM) => scientist_logic::HEAL_SHOT_TICKS + scientist_logic::HEAL_RETURN_TICKS,
+                _ => 0,
+            };
+            if left <= floor {
                 return Step::Done;
             }
-            PROP_STATE[pi] = PROP_STATE_MOVE;
-            prop_move_towards_point(cx.m, cx.movers, pi, goal, speed);
+            scientist_heal_tick(pi, left, cx.player_pos, cx.health);
             Step::Running
         }
         T_SPECIES.. => (h.task)(cx, op, arg, true),
@@ -960,10 +1072,32 @@ unsafe fn no_pre(_: &mut Ctx) -> bool {
     false
 }
 
+/// Walk or run to `MOVE_GOAL` at `speed`; done within 16 units.
+unsafe fn goal_step(cx: &mut Ctx, speed: i32) -> Step {
+    let pi = cx.pi;
+    let g = MOVE_GOAL[pi];
+    let goal = [g[0] as i32, g[1] as i32, g[2] as i32];
+    if dist2_xz(PROP_POS[pi], goal) <= 16 * 16 {
+        PROP_STATE[pi] = PROP_STATE_IDLE;
+        return Step::Done;
+    }
+    PROP_STATE[pi] = PROP_STATE_MOVE;
+    prop_move_towards_point(cx.m, cx.movers, pi, goal, speed);
+    Step::Running
+}
+
 /// A played sequence's effect: Barney's draw leaves the gun drawn (BARNEY_AE_DRAW).
 unsafe fn played(pi: usize, op: u8, arg: u8) {
     if op == T_PLAY_SEQUENCE_FACE_ENEMY && arg == ACT_ARM {
         TALK[pi] |= TF_GUN;
+    }
+    if (arg == ACT_CROUCH || arg == ACT_CROUCHIDLE) && op != T_SQUID_HOPTURN {
+        // The scientist is down: the crouch idle holds until the crouchstand.
+        if let Some(h) = hooks(PROP_KIND[pi]) {
+            if (h.clip)(ACT_CROUCHIDLE) != NO_CLIP {
+                TALK[pi] |= TF_CROUCHED;
+            }
+        }
     }
 }
 
@@ -1053,7 +1187,7 @@ unsafe fn look_at_client(cx: &Ctx) {
 
 static BARNEY_HOOKS: Hooks = Hooks {
     sp: &BARNEY,
-    pre: barney_pre,
+    pre: talk_pre,
     sense: barney_sense,
     attacks: barney_attacks,
     task: barney_task,
@@ -1072,12 +1206,19 @@ static BARNEY_HOOKS: Hooks = Hooks {
         | senses::SND_DANGER,
     of_type: barney_of_type,
     extra: talk_conds,
+    ideal: base_ideal,
 };
 
 /// StartFollowing and StopFollowing clear the schedule: a +use (or a provocation) is acted
 /// on at once.
-unsafe fn barney_pre(cx: &mut Ctx) -> bool {
+unsafe fn talk_pre(cx: &mut Ctx) -> bool {
     let pi = cx.pi;
+    if SCHED[pi] == S_IDLE_STAND {
+        // A fresh actor (reset: map load, a script's end) has no schedule yet: the first think
+        // chooses one (a talk monster never runs the plain slIdleStand, whose mask lacks the
+        // push).
+        clear_schedule(pi);
+    }
     let led = prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
     if led != (TALK[pi] & TF_LED != 0) {
         TALK[pi] ^= TF_LED;
@@ -1198,6 +1339,276 @@ unsafe fn barney_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     PROP_AI_TIMER[pi] = BARNEY_ATTACK_TICKS;
     barney_fire(cx.m, pi, target, cx.nprops, cx.health, cx.armor);
     Step::Running
+}
+
+/// Talk(`ticks`): its own line runs that long (IsTalking).
+unsafe fn talk_for(pi: usize, ticks: u16) {
+    TALK[pi] |= TF_TALKING;
+    TALK_UNTIL[pi] = SIM_NOW.wrapping_add(ticks);
+}
+
+/// CScientist::Scream: while it may speak and is not already talking, the scream and
+/// Talk(10).
+unsafe fn scream(cx: &Ctx) {
+    let pi = cx.pi;
+    if ok_to_speak(cx) && !talking(pi) {
+        setpiece_sfx::play(SP::SCI_SCREAM, PROP_POS[pi]);
+        talk_for(pi, 200);
+    }
+}
+
+/// TASK_MOVE_TO_TARGET_RANGE_SCARED toward the leader: a scream 8 times in 64 thinks (half
+/// that a tick), fails without an enemy, done within `range`; the scared run from 270 units,
+/// the walk under it.
+#[optimize(size)]
+unsafe fn follow_scared_step(cx: &mut Ctx, range: u8) -> Step {
+    let pi = cx.pi;
+    if hash(pi) % 64 < 4 {
+        scream(cx);
+    }
+    if cx.target == PROP_TARGET_NONE {
+        return Step::Failed;
+    }
+    let p = cx.player_pos;
+    let d2 = dist2_xz(PROP_POS[pi], p);
+    let r = range as i32;
+    if d2 < r * r {
+        PROP_STATE[pi] = PROP_STATE_IDLE;
+        SHOW[pi] |= NO_CLIP;
+        return Step::Done;
+    }
+    PROP_STATE[pi] = PROP_STATE_MOVE;
+    TALK[pi] &= !TF_CROUCHED;
+    let speed = if d2 >= 270 * 270 {
+        SHOW[pi] = (SHOW[pi] & SHOW_DANCED) | SCI_CLIP_RUN_SCARED as u8;
+        scientist_logic::COVER_SPEED
+    } else {
+        SHOW[pi] |= NO_CLIP;
+        scientist_logic::follow_move_speed(d2, MOVE_TICK, false)
+    };
+    prop_move_towards_point(cx.m, cx.movers, pi, p, speed);
+    Step::Running
+}
+
+// ---- monster_scientist ----
+
+static SCIENTIST_HOOKS: Hooks = Hooks {
+    sp: &SCIENTIST,
+    pre: talk_pre,
+    sense: sci_sense,
+    attacks: no_attacks,
+    task: no_task,
+    speed: scientist_logic::COVER_SPEED as u8,
+    hold: never_hold,
+    hold_idle: false,
+    flinch_guard: false,
+    schedule: sci_get_schedule,
+    busy: sci_talk,
+    clip: sci_clip,
+    // CScientist::ISoundMask.
+    sound_mask: BASE_SOUNDS | senses::SND_DANGER,
+    of_type: sci_of_type,
+    extra: talk_conds,
+    ideal: sci_ideal,
+};
+
+unsafe fn no_attacks(_: &mut Ctx) -> u32 {
+    0
+}
+
+unsafe fn no_task(_: &mut Ctx, _: u8, _: u8, _: bool) -> Step {
+    Step::Done
+}
+
+/// DisregardEnemy: fifteen seconds without seeing it.
+const SCI_FORGET: u16 = 300;
+/// "Only cower every 3 seconds or so."
+const SCI_COWER_EVERY: u16 = 60;
+
+/// Ticks since m_fearTime (`u16::MAX` when it was never set).
+unsafe fn fear_age(pi: usize) -> u16 {
+    if TALK[pi] & TF_FEARED == 0 {
+        return u16::MAX;
+    }
+    let age = SIM_NOW.wrapping_sub(FEAR_TIME[pi]);
+    if age >= 0x8000 {
+        0
+    } else {
+        age
+    }
+}
+
+unsafe fn feared_now(pi: usize) {
+    FEAR_TIME[pi] = SIM_NOW;
+    TALK[pi] |= TF_FEARED;
+}
+
+/// The scientist's look, on its staggered look ticks: the nearest hostile in clear sight
+/// within 896 units, else the enemy it remembers (the player who hurt it: in sight while the
+/// line to his eye is clear). Seeing it renews m_fearTime; fifteen seconds unseen and the
+/// enemy is disregarded. It turns to an enemy in sight while it stands.
+unsafe fn sci_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
+    let pi = cx.pi;
+    if PROP_AI_TIMER[pi] != 0
+        && PROP_AI_TARGET[pi] == PROP_TARGET_PLAYER
+        && !matches!(PROP_STATE[pi], PROP_STATE_MOVE_AWAY | PROP_STATE_MOVE_AWAY_FACE)
+    {
+        // A hit (or a shot) gave it the player just now (the timer is the move away's
+        // otherwise).
+        PROP_AI_TIMER[pi] = 0;
+        feared_now(pi);
+    }
+    let (target, visible) = if ai_reacquire(pi) {
+        look_at_client(cx);
+        let found = find_scientist_threat(cx.m, cx.sight, pi, cx.nprops);
+        let (t, v) = if found != PROP_TARGET_NONE {
+            (found, true)
+        } else if PROP_AI_TARGET[pi] == PROP_TARGET_PLAYER {
+            let p = PROP_POS[pi];
+            let eye = [p[0], p[1] + 64, p[2]];
+            let pp = cx.player_pos;
+            (
+                PROP_TARGET_PLAYER,
+                actor_line_clear(cx.m, cx.sight, eye, [pp[0], pp[1] + VIEW_HEIGHT, pp[2]]),
+            )
+        } else {
+            (PROP_AI_TARGET[pi], false)
+        };
+        if v {
+            feared_now(pi);
+        }
+        prop_ai_set_target_visible(pi, v);
+        (t, v)
+    } else {
+        (PROP_AI_TARGET[pi], prop_ai_target_visible(pi))
+    };
+    let aim = if target == PROP_TARGET_NONE || fear_age(pi) > SCI_FORGET {
+        None
+    } else {
+        target_aim_point(target, cx.player_pos, cx.nprops)
+    };
+    let Some(aim) = aim else {
+        PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
+        return None;
+    };
+    PROP_AI_TARGET[pi] = target;
+    if visible && PROP_STATE[pi] != PROP_STATE_MOVE {
+        prop_face_point(pi, aim);
+    }
+    Some((target, visible, aim))
+}
+
+unsafe fn sci_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
+    let pi = cx.pi;
+    let pos = PROP_POS[pi];
+    let heard = conds & C_HEAR_SOUND != 0;
+    let t = cx.target;
+    let hated = t != PROP_TARGET_NONE && {
+        let r = if t == PROP_TARGET_PLAYER {
+            if prop_scientist_flag(pi, PROP_SCI_PROVOKED) {
+                senses::R_HT
+            } else {
+                senses::R_AL
+            }
+        } else if (t as usize) < LIVE_PROPS {
+            senses::relation(PROP_KIND[pi], PROP_KIND[t as usize])
+        } else {
+            senses::R_NO
+        };
+        r == senses::R_DL || r == senses::R_HT
+    };
+    let v = ScientistView {
+        danger: heard && noise_heard_kind(pos, senses::SND_DANGER).is_some(),
+        scary: heard && noise_heard_kind(pos, senses::SND_DANGER | senses::SND_COMBAT).is_some(),
+        may_cower: fear_age(pi) > SCI_COWER_EVERY,
+        following: prop_scientist_flag(pi, PROP_SCI_FOLLOWING),
+        hated,
+        near: dist2_3(pos, cx.player_pos) <= 128 * 128,
+        can_heal: scientist_logic::heal_wanted(*cx.health) && heal_clock().ready(pi as u8, SIM_NOW),
+    };
+    let ty = scientist_schedule(st, conds, mem, ahead, v);
+    if ty == SCHED_STARTLE {
+        feared_now(pi);
+    }
+    ty
+}
+
+/// CScientist::GetIdealState (a hurt follower stops following).
+unsafe fn sci_ideal(cx: &mut Ctx, st: u8, ideal: u8, conds: u32, has_enemy: bool, sound: u8) -> u8 {
+    let pi = cx.pi;
+    let led = prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
+    let (next, drop) = scientist_ideal_state(st, ideal, conds, has_enemy, sound, led);
+    if drop {
+        prop_scientist_set_flag(pi, PROP_SCI_FOLLOWING, false);
+        TALK[pi] &= !TF_LED;
+    }
+    next
+}
+
+/// CScientist::GetScheduleOfType: the talk monster's idle stand (the hello, question and
+/// answer lines are the port's measured attempts in `sci_talk`) and the leader's face; a
+/// scientist down in its crouch first stands (crouchstand) unless it stays down.
+unsafe fn sci_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
+    let pi = cx.pi;
+    let r = hash(pi);
+    let table = match ty {
+        SCHED_IDLE_STAND => {
+            let stared = dist2_xz(cx.player_pos, PROP_POS[pi]) < TLK_STARE_DIST * TLK_STARE_DIST
+                && player_looks_at(pi);
+            talk_idle_stand(
+                talking(pi),
+                conds & C_SEE_CLIENT != 0,
+                ((r >> 4) % 7) as u8,
+                stared,
+                S_IDLE_SCI_STAND,
+            )
+        }
+        SCHED_TARGET_FACE => {
+            if (r >> 2) % 100 < 2 {
+                S_IDLE_SPEAK_WAIT
+            } else {
+                S_SCI_FACE_TARGET
+            }
+        }
+        _ => schedule_of_type(&SCIENTIST, ty, (r % 15) as u8, conds),
+    };
+    if TALK[pi] & TF_CROUCHED != 0
+        && !matches!(table, S_SCI_HIDE | S_SCI_STARTLE | S_SCI_FACE_TARGET_SCARED | S_SCI_FOLLOW_SCARED | S_SCI_COVER)
+    {
+        return S_SCI_STAND;
+    }
+    table
+}
+
+/// The crouch, its idle and the crouchstand, and the scared run, after the five clips.
+fn sci_clip(what: u8) -> u8 {
+    (match what {
+        ACT_CROUCH => SCI_CLIP_CROUCH,
+        ACT_CROUCHIDLE => SCI_CLIP_CROUCH_IDLE,
+        ACT_STAND => SCI_CLIP_STAND,
+        T_RUN_PATH_SCARED => SCI_CLIP_RUN_SCARED,
+        _ => NO_CLIP as usize,
+    }) as u8
+}
+
+/// The port's measured talk (kept: retail's reference trace times): while calm, alone with no
+/// enemy and not busy with the needle or a move away, the answer to a question, the hello and
+/// the idle line or question are tried every think as tick_scientist did.
+unsafe fn sci_talk(cx: &mut Ctx) -> bool {
+    let pi = cx.pi;
+    if cx.target != PROP_TARGET_NONE
+        || state(pi) == ST_COMBAT
+        || prop_attack_cooldown(pi) != 0
+        || matches!(PROP_STATE[pi], PROP_STATE_MOVE_AWAY | PROP_STATE_MOVE_AWAY_FACE)
+        || TALK[pi] & TF_CROUCHED != 0
+    {
+        return false;
+    }
+    let (m, map) = (cx.m, MAP_INDEX);
+    let _ = scientist_try_response(pi, map, cx.in_pvs, m.n_props)
+        || scientist_try_hello(m, cx.sight, pi, cx.player_pos, map, cx.in_pvs, false)
+        || scientist_try_idle_speak(m, cx.sight, pi, cx.player_pos, map, cx.in_pvs, false);
+    false
 }
 
 // ---- monster_zombie ----
