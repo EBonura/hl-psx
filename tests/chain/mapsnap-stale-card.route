@@ -1,0 +1,82 @@
+@journey name=hl-mapsnap-stale-card title="Half-Life saved map progress from another cook: a c1a1c card written by the 11-03 build (map progress format 7, c1a1c's logic list before the bit-32 fans became live logic) loads the player where he saved, leaves c1a1c in its fresh state instead of handing the saved door and ladder states to other records, and the lower canal ladder *96 is there and climbed" prologue=load card_fixture=tests/cards/c1a1c-canal-v7.mcd card_sha256=4ceb830bc673e36c6a706ffeb8e5370bb66ff19c5be58fbc9fe2a15afdc8e456 sync=poll max_ticks=40000
+# The card is tests/cards/c1a1c-canal.mcd as committed in 3904c74 (2026-11-03). Laid over the current c1a1c by position, its progress left ladder *96 undrawn and unclimbable (11-30). The legs are stage-c1a1c-canal's, to the top of the ladder.
+map c1a1c next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @checkpoint resumed
+  @probe
+  @face 2048 right
+  @hold f127 until y<=-190 timeout=60
+  8
+  @checkpoint s190
+  @probe
+  @face 3072 right
+  @hold f127 until x<=-1140 timeout=80
+  8
+  @checkpoint w1140
+  @probe
+  @face 4000 right
+  @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 4080 || i16(LOGIC_PLAYER_YAW) <= 20" timeout=20
+  @align s40 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=-1158 hi=-1142 timeout=80
+  @hold f127 until y>=-100 timeout=80
+  8
+  @checkpoint n100
+  @probe
+  @hold f127 until y>=80 timeout=80
+  8
+  @checkpoint n80
+  @probe
+  # No crates: walk off the platform's south edge (y 250) into the canal at x -1156, as the walkthrough says ("jump into the canal"), and swim south-west to the lane
+  # (the barnacle over (-1150,474) hooks a hull within 24 units, so the dive angles away from it: it is passed 100 units to the west).
+  @hold f127 until y>=262 timeout=40
+  @checkpoint edge
+  @probe
+  @face 3805 left
+  @hold f127 jump until y>=522 timeout=100
+  @checkpoint lane
+  @probe
+  @face 3072 left
+  @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 3052" timeout=10
+  @checkpoint facew
+  @probe
+  @hold f127 jump until x<=-1000 timeout=100
+  @checkpoint w1000
+  @probe
+  @hold f127 jump until x<=-1500 timeout=200
+  @checkpoint w1500
+  @probe
+  @hold f127 jump until x<=-2000 timeout=200
+  @checkpoint w2000
+  @probe
+  @hold f127 jump until x<=-2500 timeout=200
+  @checkpoint w2500
+  @probe
+  @hold f127 jump until x<=-2700 timeout=200
+  @checkpoint w2700
+  @probe
+  @face 4000 right
+  @checkpoint facen
+  @probe
+  @hold f127 jump until y>=650 timeout=100
+  @checkpoint n650
+  @probe
+  @hold f127 jump until y>=830 timeout=100
+  @checkpoint n830
+  @probe
+  @face 1010 right
+  @checkpoint faceE
+  @probe
+  @hold f127 jump until x>=-2600 timeout=100
+  @checkpoint e2600
+  @probe
+  @hold f127 jump until x>=-2560 timeout=100
+  @checkpoint e2560
+  @probe
+  @hold f127 l60 until up>=-3030 timeout=80
+  @checkpoint climb
+  @probe
+  @hold f127 until x>=-2480 timeout=40
+  @checkpoint top
+  @probe
+  @assert expr="i32(LOGIC_PLAYER_POS[1]) >= -3030"
+  @stop

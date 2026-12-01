@@ -9,7 +9,7 @@ card_observe = true
 max_ticks = 80000
 [card_fixture]
 path = "tests/cards/bp-f1.mcd"
-sha256 = "2862e710927fd200c0205d14949032f005a788cf6c3ae2b6f8b3a967b0dc5fc4"
+sha256 = "05af8edeee4e3a2ae4318ed1654cef22503ee3f791d86b6f362bec77ccc6ce10"
 
 [[step]]
 label = "skip the studio splash and the startup movie, if the disc has them"
