@@ -1803,13 +1803,108 @@ fn class_weight(entry: &MapAudioKey) -> f64 {
     }
 }
 
+/// The player's step families a map can play (hl_format::setpiece_audio
+/// STEP_*): `@step_<family>` for every non-concrete materials.txt type on a face
+/// a player can stand on (normal within 45 degrees of up; PM_CatagorizeTextureType
+/// reads the texture straight below), and `@step_water` when a face is a water
+/// surface (a `!` texture that is not lava or slime). Wood, computer and glass
+/// floors step as concrete (PM_MapTextureTypeStepType's default).
+fn step_classes(map: &Path) -> Result<HashSet<String>> {
+    let data = fs::read(map)?;
+    let rd = |o: usize| -> Option<[u8; 4]> { data.get(o..o + 4)?.try_into().ok() };
+    let i32_at = |o: usize| rd(o).map_or(0, i32::from_le_bytes);
+    let f32_at = |o: usize| rd(o).map_or(0.0, f32::from_le_bytes);
+    let u16_at = |o: usize| {
+        data.get(o..o + 2)
+            .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+    };
+    let lump = |i: usize| (i32_at(4 + i * 8) as usize, i32_at(8 + i * 8) as usize);
+    let mut materials: HashMap<String, u8> = HashMap::new();
+    if let Some(valve) = map.parent().and_then(Path::parent) {
+        if let Ok(text) = fs::read_to_string(valve.join("sound/materials.txt")) {
+            for raw in text.lines() {
+                let line = raw.split("//").next().unwrap_or("").trim();
+                let mut fields = line.split_whitespace();
+                let (Some(kind), Some(name)) = (fields.next(), fields.next()) else {
+                    continue;
+                };
+                let key: String = name.chars().take(12).flat_map(char::to_uppercase).collect();
+                materials.insert(key, kind.as_bytes()[0].to_ascii_uppercase());
+            }
+        }
+    }
+    let (tex_off, _) = lump(2);
+    let n_tex = i32_at(tex_off).max(0) as usize;
+    let tex_name = |t: usize| -> String {
+        if t >= n_tex {
+            return String::new();
+        }
+        let at = tex_off + i32_at(tex_off + 4 + t * 4) as usize;
+        let raw = data.get(at..at + 16).unwrap_or(&[]);
+        let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+        String::from_utf8_lossy(&raw[..end]).to_string()
+    };
+    let (planes, _) = lump(1);
+    let (texinfo, _) = lump(6);
+    let (faces, faces_len) = lump(7);
+    let mut out = HashSet::new();
+    for f in 0..faces_len / 20 {
+        let at = faces + f * 20;
+        let plane = u16_at(at) as usize;
+        let side = u16_at(at + 2);
+        let ti = u16_at(at + 10) as usize;
+        let name = tex_name(i32_at(texinfo + ti * 40 + 32).max(0) as usize);
+        let lower = name.to_ascii_lowercase();
+        if lower.starts_with('!') && !lower.contains("lava") && !lower.contains("slime") {
+            out.insert("@step_water".to_string());
+            continue;
+        }
+        let nz = f32_at(planes + plane * 20 + 8) * if side != 0 { -1.0 } else { 1.0 };
+        if nz < 0.7 {
+            continue;
+        }
+        // The same name clean-up as PM_CatagorizeTextureType: `-0`/`+0` animation
+        // prefixes, then one of `{ ! ~` or a space.
+        let mut clean = name.as_str();
+        if clean.starts_with('-') || clean.starts_with('+') {
+            clean = clean.get(2..).unwrap_or("");
+        }
+        if clean
+            .as_bytes()
+            .first()
+            .is_some_and(|b| matches!(*b, b'{' | b'!' | b'~' | b' '))
+        {
+            clean = clean.get(1..).unwrap_or("");
+        }
+        let key: String = clean.chars().take(12).flat_map(char::to_uppercase).collect();
+        let family = match materials.get(&key).copied() {
+            Some(b'M') => "metal",
+            Some(b'D') => "dirt",
+            Some(b'V') => "vent",
+            Some(b'G') => "grate",
+            Some(b'T') => "tile",
+            Some(b'S') => "slosh",
+            _ => continue,
+        };
+        out.insert(format!("@step_{family}"));
+    }
+    Ok(out)
+}
+
 /// Set-piece sounds (hl_format::setpiece_audio) whose class this map places
 /// directly or through a monstermaker, as (slot, bank key).
 fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
-    let mut classes = HashSet::new();
+    let mut classes = step_classes(map)?;
+    // The player's own cues (the fall cry) belong to every map.
+    classes.insert("@player".to_string());
     for entity in bsp_entities(map)? {
         if let Some(class) = entity.get("classname") {
             classes.insert(class.to_ascii_lowercase());
+            match class.as_str() {
+                "func_ladder" => classes.insert("@step_ladder".to_string()),
+                "func_water" => classes.insert("@step_water".to_string()),
+                _ => false,
+            };
         }
         if entity.get("classname").map(String::as_str) == Some("monstermaker") {
             if let Some(kind) = entity.get("monstertype") {

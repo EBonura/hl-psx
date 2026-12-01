@@ -433,6 +433,14 @@ pub unsafe fn play_map_authored(
     state().play_map_authored(local_id, pos, volume_percent, packed_attenuation)
 }
 
+/// A map-bank one-shot on the listener (no falloff) at volume `1 / den`: the
+/// player's own body sounds (footsteps, splashes).
+#[inline]
+pub unsafe fn play_map_vol(local_id: u8, den: u16) {
+    trace(2, local_id, [0; 3]);
+    state().play_map_vol(local_id, den)
+}
+
 #[inline]
 pub unsafe fn play_map_world(local_id: u8, pos: [i32; 3]) {
     trace(2, local_id, pos);

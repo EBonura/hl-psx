@@ -815,7 +815,23 @@ pub mod setpiece_audio {
     // (TASK_SAY_FEAR), one sample each.
     pub const SCI_SCREAM: u8 = 83;
     pub const SCI_FEAR: u8 = 84;
-    pub const COUNT: usize = 85;
+    // The player's footsteps by surface (PM_PlayStepSound): the first two samples of
+    // each family, right foot then left. Concrete stays the resident pl_step1/2. The
+    // cooker brings a family in when the map has walkable faces of that material
+    // (`@step_<family>`), ladders (`@step_ladder`) or water (`@step_water`: slosh,
+    // wade, and the swim and splash sounds of PM_Jump and PM_PlayWaterSounds, which
+    // are the wade samples at full volume).
+    pub const STEP_METAL: u8 = 85;
+    pub const STEP_DIRT: u8 = 87;
+    pub const STEP_VENT: u8 = 89;
+    pub const STEP_GRATE: u8 = 91;
+    pub const STEP_TILE: u8 = 93;
+    pub const STEP_SLOSH: u8 = 95;
+    pub const STEP_WADE: u8 = 97;
+    pub const STEP_LADDER: u8 = 99;
+    // PM_CheckFalling's cry on a landing above PLAYER_MAX_SAFE_FALL_SPEED (every map).
+    pub const FALLPAIN: u8 = 101;
+    pub const COUNT: usize = 102;
 
     /// Indexed by slot; within a tier, earlier slots are kept first.
     pub const SOUNDS: [Sound; COUNT] = [
@@ -952,6 +968,23 @@ pub mod setpiece_audio {
         sc("monster_bullchicken", "bullchicken/bc_spithit1.wav", 3),
         sc("monster_scientist", "scientist/sci_fear1.wav", 3),
         sc("monster_scientist", "scientist/nooo.wav", 3),
+        sc("@step_metal", "player/pl_metal1.wav", 3),
+        sc("@step_metal", "player/pl_metal2.wav", 3),
+        sc("@step_dirt", "player/pl_dirt1.wav", 3),
+        sc("@step_dirt", "player/pl_dirt2.wav", 3),
+        sc("@step_vent", "player/pl_duct1.wav", 3),
+        sc("@step_vent", "player/pl_duct2.wav", 3),
+        sc("@step_grate", "player/pl_grate1.wav", 3),
+        sc("@step_grate", "player/pl_grate2.wav", 3),
+        sc("@step_tile", "player/pl_tile1.wav", 3),
+        sc("@step_tile", "player/pl_tile2.wav", 3),
+        sc("@step_water,@step_slosh", "player/pl_slosh1.wav", 3),
+        sc("@step_water,@step_slosh", "player/pl_slosh2.wav", 3),
+        sc("@step_water", "player/pl_wade1.wav", 3),
+        sc("@step_water", "player/pl_wade2.wav", 3),
+        sc("@step_ladder", "player/pl_ladder1.wav", 3),
+        sc("@step_ladder", "player/pl_ladder2.wav", 3),
+        sc("@player", "player/pl_fallpain3.wav", 3),
     ];
 }
 

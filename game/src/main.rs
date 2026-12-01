@@ -6943,7 +6943,14 @@ unsafe fn water_touch(m: &Map, nents: usize, pos: [i32; 3]) -> bool {
 #[inline(never)]
 #[optimize(size)]
 unsafe fn feet_in_water(m: &Map, nents: usize, pos: [i32; 3], half_height: i32) -> bool {
-    let feet = [pos[0], pos[1] - half_height + 1, pos[2]];
+    point_in_water(m, nents, [pos[0], pos[1] - half_height + 1, pos[2]])
+}
+
+/// PM_PointContents(p) == CONTENTS_WATER: leaf liquid 1, or an authored water
+/// volume when the leaf is dry.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn point_in_water(m: &Map, nents: usize, feet: [i32; 3]) -> bool {
     let leaf = camera_leaf(m, feet);
     let liquid = if leaf >= 0 {
         m.leaf_liquid(leaf as usize)
@@ -19056,6 +19063,85 @@ static mut MOVERS: [phys::Mover; MAX_ENTS + 1] = [phys::ZERO_MOVER; MAX_ENTS + 1
 static mut MOVER_COUNT: usize = 0;
 static mut STEP_CLOCK: u8 = 0;
 static mut STEP_ALT: u8 = 0;
+/// PM_Jump's flSwimTime: ticks before a swim stroke may sound again.
+static mut SWIM_CLOCK: u8 = 0;
+/// The water level of the last tick off a ladder (PM_PlayWaterSounds' oldwaterlevel).
+static mut PREV_WATER_LEVEL: u8 = 0;
+
+/// The step family under the player (PM_UpdateStepSound): knees in water wade,
+/// feet in water slosh, otherwise the texture straight below
+/// (PM_CatagorizeTextureType), on the brush entity he stands on if any.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn player_step_family(
+    m: &Map,
+    nents: usize,
+    movers: &[phys::Mover],
+    pos: [i32; 3],
+    half: i32,
+    ground_mover: i16,
+) -> u8 {
+    // knee = origin - 0.3 height, feet = origin - 0.5 height.
+    if point_in_water(m, nents, [pos[0], pos[1] - half * 3 / 5, pos[2]]) {
+        return player_rules::STEP_WADE;
+    }
+    if point_in_water(m, nents, [pos[0], pos[1] - half + 1, pos[2]]) {
+        return player_rules::STEP_SLOSH;
+    }
+    let feet = [pos[0], pos[1] - half, pos[2]];
+    let up = [0, 4096, 0];
+    let material = if ground_mover >= 0 {
+        match movers.iter().find(|mv| mv.id == ground_mover as i32) {
+            Some(mv) => {
+                let (local_pos, local_normal) = phys::mover_local_impact(mv, feet, up);
+                m.submodel_impact_material(
+                    m.entity(ground_mover as usize).submodel,
+                    local_pos,
+                    local_normal,
+                )
+            }
+            None => map::MATERIAL_CONCRETE,
+        }
+    } else {
+        m.world_impact_material(feet, up, camera_leaf(m, [feet[0], feet[1] + 2, feet[2]]))
+    };
+    player_rules::material_step(material)
+}
+
+/// PM_PlayStepSound: the next foot's sample of `family` at volume `1 / den`,
+/// from the map bank (hl_format::setpiece_audio STEP_*), or the resident
+/// concrete pair when the family is concrete or the bank lacks it.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn play_step(family: u8, den: u16) {
+    use hl_format::setpiece_audio as sa;
+    const _: () = assert!(
+        sa::STEP_LADDER == sa::STEP_METAL + 2 * (player_rules::STEP_LADDER - 1)
+            && sa::STEP_WADE == sa::STEP_METAL + 2 * (player_rules::STEP_WADE - 1)
+    );
+    STEP_ALT ^= 1;
+    if family == player_rules::STEP_CONCRETE
+        || !setpiece_sfx::play_body(sa::STEP_METAL + 2 * (family - 1), STEP_ALT, den)
+    {
+        sfx::play_vol(
+            if STEP_ALT == 0 {
+                sfx::STEP1
+            } else {
+                sfx::STEP2
+            },
+            den,
+        );
+    }
+}
+
+/// PM_PlayWaterSounds and PM_Jump's swim stroke: a wade sample at full volume
+/// (silent when the map's bank lacks it, as the port was before).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn play_splash() {
+    STEP_ALT ^= 1;
+    setpiece_sfx::play_body(hl_format::setpiece_audio::STEP_WADE, STEP_ALT, 1);
+}
 static mut MOVE_TICK: u16 = 0; // walker half-rate phase
                                // Parsed-model caches: Model::load re-parsed headers on EVERY draw call
                                // (2.7% of frame on prop-heavy views). Filled at stream time.
@@ -39478,6 +39564,16 @@ fn play(
                 if li > 29 && !unsafe { feet_in_water(&m, nents, player.pos, player.half_height()) }
                 {
                     let d = ((li - 29) * 9 / 2).max(1) as u16;
+                    // PM_CheckFalling cries pl_fallpain3 above the safe fall
+                    // speed; it stands in for the pain grunt (kept when the
+                    // bank lacks it).
+                    unsafe {
+                        if !settings::debug_on(settings::DEBUG_GOD)
+                            && setpiece_sfx::play_body(hl_format::setpiece_audio::FALLPAIN, 0, 1)
+                        {
+                            PAIN_SFX_COOLDOWN = 12;
+                        }
+                    }
                     fall_damage_player(&mut health, d, hev::Kind::Fall);
                 }
                 // One landing, one impact. PlayerMove::update clears this at
@@ -39508,37 +39604,66 @@ fn play(
                     let wave = sincos::sin_q12(BOB_PHASE as u16);
                     BOB_Q4 = (amp * 3 / 10 + ((amp * 7 / 10) * wave >> 12)).clamp(-7 * 16, 4 * 16);
                 }
+                // The surface is read only when a step can sound (the clock is
+                // about to run out, or a jump or landing footfall is due).
+                let footfall = (jump_want
+                    && was_on_ground
+                    && !player.on_ground
+                    && !on_ladder
+                    && !in_water)
+                    || land_impact > 17;
+                let family = if on_ladder {
+                    player_rules::STEP_LADDER
+                } else if STEP_CLOCK <= 1 || footfall {
+                    player_step_family(
+                        &m,
+                        nents,
+                        movers,
+                        player.pos,
+                        player.half_height(),
+                        player.ground_mover,
+                    )
+                } else {
+                    player_rules::STEP_CONCRETE
+                };
                 let (clock, step) = player_rules::step_tick(
                     STEP_CLOCK,
                     player.on_ground && !in_water,
                     on_ladder,
                     hspeed * player_rules::Q6,
                     player.crouch,
+                    family,
                 );
                 STEP_CLOCK = clock;
                 if let Some(den) = step {
-                    STEP_ALT ^= 1;
-                    sfx::play_vol(
-                        if STEP_ALT == 0 {
-                            sfx::STEP1
-                        } else {
-                            sfx::STEP2
-                        },
-                        den,
-                    );
+                    play_step(family, den);
                 }
-                // PM_Jump and PM_CheckFalling: a footfall at full volume leaving
-                // the ground and one on landing from 350 u/s or more.
-                if (jump_want && was_on_ground && !player.on_ground && !on_ladder && !in_water)
-                    || land_impact > 17
-                {
-                    STEP_ALT ^= 1;
-                    sfx::play(if STEP_ALT == 0 {
-                        sfx::STEP1
-                    } else {
-                        sfx::STEP2
-                    });
+                // PM_Jump and PM_CheckFalling: a footfall of the texture under the
+                // feet (never the water families) at full volume leaving the
+                // ground and one on landing from 350 u/s or more.
+                if footfall {
+                    play_step(
+                        if family >= player_rules::STEP_SLOSH {
+                            player_rules::STEP_CONCRETE
+                        } else {
+                            family
+                        },
+                        1,
+                    );
                     STEP_CLOCK = 2;
+                }
+                // PM_PlayWaterSounds: a splash going into or out of the water;
+                // PM_Jump: a stroke at most once a second while swimming up.
+                SWIM_CLOCK = SWIM_CLOCK.saturating_sub(1);
+                if !on_ladder {
+                    let level = movement_water.level;
+                    if (PREV_WATER_LEVEL == 0) != (level == 0) {
+                        play_splash();
+                    } else if in_water && jump_held && !water_jump.active() && SWIM_CLOCK == 0 {
+                        play_splash();
+                        SWIM_CLOCK = 20;
+                    }
+                    PREV_WATER_LEVEL = level;
                 }
             }
             telemetry::stage_end(telemetry::stage::SIM_COLLISION);
