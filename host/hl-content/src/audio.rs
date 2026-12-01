@@ -2994,38 +2994,68 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 minimum_pack_size(&planned) + cue_min + pack_overhead(planned.len() + cues.len()) - pack_overhead(planned.len()) <= budget
                     && planned.len() + cues.len() <= RUNTIME_MAX_MAP_AUDIO
             };
-            let mut accepted = false;
-            if fits && base.1.is_some() {
-                let held: Vec<String> = planned.iter().map(|p| p.entry.key.clone()).collect();
-                let cue_entries = std::mem::take(&mut cues);
-                planned.extend(cue_entries);
+            let _ = (kept_len, fits);
+            // The cues join in slot order (earlier slots carry more gameplay): the
+            // longest leading run that leaves every dialogue line its rate is kept,
+            // found by bisection (all of them first, the usual case).
+            let n_cues = cues.len();
+            let mut trial_with = |k: usize| -> Result<bool> {
+                let cue_min: usize = cues[..k].iter().map(|c| *c.bytes.last().unwrap()).sum();
+                if minimum_pack_size(&planned) + cue_min + pack_overhead(planned.len() + k)
+                    - pack_overhead(planned.len())
+                    > budget
+                    || planned.len() + k > RUNTIME_MAX_MAP_AUDIO
+                {
+                    return Ok(false);
+                }
+                planned.extend(cues.drain(..k));
                 let trial = allocate(&mut planned)?;
                 let after = speech_rates(&planned, &trial.1);
                 let intact = trial.1.is_some()
-                    && before.iter().all(|(k, rate)| after.iter().find(|(a, _)| a == k).is_none_or(|(_, r)| r >= rate));
-                if intact {
-                    base = trial;
-                    accepted = true;
-                    for p in planned.iter().filter(|p| cue_keys.contains(&p.entry.key)) {
-                        setpiece_kept.push(format!("{} (cue)", p.entry.wavs[0]));
+                    && before.iter().all(|(key, rate)| {
+                        after.iter().find(|(a, _)| a == key).is_none_or(|(_, r)| r >= rate)
+                    });
+                // Hand the cues back in their order for the caller to decide.
+                let mut back = Vec::new();
+                let mut at = planned.len();
+                while at > 0 {
+                    at -= 1;
+                    if cue_keys.contains(&planned[at].entry.key) {
+                        back.push(planned.remove(at));
                     }
+                }
+                back.reverse();
+                back.extend(cues.drain(..));
+                cues = back;
+                Ok(intact)
+            };
+            let mut kept = 0usize;
+            if base.1.is_some() {
+                let (mut lo, mut hi) = (0usize, n_cues);
+                if trial_with(hi)? {
+                    lo = hi;
                 } else {
-                    // Take the cues back out and redo the allocation without them.
-                    let mut at = planned.len();
-                    while at > 0 {
-                        at -= 1;
-                        if cue_keys.contains(&planned[at].entry.key) {
-                            cues.push(planned.remove(at));
+                    // lo keeps speech intact (none added), hi does not.
+                    while hi - lo > 1 {
+                        let mid = (lo + hi) / 2;
+                        if trial_with(mid)? {
+                            lo = mid;
+                        } else {
+                            hi = mid;
                         }
                     }
-                    let _ = (kept_len, held);
-                    base = allocate(&mut planned)?;
+                }
+                kept = lo;
+            }
+            if kept > 0 {
+                planned.extend(cues.drain(..kept));
+                base = allocate(&mut planned)?;
+                for p in planned.iter().filter(|p| cue_keys.contains(&p.entry.key)) {
+                    setpiece_kept.push(format!("{} (cue)", p.entry.wavs[0]));
                 }
             }
-            if !accepted {
-                // The cues that did not make it compete as spare-only samples instead.
-                spare.extend(cues.drain(..));
-            }
+            // The cues that did not make it compete as spare-only samples instead.
+            spare.extend(cues.drain(..));
         }
         let (candidates, steps, relaxed) = base;
         if !relaxed.is_empty() {
