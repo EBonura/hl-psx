@@ -58,12 +58,16 @@ pub unsafe fn play(slot: u8, pos: [i32; 3]) {
     }
 }
 
-/// One-shot of slot `first + alt` on the listener at volume `1 / den`; false
-/// when the map's bank lacks it (the caller keeps its resident fallback).
+/// One-shot of slot `first + alt` (or `first` when the bank kept only that one
+/// of the pair) on the listener at volume `1 / den`; false when the map's bank
+/// lacks both (the caller keeps its resident fallback).
 #[inline(never)]
 #[optimize(size)]
 pub unsafe fn play_body(first: u8, alt: u8, den: u16) -> bool {
-    let id = SETPIECE[(first + alt) as usize];
+    let mut id = SETPIECE[(first + alt) as usize];
+    if id == u8::MAX {
+        id = SETPIECE[first as usize];
+    }
     if id != u8::MAX {
         sfx::play_map_vol(id, den);
     }
