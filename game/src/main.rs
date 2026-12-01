@@ -8545,7 +8545,12 @@ unsafe fn mover_blocked(m: &Map, ei: usize, victim: usize) {
         if dmg != 0 {
             damage_prop(victim, dmg.min(255) as u8, false);
         }
-    } else {
+    } else if dmg != 0 {
+        // The mover is the inflictor of a DMG_CRUSH hit: the pain compass
+        // points at its Center() (CBasePlayer::UpdateClientData) and the suit
+        // picks the fracture report.
+        note_damage_direction(breakable_center(ei));
+        hev::set_kind(hev::Kind::Crush);
         PENDING_PLAYER_DAMAGE = PENDING_PLAYER_DAMAGE.saturating_add(dmg);
     }
     if rec.kind != map::LOGIC_FUNC_DOOR {
