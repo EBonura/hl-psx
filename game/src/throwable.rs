@@ -43,11 +43,9 @@ pub const GRENADE_ROLL_64: i32 = 29;
 /// 0.95 per frame over a tick, in 64ths.
 pub const SATCHEL_ROLL_64: i32 = 53;
 
-/// Launch velocity in units per tick for a hand grenade thrown along the
-/// q12 view direction `fwd` (world y up) by a player at `player_vel`.
-#[inline(never)]
-#[cfg_attr(target_arch = "mips", optimize(size))]
-pub fn hand_grenade_velocity(fwd: [i32; 3], yaw: u16, player_vel: [i32; 3]) -> [i32; 3] {
+/// The throw's elevation (angle units, up positive) and speed in 1/16 unit per
+/// tick for the q12 view direction `fwd`.
+fn hand_grenade_throw_speed(fwd: [i32; 3]) -> (i32, i32, i32) {
     let hlen = isqrt_i32(fwd[0] * fwd[0] + fwd[2] * fwd[2]);
     // Signed look angle, up positive.
     let mut look = atan2_q12(fwd[1], hlen) as i32;
@@ -62,6 +60,31 @@ pub fn hand_grenade_velocity(fwd: [i32; 3], yaw: u16, player_vel: [i32; 3]) -> [
         };
     // (90 + degrees) * 6.5 u/s at 20 Hz in 1/16 units: 468 + 0.457 per angle unit.
     let speed16 = (468 + ((throw * 117) >> 8)).clamp(0, MAX_SPEED_16);
+    (hlen, throw, speed16)
+}
+
+/// CHandGrenade::WeaponIdle's throw clip for a throw along `fwd`: 0 (throw1)
+/// under 500 u/s, 1 (throw2) under 1000, 2 (throw3) at the 1000 u/s cap.
+#[inline(never)]
+#[cfg_attr(target_arch = "mips", optimize(size))]
+pub fn hand_grenade_throw(fwd: [i32; 3]) -> u8 {
+    let (_, _, speed16) = hand_grenade_throw_speed(fwd);
+    // 500 u/s is 25 units a tick, 400 sixteenths.
+    if speed16 < 400 {
+        0
+    } else if speed16 < MAX_SPEED_16 {
+        1
+    } else {
+        2
+    }
+}
+
+/// Launch velocity in units per tick for a hand grenade thrown along the
+/// q12 view direction `fwd` (world y up) by a player at `player_vel`.
+#[inline(never)]
+#[cfg_attr(target_arch = "mips", optimize(size))]
+pub fn hand_grenade_velocity(fwd: [i32; 3], yaw: u16, player_vel: [i32; 3]) -> [i32; 3] {
+    let (hlen, throw, speed16) = hand_grenade_throw_speed(fwd);
     let (hx, hz) = if hlen > 0 {
         ((fwd[0] << 12) / hlen, (fwd[2] << 12) / hlen)
     } else {
@@ -232,6 +255,16 @@ mod tests {
         assert_eq!(v[0], 0);
         // 10 degrees up of 32.5 is 5.6.
         assert!(v[1] >= 5 && v[1] <= 6, "vy {}", v[1]);
+    }
+
+    #[test]
+    fn throw_clip_follows_the_throw_speed() {
+        // Level: 650 u/s, the medium throw2.
+        assert_eq!(hand_grenade_throw(fwd_at(0)), 1);
+        // 45 degrees down: (90 - 10 - 50) * 6.5 = 195 u/s, the toss throw1.
+        assert_eq!(hand_grenade_throw(fwd_at(-512)), 0);
+        // Straight up reaches the 1000 u/s cap: the hard throw3.
+        assert_eq!(hand_grenade_throw(UP), 2);
     }
 
     #[test]
