@@ -937,7 +937,8 @@ fn parse_sentences(text: &str) -> HashMap<String, Vec<String>> {
         }
         let mut parts = line.split_whitespace();
         let Some(name) = parts.next() else { continue };
-        let mut current_dir = String::new();
+        // A sentence whose words name no directory is spoken from vox/, as the engine reads it.
+        let mut current_dir = String::from("vox/");
         let mut wavs = Vec::new();
         for raw_token in parts {
             // GoldSrc accepts commas both as standalone sentence pauses and
@@ -2377,11 +2378,7 @@ fn speaker_keys(
         members.truncate(hl_format::ambient::SPEAKER_MAX_LINES);
         keys.extend(members.into_iter().map(|(_, name)| MapAudioKey {
             key: format!("{}{name}", hl_format::ambient::SPEAKER_KEY),
-            // A word with no directory is a vox/ word (parse_sentences leaves it bare).
-            wavs: sentences[name]
-                .iter()
-                .map(|w| if w.contains('/') { w.clone() } else { format!("vox/{w}") })
-                .collect(),
+            wavs: sentences[name].clone(),
             class: MapAudioClass::Dialogue,
         }));
     }
