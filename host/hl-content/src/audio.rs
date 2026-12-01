@@ -3170,6 +3170,41 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         if planned.is_empty() {
             return Err(format!("{map_name}: no map-audio samples could be encoded").into());
         }
+        // Map samples the pre-cue cook did not have (a sentence it could not read, a
+        // door's unlocked sound) join after the bank like the new cues: only into
+        // what the floors leave, and at the relaxed floors as the last resort. A new
+        // line of speech is not banked under SPEAKER_RATE_FLOOR.
+        let late: Vec<Planned<'_>> = if pre_cue.is_empty() {
+            Vec::new()
+        } else {
+            let mut late = Vec::new();
+            let mut at = 0;
+            while at < planned.len() {
+                let key = planned[at].entry.key.as_str();
+                let is_late = !pre_cue.contains_key(key)
+                    && !reference.contains_key(key)
+                    && !key.starts_with("use:")
+                    && !matches!(key, "HEV_AAX" | "HEV_A0")
+                    && planned[at].entry.class != MapAudioClass::Chatter;
+                if is_late {
+                    let mut p = planned.remove(at);
+                    if p.entry.class == MapAudioClass::Dialogue {
+                        while p.ladder.len() > 1 && *p.ladder.last().unwrap() < SPEAKER_RATE_FLOOR {
+                            p.ladder.pop();
+                            p.bytes.pop();
+                        }
+                    }
+                    late.push(p);
+                } else {
+                    at += 1;
+                }
+            }
+            late
+        };
+        let late_keys: Vec<String> = late.iter().map(|p| p.entry.key.clone()).collect();
+        if !late.is_empty() {
+            println!("  {map_name}: new map sample(s) after the bank: {}", late_keys.join(", "));
+        }
         if keys
             .iter()
             .filter(|entry| entry.key.starts_with("use:"))
@@ -3663,13 +3698,19 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // not spare: the spare bytes are the floors'.
         let step_slots = hl_format::setpiece_audio::STEP_METAL as usize
             ..hl_format::setpiece_audio::FALLPAIN as usize;
+        // The fall cry and the new map samples come after the steps and before the
+        // breakable noises, and like the steps they get the relaxed floors' pass.
+        let fallpain = hl_format::setpiece_audio::FALLPAIN as usize;
         let mut pending = new_cues;
+        pending.extend(late);
         pending.sort_by_key(|c| {
             let slot = cue_slot(c);
-            if step_slots.contains(&slot) {
-                ((slot - step_slots.start) % 2, slot)
+            if late_keys.contains(&c.entry.key) {
+                (2, fallpain, 1)
+            } else if step_slots.contains(&slot) {
+                ((slot - step_slots.start) % 2, slot, 0)
             } else {
-                (2, slot)
+                (2, slot, 0)
             }
         });
         for pass in 0..2 {
@@ -3736,28 +3777,43 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 } else {
                     cue
                 };
-                if pass == 0 && step_slots.contains(&slot) {
+                let is_late = late_keys.contains(&cue.entry.key);
+                if pass == 0 && (step_slots.contains(&slot) || slot == fallpain || is_late) {
                     retry.push(cue);
                 } else {
                     let why = if pass == 1 { "relaxed rates" } else { "pre-cue rates" };
-                    setpiece_dropped.push(format!("{} ({why})", cue.entry.wavs[0]));
+                    // What it would take: its size at the lowest rate it may have.
+                    let name = if is_late { &cue.entry.key } else { &cue.entry.wavs[0] };
+                    setpiece_dropped.push(format!(
+                        "{name} ({why}, needs {} B at {} Hz)",
+                        cue.bytes.last().copied().unwrap_or(0),
+                        cue.ladder.last().copied().unwrap_or(0)
+                    ));
                 }
             }
             if pass == 1 && joined_here == 0 {
                 relax.set(false);
             }
             if pass == 1 && joined_here > 0 {
-                println!("  {map_name}: {joined_here} step sample(s) joined at the relaxed floors");
+                println!("  {map_name}: {joined_here} late sample(s) joined at the relaxed floors");
             }
             // Settle on what joined (a rejected trial may have changed the plan).
             base = allocate(&mut planned)?;
             pending = retry;
         }
         for cue in pending {
-            setpiece_dropped.push(format!("{} (pre-cue rates)", cue.entry.wavs[0]));
+            let name = if late_keys.contains(&cue.entry.key) { &cue.entry.key } else { &cue.entry.wavs[0] };
+            setpiece_dropped.push(format!(
+                "{name} (pre-cue rates, needs {} B at {} Hz)",
+                cue.bytes.last().copied().unwrap_or(0),
+                cue.ladder.last().copied().unwrap_or(0)
+            ));
         }
         for p in planned.iter().filter(|p| cue_keys.contains(&p.entry.key)) {
             setpiece_kept.push(format!("{} (cue)", p.entry.wavs[0]));
+        }
+        for p in planned.iter().filter(|p| late_keys.contains(&p.entry.key)) {
+            setpiece_kept.push(format!("{} (new)", p.entry.key));
         }
         let (candidates, steps, relaxed) = base;
         if !relaxed.is_empty() {
@@ -3952,6 +4008,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             .filter(|(p, _)| {
                 p.entry.class == MapAudioClass::Dialogue
                     || cue_keys.contains(&p.entry.key)
+                    || late_keys.contains(&p.entry.key)
                     || spare_keys.contains(&p.entry.key)
                     || joined.iter().any(|(_, key)| key == &p.entry.key)
             })
@@ -4121,6 +4178,14 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 .iter()
                 .enumerate()
                 .map(|(id, p)| format!("{map_index}|{id}|{}", p.entry.key)),
+        );
+        // A new sample that did not fit is listed with the audited ones: its entity
+        // still cooks, silent, so the map's logic is the same whether it fits or not.
+        unbanked.extend(
+            late_keys
+                .iter()
+                .filter(|key| !planned.iter().any(|p| &p.entry.key == *key))
+                .map(|key| format!("{map_index}|{key}")),
         );
         for (id, ((p, &rate), (c, &step))) in planned
             .iter()
