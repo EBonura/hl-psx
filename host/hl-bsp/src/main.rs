@@ -16302,9 +16302,11 @@ fn cook_pass(
     }
 
     // ---- Texture-animation chains (HLMF) ----
-    // u16 n_chains | u16 reserved | per chain: u8 n_primary | u8 n_alt |
+    // u16 n_chains | u16 map identity | per chain: u8 n_primary | u8 n_alt |
     // u8 primary_ids[] | u8 alt_ids[] (compact texture ids). The runtime
-    // derives this section's offset as align4(logic names end).
+    // derives this section's offset as align4(logic names end). The identity
+    // (hl_format::snapshot) binds a saved map progress to this map's logic,
+    // entity and prop lists, so a save from another cook is not laid over it.
     if tex_anim_chains.len() > u16::MAX as usize {
         return Err(format!(
             "{}: {} texture animation chains overflow u16",
@@ -16313,7 +16315,9 @@ fn cook_pass(
         ));
     }
     o.extend_from_slice(&(tex_anim_chains.len() as u16).to_le_bytes());
-    o.extend_from_slice(&0u16.to_le_bytes());
+    let snapshot_id = hl_format::snapshot::identity(&o)
+        .ok_or_else(|| format!("{}: map identity: a section runs past the cooked data", path))?;
+    o.extend_from_slice(&snapshot_id.to_le_bytes());
     for chain in &tex_anim_chains {
         o.push(chain.primary.len() as u8);
         o.push(chain.alt.len() as u8);

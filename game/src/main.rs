@@ -37228,7 +37228,7 @@ unsafe fn init_room_logic(
     landmark: Option<[i32; 3]>,
     launch: &RoomLaunch,
 ) {
-    mapsnap::arrive(launch.room_id);
+    mapsnap::arrive(launch.room_id, m.snapshot_id());
     init_logic_state(m, nlogic, nents, 0);
     if mapsnap::pending(launch.room_id).is_some() {
         // A save point or a map walked back into: its world as it stood, under

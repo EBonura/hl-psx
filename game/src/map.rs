@@ -75,7 +75,7 @@
 //!     LogicRec[64B] × n_logic | LogicAux[4B] × n_aux |
 //!     u16 name_offsets[n_names] | u8 nul_terminated_names[name_bytes]
 //!   texanim (HLME/HLMF, at align4(logic names end)):
-//!     u16 n_chains | u16 reserved | per chain: u8 n_primary | u8 n_alt |
+//!     u16 n_chains | u16 map identity (hl_format::snapshot) | per chain: u8 n_primary | u8 n_alt |
 //!     u8 primary_tex_ids[] | u8 alt_tex_ids[]
 //!   sky volumes (optional, any magic): `i16 min[3],max[3] | u16 first,count`
 //!     × n, u16 visleaf × m (padded to 4), then `u32 n | u32 m | "SKB2"`
@@ -994,6 +994,18 @@ impl Map {
     #[inline(always)]
     pub fn door_seal_word(&self, o: usize) -> u32 {
         u32::from_le(unsafe { self.data.as_ptr().add(o).cast::<u32>().read() })
+    }
+
+    /// The cook's identity of this map's logic, entity and prop lists
+    /// (hl_format::snapshot), in the texture-animation section header; 0 when
+    /// the map has none.
+    #[inline(always)]
+    pub fn snapshot_id(&self) -> u16 {
+        if self.tex_anim_off == 0 {
+            hl_format::snapshot::ID_NONE
+        } else {
+            rd_u16(self.data, self.tex_anim_off - 4 + hl_format::snapshot::ID_OFFSET)
+        }
     }
 
     /// `(primary_frames, alternate_frames)` of texture-animation chain `i` as
