@@ -898,7 +898,7 @@ unsafe fn crab_pre(cx: &mut Ctx) -> bool {
             let [sx, sz] = CRAB_LEAP[pi];
             let speed = isqrt_i32(sx as i32 * sx as i32 + sz as i32 * sz as i32).max(1);
             prop_try_step(cx.m, cx.movers, pi, sx as i32, sz as i32, speed, true);
-            if dist2_xz(PROP_POS[pi], aim) <= 40 * 40 {
+            if crab_leap_touches(pi, target, aim, cx.player_pos) {
                 // Touching the target in mid-air: the bite lands next tick.
                 PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_IMPACT_TICK + 1;
                 CRAB_TOUCHED[pi] = true;
@@ -1046,4 +1046,21 @@ unsafe fn squid_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
     } else {
         Step::Running
     }
+}
+
+/// Whether leaping crab `pi` touches its target this tick. CHeadCrab::LeapTouch fires when the
+/// hulls meet: the crab's 24-unit box (half-width 12) against the player's 32-unit one (half-width
+/// 16, 72 tall around its origin) overlaps within 28 units on both floor axes and in height. Other
+/// targets keep a 40-unit reach on the floor.
+unsafe fn crab_leap_touches(pi: usize, target: u8, aim: [i32; 3], player_pos: [i32; 3]) -> bool {
+    let pos = PROP_POS[pi];
+    if target != PROP_TARGET_PLAYER {
+        return dist2_xz(pos, aim) <= 40 * 40;
+    }
+    let (dx, dz) = ((pos[0] - player_pos[0]).abs(), (pos[2] - player_pos[2]).abs());
+    let crab_low = pos[1];
+    let crab_high = pos[1] + 24;
+    let player_low = player_pos[1] - PLAYER_HULL_HALF_HEIGHT;
+    let player_high = player_pos[1] + PLAYER_HULL_HALF_HEIGHT;
+    dx <= 28 && dz <= 28 && crab_low <= player_high && crab_high >= player_low
 }
