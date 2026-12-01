@@ -2016,6 +2016,8 @@ const SLAVE_RANGE: i32 = 784;
 const SLAVE_CLAW: i32 = 70;
 /// The zap sequence (zapattack1), in ticks.
 const SLAVE_ZAP: u8 = 46;
+/// The zap sequence tick of ISLAVE_AE_ZAP_SHOOT (the beams, the shot sound).
+const SLAVE_ZAP_SHOOT: u8 = 33;
 
 unsafe fn slave_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, SLAVE_RANGE)
@@ -2065,10 +2067,10 @@ unsafe fn slave_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: b
 
 /// The zap (RANGE_ATTACK1): zapattack1 from its first pose, the charge cry at +2, the arm
 /// beams while it charges, the two beams and their sounds from +33 for the 7 ticks the
-/// sequence keeps them out, the damage at +34; the next zap 53 ticks on, or 69 at a target
-/// within 350 units (closed on first). The claw (MELEE_ATTACK1): the 30-tick attack1 loop,
-/// three claws at its events, for as long as the enemy stays within 70 units (the loop's
-/// count is the attack cooldown, as the port measured it).
+/// sequence keeps them out, the damage at +34; the next zap 0.5 to 4 s after the shot
+/// (m_flNextAttack). The claw (MELEE_ATTACK1): the 30-tick attack1 loop, three claws at its
+/// events, for as long as the enemy stays within 70 units (the loop's count is the attack
+/// cooldown, as the port measured it).
 #[optimize(size)]
 unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
@@ -2081,14 +2083,7 @@ unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
         if !started {
             PROP_STATE[pi] = PROP_STATE_ATTACK;
             PROP_AI_TIMER[pi] = SLAVE_ZAP;
-            prop_attack_cooldown_set(
-                pi,
-                if d2 < 350 * 350 {
-                    SLAVE_ZAP + 23
-                } else {
-                    SLAVE_ZAP + 7
-                },
-            );
+            prop_attack_cooldown_set(pi, SLAVE_ZAP);
             return Step::Running;
         }
         let casting = PROP_AI_TIMER[pi];
@@ -2100,6 +2095,10 @@ unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
         if casting == 1 {
             // The sequence is over: no claw pose on the tick before the next decision.
             PROP_STATE[pi] = PROP_STATE_MOVE;
+        }
+        if SLAVE_ZAP - casting + 1 == SLAVE_ZAP_SHOOT {
+            // ISLAVE_AE_ZAP_SHOOT: m_flNextAttack = RANDOM_FLOAT(0.5, 4.0) s on (10 to 80 ticks).
+            prop_attack_cooldown_set(pi, 10 + (hash(pi) % 71) as u8);
         }
         species::slave_zap_tick(cx.m, cx.movers, pi, SLAVE_ZAP - casting + 1, target, visible, aim, d2, cx.health, cx.armor);
         return if casting == 1 { Step::Done } else { Step::Running };
