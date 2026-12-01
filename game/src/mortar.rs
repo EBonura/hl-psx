@@ -73,7 +73,7 @@ pub(crate) unsafe fn field_use(m: &Map, nlogic: usize, rec: map::LogicEnt, now: 
         MOVER_COUNT.min(MAX_ENTS + 1),
     );
     let mut t = 50u16; // 2.5 s
-    for _ in 0..(rec.speed & 0xff) {
+    for k in 0..(rec.speed & 0xff) {
         let spot = [
             start[0] + span(-spread, spread),
             start[1],
@@ -81,6 +81,10 @@ pub(crate) unsafe fn field_use(m: &Map, nlogic: usize, rec: map::LogicEnt, now: 
         ];
         let down = [spot[0], spot[1] - 4096, spot[2]];
         let ground = phys::trace_line(m, movers, spot, down).map_or(down, |h| h.pos);
+        if k == 0 {
+            // The first shell's spot is a danger sound, 400 units for 0.3 s.
+            make_danger(ground, 400, 6);
+        }
         if let Some(s) = (0..MAX_SHELLS).find(|&s| SHELL_AT[s] == 0) {
             SHELL_POS[s] = ground;
             SHELL_AT[s] = now.wrapping_add(t).max(1);

@@ -155,7 +155,12 @@ struct Hooks {
     busy: unsafe fn(&mut Ctx) -> bool,
     /// The clip a PLAY_SEQUENCE activity or HOPTURN plays, `NO_CLIP` for none.
     clip: fn(u8) -> u8,
+    /// ISoundMask.
+    sound_mask: u8,
 }
+
+/// CBaseMonster::ISoundMask.
+const BASE_SOUNDS: u8 = senses::SND_WORLD | senses::SND_COMBAT | senses::SND_PLAYER;
 
 unsafe fn base_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
     get_schedule(hooks(PROP_KIND[cx.pi]).map_or(&ZOMBIE, |h| h.sp), st, conds, mem, ahead)
@@ -182,6 +187,7 @@ static ZOMBIE_HOOKS: Hooks = Hooks {
     schedule: base_schedule,
     busy: never_busy,
     clip: no_clip,
+    sound_mask: BASE_SOUNDS,
 };
 
 static HEADCRAB_HOOKS: Hooks = Hooks {
@@ -197,6 +203,7 @@ static HEADCRAB_HOOKS: Hooks = Hooks {
     schedule: base_schedule,
     busy: never_busy,
     clip: no_clip,
+    sound_mask: BASE_SOUNDS,
 };
 
 static SQUID_HOOKS: Hooks = Hooks {
@@ -212,6 +219,8 @@ static SQUID_HOOKS: Hooks = Hooks {
     schedule: squid_get_schedule,
     busy: squid_busy,
     clip: squid_clip,
+    // CBullsquid::ISoundMask (the scents are not kept in the table: squid_meal).
+    sound_mask: BASE_SOUNDS | senses::SND_CARCASS | senses::SND_MEAT | senses::SND_GARBAGE,
 };
 
 static BABYCRAB_HOOKS: Hooks = Hooks {
@@ -367,10 +376,18 @@ pub(crate) unsafe fn think(
             conds &= !(C_NEW_ENEMY | C_SEE_ENEMY | C_ENEMY_OCCLUDED | C_CAN_ATTACK);
         }
     }
-    // Listen: outside combat (no danger sounds are kept, the only kind a combat schedule
-    // hears), while the player's PVS holds it, as RunAI listens.
-    if st != ST_COMBAT && in_pvs && noise_heard(PROP_POS[pi]) {
-        conds |= C_HEAR_SOUND;
+    // Listen, while the player's PVS holds it or in combat (RunAI): the kinds the monster
+    // listens for (ISoundMask) that its schedule hears (iSoundMask). The player's own sound
+    // slot stays the tentacle's.
+    let mut sound = 0;
+    if in_pvs || st == ST_COMBAT {
+        let mask = h.sound_mask & SCHEDULES[SCHED[pi] as usize].sounds;
+        if mask != 0 {
+            if let Some((_, kind)) = noise_heard_kind(PROP_POS[pi], mask) {
+                conds |= C_HEAR_SOUND;
+                sound = kind;
+            }
+        }
     }
     let has_enemy = cx.target != PROP_TARGET_NONE;
     // MaintainSchedule.
@@ -394,7 +411,7 @@ pub(crate) unsafe fn think(
         if breaks != 0 || lost || state(pi) != ideal(pi) {
             let flags = conds & sched.interrupts;
             if (flags != 0 && conds & C_SCHEDULE_DONE == 0) || lost {
-                let next = get_ideal_state(state(pi), ideal(pi), flags, has_enemy);
+                let next = get_ideal_state(state(pi), ideal(pi), flags, has_enemy, sound);
                 set_ideal(pi, next);
             }
             let roll = (hash(pi) % 15) as u8;

@@ -134,6 +134,10 @@ pub(crate) unsafe fn osprey_deploy(m: &Map) {
     let op = PROP_POS[o.pi as usize];
     let yaw = (o.a[1][1] as u16) & 0xfff;
     let (s, c) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0xfff));
+    // The ground below the hull is a danger sound, 400 units for 0.3 s (the world's brushes
+    // only: no movers are passed here).
+    let down = [op[0], op[1] - 4096, op[2]];
+    make_danger(phys::trace_line(m, &[], op, down).map_or(down, |h| h.pos), 400, 6);
     let mut r = 0;
     let mut pi = 0;
     while r < 4 {

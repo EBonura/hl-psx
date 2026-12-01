@@ -168,6 +168,7 @@ pub(crate) unsafe fn tick_placed(m: &Map, movers: &[phys::Mover], i: usize) -> b
         }
         PROJECTILES[i].active = false;
         let c = blast_center(p.pos, p.vel);
+        grenade_noise(c);
         explode(m, c, DAMAGE, RADIUS, true);
         chain(c, usize::MAX);
         return true;
@@ -237,6 +238,7 @@ pub(crate) unsafe fn tick_map(m: &Map, movers: &[phys::Mover], pi: usize) {
             PROP_HEALTH[pi] = 0;
             PROP_ACTIVE[pi] = 0;
             let c = blast_center(pos, dir);
+            grenade_noise(c);
             explode(m, c, DAMAGE, RADIUS, false);
             chain(c, pi);
         }
