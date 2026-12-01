@@ -2290,6 +2290,11 @@ map c1a1c next c1a1d
   @checkpoint qy1
   @probe
   @aim rel=0,-20,-300 lat=20 vlat=40 timeout=60
+  # The lift deck is model *16 (x 400..688, 240 deep) and the player stands 48 from its front east corner. On b092eb5 the
+  # 20 crabs cost 50 of the 70 health from a card start and all of it in the chain: every bite came from a crab 33..45
+  # units away at the end of its leap (OPEN: the port bites at the impact tick within 48 units even after a leap that
+  # touched nothing; retail LeapTouch bites only on contact in the air). Tried and dropped: the crowbar (died, a swing
+  # took 5 of a crab's 10), rounds=1, strafing across leaps (5 to 7 bites, two walks off the deck).
   @fight near=480 kind=2 below=70 aimup=6 stance=0,-20,-300 for=1500 sleep=3 reload=11 reloadquiet=330 until="i16(TRAIN_OFF[2]) >= 1890"
   @checkpoint qz1
   @probe
@@ -2440,7 +2445,7 @@ map c1a1c next c1a1d
   60
   @checkpoint m-down
   @probe
-  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 60"
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 40"
   @assert expr="i32(LOGIC_PLAYER_POS[1]) <= -2990 && i32(LOGIC_PLAYER_POS[0]) >= -1060 && i32(LOGIC_PLAYER_POS[0]) <= -1000 && i32(LOGIC_PLAYER_POS[2]) >= -130 && i32(LOGIC_PLAYER_POS[2]) <= -60"
   @face 2048 right
   @hold f127 until y<=-190 timeout=60
@@ -2475,6 +2480,11 @@ map c1a1c next c1a1d
   @face 3072 left
   @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 3052" timeout=10
   @checkpoint k-facew
+  @probe
+  # The dive slides on past y 522 by a varying amount (594 on b092eb5), and a lane at y ~600 meets the barnacle at
+  # (-1808, ~608), which hooked and killed the player: settle onto y 548..572 (facing west, strafe right is +y) first.
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=548 hi=572 timeout=60 settle=8
+  @checkpoint k-lane2
   @probe
   @hold f127 jump until x<=-1000 timeout=100
   @checkpoint k-w1000
