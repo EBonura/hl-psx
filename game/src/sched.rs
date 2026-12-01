@@ -2503,3 +2503,8 @@ unsafe fn hound_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
         }
     }
 }
+
+/// The houndeye is in its hop back: `prop_clip` shows jumpback.
+pub(crate) unsafe fn houndeye_hopping(pi: usize, state: u8) -> bool {
+    state == PROP_STATE_MOVE_AWAY && PROP_AI_TIMER[pi] > HOUND_HOP_END
+}
