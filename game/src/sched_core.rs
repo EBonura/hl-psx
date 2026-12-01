@@ -93,6 +93,8 @@ pub const T_TURN_LEFT: u8 = 27;
 pub const T_SMALL_FLINCH: u8 = 28;
 /// Play the activity `arg` once.
 pub const T_PLAY_SEQUENCE: u8 = 29;
+pub const T_FIND_COVER_FROM_BEST_SOUND: u8 = 30;
+pub const T_FIND_COVER_FROM_ENEMY: u8 = 31;
 /// Opcodes from here on are the species' attacks, run by its task hook.
 pub const T_SPECIES: u8 = 0x40;
 pub const T_RANGE_ATTACK1: u8 = 0x40;
@@ -124,6 +126,8 @@ pub const SCHED_FAIL: u8 = 15;
 pub const SCHED_ERROR: u8 = 16;
 pub const SCHED_SQUID_HURTHOP: u8 = 17;
 pub const SCHED_SQUID_SEECRAB: u8 = 18;
+pub const SCHED_TAKE_COVER_FROM_BEST_SOUND: u8 = 19;
+pub const SCHED_TAKE_COVER_FROM_ENEMY: u8 = 20;
 
 pub type Task = [u8; 2];
 
@@ -159,6 +163,10 @@ pub const S_SQUID_RANGE_ATTACK1: u8 = 19;
 pub const S_SQUID_CHASE_ENEMY: u8 = 20;
 pub const S_SQUID_HURTHOP: u8 = 21;
 pub const S_SQUID_SEECRAB: u8 = 22;
+pub const S_SLAVE_ATTACK1: u8 = 23;
+pub const S_TAKE_COVER_FROM_BEST_SOUND: u8 = 24;
+pub const S_TAKE_COVER_FROM_ENEMY: u8 = 25;
+pub const S_CHASE_ENEMY_FAILED: u8 = 26;
 
 const IDLE_BREAK: u32 = C_NEW_ENEMY
     | C_SEE_FEAR
@@ -171,7 +179,7 @@ const IDLE_BREAK: u32 = C_NEW_ENEMY
 const ATTACK_BREAK: u32 =
     C_NEW_ENEMY | C_ENEMY_DEAD | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_ENEMY_OCCLUDED;
 
-pub static SCHEDULES: [Schedule; 23] = [
+pub static SCHEDULES: [Schedule; 27] = [
     // slFail
     Schedule {
         tasks: &[
@@ -418,6 +426,55 @@ pub static SCHEDULES: [Schedule; 23] = [
         interrupts: C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
         sounds: 0,
     },
+    // slSlaveAttack1: the zap.
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_FACE_IDEAL, 0], [T_RANGE_ATTACK1, 0]],
+        interrupts: C_CAN_MELEE_ATTACK1 | C_HEAR_SOUND | C_HEAVY_DAMAGE,
+        sounds: SND_DANGER,
+    },
+    // slTakeCoverFromBestSound
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_FIND_COVER_FROM_BEST_SOUND, 0],
+            [T_RUN_PATH, 0],
+            [T_WAIT_FOR_MOVEMENT, 0],
+            [T_REMEMBER, MEM_INCOVER],
+            [T_TURN_LEFT, 179],
+        ],
+        interrupts: C_NEW_ENEMY,
+        sounds: 0,
+    },
+    // slTakeCoverFromEnemy
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_WAIT, 2],
+            [T_FIND_COVER_FROM_ENEMY, 0],
+            [T_RUN_PATH, 0],
+            [T_WAIT_FOR_MOVEMENT, 0],
+            [T_REMEMBER, MEM_INCOVER],
+            [T_FACE_ENEMY, 0],
+            [T_WAIT, 10],
+        ],
+        interrupts: C_NEW_ENEMY,
+        sounds: 0,
+    },
+    // slChaseEnemyFailed (CSquadMonster's chase failure)
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_WAIT, 2],
+            [T_FIND_COVER_FROM_ENEMY, 0],
+            [T_RUN_PATH, 0],
+            [T_WAIT_FOR_MOVEMENT, 0],
+            [T_REMEMBER, MEM_INCOVER],
+            [T_FACE_ENEMY, 0],
+            [T_WAIT, 10],
+        ],
+        interrupts: C_NEW_ENEMY | C_CAN_ATTACK | C_HEAR_SOUND,
+        sounds: SND_DANGER,
+    },
 ];
 
 /// A species on the engine: what its own GetScheduleOfType changes and what its model has.
@@ -430,6 +487,8 @@ pub struct Species {
     pub active_idle: bool,
     /// SCHED_FAIL runs the fast leap while it has an enemy (CBabyCrab).
     pub fail_leaps: bool,
+    /// SCHED_FAIL claws when it can (CISlave).
+    pub fail_melee: bool,
 }
 
 /// monster_zombie: CBaseMonster's schedules throughout.
@@ -438,6 +497,7 @@ pub static ZOMBIE: Species = Species {
     victory_dance: false,
     active_idle: false,
     fail_leaps: false,
+    fail_melee: false,
 };
 
 /// monster_headcrab: CHeadCrab::GetScheduleOfType's leap.
@@ -446,6 +506,7 @@ pub static HEADCRAB: Species = Species {
     victory_dance: false,
     active_idle: false,
     fail_leaps: false,
+    fail_melee: false,
 };
 
 /// monster_babycrab: CBabyCrab::GetScheduleOfType, the fast leap, also on a failure.
@@ -454,6 +515,7 @@ pub static BABYCRAB: Species = Species {
     victory_dance: false,
     active_idle: false,
     fail_leaps: true,
+    fail_melee: false,
 };
 
 /// monster_bullchicken: CBullsquid::GetScheduleOfType (the meals and the wallow stay in
@@ -468,6 +530,7 @@ pub static BULLSQUID: Species = Species {
     victory_dance: false,
     active_idle: false,
     fail_leaps: false,
+    fail_melee: false,
 };
 
 /// CBullsquid::GetSchedule: a hurt alert squid hops round; in combat a first sight of a
@@ -498,11 +561,44 @@ pub fn squid_schedule(state: u8, conds: u32, mem: u8, ahead: bool, sees_crab: bo
     }
 }
 
+/// monster_alien_slave: CISlave::GetScheduleOfType (the zap for both range attacks, a failed
+/// task claws when it can) over CSquadMonster's chase failure.
+pub static SLAVE: Species = Species {
+    overrides: &[
+        (SCHED_RANGE_ATTACK1, S_SLAVE_ATTACK1),
+        (SCHED_RANGE_ATTACK2, S_SLAVE_ATTACK1),
+        (SCHED_CHASE_ENEMY_FAILED, S_CHASE_ENEMY_FAILED),
+    ],
+    victory_dance: false,
+    active_idle: false,
+    fail_leaps: false,
+    fail_melee: true,
+};
+
+/// CISlave::GetSchedule: a danger sound sends it to cover from the sound in any state; in
+/// combat, under 20 health (`weak`) and out of claw reach, a hit or an enemy that sees it
+/// facing it (`faced`) sends it to cover from the enemy. Else CBaseMonster's.
+pub fn slave_schedule(state: u8, conds: u32, mem: u8, ahead: bool, danger: bool, weak: bool, faced: bool) -> u8 {
+    let has = |c: u32| conds & c != 0;
+    if has(C_HEAR_SOUND) && danger {
+        return SCHED_TAKE_COVER_FROM_BEST_SOUND;
+    }
+    if state == ST_COMBAT && !has(C_ENEMY_DEAD) && weak && !has(C_CAN_MELEE_ATTACK1) {
+        if has(C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) || (has(C_SEE_ENEMY) && faced) {
+            return SCHED_TAKE_COVER_FROM_ENEMY;
+        }
+    }
+    get_schedule(&SLAVE, state, conds, mem, ahead)
+}
+
 /// CBaseMonster::GetScheduleOfType with the species' changes. `roll15` is RANDOM_LONG(0, 14)
 /// (the active idle's chance), `conds` the current conditions.
 pub fn schedule_of_type(sp: &Species, ty: u8, roll15: u8, conds: u32) -> u8 {
     if ty == SCHED_FAIL && sp.fail_leaps && conds & (C_SEE_ENEMY | C_ENEMY_OCCLUDED) != 0 {
         return S_HC_RANGE_ATTACK1_FAST;
+    }
+    if ty == SCHED_FAIL && sp.fail_melee && conds & C_CAN_MELEE_ATTACK1 != 0 {
+        return S_MELEE_ATTACK1;
     }
     let mut i = 0;
     while i < sp.overrides.len() {
@@ -535,6 +631,8 @@ pub fn schedule_of_type(sp: &Species, ty: u8, roll15: u8, conds: u32) -> u8 {
         SCHED_TAKE_COVER_FROM_ORIGIN => S_TAKE_COVER_FROM_ORIGIN,
         SCHED_VICTORY_DANCE => S_VICTORY_DANCE,
         SCHED_ERROR => S_ERROR,
+        SCHED_TAKE_COVER_FROM_BEST_SOUND => S_TAKE_COVER_FROM_BEST_SOUND,
+        SCHED_TAKE_COVER_FROM_ENEMY => S_TAKE_COVER_FROM_ENEMY,
         _ => S_IDLE_STAND,
     }
 }
@@ -748,6 +846,7 @@ mod tests {
             victory_dance: false,
             active_idle: true,
             fail_leaps: false,
+            fail_melee: false,
         };
         assert_eq!(schedule_of_type(&s, SCHED_IDLE_STAND, 0, 0), S_ACTIVE_IDLE);
         assert_eq!(schedule_of_type(&s, SCHED_IDLE_STAND, 3, 0), S_IDLE_STAND);
@@ -769,6 +868,19 @@ mod tests {
         assert_eq!(pick(ST_ALERT, 0, false), S_ALERT_STAND);
         // A failed chase spits.
         assert_eq!(SCHEDULES[S_SQUID_CHASE_ENEMY as usize].tasks[0], [T_SET_FAIL_SCHEDULE, SCHED_RANGE_ATTACK1]);
+    }
+
+    #[test]
+    fn the_vortigaunt_zaps_hides_from_danger_and_from_its_enemy_when_weak() {
+        let pick = |st, c, d, w, f| schedule_of_type(&SLAVE, slave_schedule(st, c, 0, false, d, w, f), 1, c);
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY | C_CAN_RANGE_ATTACK1, false, false, false), S_SLAVE_ATTACK1);
+        assert_eq!(pick(ST_IDLE, C_HEAR_SOUND, true, false, false), S_TAKE_COVER_FROM_BEST_SOUND);
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY | C_HEAR_SOUND | C_CAN_RANGE_ATTACK1, true, false, false), S_TAKE_COVER_FROM_BEST_SOUND);
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY | C_LIGHT_DAMAGE | C_CAN_RANGE_ATTACK1, false, true, false), S_TAKE_COVER_FROM_ENEMY);
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY | C_CAN_RANGE_ATTACK1, false, true, true), S_TAKE_COVER_FROM_ENEMY);
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY | C_CAN_MELEE_ATTACK1, false, true, true), S_MELEE_ATTACK1);
+        assert_eq!(schedule_of_type(&SLAVE, SCHED_FAIL, 1, C_CAN_MELEE_ATTACK1), S_MELEE_ATTACK1);
+        assert_eq!(schedule_of_type(&SLAVE, SCHED_CHASE_ENEMY_FAILED, 1, 0), S_CHASE_ENEMY_FAILED);
     }
 
     #[test]

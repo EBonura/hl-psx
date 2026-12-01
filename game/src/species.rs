@@ -337,100 +337,75 @@ pub(crate) unsafe fn tick_grunt(
     }
 }
 
-/// monster_alien_slave: a 46-tick zap whose two beams land 34 ticks in (20 on
-/// Medium at any range up to about 550 units), repeated every 53 ticks; between
-/// zaps it runs in and claws three times a 30-tick loop, at +9, +13 and +21.
-///
-/// The zap plays `zapattack1` from its first pose (the charge cry at +2, the
-/// beams and their sounds from +33 for the 7 ticks the sequence keeps them
-/// out) and the claws loop `attack1` (the clip choice is `prop_clip`'s: an
-/// attack with no zap in flight).
+/// One tick `k` (1-based) of a vortigaunt's zap: the charge cry at +2, the arm beams while it
+/// charges, the two beams and their sounds from +33 for 7 ticks, the damage at +34.
 #[inline(never)]
 #[optimize(size)]
-pub(crate) unsafe fn tick_slave(
+pub(crate) unsafe fn slave_zap_tick(
     m: &Map,
     movers: &[phys::Mover],
-    sight: &[phys::Mover],
     pi: usize,
-    player_pos: [i32; 3],
+    k: u8,
+    target: u8,
+    visible: bool,
+    aim: [i32; 3],
+    d2: i32,
     health: &mut u16,
     armor: &mut u16,
-    nprops: usize,
 ) {
-    // CISlave::CheckRangeAttack1: a zap from 64 to 784 units.
     const RANGE: i32 = 784;
-    const CLAW: i32 = 70;
-    const ZAP: u8 = 46;
-    let Some((target, visible, aim)) = acquire(m, sight, pi, player_pos, nprops, RANGE) else {
-        return;
-    };
     let pos = PROP_POS[pi];
-    let d2 = dist2_xz(pos, aim);
     let beam = skill_hit(Sk::SlaveZap);
-    let claw = skill_hit(Sk::SlaveClaw);
-    let casting = PROP_AI_TIMER[pi];
-    if casting > 0 {
-        // Mid-zap: stand and face the enemy; `ZAP - casting + 1` ticks have run.
-        PROP_STATE[pi] = PROP_STATE_ATTACK;
-        PROP_AI_TIMER[pi] = casting - 1;
-        if casting == 1 {
-            // The sequence is over: do not show the claw for the tick before
-            // the next decision.
-            PROP_STATE[pi] = PROP_STATE_MOVE;
-        }
-        let k = ZAP - casting + 1;
-        if k == 2 {
-            cue(SP::SLV_CHARGE, pos);
-        }
-        // ISLAVE_AE_ZAP_POWERUP's ArmBeams: lightning from each hand to a wall the
-        // hand can reach, crackling while the charge builds.
-        if k >= 2 && k < 33 && k & 1 == 0 {
-            slave_arm_beam(m, movers, pi, k & 2 != 0);
-        }
-        if k >= 33 && k <= 40 && visible {
-            let from = [pos[0], pos[1] + 30, pos[2]];
-            push_tracer_styled(from, aim, TRACER_BEAM);
-            push_tracer_styled([from[0], from[1] + 8, from[2]], aim, TRACER_BEAM);
-        }
-        if k == 33 {
-            sfx::play_world(sfx::ELECTRO, pos);
-            cue(SP::SLV_BEAM, pos);
-        } else if k == 34 && visible && d2 <= RANGE * RANGE {
-            damage_target(target, beam.saturating_mul(2), pos, health, armor);
-        }
-        return;
+    if k == 2 {
+        cue(SP::SLV_CHARGE, pos);
     }
+    // ISLAVE_AE_ZAP_POWERUP's ArmBeams: lightning from each hand to a wall the
+    // hand can reach, crackling while the charge builds.
+    if k >= 2 && k < 33 && k & 1 == 0 {
+        slave_arm_beam(m, movers, pi, k & 2 != 0);
+    }
+    if k >= 33 && k <= 40 && visible {
+        let from = [pos[0], pos[1] + 30, pos[2]];
+        push_tracer_styled(from, aim, TRACER_BEAM);
+        push_tracer_styled([from[0], from[1] + 8, from[2]], aim, TRACER_BEAM);
+    }
+    if k == 33 {
+        sfx::play_world(sfx::ELECTRO, pos);
+        cue(SP::SLV_BEAM, pos);
+    } else if k == 34 && visible && d2 <= RANGE * RANGE {
+        damage_target(target, beam.saturating_mul(2), pos, health, armor);
+    }
+}
+
+/// One tick of a vortigaunt's 30-tick claw loop (its count is the attack cooldown): the
+/// three claws at attack1's events.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn slave_claw_tick(
+    pi: usize,
+    target: u8,
+    pos: [i32; 3],
+    health: &mut u16,
+    armor: &mut u16,
+) {
+    let claw = skill_hit(Sk::SlaveClaw);
     let cooldown = prop_attack_cooldown(pi);
-    if d2 <= CLAW * CLAW {
-        PROP_STATE[pi] = PROP_STATE_ATTACK;
-        // The claw loop is 30 ticks; the cooldown counts it down.
-        let left = if cooldown == 0 {
-            prop_attack_cooldown_set(pi, 30);
-            30
-        } else {
-            cooldown
-        };
-        // ISLAVE_AE_CLAW, three times in attack1 (`29 - left` ticks into it).
-        if anim_event(9, hl_format::anim_event::SLAVE_CLAW, 29u8.wrapping_sub(left)) != 0 {
-            // CISlave's claws are DMG_SLASH; its zap (DMG_SHOCK) names nothing.
-            hev::set_kind(hev::Kind::Slash);
-            damage_target(target, claw, pos, health, armor);
-            if target == PROP_TARGET_PLAYER {
-                set_view_punch(Some(5), None, Some(-18)); // CISlave::HandleAnimEvent (claws)
-            }
-            cue(SP::SLV_CLAW, pos);
-        }
-    } else if visible && d2 <= RANGE * RANGE && d2 > 64 * 64 && cooldown == 0 {
-        PROP_STATE[pi] = PROP_STATE_ATTACK;
-        PROP_AI_TIMER[pi] = ZAP;
-        // A far target is zapped again as the sequence ends (53 ticks a cycle);
-        // a nearer one is closed on for 20 ticks first.
-        prop_attack_cooldown_set(pi, if d2 < 350 * 350 { ZAP + 23 } else { ZAP + 7 });
-    } else if d2 < 350 * 350 || !visible {
-        PROP_STATE[pi] = PROP_STATE_MOVE;
-        prop_move_towards_point(m, movers, pi, aim, 9);
+    // The claw loop is 30 ticks; the cooldown counts it down.
+    let left = if cooldown == 0 {
+        prop_attack_cooldown_set(pi, 30);
+        30
     } else {
-        PROP_STATE[pi] = PROP_STATE_IDLE;
+        cooldown
+    };
+    // ISLAVE_AE_CLAW, three times in attack1 (`29 - left` ticks into it).
+    if anim_event(9, hl_format::anim_event::SLAVE_CLAW, 29u8.wrapping_sub(left)) != 0 {
+        // CISlave's claws are DMG_SLASH; its zap (DMG_SHOCK) names nothing.
+        hev::set_kind(hev::Kind::Slash);
+        damage_target(target, claw, pos, health, armor);
+        if target == PROP_TARGET_PLAYER {
+            set_view_punch(Some(5), None, Some(-18)); // CISlave::HandleAnimEvent (claws)
+        }
+        cue(SP::SLV_CLAW, pos);
     }
 }
 
@@ -878,7 +853,6 @@ pub(crate) unsafe fn tick_monster(
         ARCH_BITER => tick_headcrab(m, movers, sight, pi, player_pos, health, armor, nprops),
         ARCH_HOUND => tick_hound(m, movers, sight, pi, player_pos, health, armor, nprops),
         ARCH_GRUNT => tick_grunt(m, movers, sight, pi, player_pos, health, armor, nprops),
-        ARCH_SLAVE => tick_slave(m, movers, sight, pi, player_pos, health, armor, nprops),
         ARCH_SHOOTER => tick_shooter(
             m, movers, sight, pi, player_pos, health, armor, nprops, true,
         ),
