@@ -3326,7 +3326,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 (hev_block, hev_spu)
             }
         };
-        let blob_key = |p: &Planned<'_>, rate: u32| (p.entry.wavs.join("|"), rate, p.looping);
+        let blob_key = |p: &Planned<'_>, rate: u32| (p.cache_key(), rate, p.looping);
         // One job per distinct (sound, rate, loop): a map can list the same
         // sound under two keys (an NPC use reply and its sentence).
         let mut wanted: Vec<((String, u32, bool), &Planned<'_>)> = Vec::new();
