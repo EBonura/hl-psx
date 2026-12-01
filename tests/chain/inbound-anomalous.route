@@ -2416,7 +2416,9 @@ map c1a1c next c1a1d
   @aim at=-1004,-2578,-372 timeout=60
   @checkpoint m-a0
   @probe
-  20 attack duck
+  # Swing until the cover is gone (ENT_ACTIVE[66]): 20 polls of open-loop swings broke it from the bridge card and
+  # left it whole in the chain on rt5 (same position and aim).
+  @swing ent=66 duck=true timeout=100
   @checkpoint m-r0
   @assert expr="u8(ENT_ACTIVE[66]) == 0"
   @hold f60 duck until y<=-385 timeout=60
@@ -2499,14 +2501,16 @@ map c1a1c next c1a1d
   @hold f127 jump until x<=-2000 timeout=200
   @checkpoint k-w2000
   @probe
-  # Past the barnacles, back out to y 588..600: the pillars at x -2675..-2625 cover y 490..540, and a hull at y 557
-  # stuck on them at x -2608 (rt4).
-  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=588 hi=600 timeout=60 settle=8
+  # Past the barnacles, settle onto y 568..580 before x -2600 (again at x -2500): the way west past x -2600 is the floor
+  # under the water at y 564..588 (hlnav floors and walk), and a hull off it stops at x -2608 (y 557 on rt4, 593 and 595
+  # on rt5); 584..588 got through.
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=568 hi=580 timeout=60 settle=8
   @checkpoint k-lane3
   @probe
   @hold f127 jump until x<=-2500 timeout=200
   @checkpoint k-w2500
   @probe
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=568 hi=580 timeout=60 settle=8
   @hold f127 jump until x<=-2700 timeout=200
   @checkpoint k-w2700
   @probe
