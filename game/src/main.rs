@@ -1615,6 +1615,21 @@ unsafe fn impact_rng() -> &'static mut LcgRng {
 static mut CROWBAR_HIT_VOLUME_DEN: u16 = 1;
 /// Ticks until a missed crowbar swing tries again (CCrowbar::SwingAgain), 0 for none.
 static mut CROWBAR_RETRY: u8 = 0;
+/// EV_Crowbar's g_iSwing: swings so far, picking the miss clip each starts on.
+static mut CROWBAR_SWINGS: u8 = 0;
+/// CCrowbar's m_iSwing: hits so far; `(m_iSwing++ % 2) + 1` alternates attack2hit and
+/// attack3hit (attack1hit is never chosen).
+static mut CROWBAR_HITS: u8 = 0;
+
+/// The clip of the next crowbar hit.
+unsafe fn crowbar_hit_anim() -> u8 {
+    CROWBAR_HITS ^= 1;
+    if CROWBAR_HITS != 0 {
+        VM_ANIM_ALT2
+    } else {
+        VM_ANIM_ALT3
+    }
+}
 static mut IMPACT_PARTICLE_RECTS: [RectFlat; MAX_IMPACT_PARTICLES] =
     [const { RectFlat::new(0, 0, 0, 0, 0, 0, 0) }; MAX_IMPACT_PARTICLES];
 // Bullet tracers: a hitscan pushes a muzzle->impact world segment here; the
@@ -22605,6 +22620,9 @@ impl Arsenal {
     fn reload_anim(&self) -> u8 {
         if self.current == W_SHOTGUN && self.reload_ticks & SHOTGUN_RELOAD_START_TAG != 0 {
             VM_ANIM_RELOAD_START
+        } else if self.current == W_GLOCK && self.clip[W_GLOCK] != 0 {
+            // CGlock::Reload: reload_noshot while a round is still chambered.
+            VM_ANIM_RELOAD_PART
         } else {
             VM_ANIM_RELOAD
         }
@@ -34955,28 +34973,70 @@ const VM_ANIM_RELOAD_PUMP: u8 = 5;
 const VM_ANIM_RELOAD_START: u8 = 6;
 const VM_ANIM_CHARGE_LOOP: u8 = 7;
 const VM_ANIM_CHARGED_FIRE: u8 = 8;
-const VM_ANIM_LAST: u8 = VM_ANIM_CHARGED_FIRE;
+// The per-weapon variants the original picks by state (CGlock, CCrowbar,
+// CHandGrenade); every other weapon maps them to its base clip.
+/// GLOCK_SHOOT_EMPTY: the shot that empties the clip leaves the slide back.
+const VM_ANIM_FIRE_EMPTY: u8 = 9;
+/// GLOCK_RELOAD_NOT_EMPTY: a reload with a round still chambered.
+const VM_ANIM_RELOAD_PART: u8 = 10;
+/// The glock's idles played once each by CGlock::WeaponIdle (idle1, 2, 3).
+const VM_ANIM_IDLE_A: u8 = 11;
+const VM_ANIM_IDLE_B: u8 = 12;
+const VM_ANIM_IDLE_C: u8 = 13;
+/// The second and third primary clip: crowbar misses 2 and 3 (EV_Crowbar),
+/// grenade throws 2 and 3 (medium, hard).
+const VM_ANIM_FIRE2: u8 = 14;
+const VM_ANIM_FIRE3: u8 = 15;
+/// The crowbar's two hit clips (CCrowbar::Swing: attack2hit, attack3hit).
+const VM_ANIM_ALT2: u8 = 16;
+const VM_ANIM_ALT3: u8 = 17;
+const VM_ANIM_LAST: u8 = VM_ANIM_ALT3;
 // Clip indices for [idle, primary, secondary/hit, reload, draw, pump,
-// start-reload, charge-loop, charged-fire], keyed by the
-// 15-entry WEAPON_MODELS order in host/hl-build. Duplicate states point at one
-// source clip instead of retaining duplicate vertex streams.
-const VM_ANIM_CLIPS: [[u8; 9]; 15] = [
-    [0, 1, 1, 2, 3, 2, 2, 1, 1], // v_9mmhandgun
-    [0, 1, 1, 2, 3, 2, 2, 1, 1], // v_357
-    [0, 1, 2, 3, 4, 3, 3, 2, 2], // v_9mmar
-    [0, 1, 1, 2, 3, 2, 2, 1, 1], // v_crossbow
-    [0, 1, 2, 0, 3, 0, 0, 2, 1], // v_crowbar (miss / hit)
-    [0, 1, 2, 0, 3, 0, 0, 2, 1], // v_egon
-    [0, 3, 1, 0, 5, 0, 0, 2, 4], // v_gauss (spinup/spin/fire/fire2)
-    [0, 1, 2, 0, 3, 0, 0, 2, 1], // v_grenade
-    [0, 1, 1, 0, 2, 0, 0, 1, 1], // v_hgun
-    [0, 1, 1, 2, 3, 2, 2, 1, 1], // v_rpg
-    [0, 1, 1, 0, 2, 0, 0, 1, 1], // v_satchel
-    [0, 1, 1, 0, 2, 0, 0, 1, 1], // v_satchel_radio
-    [0, 1, 2, 3, 6, 4, 5, 2, 2], // v_shotgun
-    [0, 1, 1, 0, 2, 0, 0, 1, 1], // v_squeak
-    [0, 1, 2, 0, 3, 0, 0, 2, 1], // v_tripmine
+// start-reload, charge-loop, charged-fire, fire-empty, reload-part, idle a/b/c,
+// fire2, fire3, alt2, alt3], keyed by the 15-entry WEAPON_MODELS order in
+// host/hl-build. Duplicate states point at one source clip instead of
+// retaining duplicate vertex streams.
+const VM_ANIM_CLIPS: [[u8; 18]; 15] = [
+    [0, 1, 1, 2, 3, 2, 2, 1, 1, 4, 5, 0, 6, 7, 1, 1, 1, 1], // v_9mmhandgun
+    [0, 1, 1, 2, 3, 2, 2, 1, 1, 1, 2, 0, 0, 0, 1, 1, 1, 1], // v_357
+    [0, 1, 2, 3, 4, 3, 3, 2, 2, 1, 3, 0, 0, 0, 1, 1, 2, 2], // v_9mmar
+    [0, 1, 1, 2, 3, 2, 2, 1, 1, 1, 2, 0, 0, 0, 1, 1, 1, 1], // v_crossbow
+    [0, 1, 5, 0, 2, 0, 0, 5, 1, 1, 0, 0, 0, 0, 3, 4, 5, 6], // v_crowbar (misses / hits)
+    [0, 1, 2, 0, 3, 0, 0, 2, 1, 1, 0, 0, 0, 0, 1, 1, 2, 2], // v_egon
+    [0, 3, 1, 0, 5, 0, 0, 2, 4, 3, 0, 0, 0, 0, 3, 3, 1, 1], // v_gauss (spinup/spin/fire/fire2)
+    [0, 1, 2, 0, 3, 0, 0, 2, 1, 1, 0, 0, 0, 0, 4, 5, 2, 2], // v_grenade (throws 1..3)
+    [0, 1, 1, 0, 2, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1], // v_hgun
+    [0, 1, 1, 2, 3, 2, 2, 1, 1, 1, 2, 0, 0, 0, 1, 1, 1, 1], // v_rpg
+    [0, 1, 1, 0, 2, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1], // v_satchel
+    [0, 1, 1, 0, 2, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1], // v_satchel_radio
+    [0, 1, 2, 3, 6, 4, 5, 2, 2, 1, 3, 0, 0, 0, 1, 1, 2, 2], // v_shotgun
+    [0, 1, 1, 0, 2, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1], // v_squeak
+    [0, 1, 2, 0, 3, 0, 0, 2, 1, 1, 0, 0, 0, 0, 1, 1, 2, 2], // v_tripmine
 ];
+
+/// CGlock::WeaponIdle's pick, from a hash of the tick (no shared random
+/// stream is drawn): idle3 30%, idle1 30%, idle2 40%.
+const fn glock_idle_pick(now: u32) -> u8 {
+    let r = (now.wrapping_mul(2_654_435_761) >> 16) % 10;
+    if r < 3 {
+        VM_ANIM_IDLE_C
+    } else if r < 6 {
+        VM_ANIM_IDLE_A
+    } else {
+        VM_ANIM_IDLE_B
+    }
+}
+
+/// Ticks a finished glock clip holds its last pose before the idles start:
+/// DefaultDeploy's 1 s after the draw, 10 to 15 s after a shot or a reload
+/// (GlockFire and CGlock::Reload), none after an idle (the next idle follows).
+const fn glock_idle_delay(kind: u8, started: u32) -> u32 {
+    match kind {
+        VM_ANIM_DRAW => 20,
+        VM_ANIM_IDLE_A | VM_ANIM_IDLE_B | VM_ANIM_IDLE_C => 0,
+        _ => 200 + (started.wrapping_mul(2_246_822_519) >> 16) % 101,
+    }
+}
 
 #[inline]
 fn viewmodel_anim_frame(
@@ -35006,13 +35066,20 @@ fn viewmodel_anim_frame(
 }
 
 #[inline]
-fn viewmodel_anim_finished(md: &Model, wm: usize, kind: u8, started: u32, now: u32) -> bool {
+fn viewmodel_anim_finished(
+    md: &Model,
+    wm: usize,
+    kind: u8,
+    started: u32,
+    now: u32,
+    extra: u32,
+) -> bool {
     if kind == VM_ANIM_IDLE {
         return false;
     }
     let clips = VM_ANIM_CLIPS[wm.min(VM_ANIM_CLIPS.len() - 1)];
     let clip = clips[kind.min(VM_ANIM_LAST) as usize] as usize;
-    now.wrapping_sub(started) >= md.clip_hold_ticks(clip).max(1) as u32
+    now.wrapping_sub(started) >= md.clip_hold_ticks(clip).max(1) as u32 + extra
 }
 
 /// Build the viewmodel's GTE matrix: authored HL viewmodel axes plus the
@@ -38398,6 +38465,20 @@ fn play(
                     let holding_grenade_pin = grenade_cooking
                         && weapon.current == W_GRENADE
                         && viewmodel_anim == VM_ANIM_ALT;
+                    // CGlock::WeaponIdle: a finished clip holds its last pose
+                    // until the idle timer runs out, then the idles play once
+                    // each in a random order; never while the clip is empty
+                    // (the slide stays back after shoot_empty).
+                    let glock = weapon.current == W_GLOCK && vm_weapon == 0;
+                    let hold = if glock {
+                        if weapon.clip[W_GLOCK] == 0 {
+                            u32::MAX / 2
+                        } else {
+                            glock_idle_delay(viewmodel_anim, viewmodel_anim_start)
+                        }
+                    } else {
+                        0
+                    };
                     if !holding_grenade_pin
                         && viewmodel_anim_finished(
                             &vm_model,
@@ -38405,9 +38486,14 @@ fn play(
                             viewmodel_anim,
                             viewmodel_anim_start,
                             sim_frame_no,
+                            hold,
                         )
                     {
-                        viewmodel_anim = VM_ANIM_IDLE;
+                        viewmodel_anim = if glock {
+                            glock_idle_pick(sim_frame_no)
+                        } else {
+                            VM_ANIM_IDLE
+                        };
                         viewmodel_anim_start = sim_frame_no;
                         let completed_satchel_transition = match satchel_mode {
                             SATCHEL_TO_RADIO => {
@@ -40284,7 +40370,7 @@ fn play(
                             let volume = senses::weapon_volume(W_CROWBAR);
                             make_noise(eye, volume);
                             (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
-                            viewmodel_anim = VM_ANIM_ALT;
+                            viewmodel_anim = crowbar_hit_anim();
                             viewmodel_anim_start = sim_frame_no;
                             weapon.cooldown = CROWBAR_HIT_COOLDOWN_TICKS;
                             weapon.dry_ticks = CROWBAR_FULL_DAMAGE_HIT_TICKS;
@@ -40322,7 +40408,25 @@ fn play(
                     grenade_cooking = false;
                 }
                 if weapon.def().fire != FIRE_AUTO || viewmodel_anim != VM_ANIM_FIRE {
-                    viewmodel_anim = VM_ANIM_FIRE;
+                    viewmodel_anim = match weapon.current {
+                        // EV_FireGlock1: shoot_empty on the shot that empties the clip.
+                        W_GLOCK if weapon.clip[W_GLOCK] == 0 => VM_ANIM_FIRE_EMPTY,
+                        // EV_Crowbar: every swing starts on the next of the three misses.
+                        W_CROWBAR => unsafe {
+                            CROWBAR_SWINGS = CROWBAR_SWINGS.wrapping_add(1);
+                            [VM_ANIM_FIRE3, VM_ANIM_FIRE, VM_ANIM_FIRE2]
+                                [(CROWBAR_SWINGS % 3) as usize]
+                        },
+                        // CHandGrenade::WeaponIdle: throw1/2/3 by the throw speed.
+                        W_GRENADE => {
+                            let a = unsafe { aim_rotation(yaw, pitch) };
+                            [VM_ANIM_FIRE, VM_ANIM_FIRE2, VM_ANIM_FIRE3][throwable::hand_grenade_throw(
+                                [a.m[2][0] as i32, a.m[2][1] as i32, a.m[2][2] as i32],
+                            )
+                                as usize]
+                        }
+                        _ => VM_ANIM_FIRE,
+                    };
                     viewmodel_anim_start = sim_frame_no;
                 }
                 recoil = 16;
@@ -40427,7 +40531,7 @@ fn play(
                     }
                     if weapon.current == W_CROWBAR {
                         if hit {
-                            viewmodel_anim = VM_ANIM_ALT;
+                            viewmodel_anim = crowbar_hit_anim();
                         }
                         weapon.cooldown = if hit {
                             CROWBAR_HIT_COOLDOWN_TICKS
@@ -40490,7 +40594,12 @@ fn play(
                         alt_base_t,
                         eye_under,
                     ) {
-                        viewmodel_anim = VM_ANIM_ALT;
+                        // GlockFire serves both triggers: shoot_empty on the last round.
+                        viewmodel_anim = if weapon.current == W_GLOCK && weapon.clip[W_GLOCK] == 0 {
+                            VM_ANIM_FIRE_EMPTY
+                        } else {
+                            VM_ANIM_ALT
+                        };
                         viewmodel_anim_start = sim_frame_no;
                         recoil = 16;
                         add_view_punch(WEAPON_KICK[weapon.current], 0);
@@ -42227,6 +42336,7 @@ fn play(
                     (grenade_cooking
                         && weapon.current == W_GRENADE
                         && viewmodel_anim == VM_ANIM_ALT)
+                        || (weapon.current == W_GLOCK && vm_weapon == 0)
                         || (weapon.current == W_GAUSS
                             && weapon.gauss_charge != 0
                             && viewmodel_anim == VM_ANIM_ALT),

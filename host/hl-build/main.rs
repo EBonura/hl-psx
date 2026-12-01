@@ -461,7 +461,7 @@ const WEAPON_MODELS: [WeaponModel; 15] = [
         name: "v_9mmhandgun",
         // Nine samples land on the sharp recoil/recovery quality knee while
         // leaving the slower idle/reload clips at their existing budgets.
-        sequences: "idle1:5,shoot:9,reload:12,draw:5",
+        sequences: "idle1:5,shoot:9,reload:12,draw:5,shoot_empty:9,reload_noshot:12,idle2:4,idle3:5",
         decimate: 0.8,
     },
     WeaponModel {
@@ -482,7 +482,7 @@ const WEAPON_MODELS: [WeaponModel; 15] = [
     WeaponModel {
         name: "v_crowbar",
         // This small mesh fits every authored source pose losslessly.
-        sequences: "idle1:36,attack1miss:11,attack1:11,draw:13",
+        sequences: "idle1:36,attack1miss:11,draw:13,attack2:11,attack3:11,attack2hit:11,attack3hit:11",
         decimate: 0.4,
     },
     WeaponModel {
@@ -503,7 +503,7 @@ const WEAPON_MODELS: [WeaponModel; 15] = [
         // The throw has a sharp quality knee at 14 poses (3.37 -> 0.87 RMS);
         // a static idle tolerates two. Two extra pin-pull samples halve that
         // clip's peak reconstruction error without affecting render cost.
-        sequences: "idle:2,throw1:14,pinpull:7,draw:5",
+        sequences: "idle:2,throw1:14,pinpull:7,draw:5,throw2:14,throw3:14",
         decimate: 0.7,
     },
     WeaponModel {
