@@ -620,6 +620,10 @@ fn aim_items(head: &str, kv: &[(String, String)]) -> Result<Vec<Item>, String> {
         let here = target.within(r);
         target.dead = if target.dead == "0" { format!("!{here}") } else { format!("({}) || !{here}", target.dead) };
     }
+    // `breakoff=EXPR` (set by `@fight stopif=`): every hold ends at once while EXPR holds.
+    if let Some(e) = get("breakoff") {
+        target.dead = if target.dead == "0" { format!("({e})") } else { format!("({}) || ({e})", target.dead) };
+    }
     let melee = match get("melee") {
         Some(r) => {
             let r: i64 = r.parse().map_err(|_| format!("{head}: bad melee"))?;
@@ -757,6 +761,17 @@ fn fight_items(kv: &[(String, String)]) -> Result<Vec<Item>, String> {
             ("timeout".into(), "60".into()),
         ]
     });
+    // `stopif="EXPR"` (with `until`): the guard ends as soon as EXPR holds, crabs in range or not, and every aim,
+    // shot and reload of the round breaks off at once (for instance at a pistol ammo floor, so the next guard can
+    // take over with the crowbar and rounds stay for later fights).
+    let stopif = get("stopif").map(|s| s.trim_matches('"').to_string());
+    let mut stance = stance;
+    if let Some(e) = &stopif {
+        kill.push(("breakoff".into(), e.clone()));
+        if let Some(st) = stance.as_mut() {
+            st.push(("breakoff".into(), e.clone()));
+        }
+    }
     let topup = num("reload", 0)?;
     let mut round = Vec::new();
     if topup > 0 {
@@ -772,6 +787,9 @@ fn fight_items(kv: &[(String, String)]) -> Result<Vec<Item>, String> {
             let below: Option<i64> = get("below").and_then(|v| v.parse().ok());
             let above: Option<i64> = get("above").and_then(|v| v.parse().ok());
             cond = format!("{cond} || ({}) < 2000000000", nearest_prop_expr(quiet_r, kind, below, above));
+        }
+        if let Some(e) = &stopif {
+            cond = format!("{cond} || ({e})");
         }
         let until = expr_cond(cond);
         round.push(Item::Hold { sample, until, timeout: 80 });
@@ -790,7 +808,10 @@ fn fight_items(kv: &[(String, String)]) -> Result<Vec<Item>, String> {
         let above: Option<i64> = get("above").and_then(|v| v.parse().ok());
         let quiet = format!("({}) >= 2000000000", nearest_prop_expr(near_n, kind, below, above));
         let end = end.trim_matches('"');
-        let until = expr_cond(format!("({end}) && {quiet}"));
+        let until = match &stopif {
+            Some(e) => expr_cond(format!("({e}) || (({end}) && {quiet})")),
+            None => expr_cond(format!("({end}) && {quiet}")),
+        };
         let max_iter = (total / (sleep + 1) + 1) as u32;
         return Ok(vec![Item::Loop { body: round, until, max_iter, timeout: total as u32 }]);
     }
