@@ -473,6 +473,12 @@ pub unsafe fn stop_map_loop(owner: u16) {
     state().stop_map_loop(owner)
 }
 
+/// The SPU voice `owner`'s map loop (or owner-keyed one-shot) holds, if any.
+#[inline]
+pub unsafe fn map_loop_voice(owner: u16) -> Option<u8> {
+    state().map_loop_voice(owner)
+}
+
 /// Re-level the map's authored loops (ambient_generic) against the listener,
 /// keying those that came into range: once per simulation tick, after set_ear.
 #[inline]

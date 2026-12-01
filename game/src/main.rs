@@ -148,6 +148,7 @@ use tank::{
     TANK_COUNT,
 };
 mod settings;
+mod ambient_ramp;
 mod sfx;
 mod sprite;
 use psx_goldsrc::telemetry;
@@ -13362,9 +13363,18 @@ unsafe fn logic_use_map_sound(li: usize, rec: map::LogicEnt, use_type: u8) {
     if rec.sound0 == u8::MAX {
         return;
     }
+    // A pitched or ramped sound plays on its own map-loop voice (ambient_ramp).
+    let modulated = ambient_ramp::modulated(li as u16);
     if rec.spawnflags & SF_AMBIENT_NOT_LOOPING != 0 {
         if use_type != map::USE_OFF {
-            sfx::play_map_authored(rec.sound0, rec.origin, rec.flags, rec.sound1);
+            if modulated {
+                // ToggleUse shuts the last play off, then starts it again.
+                sfx::stop_map_loop(li as u16);
+                sfx::play_map_loop_authored(rec.sound0, rec.origin, li as u16, rec.flags, rec.sound1);
+                ambient_ramp::start(li as u16, SIM_NOW);
+            } else {
+                sfx::play_map_authored(rec.sound0, rec.origin, rec.flags, rec.sound1);
+            }
         }
         return;
     }
@@ -13376,10 +13386,17 @@ unsafe fn logic_use_map_sound(li: usize, rec: map::LogicEnt, use_type: u8) {
     };
     if enable && !active {
         LOGIC_STATE[li] = LOGIC_STATE_TOP;
+        if modulated {
+            // A spin down or fade out may still hold the voice.
+            sfx::stop_map_loop(li as u16);
+        }
         sfx::play_map_loop_authored(rec.sound0, rec.origin, li as u16, rec.flags, rec.sound1);
+        ambient_ramp::start(li as u16, SIM_NOW);
     } else if !enable && active {
         LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
-        sfx::stop_map_loop(li as u16);
+        if !ambient_ramp::release(li as u16, SIM_NOW) {
+            sfx::stop_map_loop(li as u16);
+        }
     }
 }
 
@@ -14750,6 +14767,7 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
     CHAPTER_TITLE_ID = 0;
     GAMETITLE_TICKS = 0;
     setpiece_sfx::clear();
+    ambient_ramp::clear();
     FADE_ACTIVE = false;
     FADE_STARTDARK = 0;
     REVERT_MSG_AT = 0;
@@ -15093,6 +15111,7 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                 }
             }
             map::LOGIC_MAP_SOUND => {
+                ambient_ramp::register(li as u16, [rec.arg0, rec.arg1, rec.speed], rec.flags);
                 if rec.spawnflags & SF_AMBIENT_NOT_LOOPING == 0
                     && rec.spawnflags & SF_AMBIENT_START_SILENT == 0
                     && rec.sound0 != u8::MAX
@@ -15101,6 +15120,7 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                     sfx::play_map_loop_authored(
                         rec.sound0, rec.origin, li as u16, rec.flags, rec.sound1,
                     );
+                    ambient_ramp::start(li as u16, now);
                 }
             }
             map::LOGIC_FUNC_PENDULUM => {
@@ -40888,6 +40908,7 @@ fn play(
             unsafe {
                 sfx::set_ear(player.pos);
                 sfx::update_map_loops();
+                ambient_ramp::tick(SIM_NOW);
                 if PAIN_SFX_COOLDOWN > 0 {
                     PAIN_SFX_COOLDOWN -= 1;
                 }
