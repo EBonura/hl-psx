@@ -2136,6 +2136,71 @@ fn base_floor(p: &Planned<'_>, base: u32) -> u32 {
         .unwrap_or(base)
 }
 
+/// Highest rate the spare pass may give a sample (psx_audio_cook's ladder top).
+const SPARE_RATE_TOP: u32 = 22_050;
+
+/// Spend `left` SPU bytes the bank and the suit block leave over on rates:
+/// every sample may climb above its class top toward its own source rate (to
+/// [`SPARE_RATE_TOP`]), never below the rate it has, where the allocator finds
+/// the most band bought back per byte. Each raised sample's ladder, bytes and
+/// step are rewritten in place. Returns the count raised and the bytes added.
+fn raise_into_spare(
+    planned: &mut [Planned<'_>],
+    steps: &mut [usize],
+    candidates: &mut [psx_audio_cook::rate::Candidate],
+    left: usize,
+) -> (usize, usize) {
+    if left < 64 {
+        return (0, 0);
+    }
+    let used: usize = planned.iter().zip(steps.iter()).map(|(p, &s)| p.bytes[s]).sum();
+    let mut extended: Vec<(Vec<u32>, psx_audio_cook::rate::Candidate)> = Vec::new();
+    for (i, p) in planned.iter().enumerate() {
+        let top = p.source.wav.rate.min(SPARE_RATE_TOP);
+        let ups: Vec<u32> = psx_audio_cook::rate::LADDER
+            .iter()
+            .copied()
+            .filter(|&r| r > p.ladder[0] && r <= top)
+            .collect();
+        let mut loss =
+            psx_audio_cook::rate::band_loss(&p.source.wav.samples, p.source.wav.rate, &ups);
+        let mut bytes: Vec<usize> = ups.iter().map(|&r| psau_size(&p.source, r, p.looping)).collect();
+        let mut ladder = ups;
+        let below = ladder.len();
+        ladder.extend_from_slice(&p.ladder);
+        bytes.extend_from_slice(&p.bytes);
+        loss.extend_from_slice(&candidates[i].loss);
+        extended.push((
+            ladder,
+            psx_audio_cook::rate::Candidate {
+                bytes,
+                loss,
+                weight: class_weight(p.entry) * p.source.seconds(),
+                max_step: below + steps[i],
+            },
+        ));
+    }
+    let overhead = pack_overhead(planned.len());
+    let cands: Vec<_> = extended.iter().map(|(_, c)| c.clone()).collect();
+    let Some(pick) = psx_audio_cook::rate::allocate(&cands, overhead, overhead + used + left) else {
+        return (0, 0);
+    };
+    let (mut raised, mut added) = (0, 0);
+    for (i, (ladder, cand)) in extended.into_iter().enumerate() {
+        let before = planned[i].ladder[steps[i]];
+        if ladder[pick[i]] <= before {
+            continue;
+        }
+        added += cand.bytes[pick[i]] - planned[i].bytes[steps[i]];
+        raised += 1;
+        planned[i].bytes = cand.bytes.clone();
+        planned[i].ladder = ladder;
+        candidates[i] = cand;
+        steps[i] = pick[i];
+    }
+    (raised, added)
+}
+
 fn pack_overhead(entries: usize) -> usize {
     8 + entries * 8 // HSFX header + sample table
 }
@@ -3300,6 +3365,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             )
             .into());
         }
+        let hev_spu_planned = hev_spu;
         // SPU RAM the bank leaves over goes to the suit: the sentences the block cap
         // left out join in priority order while they fit those bytes. The bank's
         // rates are already settled, so nothing else changes.
@@ -3325,6 +3391,22 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             } else {
                 (hev_block, hev_spu)
             }
+        };
+        // What the suit leaves goes to rates above the class tops.
+        let left = (spare_after as u32 + hev_spu_planned).saturating_sub(hev_spu) as usize;
+        let (raised, added) = raise_into_spare(&mut planned, &mut steps, &mut candidates, left);
+        let rates: Vec<u32> = if raised == 0 {
+            rates
+        } else {
+            println!(
+                "  {map_name}: {raised} sample(s) raised into the SPU left over: +{added} B, {} B still spare",
+                left - added
+            );
+            planned
+                .iter()
+                .zip(&steps)
+                .map(|(p, &step)| p.ladder[step])
+                .collect()
         };
         let blob_key = |p: &Planned<'_>, rate: u32| (p.cache_key(), rate, p.looping);
         // One job per distinct (sound, rate, loop): a map can list the same
