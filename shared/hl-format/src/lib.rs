@@ -831,7 +831,24 @@ pub mod setpiece_audio {
     pub const STEP_LADDER: u8 = 99;
     // PM_CheckFalling's cry on a landing above PLAYER_MAX_SAFE_FALL_SPEED (every map).
     pub const FALLPAIN: u8 = 101;
-    pub const COUNT: usize = 102;
+    // func_breakable shard noises (CBreakable::DamageSound) on a hit that does not
+    // break it, by material family: glass 3, metal 2 (metal1 and metal3, the two it
+    // picks from), wood 3, concrete 3, flesh 6. Then the second break sample of
+    // CBreakable::Die's pair per family (the first is the entity's own map sound).
+    // The cooker brings a family in when the map has a breakable of that material
+    // (`@break_<family>`, `@bust_<family>`). Common families first: the cue group
+    // keeps a leading run of slots, so flesh goes first when a bank is full.
+    pub const BREAK_GLASS: u8 = 102;
+    pub const BREAK_METAL: u8 = 105;
+    pub const BREAK_WOOD: u8 = 107;
+    pub const BREAK_CONCRETE: u8 = 110;
+    pub const BUST2_GLASS: u8 = 113;
+    pub const BUST2_METAL: u8 = 114;
+    pub const BUST2_WOOD: u8 = 115;
+    pub const BUST2_CONCRETE: u8 = 116;
+    pub const BUST2_FLESH: u8 = 117;
+    pub const BREAK_FLESH: u8 = 118;
+    pub const COUNT: usize = 124;
 
     /// Indexed by slot; within a tier, earlier slots are kept first.
     pub const SOUNDS: [Sound; COUNT] = [
@@ -985,6 +1002,28 @@ pub mod setpiece_audio {
         sc("@step_ladder", "player/pl_ladder1.wav", 3),
         sc("@step_ladder", "player/pl_ladder2.wav", 3),
         sc("@player", "player/pl_fallpain3.wav", 3),
+        sc("@break_glass", "debris/glass1.wav", 3),
+        sc("@break_glass", "debris/glass2.wav", 3),
+        sc("@break_glass", "debris/glass3.wav", 3),
+        sc("@break_metal", "debris/metal1.wav", 3),
+        sc("@break_metal", "debris/metal3.wav", 3),
+        sc("@break_wood", "debris/wood1.wav", 3),
+        sc("@break_wood", "debris/wood2.wav", 3),
+        sc("@break_wood", "debris/wood3.wav", 3),
+        sc("@break_concrete", "debris/concrete1.wav", 3),
+        sc("@break_concrete", "debris/concrete2.wav", 3),
+        sc("@break_concrete", "debris/concrete3.wav", 3),
+        sc("@bust_glass", "debris/bustglass2.wav", 3),
+        sc("@bust_metal", "debris/bustmetal2.wav", 3),
+        sc("@bust_wood", "debris/bustcrate2.wav", 3),
+        sc("@bust_concrete", "debris/bustconcrete2.wav", 3),
+        sc("@bust_flesh", "debris/bustflesh2.wav", 3),
+        sc("@break_flesh", "debris/flesh1.wav", 3),
+        sc("@break_flesh", "debris/flesh2.wav", 3),
+        sc("@break_flesh", "debris/flesh3.wav", 3),
+        sc("@break_flesh", "debris/flesh5.wav", 3),
+        sc("@break_flesh", "debris/flesh6.wav", 3),
+        sc("@break_flesh", "debris/flesh7.wav", 3),
     ];
 }
 

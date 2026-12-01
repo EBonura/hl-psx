@@ -208,6 +208,7 @@ use psx_spu;
 use combat_defs::*;
 use hl_format::map as cooked;
 use hl_format::skill::Sk;
+use hl_format::setpiece_audio;
 use map::{Map, SKY_TEX_NONE};
 use model::{GteVertexWords, Model, RenderFacePayload as ModelRenderFacePayload};
 use psx_engine::{
@@ -7135,20 +7136,25 @@ unsafe fn shatter_breakable(
     mapsnap::on_break(m, nlogic, rec.brush);
     pvs_cam_leaf_store(-1);
     let e = ENT_CACHE[ei];
-    let sound_pos = if e.kind == ENT_KIND_PUSHABLE {
-        pushable_world_center(e, e.origin)
-    } else {
-        let off = ent_draw_offset(ei);
-        [
-            e.center[0] + off[0],
-            e.center[1] + off[1],
-            e.center[2] + off[2],
-        ]
-    };
+    let sound_pos = breakable_center(ei);
     if rec.arg1 == BREAK_MATERIAL_NONE {
         // matNone breaks silently.
     } else if rec.sound0 != u8::MAX {
-        sfx::play_map_world(rec.sound0, sound_pos);
+        // CBreakable::Die picks one of its material's two samples; the second
+        // is a set-piece slot (the entity's own sound is the first).
+        let bust2 = match rec.arg1 {
+            0 => setpiece_audio::BUST2_GLASS,
+            2 | 6 => setpiece_audio::BUST2_METAL,
+            3 => setpiece_audio::BUST2_FLESH,
+            4 | 8 => setpiece_audio::BUST2_CONCRETE,
+            5 => u8::MAX,
+            _ => setpiece_audio::BUST2_WOOD,
+        };
+        if bust2 != u8::MAX && setpiece_sfx::has(bust2) && breakable_sound_roll(li) & 1 != 0 {
+            setpiece_sfx::play(bust2, sound_pos);
+        } else {
+            sfx::play_map_world(rec.sound0, sound_pos);
+        }
     } else {
         // Legacy cooked rooms had no local material id.
         let snd = if rec.arg1 == 0 {
@@ -7179,6 +7185,67 @@ unsafe fn shatter_breakable(
             false,
         );
     }
+}
+
+/// Where a breakable's sounds come from: its drawn centre (a pushable's moved centre).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn breakable_center(ei: usize) -> [i32; 3] {
+    let e = ENT_CACHE[ei];
+    if e.kind == ENT_KIND_PUSHABLE {
+        pushable_world_center(e, e.origin)
+    } else {
+        let off = ent_draw_offset(ei);
+        [
+            e.center[0] + off[0],
+            e.center[1] + off[1],
+            e.center[2] + off[2],
+        ]
+    }
+}
+
+/// A pick for the breakable sound variants. Not impact_rng: a draw there would
+/// shift every later random outcome of a replay.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn breakable_sound_roll(li: usize) -> u32 {
+    ((SIM_NOW as u32) << 8 ^ li as u32).wrapping_mul(2_654_435_761) >> 16
+}
+
+/// The (sim tick + 1, logic index) of the last shard noise, so the pellets of
+/// one shot make one noise (EMIT_SOUND_DYN on CHAN_VOICE replaces the last).
+static mut BREAK_NOISE_LAST: (u16, u16) = (0, 0);
+
+/// CBreakable::DamageSound: a hit that leaves the breakable standing makes a
+/// shard noise picked from its material's set (computer: glass or metal at
+/// random; ceiling tile: none). Silent when the map's bank lacks the family.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn breakable_damage_sound(li: usize, material: u16, ei: usize) {
+    let stamp = (SIM_NOW.wrapping_add(1), li as u16);
+    if BREAK_NOISE_LAST == stamp {
+        return;
+    }
+    let roll = breakable_sound_roll(li);
+    let material = if material == 6 && roll & 0x100 != 0 { 2 } else { material };
+    let (first, count) = match material {
+        0 | 6 => (setpiece_audio::BREAK_GLASS, 3),
+        2 => (setpiece_audio::BREAK_METAL, 2),
+        3 => (setpiece_audio::BREAK_FLESH, 6),
+        4 | 8 => (setpiece_audio::BREAK_CONCRETE, 3),
+        5 | 7 | 9 => return,
+        _ => (setpiece_audio::BREAK_WOOD, 3),
+    };
+    // The cue group keeps a leading run of slots: count the bound ones.
+    let mut n = 0u8;
+    while n < count && setpiece_sfx::has(first + n) {
+        n += 1;
+    }
+    if n == 0 {
+        return;
+    }
+    BREAK_NOISE_LAST = stamp;
+    setpiece_sfx::play(first + (roll % n as u32) as u8, breakable_center(ei));
 }
 
 /// CBreakable::BreakTouch for the player. SF_BREAK_TOUCH: running into it at a
@@ -7285,6 +7352,8 @@ unsafe fn damage_brush_ent(
     LOGIC_BREAK_HP[li] = hp;
     if hp == 0 {
         shatter_breakable(m, nlogic, nents, li, rec, now, 0);
+    } else {
+        breakable_damage_sound(li, rec.arg1, ei);
     }
 }
 
