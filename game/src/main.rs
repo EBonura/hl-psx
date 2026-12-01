@@ -1052,6 +1052,16 @@ const PROP_PREDISASTER_BIT: u16 = 0x2000; // cook flag: SF_MONSTER_PREDISASTER
                                           // Cook flag: hostile SF_MONSTER_PRISONER or passive monster_generic puppet.
                                           // Scripted work runs before the shared no-autonomous-AI runtime guard.
 const PROP_PRISONER_BIT: u16 = 0x1000;
+/// Cook flag, bit 11 of the type word (the kind is the low byte): a scientist or Barney with
+/// SF_MONSTER_PRISONER.
+const PROP_TALK_PRISONER_BIT: u16 = 0x0800;
+
+/// SF_MONSTER_PRISONER on a talk monster: CBaseMonster::Look sees nothing ("see no evil") and
+/// no Look sees it; its own schedules run on.
+#[inline]
+fn prop_talk_prisoner(m: &Map, pi: usize) -> bool {
+    pi < m.n_props && m.prop(pi).0 & PROP_TALK_PRISONER_BIT != 0
+}
 const PROP_TYPE_MASK: u16 = 0x0FFF;
 const PROP_YAW_MASK: u16 = 0x0FFF;
 const PROP_BODY_SHIFT: u16 = 12;
@@ -20200,6 +20210,7 @@ unsafe fn pick_target(
             if senses::is_enemy(rel)
                 && rel >= best_rel
                 && PROP_DORMANT[ti] & PROP_RUNTIME_PRISONER == 0
+                && !prop_talk_prisoner(m, ti)
             {
                 let d2 = dist2_xz(pos, PROP_POS[ti]);
                 if d2 < wake2
@@ -20247,6 +20258,9 @@ unsafe fn find_barney_target(
 ) -> u8 {
     let pos = PROP_POS[pi];
     let from = prop_target(PROP_TYPE_BARNEY, pos);
+    if prop_talk_prisoner(m, pi) {
+        return PROP_TARGET_NONE;
+    }
     if prop_scientist_flag(pi, PROP_SCI_PROVOKED) {
         // A provoked Barney hates the player above everything else.
         let eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
@@ -20300,6 +20314,9 @@ unsafe fn find_barney_target(
 }
 
 unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, nprops: usize) -> u8 {
+    if prop_talk_prisoner(m, pi) {
+        return PROP_TARGET_NONE;
+    }
     let pos = PROP_POS[pi];
     let from = prop_target(PROP_TYPE_SCIENTIST, pos);
     let mut best = PROP_TARGET_NONE;

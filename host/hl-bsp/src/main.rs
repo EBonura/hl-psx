@@ -5203,6 +5203,8 @@ const CARRY_GLOBAL_BIT: u16 = 0x8000;
 // target dispatch; natural changelevels leave the template dormant and overlay
 // it only when the real actor crossed the landmark.
 const PROP_NAME_INCOMING_ONLY: u16 = 0x8000;
+/// Type-word bit 11: a talk monster with SF_MONSTER_PRISONER (game main.rs PROP_TALK_PRISONER_BIT).
+const TALK_PRISONER: u16 = 0x0800;
 
 /// Stable actor identity stored in PropRec's former padding word. Ordinary
 /// targetnames and globalnames share the same folded hash, with bit 15 keeping
@@ -12260,7 +12262,17 @@ fn collect_props_trimmed(
         };
         let owner_index = out.len();
         let leaf = actor_leaf(origin_hl, model_type, nodes, planes);
-        out.push((ty, origin, orientation, leaf, name_id, carry_id));
+        // SF_MONSTER_PRISONER on a talk monster: CBaseMonster::Look sees nothing and no Look sees
+        // it, while its own schedules (idle, talk, scripts) run on. Bit 11 of the type word,
+        // set after every type decision above (the runtime and the model audit read the kind
+        // as the low byte).
+        let talk_prisoner =
+            if matches!(cls, "monster_scientist" | "monster_barney") && spawnflags & 16 != 0 {
+                TALK_PRISONER
+            } else {
+                0
+            };
+        out.push((ty | talk_prisoner, origin, orientation, leaf, name_id, carry_id));
         if ty & DEAD == 0 && cls.starts_with("monster_") {
             if let Some((condition, target)) = monster_trigger_condition(block) {
                 trigger_links.push(MonsterTriggerLink {
