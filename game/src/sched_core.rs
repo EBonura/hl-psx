@@ -69,6 +69,12 @@ pub const ACT_EXCITED: u8 = 2;
 pub const ACT_ARM: u8 = 3;
 /// The talk gesture (no cooked clip: the idle pose).
 pub const ACT_SIGNAL3: u8 = 4;
+pub const ACT_CROUCH: u8 = 5;
+pub const ACT_CROUCHIDLE: u8 = 6;
+/// The scientist's crouchstand, played as the transition out of the crouch.
+pub const ACT_STAND: u8 = 7;
+/// The scientist puts the needle away.
+pub const ACT_DISARM: u8 = 8;
 
 // ---- Task opcodes (TASK_*) ----
 pub const T_STOP_MOVING: u8 = 1;
@@ -138,6 +144,25 @@ pub const T_MOVE_AWAY_PATH: u8 = 43;
 pub const T_WALK_PATH_FOR_UNITS: u8 = 44;
 /// Face the player for at least `arg` tenths.
 pub const T_FACE_PLAYER: u8 = 45;
+/// StopFollowing and the "can't follow" line.
+pub const T_CANT_FOLLOW: u8 = 46;
+/// Play the activity `arg` once, facing the target entity (the leader).
+pub const T_PLAY_SEQUENCE_FACE_TARGET: u8 = 47;
+// ---- CScientist's tasks ----
+/// Talk(2) and the heal line.
+pub const T_SAY_HEAL: u8 = 48;
+/// The needle in the player (ACT_MELEE_ATTACK1).
+pub const T_HEAL: u8 = 49;
+/// Scream (when it may speak).
+pub const T_SCREAM: u8 = 50;
+/// Scream `arg` tenths of the time.
+pub const T_RANDOM_SCREAM: u8 = 51;
+/// The fear line at the enemy.
+pub const T_SAY_FEAR: u8 = 52;
+/// Run the cover path with the scared run, screaming now and then.
+pub const T_RUN_PATH_SCARED: u8 = 53;
+/// Follow the leader to within `arg` units, scared (walk or run by distance, screaming).
+pub const T_MOVE_TO_TARGET_RANGE_SCARED: u8 = 54;
 /// Opcodes from here on are the species' attacks, run by its task hook.
 pub const T_SPECIES: u8 = 0x40;
 pub const T_RANGE_ATTACK1: u8 = 0x40;
@@ -177,6 +202,16 @@ pub const SCHED_TARGET_CHASE: u8 = 23;
 pub const SCHED_MOVE_AWAY: u8 = 24;
 pub const SCHED_MOVE_AWAY_FOLLOW: u8 = 25;
 pub const SCHED_MOVE_AWAY_FAIL: u8 = 26;
+pub const SCHED_CANT_FOLLOW: u8 = 27;
+pub const SCHED_PANIC: u8 = 28;
+pub const SCHED_TARGET_CHASE_SCARED: u8 = 29;
+pub const SCHED_TARGET_FACE_SCARED: u8 = 30;
+pub const SCHED_HIDE: u8 = 31;
+pub const SCHED_STARTLE: u8 = 32;
+pub const SCHED_FEAR: u8 = 33;
+/// CScientist::GetSchedule's direct picks (slHeal, slScientistCover).
+pub const SCHED_SCI_HEAL: u8 = 34;
+pub const SCHED_SCI_COVER: u8 = 35;
 
 pub type Task = [u8; 2];
 
@@ -228,6 +263,20 @@ pub const S_TLK_WATCH_CLIENT: u8 = 35;
 pub const S_TLK_WATCH_CLIENT_STARE: u8 = 36;
 pub const S_TLK_EYECONTACT: u8 = 37;
 pub const S_IDLE_SPEAK_WAIT: u8 = 38;
+pub const S_SCI_FOLLOW: u8 = 39;
+pub const S_SCI_FOLLOW_SCARED: u8 = 40;
+pub const S_SCI_FACE_TARGET_SCARED: u8 = 41;
+pub const S_SCI_STOP_FOLLOWING: u8 = 42;
+pub const S_SCI_HEAL: u8 = 43;
+pub const S_SCI_FACE_TARGET: u8 = 44;
+pub const S_SCI_PANIC: u8 = 45;
+pub const S_IDLE_SCI_STAND: u8 = 46;
+pub const S_SCI_COVER: u8 = 47;
+pub const S_SCI_HIDE: u8 = 48;
+pub const S_SCI_STARTLE: u8 = 49;
+pub const S_SCI_FEAR: u8 = 50;
+/// The crouchstand transition out of a crouch (no SDK table: the studio transition).
+pub const S_SCI_STAND: u8 = 51;
 
 const IDLE_BREAK: u32 = C_NEW_ENEMY
     | C_SEE_FEAR
@@ -253,7 +302,7 @@ const WATCH_BREAK: u32 = C_NEW_ENEMY
 const TALK_SOUNDS: u8 = SND_COMBAT | SND_DANGER | SND_MEAT | SND_CARCASS | SND_GARBAGE;
 const TALK_BREAK: u32 = C_NEW_ENEMY | C_CLIENT_PUSH | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE;
 
-pub static SCHEDULES: [Schedule; 39] = [
+pub static SCHEDULES: [Schedule; 52] = [
     // slFail
     Schedule {
         tasks: &[
@@ -682,6 +731,142 @@ pub static SCHEDULES: [Schedule; 39] = [
         interrupts: TALK_BREAK,
         sounds: 0,
     },
+    // slFollow (scientist): a failed follow gives up following.
+    Schedule {
+        tasks: &[[T_SET_FAIL_SCHEDULE, SCHED_CANT_FOLLOW], [T_MOVE_TO_TARGET_RANGE, 128]],
+        interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_HEAR_SOUND,
+        sounds: SND_COMBAT | SND_DANGER,
+    },
+    // slFollowScared
+    Schedule {
+        tasks: &[
+            [T_SET_FAIL_SCHEDULE, SCHED_TARGET_CHASE],
+            [T_MOVE_TO_TARGET_RANGE_SCARED, 128],
+        ],
+        interrupts: C_NEW_ENEMY | C_HEAR_SOUND | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
+        sounds: SND_DANGER,
+    },
+    // slFaceTargetScared
+    Schedule {
+        tasks: &[
+            [T_FACE_TARGET, 0],
+            [T_SET_ACTIVITY, ACT_CROUCHIDLE],
+            [T_SET_SCHEDULE, SCHED_TARGET_CHASE_SCARED],
+        ],
+        interrupts: C_HEAR_SOUND | C_NEW_ENEMY,
+        sounds: SND_DANGER,
+    },
+    // slStopFollowing
+    Schedule {
+        tasks: &[[T_CANT_FOLLOW, 0]],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slHeal: uninterruptible ("or he'll end up running around with a needle").
+    Schedule {
+        tasks: &[
+            [T_MOVE_TO_TARGET_RANGE, 50],
+            [T_SET_FAIL_SCHEDULE, SCHED_TARGET_CHASE],
+            [T_FACE_IDEAL, 0],
+            [T_SAY_HEAL, 0],
+            [T_PLAY_SEQUENCE_FACE_TARGET, ACT_ARM],
+            [T_HEAL, 0],
+            [T_PLAY_SEQUENCE_FACE_TARGET, ACT_DISARM],
+        ],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slFaceTarget (scientist)
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_FACE_TARGET, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_SET_SCHEDULE, SCHED_TARGET_CHASE],
+        ],
+        interrupts: C_CLIENT_PUSH | C_NEW_ENEMY | C_HEAR_SOUND,
+        sounds: SND_COMBAT | SND_DANGER,
+    },
+    // slSciPanic
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_FACE_ENEMY, 0],
+            [T_SCREAM, 0],
+            [T_PLAY_SEQUENCE_FACE_ENEMY, ACT_EXCITED],
+            [T_SET_ACTIVITY, ACT_IDLE],
+        ],
+        interrupts: 0,
+        sounds: 0,
+    },
+    // slIdleSciStand
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_WAIT, 20],
+            [T_TLK_HEADRESET, 0],
+        ],
+        interrupts: C_NEW_ENEMY
+            | C_LIGHT_DAMAGE
+            | C_HEAVY_DAMAGE
+            | C_HEAR_SOUND
+            | C_SMELL
+            | C_CLIENT_PUSH
+            | C_PROVOKED,
+        sounds: TALK_SOUNDS,
+    },
+    // slScientistCover: a failed cover search panics.
+    Schedule {
+        tasks: &[
+            [T_SET_FAIL_SCHEDULE, SCHED_PANIC],
+            [T_STOP_MOVING, 0],
+            [T_FIND_COVER_FROM_ENEMY, 0],
+            [T_RUN_PATH_SCARED, 0],
+            [T_TURN_LEFT, 179],
+            [T_SET_SCHEDULE, SCHED_HIDE],
+        ],
+        interrupts: C_NEW_ENEMY,
+        sounds: 0,
+    },
+    // slScientistHide
+    Schedule {
+        tasks: &[
+            [T_SET_FAIL_SCHEDULE, SCHED_PANIC],
+            [T_STOP_MOVING, 0],
+            [T_PLAY_SEQUENCE, ACT_CROUCH],
+            [T_SET_ACTIVITY, ACT_CROUCHIDLE],
+            [T_WAIT_RANDOM, 100],
+        ],
+        interrupts: C_NEW_ENEMY | C_HEAR_SOUND | C_SEE_ENEMY,
+        sounds: SND_DANGER,
+    },
+    // slScientistStartle
+    Schedule {
+        tasks: &[
+            [T_SET_FAIL_SCHEDULE, SCHED_PANIC],
+            [T_RANDOM_SCREAM, 3],
+            [T_STOP_MOVING, 0],
+            [T_PLAY_SEQUENCE_FACE_ENEMY, ACT_CROUCH],
+            [T_RANDOM_SCREAM, 1],
+            [T_PLAY_SEQUENCE_FACE_ENEMY, ACT_CROUCHIDLE],
+            [T_WAIT_RANDOM, 10],
+        ],
+        interrupts: C_NEW_ENEMY | C_SEE_ENEMY,
+        sounds: 0,
+    },
+    // slFear
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_FACE_ENEMY, 0], [T_SAY_FEAR, 0]],
+        interrupts: C_NEW_ENEMY,
+        sounds: 0,
+    },
+    // The crouchstand on the way out of a crouch.
+    Schedule {
+        tasks: &[[T_STOP_MOVING, 0], [T_PLAY_SEQUENCE, ACT_STAND]],
+        interrupts: 0,
+        sounds: 0,
+    },
 ];
 
 /// A species on the engine: what its own GetScheduleOfType changes and what its model has.
@@ -892,6 +1077,123 @@ pub fn barney_target_face(roll100: u8) -> u8 {
     } else {
         S_BA_FACE_TARGET
     }
+}
+
+/// monster_scientist: CScientist::GetScheduleOfType's fixed picks (the idle stand and the
+/// leader's face depend on the talk state).
+pub static SCIENTIST: Species = Species {
+    overrides: &[
+        (SCHED_TARGET_CHASE, S_SCI_FOLLOW),
+        (SCHED_CANT_FOLLOW, S_SCI_STOP_FOLLOWING),
+        (SCHED_PANIC, S_SCI_PANIC),
+        (SCHED_TARGET_CHASE_SCARED, S_SCI_FOLLOW_SCARED),
+        (SCHED_TARGET_FACE_SCARED, S_SCI_FACE_TARGET_SCARED),
+        (SCHED_HIDE, S_SCI_HIDE),
+        (SCHED_STARTLE, S_SCI_STARTLE),
+        (SCHED_FEAR, S_SCI_FEAR),
+        (SCHED_SCI_HEAL, S_SCI_HEAL),
+        (SCHED_SCI_COVER, S_SCI_COVER),
+        (SCHED_MOVE_AWAY, S_MOVE_AWAY),
+        (SCHED_MOVE_AWAY_FOLLOW, S_MOVE_AWAY_FOLLOW),
+        (SCHED_MOVE_AWAY_FAIL, S_MOVE_AWAY_FAIL),
+    ],
+    victory_dance: false,
+    active_idle: false,
+    fail_leaps: false,
+    fail_melee: false,
+};
+
+/// What CScientist::GetSchedule knows beyond the conditions.
+#[derive(Clone, Copy)]
+pub struct ScientistView {
+    /// The best sound heard: a danger sound, a combat or danger sound.
+    pub danger: bool,
+    pub scary: bool,
+    /// More than three seconds since it last saw its enemy or cowered (m_fearTime).
+    pub may_cower: bool,
+    pub following: bool,
+    /// Its enemy is one it dislikes or hates (IRelationship R_DL or R_HT).
+    pub hated: bool,
+    /// The leader within 128 units (TargetDistance).
+    pub near: bool,
+    /// CanHeal.
+    pub can_heal: bool,
+}
+
+/// CScientist::GetSchedule: cover from a danger sound; idle or alert, a flinch when hurt, a
+/// startle at a fight's noise at most every 3 s, the leader's schedules (heal, move away,
+/// face and follow; scared when its enemy is hated), the push's move away; in combat the fear
+/// at a new enemy, cover when it sees it, cover from a heard sound, else cover. Else
+/// CBaseMonster's.
+pub fn scientist_schedule(state: u8, conds: u32, mem: u8, ahead: bool, v: ScientistView) -> u8 {
+    let has = |c: u32| conds & c != 0;
+    if has(C_HEAR_SOUND) && v.danger {
+        return SCHED_TAKE_COVER_FROM_BEST_SOUND;
+    }
+    match state {
+        ST_ALERT | ST_IDLE => {
+            if has(C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) {
+                return SCHED_SMALL_FLINCH;
+            }
+            if has(C_HEAR_SOUND) && v.scary && v.may_cower {
+                return SCHED_STARTLE;
+            }
+            if v.following {
+                if !v.hated {
+                    if v.near {
+                        if v.can_heal {
+                            return SCHED_SCI_HEAL;
+                        }
+                        if has(C_CLIENT_PUSH) {
+                            return SCHED_MOVE_AWAY_FOLLOW;
+                        }
+                    }
+                    return SCHED_TARGET_FACE;
+                }
+                return if has(C_NEW_ENEMY) {
+                    SCHED_FEAR
+                } else {
+                    SCHED_TARGET_FACE_SCARED
+                };
+            }
+            if has(C_CLIENT_PUSH) {
+                return SCHED_MOVE_AWAY;
+            }
+        }
+        ST_COMBAT => {
+            return if has(C_NEW_ENEMY) {
+                SCHED_FEAR
+            } else if has(C_SEE_ENEMY) {
+                SCHED_SCI_COVER
+            } else if has(C_HEAR_SOUND) {
+                SCHED_TAKE_COVER_FROM_BEST_SOUND
+            } else {
+                SCHED_SCI_COVER
+            };
+        }
+        _ => {}
+    }
+    get_schedule(&SCIENTIST, state, conds, mem, ahead)
+}
+
+/// CScientist::GetIdealState: a follower that sees a new enemy stays alert (and keeps
+/// following); one that is hurt stops following (`drop_leader`); in combat a follower falls
+/// back to alert. The disregarded enemy (15 s unseen) is dropped by the senses. Else
+/// CBaseMonster's.
+pub fn scientist_ideal_state(state: u8, ideal: u8, conds: u32, has_enemy: bool, sound: u8, following: bool) -> (u8, bool) {
+    match state {
+        ST_IDLE | ST_ALERT if following => {
+            if conds & C_NEW_ENEMY != 0 {
+                return (ST_ALERT, false);
+            }
+            if conds & (C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) != 0 {
+                return (get_ideal_state(state, ideal, conds, has_enemy, sound), true);
+            }
+        }
+        ST_COMBAT if has_enemy && following => return (ST_ALERT, false),
+        _ => {}
+    }
+    (get_ideal_state(state, ideal, conds, has_enemy, sound), false)
 }
 
 /// CBaseMonster::GetScheduleOfType with the species' changes. `roll15` is RANDOM_LONG(0, 14)
@@ -1225,6 +1527,42 @@ mod tests {
         assert!(stare.interrupts & C_CLIENT_UNSEEN != 0);
         assert_eq!(SCHEDULES[S_IDLE_BA_STAND as usize].tasks[3][0], T_TLK_HEADRESET);
         assert_eq!(SCHEDULES[S_IDLE_STOP_SHOOTING as usize].tasks[0][0], T_TLK_STOPSHOOTING);
+    }
+
+    #[test]
+    fn the_scientist_fears_hides_startles_and_heals() {
+        let v = ScientistView {
+            danger: false,
+            scary: false,
+            may_cower: true,
+            following: false,
+            hated: false,
+            near: false,
+            can_heal: false,
+        };
+        let pick = |st, c, v| schedule_of_type(&SCIENTIST, scientist_schedule(st, c, 0, false, v), 1, c);
+        assert_eq!(pick(ST_COMBAT, C_NEW_ENEMY | C_SEE_ENEMY, v), S_SCI_FEAR);
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY, v), S_SCI_COVER);
+        assert_eq!(pick(ST_COMBAT, C_ENEMY_OCCLUDED, v), S_SCI_COVER);
+        assert_eq!(pick(ST_COMBAT, C_HEAR_SOUND, v), S_TAKE_COVER_FROM_BEST_SOUND);
+        let scared = ScientistView { scary: true, ..v };
+        assert_eq!(pick(ST_IDLE, C_HEAR_SOUND, scared), S_SCI_STARTLE);
+        assert_eq!(scientist_schedule(ST_IDLE, C_HEAR_SOUND, 0, false, ScientistView { may_cower: false, ..scared }), SCHED_ALERT_FACE);
+        let led = ScientistView { following: true, near: true, can_heal: true, ..v };
+        assert_eq!(pick(ST_IDLE, 0, led), S_SCI_HEAL);
+        assert_eq!(scientist_schedule(ST_IDLE, 0, 0, false, ScientistView { can_heal: false, ..led }), SCHED_TARGET_FACE);
+        let afraid = ScientistView { hated: true, ..led };
+        assert_eq!(pick(ST_ALERT, C_NEW_ENEMY, afraid), S_SCI_FEAR);
+        assert_eq!(pick(ST_ALERT, 0, afraid), S_SCI_FACE_TARGET_SCARED);
+        assert_eq!(pick(ST_IDLE, C_LIGHT_DAMAGE, led), S_SMALL_FLINCH);
+        assert_eq!(schedule_of_type(&SCIENTIST, SCHED_PANIC, 1, 0), S_SCI_PANIC);
+        assert_eq!(schedule_of_type(&SCIENTIST, SCHED_CANT_FOLLOW, 1, 0), S_SCI_STOP_FOLLOWING);
+        // A follower that sees a new enemy stays alert; a hurt one lets go of its leader.
+        assert_eq!(scientist_ideal_state(ST_IDLE, ST_IDLE, C_NEW_ENEMY, true, 0, true), (ST_ALERT, false));
+        assert_eq!(scientist_ideal_state(ST_IDLE, ST_IDLE, C_LIGHT_DAMAGE, false, 0, true), (ST_ALERT, true));
+        assert_eq!(scientist_ideal_state(ST_IDLE, ST_IDLE, C_NEW_ENEMY, true, 0, false), (ST_COMBAT, false));
+        assert_eq!(SCHEDULES[S_SCI_COVER as usize].tasks[0], [T_SET_FAIL_SCHEDULE, SCHED_PANIC]);
+        assert_eq!(SCHEDULES[S_SCI_PANIC as usize].tasks[2][0], T_SCREAM);
     }
 
     #[test]
