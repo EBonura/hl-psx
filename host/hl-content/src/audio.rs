@@ -2093,6 +2093,21 @@ fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
         for class in breakable_sound_classes(&entity) {
             classes.insert(class.to_string());
         }
+        // An env_shooter's gibs sound their material on a bounce (CGib::BounceGibTouch,
+        // CBreakable::MaterialSoundRandom): the breakable shard families.
+        if entity.get("classname").map(String::as_str) == Some("env_shooter") {
+            let family = match entity.get("shootsounds").map(|v| v.trim()) {
+                Some("0") => Some("@break_glass"),
+                Some("1") => Some("@break_wood"),
+                Some("2") => Some("@break_metal"),
+                Some("3") => Some("@break_flesh"),
+                Some("4") => Some("@break_concrete"),
+                _ => None,
+            };
+            if let Some(family) = family {
+                classes.insert(family.to_string());
+            }
+        }
     }
     let mut out = Vec::new();
     for (slot, sound) in hl_format::setpiece_audio::SOUNDS.iter().enumerate() {
