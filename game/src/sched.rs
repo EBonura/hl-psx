@@ -1367,7 +1367,17 @@ unsafe fn barney_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     }
     PROP_STATE[pi] = PROP_STATE_ATTACK;
     PROP_AI_TIMER[pi] = BARNEY_ATTACK_TICKS;
-    barney_fire(cx.m, pi, target, cx.nprops, cx.health, cx.armor);
+    barney_fire(
+        cx.m,
+        cx.movers,
+        pi,
+        target,
+        cx.aim,
+        cx.nprops,
+        cx.player_pos,
+        cx.health,
+        cx.armor,
+    );
     Step::Running
 }
 
