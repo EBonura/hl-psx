@@ -1333,11 +1333,9 @@ fn leap_step(from: [i32; 3], aim: [i32; 3]) -> [i16; 2] {
 const HEADCRAB_BITE_RANGE2: i32 = 48 * 48;
 const BARNEY_ATTACK_RANGE2: i32 = 1024 * 1024;
 // Retail Barney fires every 14 ticks (17 shots in 242 ticks under Xash3D) and
-// plays shootgun for 12.8 of them; he draws the gun for 18 first, a state-
-// timer window above the shot's own (see `prop_anim_frame`).
-const BARNEY_ATTACK_COOLDOWN: u8 = 14;
+// plays shootgun for 12.8 of them: the schedule engine's attack task lasts that
+// long (the draw before the first shot is his draw clip, slBarneyEnemyDraw).
 const BARNEY_ATTACK_TICKS: u8 = 14;
-const BARNEY_DRAW_TICKS: u8 = 18;
 /// Retained clip slot after the five AI clips: the sequence a species plays
 /// beyond them (host/hl-content/model-roster.txt): Barney's draw, the
 /// houndeye's rest, the vortigaunt's claw and the bullsquid's bite.
@@ -1346,13 +1344,9 @@ const PROP_CLIP_ALT: usize = 5;
 const HOUNDEYE_HOP_CLIP: usize = 6;
 /// The bullsquid's tail whip, after its bite (CheckMeleeAttack1).
 const SQUID_WHIP_CLIP: usize = 6;
-/// Barney's cover run: about the 2 s his TASK_RUN_PATH to a cover node takes in the c1a1
-/// offices, at his run's speed (217 units over 15 frames at 25 fps, 362 u/s).
-const BARNEY_COVER_TICKS: u16 = 40;
+/// Barney's run (his chase and cover runs): 217 units over 15 frames at 25 fps, 362 u/s.
 const BARNEY_RUN_SPEED: i32 = 18;
 const BARNEY_DAMAGE: u8 = 5; // sk_9mm_bullet 5/5/8 (skill.cfg), scaled by skill
-const BARNEY_FOLLOW_RANGE2: i32 = 640 * 640;
-const BARNEY_STOP_RANGE2: i32 = 128 * 128;
 const SCIENTIST_FEAR_RANGE2: i32 = 896 * 896;
 const SCIENTIST_FEAR_TICKS: u8 = 80;
 const SCIENTIST_FACE_RANGE2: i32 = 192 * 192;
@@ -4072,9 +4066,6 @@ const SCI_CLIP_RUN: usize = 9;
 unsafe fn scientist_fear_clip(pi: usize) -> Option<usize> {
     use scientist_logic::FearPhase as P;
     let f = SCI_FEAR[pi];
-    if PROP_KIND[pi] == PROP_TYPE_BARNEY {
-        return (f.phase == P::Cover).then_some(BARNEY_CLIP_RUN);
-    }
     let crouched = |t: u16| {
         if t < scientist_logic::CROUCH_TICKS {
             SCI_CLIP_CROUCH
@@ -15977,13 +15968,6 @@ fn prop_anim_frame(
                 return (0, 0, 0);
             }
             let timer = unsafe { PROP_AI_TIMER[pi] };
-            if ty == PROP_TYPE_BARNEY && timer > action_ticks {
-                // Catching sight of an enemy: the draw sequence, in the timer
-                // window above the shot's.
-                let drawn = (action_ticks + BARNEY_DRAW_TICKS).saturating_sub(timer);
-                let draw = PROP_CLIP_ALT.min(md.clip_count().saturating_sub(1));
-                return md.one_shot_clip_phase(draw, BARNEY_DRAW_TICKS as usize, drawn as usize);
-            }
             let remaining = timer.min(action_ticks);
             let elapsed = action_ticks.saturating_sub(remaining) as usize;
             return md.one_shot_clip_phase(clip, action_ticks as usize, elapsed);
@@ -18770,27 +18754,12 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
     if player_inflicted && prop_is_human(PROP_KIND[pi]) {
         talk_hurt_by_player(pi);
     }
-    // CBarney::GetSchedule in combat: bits_COND_HEAVY_DAMAGE sends him to cover.
     if player_inflicted
         && prop_is_human(PROP_KIND[pi])
         && PROP_HEALTH[pi] != 0
         && FRIEND_SHOT == 255
     {
         FRIEND_SHOT = pi as u8; // CTalkMonster::TakeDamage, run by tick_props
-    }
-    if PROP_KIND[pi] == PROP_TYPE_BARNEY
-        && !sched::runs(PROP_TYPE_BARNEY)
-        && PROP_HEALTH[pi] != 0
-        && dmg >= monster_damage::HEAVY_DAMAGE
-        && PROP_AI_TARGET[pi] != PROP_TARGET_NONE
-        && SCI_FEAR[pi].phase == scientist_logic::FearPhase::None
-    {
-        SCI_FEAR[pi] = scientist_logic::Fear {
-            phase: scientist_logic::FearPhase::Cover,
-            ..scientist_logic::Fear::NONE
-        };
-        #[cfg(feature = "interaction-probe")]
-        reference_trace::probe_vals(SIM_NOW as u32, "bcover", &[pi as i32, dmg as i32]);
     }
     // Damage cancels an interruptible cine without firing completion outputs.
     // NOINTERRUPT suppresses that break condition, but death always releases it.
@@ -21076,135 +21045,6 @@ unsafe fn barney_fire(
     sfx::play_world(sfx::BARNEY_ATTACK, PROP_POS[pi]);
 }
 
-#[optimize(size)]
-unsafe fn tick_barney(
-    m: &Map,
-    movers: &[phys::Mover],
-    sight_movers: &[phys::Mover],
-    pi: usize,
-    player_pos: [i32; 3],
-    health: &mut u16,
-    armor: &mut u16,
-    nprops: usize,
-) {
-    if tick_talk_move_away(m, movers, pi, player_pos) {
-        return;
-    }
-    if PROP_AI_TIMER[pi] > 0 {
-        PROP_AI_TIMER[pi] -= 1;
-    }
-    // CBarney in combat takes cover from his enemy after a heavy hit (SCHED_TAKE_COVER_FROM_
-    // ENEMY): he runs from it, then faces it again (damage_prop starts the run).
-    if SCI_FEAR[pi].phase == scientist_logic::FearPhase::Cover {
-        let ticks = SCI_FEAR[pi].ticks + 1;
-        match target_aim_point(PROP_AI_TARGET[pi], player_pos, nprops) {
-            Some(threat) if ticks < BARNEY_COVER_TICKS => {
-                SCI_FEAR[pi].ticks = ticks;
-                prop_run_from(m, movers, pi, threat, BARNEY_RUN_SPEED);
-                return;
-            }
-            _ => SCI_FEAR[pi] = scientist_logic::Fear::NONE,
-        }
-    }
-    let had_target = PROP_AI_TARGET[pi] != PROP_TARGET_NONE;
-
-    let reacquire = ai_reacquire(pi);
-    let target = if reacquire {
-        let found = find_barney_target(m, sight_movers, pi, player_pos, nprops);
-        // Barney's target search only returns candidates with clear LOS.
-        prop_ai_set_target_visible(pi, found != PROP_TARGET_NONE);
-        found
-    } else {
-        PROP_AI_TARGET[pi]
-    };
-    if target != PROP_TARGET_NONE {
-        if let Some(aim) = target_aim_point(target, player_pos, nprops) {
-            prop_face_point(pi, aim);
-            PROP_AI_TARGET[pi] = target;
-            if !had_target {
-                // Catching sight of an enemy: draw the gun before the first shot.
-                PROP_STATE[pi] = PROP_STATE_ATTACK;
-                PROP_AI_TIMER[pi] = BARNEY_ATTACK_TICKS + BARNEY_DRAW_TICKS;
-                prop_attack_cooldown_set(pi, prop_attack_cooldown(pi).max(BARNEY_DRAW_TICKS));
-                return;
-            }
-            if prop_attack_cooldown(pi) == 0 {
-                PROP_STATE[pi] = PROP_STATE_ATTACK;
-                PROP_AI_TIMER[pi] = BARNEY_ATTACK_TICKS;
-                prop_attack_cooldown_set(pi, BARNEY_ATTACK_COOLDOWN);
-                barney_fire(m, pi, target, nprops, health, armor);
-            } else if PROP_AI_TIMER[pi] > 0 {
-                PROP_STATE[pi] = PROP_STATE_ATTACK;
-            } else {
-                PROP_STATE[pi] = PROP_STATE_IDLE;
-            }
-            return;
-        }
-    }
-
-    if PROP_AI_TIMER[pi] > 0 && PROP_STATE[pi] == PROP_STATE_ATTACK {
-        return;
-    }
-    PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
-
-    if try_start_talk_move_away(pi) {
-        return;
-    }
-
-    let pos = PROP_POS[pi];
-    let d2 = dist2_xz(pos, player_pos);
-    if prop_scientist_flag(pi, PROP_SCI_PROVOKED) {
-        // The player is his enemy: close in until he is in sight and range.
-        if d2 > BARNEY_STOP_RANGE2 && d2 < BARNEY_ATTACK_RANGE2 * 4 {
-            PROP_STATE[pi] = PROP_STATE_MOVE;
-            let speed = scientist_logic::follow_move_speed(d2, MOVE_TICK, true);
-            prop_move_towards_point(m, movers, pi, player_pos, speed);
-        } else {
-            PROP_STATE[pi] = PROP_STATE_IDLE;
-        }
-        return;
-    }
-    if prop_scientist_flag(pi, PROP_SCI_FOLLOWING) {
-        let player_eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
-        let sees_player = if reacquire {
-            let clear = actor_line_clear(
-                m,
-                sight_movers,
-                prop_target(PROP_TYPE_BARNEY, pos),
-                player_eye,
-            );
-            prop_ai_set_target_visible(pi, clear);
-            clear
-        } else {
-            prop_ai_target_visible(pi)
-        };
-        if sees_player {
-            prop_face_point(pi, player_eye);
-        } else {
-            prop_face_point(pi, player_pos);
-        }
-        let d2 = follower_distance2(pos, player_pos);
-        if d2 > BARNEY_STOP_RANGE2 {
-            PROP_STATE[pi] = PROP_STATE_MOVE;
-            let speed = scientist_logic::follow_move_speed(d2, MOVE_TICK, true);
-            prop_move_towards_point(m, movers, pi, player_pos, speed);
-            return;
-        }
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        return;
-    }
-    // GoldSrc's talk monsters do not silently become followers merely because
-    // the player is nearby. An idle Barney may look at the player, but only an
-    // explicit +use toggles the shared follower flag and permits movement.
-    if d2 < BARNEY_FOLLOW_RANGE2 {
-        prop_face_point(
-            pi,
-            [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]],
-        );
-    }
-    PROP_STATE[pi] = PROP_STATE_IDLE;
-}
-
 /// Each following scientist's one-minute clock between shots (m_healTime).
 static mut HEAL_CLOCK: scientist_logic::HealClock = scientist_logic::HealClock::EMPTY;
 
@@ -22133,10 +21973,9 @@ unsafe fn tick_props(
                 nprops,
             ),
             AI_TURRET => tick_shooter(m, pm, movers, pi, player_pos, health, armor, nprops, false),
-            AI_ALLY if sched::runs(ty) => {
+            AI_ALLY => {
                 sched::think(m, pm, movers, pi, player_pos, in_player_pvs, health, armor, nprops)
             }
-            AI_ALLY => tick_barney(m, pm, movers, pi, player_pos, health, armor, nprops),
             AI_FLEE => tick_scientist(
                 m,
                 pm,
