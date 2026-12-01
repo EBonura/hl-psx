@@ -3301,6 +3301,10 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // rate in the plan before the trial; once one is kept, the map stays there.
         let mut suit_relaxed = false;
         let mut suit_ceilings: HashMap<String, u32> = HashMap::new();
+        // Set when a new map sample did not fit in what the bank and the grown suit
+        // block left: the map is planned again with that block fixed and the new
+        // samples among the cues, so they get the relaxed floors and never the suit.
+        let mut late_in_bank = false;
         'hev: loop {
         let mut hev_chosen = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP);
         hev_chosen.extend(hev_extra.iter().copied());
@@ -3887,8 +3891,24 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // The fall cry and the new map samples come after the steps and before the
         // breakable noises, and like the steps they get the relaxed floors' pass.
         let fallpain = hl_format::setpiece_audio::FALLPAIN as usize;
-        let mut pending = new_cues;
-        pending.extend(late);
+        // The new map samples and the casing go last of all: into what the bank and
+        // the suit block leave (below), so they never cost a sound or a suit
+        // sentence the map had.
+        let shell = hl_format::setpiece_audio::SHELL as usize;
+        let mut after_suit: Vec<Planned<'_>> = Vec::new();
+        let mut pending = Vec::new();
+        if late_in_bank {
+            pending.extend(late);
+        } else {
+            after_suit.extend(late);
+        }
+        for cue in new_cues {
+            if cue_slot(&cue) == shell {
+                after_suit.push(cue);
+            } else {
+                pending.push(cue);
+            }
+        }
         pending.sort_by_key(|c| {
             let slot = cue_slot(c);
             if late_keys.contains(&c.entry.key) {
@@ -4263,6 +4283,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             }
         }
         let hev_spu_planned = hev_spu;
+        let chosen_before_growth = hev_chosen.len();
         // SPU RAM the bank leaves over goes to the suit: the sentences the block cap
         // left out join in priority order while they fit those bytes. The bank's
         // rates are already settled, so nothing else changes.
@@ -4291,7 +4312,50 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         };
         // What the suit leaves goes to the speaker's announcements, then to rates
         // above the class tops.
-        let left = (spare_after as u32 + hev_spu_planned).saturating_sub(hev_spu) as usize;
+        let mut left = (spare_after as u32 + hev_spu_planned).saturating_sub(hev_spu) as usize;
+        // The new samples first, each at the highest rate of its ladder that fits.
+        let mut late_missed = false;
+        for p in after_suit {
+            let overhead = pack_overhead(planned.len() + 1) - pack_overhead(planned.len());
+            let name = if late_keys.contains(&p.entry.key) {
+                p.entry.key.clone()
+            } else {
+                p.entry.wavs[0].clone()
+            };
+            match (0..p.ladder.len()).find(|&s| p.bytes[s] + overhead <= left) {
+                Some(step) if planned.len() < RUNTIME_MAX_MAP_AUDIO => {
+                    left -= p.bytes[step] + overhead;
+                    println!(
+                        "  {map_name}: new sample {name} banked at {} Hz ({} B) in what the bank and suit leave",
+                        p.ladder[step], p.bytes[step]
+                    );
+                    candidates.push(psx_audio_cook::rate::Candidate {
+                        bytes: p.bytes.clone(),
+                        loss: vec![0.0; p.ladder.len()],
+                        weight: 0.0,
+                        max_step: p.ladder.len() - 1,
+                    });
+                    steps.push(step);
+                    planned.push(p);
+                }
+                _ => {
+                    late_missed |= late_keys.contains(&p.entry.key);
+                    println!(
+                        "  {map_name}: new sample {name} not banked: needs {} B at {} Hz, {left} B left by the bank and suit",
+                        p.bytes.last().copied().unwrap_or(0) + overhead,
+                        p.ladder.last().copied().unwrap_or(0)
+                    );
+                }
+            }
+        }
+        if late_missed && !late_in_bank {
+            // Plan again with the grown suit block fixed (its sentences held as
+            // extras) and the new samples among the cues, for the relaxed floors.
+            hev_extra.extend(hev_chosen[chosen_before_growth..].iter().copied());
+            late_in_bank = true;
+            println!("  {map_name}: new samples planned again at the relaxed floors, suit block kept");
+            continue 'hev;
+        }
         let room = RUNTIME_MAX_MAP_AUDIO.saturating_sub(planned.len());
         let (lines, line_rate, taken) =
             place_speaker(valve, &speaker, &mut planned, &mut steps, &mut candidates, left, room)?;
@@ -4307,19 +4371,19 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         }
         let left = left - taken;
         let (raised, added) = raise_into_spare(&mut planned, &mut steps, &mut candidates, left);
-        let rates: Vec<u32> = if raised == 0 {
-            rates
-        } else {
+        if raised > 0 {
             println!(
                 "  {map_name}: {raised} sample(s) raised into the SPU left over: +{added} B, {} B still spare",
                 left - added
             );
-            planned
-                .iter()
-                .zip(&steps)
-                .map(|(p, &step)| p.ladder[step])
-                .collect()
-        };
+        }
+        // Recomputed: the new samples and the speaker's lines joined after `rates`.
+        let _ = rates;
+        let rates: Vec<u32> = planned
+            .iter()
+            .zip(&steps)
+            .map(|(p, &step)| p.ladder[step])
+            .collect();
         let blob_key = |p: &Planned<'_>, rate: u32| (p.cache_key(), rate, p.looping);
         // One job per distinct (sound, rate, loop): a map can list the same
         // sound under two keys (an NPC use reply and its sentence).
