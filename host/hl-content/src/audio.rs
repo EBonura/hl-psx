@@ -1268,7 +1268,9 @@ const FAN_SOUNDS: [&str; 6] = [
     "fans/fan5.wav",
 ];
 
-const BREAK_SOUNDS: [&str; 8] = [
+/// CBreakable::Die's first sample per Materials value, as hl-bsp's table: none for
+/// unbreakable glass (7) and matNone (9), rocks (8) as cinder block.
+const BREAK_SOUNDS: [&str; 10] = [
     "debris/bustglass1.wav",
     "debris/bustcrate1.wav",
     "debris/bustmetal1.wav",
@@ -1276,8 +1278,23 @@ const BREAK_SOUNDS: [&str; 8] = [
     "debris/bustconcrete1.wav",
     "debris/bustceiling.wav",
     "debris/bustmetal1.wav",
-    "debris/bustglass1.wav",
+    "common/null.wav",
+    "debris/bustconcrete1.wav",
+    "common/null.wav",
 ];
+
+/// The Materials value CBreakable::KeyValue keeps: anything outside 0..=9 is wood.
+fn breakable_material(entity: &HashMap<String, String>) -> usize {
+    let i = entity
+        .get("material")
+        .and_then(|value| value.trim().parse::<f32>().ok())
+        .map_or(0, |v| v.round() as i32);
+    if (0..=9).contains(&i) {
+        i as usize
+    } else {
+        1
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MapAudioClass {
@@ -1447,10 +1464,7 @@ fn map_audio_keys(
         };
         // CBreakable::Die has no sound for unbreakable glass (7) or none (9), and a
         // func_pushable dies only when it is breakable (128).
-        let material = entity
-            .get("material")
-            .and_then(|value| value.trim().parse::<usize>().ok())
-            .unwrap_or(0);
+        let material = breakable_material(&entity);
         let dies = !audit
             || (!matches!(material, 7 | 9)
                 && (class == "func_breakable" || spawnflags(&entity) & 128 != 0));
@@ -1544,7 +1558,6 @@ fn map_audio_keys(
                 push_map_sound(&mut result, &mut seen, path, MapAudioClass::Loop);
             }
             "func_breakable" | "func_pushable" if dies => {
-                let material = material.min(BREAK_SOUNDS.len() - 1);
                 push_map_sound(
                     &mut result,
                     &mut seen,
@@ -4213,6 +4226,24 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn break_sound_follows_cbreakable_die() {
+        let ent = |m: &str| -> HashMap<String, String> {
+            [("classname", "func_breakable"), ("material", m)]
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let sound = |m: &str| BREAK_SOUNDS[breakable_material(&ent(m))];
+        assert_eq!(sound("8"), "debris/bustconcrete1.wav");
+        assert_eq!(sound("4"), "debris/bustconcrete1.wav");
+        assert_eq!(sound("12"), "debris/bustcrate1.wav");
+        assert_eq!(sound("-1"), "debris/bustcrate1.wav");
+        assert_eq!(sound("6"), "debris/bustmetal1.wav");
+        assert_eq!(sound("7"), "common/null.wav");
+        assert_eq!(sound("9"), "common/null.wav");
+    }
 
     #[test]
     fn breakables_bring_their_material_sound_families() {
