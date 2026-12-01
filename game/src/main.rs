@@ -1062,6 +1062,34 @@ const PROP_TALK_PRISONER_BIT: u16 = 0x0800;
 fn prop_talk_prisoner(m: &Map, pi: usize) -> bool {
     pi < m.n_props && m.prop(pi).0 & PROP_TALK_PRISONER_BIT != 0
 }
+
+/// Cook flag, bit 10 of the type word: SF_MONSTER_WAIT_TILL_SEEN.
+const PROP_WAIT_TILL_SEEN_BIT: u16 = 0x0400;
+/// The actors still waiting to be seen (SF_MONSTER_WAIT_TILL_SEEN, cleared once seen).
+static mut WAIT_TILL_SEEN: [u32; LIVE_PROPS.div_ceil(32)] = [0; LIVE_PROPS.div_ceil(32)];
+
+/// CBaseMonster::Look with SF_MONSTER_WAIT_TILL_SEEN: the player is passed over until his own
+/// view cone (CBasePlayer m_flFieldOfView 0.5, flat) holds the monster; then the flag is gone
+/// for good.
+#[inline(never)]
+unsafe fn player_seen_by_waiter(pi: usize, player_pos: [i32; 3]) -> bool {
+    if pi >= LIVE_PROPS || WAIT_TILL_SEEN[pi >> 5] & (1 << (pi & 31)) == 0 {
+        return true;
+    }
+    let yaw = LOGIC_PLAYER_YAW & 0x0fff;
+    let p = PROP_POS[pi];
+    if !senses::within_cone(
+        2048,
+        sincos::sin_q12(yaw),
+        sincos::sin_q12((yaw + 1024) & 0x0fff),
+        p[0] - player_pos[0],
+        p[2] - player_pos[2],
+    ) {
+        return false;
+    }
+    WAIT_TILL_SEEN[pi >> 5] &= !(1 << (pi & 31));
+    true
+}
 const PROP_TYPE_MASK: u16 = 0x0FFF;
 const PROP_YAW_MASK: u16 = 0x0FFF;
 const PROP_BODY_SHIFT: u16 = 12;
@@ -20196,7 +20224,7 @@ unsafe fn pick_target(
             && senses::in_view_cone(kind, fx, fz, player_pos[0] - pos[0], player_pos[2] - pos[2])
         {
             let to = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
-            if actor_sight_clear(m, movers, from, to) {
+            if actor_sight_clear(m, movers, from, to) && player_seen_by_waiter(pi, player_pos) {
                 best = PROP_TARGET_PLAYER;
                 best_rel = rel;
                 best_d2 = d2;
@@ -21567,6 +21595,14 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         let dormant = ty & PROP_DORMANT_BIT != 0; // monstermaker stock
         let predisaster = ty & PROP_PREDISASTER_BIT != 0;
         let prisoner = ty & PROP_PRISONER_BIT != 0;
+        if pi < LIVE_PROPS {
+            let bit = 1u32 << (pi & 31);
+            if ty & PROP_WAIT_TILL_SEEN_BIT != 0 {
+                WAIT_TILL_SEEN[pi >> 5] |= bit;
+            } else {
+                WAIT_TILL_SEEN[pi >> 5] &= !bit;
+            }
+        }
         let kind = (ty & PROP_TYPE_MASK) as u8;
         let cooked_name = m.prop_name(pi);
         let incoming_only = cooked_name & map::PROP_NAME_INCOMING_ONLY != 0;
