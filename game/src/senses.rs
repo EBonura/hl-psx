@@ -218,12 +218,23 @@ pub const fn weapon_volume(id: usize) -> u16 {
 
 const SLOTS: usize = 6;
 
-/// The few noises still carrying: where each came from, how far it reaches
-/// and how many ticks are left.
+// ---- sound kinds (bits_SOUND_*), one per noise as CSoundEnt keeps them ----
+pub const SND_COMBAT: u8 = 1 << 0;
+pub const SND_WORLD: u8 = 1 << 1;
+pub const SND_PLAYER: u8 = 1 << 2;
+pub const SND_CARCASS: u8 = 1 << 3;
+pub const SND_MEAT: u8 = 1 << 4;
+pub const SND_DANGER: u8 = 1 << 5;
+pub const SND_GARBAGE: u8 = 1 << 6;
+pub const SND_ALL: u8 = 0x7f;
+
+/// The few noises still carrying: where each came from, how far it reaches,
+/// how many ticks are left and its kind.
 pub struct Sounds {
     pos: [[i32; 3]; SLOTS],
     vol: [u16; SLOTS],
     ttl: [u8; SLOTS],
+    kind: [u8; SLOTS],
 }
 
 impl Sounds {
@@ -231,12 +242,19 @@ impl Sounds {
         pos: [[0; 3]; SLOTS],
         vol: [0; SLOTS],
         ttl: [0; SLOTS],
+        kind: [0; SLOTS],
     };
 
-    /// A noise at `pos` that carries `vol` units for `ticks`. The quietest
-    /// slot (or an expired one) takes it.
-    #[optimize(size)]
+    /// A combat noise (`insert_kind` with `SND_COMBAT`).
+    #[inline]
     pub fn insert(&mut self, pos: [i32; 3], vol: u16, ticks: u8) {
+        self.insert_kind(pos, vol, ticks, SND_COMBAT)
+    }
+
+    /// A noise of `kind` at `pos` that carries `vol` units for `ticks`. The
+    /// quietest slot (or an expired one) takes it.
+    #[optimize(size)]
+    pub fn insert_kind(&mut self, pos: [i32; 3], vol: u16, ticks: u8, kind: u8) {
         if vol == 0 {
             return;
         }
@@ -256,6 +274,7 @@ impl Sounds {
         self.pos[slot] = pos;
         self.vol[slot] = vol;
         self.ttl[slot] = ticks;
+        self.kind[slot] = kind;
     }
 
     /// One tick passes.
@@ -284,7 +303,7 @@ impl Sounds {
 
     /// `heard_by` with one more noise, `first` of loudness `first_vol`,
     /// weighed before the slots: it wins a tie of distance.
-    #[optimize(size)]
+    #[inline]
     pub fn heard_with(
         &self,
         ear: [i32; 3],
@@ -292,12 +311,32 @@ impl Sounds {
         first: [i32; 3],
         first_vol: u16,
     ) -> Option<[i32; 3]> {
-        let mut best: Option<([i32; 3], i32)> = None;
+        self.best(ear, sensitivity, first, first_vol, SND_ALL)
+            .map(|b| b.0)
+    }
+
+    /// The nearest noise of a kind in `mask` that reaches `ear` (`PBestSound`
+    /// over the monster's `ISoundMask`), with its kind.
+    #[inline]
+    pub fn heard_kind(&self, ear: [i32; 3], mask: u8) -> Option<([i32; 3], u8)> {
+        self.best(ear, 1, [0; 3], 0, mask)
+    }
+
+    #[optimize(size)]
+    fn best(
+        &self,
+        ear: [i32; 3],
+        sensitivity: i32,
+        first: [i32; 3],
+        first_vol: u16,
+        mask: u8,
+    ) -> Option<([i32; 3], u8)> {
+        let mut best: Option<([i32; 3], i32, u8)> = None;
         for i in 0..=SLOTS {
-            let (pos, vol) = if i == 0 {
-                (first, first_vol)
-            } else if self.ttl[i - 1] != 0 {
-                (self.pos[i - 1], self.vol[i - 1])
+            let (pos, vol, kind) = if i == 0 {
+                (first, first_vol, SND_PLAYER)
+            } else if self.ttl[i - 1] != 0 && self.kind[i - 1] & mask != 0 {
+                (self.pos[i - 1], self.vol[i - 1], self.kind[i - 1])
             } else {
                 continue;
             };
@@ -312,10 +351,10 @@ impl Sounds {
             }
             let d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
             if d2 <= r * r && best.map_or(true, |b| d2 < b.1) {
-                best = Some((pos, d2));
+                best = Some((pos, d2, kind));
             }
         }
-        best.map(|b| b.0)
+        best.map(|b| (b.0, b.2))
     }
 }
 
@@ -523,6 +562,18 @@ mod tests {
         let mut j = PlayerNoise::SILENT;
         j.tick(0, true, true);
         assert_eq!(j.volume(), 100);
+    }
+
+    #[test]
+    fn a_listener_hears_only_the_kinds_it_listens_for() {
+        let mut s = Sounds::EMPTY;
+        s.insert([100, 0, 0], VOL_NORMAL_GUN, 4);
+        s.insert_kind([50, 0, 0], 400, 2, SND_DANGER);
+        assert_eq!(s.heard_kind([0; 3], SND_ALL), Some(([50, 0, 0], SND_DANGER)));
+        assert_eq!(s.heard_kind([0; 3], SND_COMBAT | SND_WORLD), Some(([100, 0, 0], SND_COMBAT)));
+        assert_eq!(s.heard_kind([0; 3], SND_CARCASS), None);
+        // The untyped queries hear every kind, as before.
+        assert_eq!(s.heard([0; 3]), Some([50, 0, 0]));
     }
 
     #[test]

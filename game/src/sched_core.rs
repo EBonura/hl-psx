@@ -12,6 +12,8 @@
 //! the four attack schedules, slTakeCoverFromOrigin and slVictoryDance; headcrab.cpp's
 //! slHCRangeAttack1 and slHCRangeAttack1Fast) with times in tenths of a second.
 
+use crate::senses::{SND_CARCASS, SND_COMBAT, SND_DANGER, SND_GARBAGE, SND_MEAT, SND_PLAYER, SND_WORLD};
+
 // ---- Conditions (bits_COND_*), gathered every think ----
 pub const C_NO_AMMO_LOADED: u32 = 1 << 0;
 pub const C_SEE_FEAR: u32 = 1 << 1;
@@ -129,6 +131,8 @@ pub type Task = [u8; 2];
 pub struct Schedule {
     pub tasks: &'static [Task],
     pub interrupts: u32,
+    /// The sound kinds (senses::SND_*) Listen hears while it runs (iSoundMask).
+    pub sounds: u8,
 }
 
 // ---- The tables (index = the `S_*` constant) ----
@@ -177,11 +181,13 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_WAIT_PVS, 0],
         ],
         interrupts: C_CAN_ATTACK,
+        sounds: 0,
     },
     // slIdleStand: repicked every five seconds.
     Schedule {
         tasks: &[[T_STOP_MOVING, 0], [T_SET_ACTIVITY, ACT_IDLE], [T_WAIT, 50]],
         interrupts: IDLE_BREAK,
+        sounds: SND_COMBAT | SND_WORLD | SND_PLAYER | SND_DANGER | SND_MEAT | SND_CARCASS | SND_GARBAGE,
     },
     // slActiveIdle
     Schedule {
@@ -200,6 +206,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_CLEAR_HINTNODE, 0],
         ],
         interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_PROVOKED | C_HEAR_SOUND,
+        sounds: SND_COMBAT | SND_WORLD | SND_PLAYER | SND_DANGER,
     },
     // slWakeAngry
     Schedule {
@@ -210,6 +217,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_FACE_IDEAL, 0],
         ],
         interrupts: 0,
+        sounds: 0,
     },
     // slAlertFace
     Schedule {
@@ -219,6 +227,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_FACE_IDEAL, 0],
         ],
         interrupts: C_NEW_ENEMY | C_SEE_FEAR | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_PROVOKED,
+        sounds: 0,
     },
     // slAlertSmallFlinch
     Schedule {
@@ -229,6 +238,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_SET_SCHEDULE, SCHED_ALERT_FACE],
         ],
         interrupts: 0,
+        sounds: 0,
     },
     // slAlertStand
     Schedule {
@@ -239,6 +249,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_SUGGEST_STATE, ST_IDLE],
         ],
         interrupts: IDLE_BREAK | C_SEE_ENEMY,
+        sounds: SND_COMBAT | SND_WORLD | SND_PLAYER | SND_DANGER | SND_MEAT | SND_CARCASS | SND_GARBAGE,
     },
     // slCombatFace
     Schedule {
@@ -248,6 +259,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_FACE_ENEMY, 0],
         ],
         interrupts: C_CAN_ATTACK | C_NEW_ENEMY | C_ENEMY_DEAD,
+        sounds: 0,
     },
     // slChaseEnemy
     Schedule {
@@ -258,6 +270,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_WAIT_FOR_MOVEMENT, 0],
         ],
         interrupts: C_NEW_ENEMY | C_CAN_ATTACK | C_TASK_FAILED | C_HEAR_SOUND,
+        sounds: SND_DANGER,
     },
     // slSmallFlinch
     Schedule {
@@ -267,26 +280,31 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_SMALL_FLINCH, 0],
         ],
         interrupts: 0,
+        sounds: 0,
     },
     // slRangeAttack1
     Schedule {
         tasks: &[[T_STOP_MOVING, 0], [T_FACE_ENEMY, 0], [T_RANGE_ATTACK1, 0]],
         interrupts: ATTACK_BREAK | C_NO_AMMO_LOADED | C_HEAR_SOUND,
+        sounds: SND_DANGER,
     },
     // slRangeAttack2
     Schedule {
         tasks: &[[T_STOP_MOVING, 0], [T_FACE_ENEMY, 0], [T_RANGE_ATTACK2, 0]],
         interrupts: ATTACK_BREAK | C_HEAR_SOUND,
+        sounds: SND_DANGER,
     },
     // slPrimaryMeleeAttack
     Schedule {
         tasks: &[[T_STOP_MOVING, 0], [T_FACE_ENEMY, 0], [T_MELEE_ATTACK1, 0]],
         interrupts: ATTACK_BREAK,
+        sounds: 0,
     },
     // slSecondaryMeleeAttack
     Schedule {
         tasks: &[[T_STOP_MOVING, 0], [T_FACE_ENEMY, 0], [T_MELEE_ATTACK2, 0]],
         interrupts: ATTACK_BREAK,
+        sounds: 0,
     },
     // slTakeCoverFromOrigin
     Schedule {
@@ -299,6 +317,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_TURN_LEFT, 179],
         ],
         interrupts: C_NEW_ENEMY,
+        sounds: 0,
     },
     // slVictoryDance
     Schedule {
@@ -308,11 +327,13 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_WAIT, 0],
         ],
         interrupts: 0,
+        sounds: 0,
     },
     // slError
     Schedule {
         tasks: &[[T_STOP_MOVING, 0], [T_WAIT_INDEFINITE, 0]],
         interrupts: 0,
+        sounds: 0,
     },
     // slHCRangeAttack1: the leap, then a moment facing the enemy. The SDK waits up to 0.5 s
     // here; the port's measured leap spacing (HEADCRAB_ATTACK_COOLDOWN plus up to 10 ticks)
@@ -329,6 +350,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_WAIT_RANDOM, 0],
         ],
         interrupts: C_ENEMY_OCCLUDED | C_NO_AMMO_LOADED,
+        sounds: 0,
     },
     // slHCRangeAttack1Fast
     Schedule {
@@ -339,6 +361,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_SET_ACTIVITY, ACT_IDLE],
         ],
         interrupts: C_ENEMY_OCCLUDED | C_NO_AMMO_LOADED,
+        sounds: 0,
     },
     // slSquidRangeAttack1: the spit.
     Schedule {
@@ -353,6 +376,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             | C_HEAVY_DAMAGE
             | C_ENEMY_OCCLUDED
             | C_NO_AMMO_LOADED,
+        sounds: 0,
     },
     // slSquidChaseEnemy: a failed chase spits instead (its fail schedule).
     Schedule {
@@ -370,6 +394,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             | C_CAN_MELEE_ATTACK2
             | C_TASK_FAILED
             | C_HEAR_SOUND,
+        sounds: SND_DANGER | SND_MEAT,
     },
     // slSquidHurtHop
     Schedule {
@@ -380,6 +405,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_FACE_ENEMY, 0],
         ],
         interrupts: 0,
+        sounds: 0,
     },
     // slSquidSeeCrab: the once-a-life dance at the sight of a headcrab.
     Schedule {
@@ -390,6 +416,7 @@ pub static SCHEDULES: [Schedule; 23] = [
             [T_FACE_ENEMY, 0],
         ],
         interrupts: C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
+        sounds: 0,
     },
 ];
 
@@ -513,15 +540,22 @@ pub fn schedule_of_type(sp: &Species, ty: u8, roll15: u8, conds: u32) -> u8 {
 }
 
 /// CBaseMonster::GetIdealState over the interrupting conditions `conds` (IScheduleFlags).
-pub fn get_ideal_state(state: u8, ideal: u8, conds: u32, has_enemy: bool) -> u8 {
+/// `sound` is the kind of the best sound heard (PBestSound).
+pub fn get_ideal_state(state: u8, ideal: u8, conds: u32, has_enemy: bool, sound: u8) -> u8 {
     match state {
         ST_IDLE => {
             if conds & C_NEW_ENEMY != 0 {
                 ST_COMBAT
-            } else if conds & (C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_SMELL | C_SMELL_FOOD) != 0 {
+            } else if conds & (C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) != 0 {
                 ST_ALERT
             } else if conds & C_HEAR_SOUND != 0 {
-                // Only a combat or danger sound alerts; the runtime hears only those.
+                // Only a combat or danger sound alerts.
+                if sound & (SND_COMBAT | SND_DANGER) != 0 {
+                    ST_ALERT
+                } else {
+                    ideal
+                }
+            } else if conds & (C_SMELL | C_SMELL_FOOD) != 0 {
                 ST_ALERT
             } else {
                 ideal
@@ -654,19 +688,28 @@ mod tests {
     #[test]
     fn states_follow_get_ideal_state() {
         assert_eq!(
-            get_ideal_state(ST_IDLE, ST_IDLE, C_NEW_ENEMY, true),
+            get_ideal_state(ST_IDLE, ST_IDLE, C_NEW_ENEMY, true, 0),
             ST_COMBAT
         );
         assert_eq!(
-            get_ideal_state(ST_IDLE, ST_IDLE, C_LIGHT_DAMAGE, false),
+            get_ideal_state(ST_IDLE, ST_IDLE, C_LIGHT_DAMAGE, false, 0),
             ST_ALERT
         );
         assert_eq!(
-            get_ideal_state(ST_ALERT, ST_ALERT, C_SEE_ENEMY, true),
+            get_ideal_state(ST_ALERT, ST_ALERT, C_SEE_ENEMY, true, 0),
             ST_COMBAT
         );
-        assert_eq!(get_ideal_state(ST_COMBAT, ST_COMBAT, 0, false), ST_ALERT);
-        assert_eq!(get_ideal_state(ST_COMBAT, ST_COMBAT, 0, true), ST_COMBAT);
+        assert_eq!(get_ideal_state(ST_COMBAT, ST_COMBAT, 0, false, 0), ST_ALERT);
+        assert_eq!(get_ideal_state(ST_COMBAT, ST_COMBAT, 0, true, 0), ST_COMBAT);
+    }
+
+    #[test]
+    fn only_combat_and_danger_sounds_alert_an_idle_monster() {
+        use crate::senses::SND_WORLD as W;
+        assert_eq!(get_ideal_state(ST_IDLE, ST_IDLE, C_HEAR_SOUND, false, W), ST_IDLE);
+        assert_eq!(get_ideal_state(ST_IDLE, ST_IDLE, C_HEAR_SOUND, false, SND_DANGER), ST_ALERT);
+        assert_eq!(SCHEDULES[S_CHASE_ENEMY as usize].sounds, SND_DANGER);
+        assert_eq!(SCHEDULES[S_MELEE_ATTACK1 as usize].sounds, 0);
     }
 
     #[test]

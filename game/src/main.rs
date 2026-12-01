@@ -18915,7 +18915,63 @@ unsafe fn make_noise(pos: [i32; 3], volume: u16) {
 /// A noise a trigger makes (`CSoundEnt::InsertSound(bits_SOUND_WORLD, ..., 1.0)`).
 #[inline(never)]
 unsafe fn make_world_noise(pos: [i32; 3], volume: u16) {
-    (*core::ptr::addr_of_mut!(SOUNDS)).insert(pos, volume, senses::WORLD_NOISE_TICKS);
+    (*core::ptr::addr_of_mut!(SOUNDS)).insert_kind(
+        pos,
+        volume,
+        senses::WORLD_NOISE_TICKS,
+        senses::SND_WORLD,
+    );
+}
+
+/// A warning that something is about to blow (bits_SOUND_DANGER), `ticks` long.
+#[inline(never)]
+pub(crate) unsafe fn make_danger(pos: [i32; 3], volume: u16, ticks: u8) {
+    (*core::ptr::addr_of_mut!(SOUNDS)).insert_kind(pos, volume, ticks, senses::SND_DANGER);
+}
+
+/// The warnings a live grenade gives (CGrenade): a hand grenade in its last second
+/// (TumbleThink) marks where it will be when it blows, 400 units for 0.1 s every think; a
+/// launcher grenade (DangerSoundThink) marks where it will be in half a second, as far as
+/// it flies in a second, for 0.2 s every 0.2 s. Enemy grenades keep 1/16 velocities.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn grenade_danger(i: usize) {
+    let p = PROJECTILES[i];
+    let v = if p.from_enemy {
+        [p.vel[0] >> 4, p.vel[1] >> 4, p.vel[2] >> 4]
+    } else {
+        p.vel
+    };
+    if p.kind == PROJ_GRENADE {
+        if p.life <= 20 {
+            let t = p.life as i32;
+            make_danger(
+                [p.pos[0] + v[0] * t, p.pos[1] + v[1] * t, p.pos[2] + v[2] * t],
+                400,
+                2,
+            );
+        }
+    } else if (SIM_NOW as usize + i) % 4 == 0 {
+        let speed = isqrt_i32(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * 20;
+        make_danger(
+            [p.pos[0] + v[0] * 10, p.pos[1] + v[1] * 10, p.pos[2] + v[2] * 10],
+            speed.clamp(0, u16::MAX as i32) as u16,
+            4,
+        );
+    }
+}
+
+/// CGrenade::Explode's noise: a combat sound of NORMAL_EXPLOSION_VOLUME for 3 s (hand and
+/// launcher grenades, rockets, satchels, tripmines; an env_explosion makes none).
+#[inline(never)]
+pub(crate) unsafe fn grenade_noise(pos: [i32; 3]) {
+    (*core::ptr::addr_of_mut!(SOUNDS)).insert(pos, senses::VOL_EXPLOSION, 60);
+}
+
+/// The best noise of a kind in `mask` that reaches `ear` (PBestSound), with its kind.
+#[inline(never)]
+pub(crate) unsafe fn noise_heard_kind(ear: [i32; 3], mask: u8) -> Option<([i32; 3], u8)> {
+    (*core::ptr::addr_of!(SOUNDS)).heard_kind(ear, mask)
 }
 
 /// The nearest carrying noise an ear `sensitivity` times as keen hears,
@@ -18930,11 +18986,6 @@ unsafe fn noise_heard_with(
     (*core::ptr::addr_of!(SOUNDS)).heard_with(ear, sensitivity, first, first_vol)
 }
 
-/// Whether a carrying noise reaches `ear` at the usual hearing (bits_COND_HEAR_SOUND).
-#[inline(never)]
-pub(crate) unsafe fn noise_heard(ear: [i32; 3]) -> bool {
-    (*core::ptr::addr_of!(SOUNDS)).heard(ear).is_some()
-}
 
 /// The player's own sound slot: his footsteps and his last shot. Only the
 /// tentacle listens to it so far.
@@ -25305,6 +25356,7 @@ unsafe fn detonate_satchels(m: &Map) -> bool {
             PROJECTILES[i].active = false;
             let at =
                 grenade_blast_origin(m, &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)], p.pos, p.damage);
+            grenade_noise(at);
             explode(m, at, p.damage, proj_params(PROJ_SATCHEL).3, true);
             detonated = true;
         }
@@ -26216,11 +26268,15 @@ unsafe fn tick_projectiles(m: &Map, movers: &[phys::Mover]) {
             i += 1;
             continue;
         }
+        if kind == PROJ_GRENADE || kind == PROJ_M203 {
+            grenade_danger(i);
+        }
         if kind == PROJ_GRENADE && PROJECTILES[i].vel == [0; 3] {
             PROJECTILES[i].life = PROJECTILES[i].life.saturating_sub(1);
             if PROJECTILES[i].life == 0 {
                 let p = PROJECTILES[i];
                 PROJECTILES[i].active = false;
+                grenade_noise(p.pos);
                 explode(
                     m,
                     grenade_blast_origin(m, movers, p.pos, p.damage),
@@ -26371,6 +26427,7 @@ unsafe fn tick_projectiles(m: &Map, movers: &[phys::Mover]) {
             if PROJECTILES[i].life == 0 {
                 let p = PROJECTILES[i];
                 PROJECTILES[i].active = false;
+                grenade_noise(p.pos);
                 explode(
                     m,
                     grenade_blast_origin(m, movers, p.pos, p.damage),
@@ -26418,6 +26475,7 @@ unsafe fn tick_projectiles(m: &Map, movers: &[phys::Mover]) {
             } else if PROJECTILES[i].life == 0 {
                 let p = PROJECTILES[i];
                 PROJECTILES[i].active = false;
+                grenade_noise(p.pos);
                 explode(
                     m,
                     grenade_blast_origin(m, movers, p.pos, p.damage),
@@ -26448,6 +26506,7 @@ unsafe fn tick_projectiles(m: &Map, movers: &[phys::Mover]) {
                 } else {
                     hit_pos
                 };
+                grenade_noise(at);
                 explode(m, at, dmg, aoe, !from_enemy);
             } else if best != usize::MAX {
                 DMG_BULLET_EXACT = kind == PROJ_HORNET || kind == PROJ_HORNET_FAST;
