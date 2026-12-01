@@ -145,7 +145,7 @@ pub(crate) unsafe fn friend_shot(m: &Map, sight: &[phys::Mover], nprops: usize, 
         {
             let to = [PROP_POS[fi][0], PROP_POS[fi][1] + 72, PROP_POS[fi][2]];
             let d2 = dist2_3(from, to);
-            if d2 < best_d2 && actor_line_clear(m, sight, from, to) {
+            if d2 < best_d2 && actor_sight_clear(m, sight, from, to) {
                 best = fi;
                 best_d2 = d2;
             }
@@ -1206,7 +1206,7 @@ unsafe fn look_at_client(cx: &Ctx) {
     let pi = cx.pi;
     let p = cx.player_pos;
     let from = prop_target(PROP_KIND[pi], PROP_POS[pi]);
-    if actor_line_clear(cx.m, cx.sight, from, [p[0], p[1] + VIEW_HEIGHT, p[2]]) {
+    if actor_sight_clear(cx.m, cx.sight, from, [p[0], p[1] + VIEW_HEIGHT, p[2]]) {
         TALK[pi] |= TF_CLIENT_LOS;
     } else {
         TALK[pi] &= !TF_CLIENT_LOS;
@@ -1509,7 +1509,7 @@ unsafe fn sci_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
             let pp = cx.player_pos;
             (
                 PROP_TARGET_PLAYER,
-                actor_line_clear(cx.m, cx.sight, eye, [pp[0], pp[1] + VIEW_HEIGHT, pp[2]]),
+                actor_sight_clear(cx.m, cx.sight, eye, [pp[0], pp[1] + VIEW_HEIGHT, pp[2]]),
             )
         } else {
             (PROP_AI_TARGET[pi], false)
