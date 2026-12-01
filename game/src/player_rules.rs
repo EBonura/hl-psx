@@ -202,36 +202,79 @@ pub const fn compass_shade(v: u8) -> u8 {
 
 // ------------------------------------------------------------------ footsteps
 
+/// PM_PlayStepSound's families (pm_shared STEP_*). The ground ones share their
+/// numbers with the cooked face materials (map::MATERIAL_*), so a material up to
+/// slosh is its own family and wood, computer and glass step as concrete.
+pub const STEP_CONCRETE: u8 = 0;
+#[allow(dead_code)] // completes the PM_PlayStepSound family table
+pub const STEP_METAL: u8 = 1;
+pub const STEP_DIRT: u8 = 2;
+pub const STEP_VENT: u8 = 3;
+#[allow(dead_code)] // completes the PM_PlayStepSound family table
+pub const STEP_GRATE: u8 = 4;
+#[allow(dead_code)] // completes the PM_PlayStepSound family table
+pub const STEP_TILE: u8 = 5;
+pub const STEP_SLOSH: u8 = 6;
+pub const STEP_WADE: u8 = 7;
+pub const STEP_LADDER: u8 = 8;
+
+/// PM_MapTextureTypeStepType: the family of a cooked face material.
+pub const fn material_step(material: u8) -> u8 {
+    if material <= STEP_SLOSH {
+        material
+    } else {
+        STEP_CONCRETE
+    }
+}
+
 /// Footstep clock for one tick. Returns the new clock (ticks to the next step)
 /// and, when a step sounds, the volume divisor (`play_vol` denominator).
+/// `step` is the family under the feet (ignored on a ladder).
 ///
-/// The original steps whenever its clock is idle and the player is moving on
-/// the ground or a ladder: a walk (under 210 u/s, 80 ducked) every 0.4 s at
-/// 0.2 volume, a run every 0.3 s at 0.5, a ladder rung every 0.35 s at 0.35;
-/// ducking adds 0.1 s and cuts the volume to 35%.
+/// PM_UpdateStepSound steps whenever its clock is idle and the player is
+/// moving on the ground or a ladder: a walk (under 210 u/s, 80 ducked) every
+/// 0.4 s at 0.2 volume, a run every 0.3 s at 0.5; dirt 0.25/0.55, a vent duct
+/// 0.4/0.7; wading (knees in water) every 0.6 s at 0.65; a ladder rung every
+/// 0.35 s at 0.35. Ducking and ladders add 0.1 s, ducking cuts the volume to 35%.
 pub fn step_tick(
     clock: u8,
     grounded: bool,
     ladder: bool,
     speed_q6: i32,
     ducking: bool,
+    step: u8,
 ) -> (u8, Option<u16>) {
     let clock = clock.saturating_sub(1);
     if clock > 0 || !(grounded || ladder) || speed_q6 <= 0 {
         return (clock, None);
     }
-    let run = ups_to_q6(if ducking || ladder { 80 } else { 210 });
-    // (ticks, volume divisor): volumes 0.35 (rung), 0.2 (walk), 0.5 (run),
-    // times 0.35 when ducking; the divisors are the rounded reciprocals.
-    let (ticks, den): (u8, u16) = match (ladder, speed_q6 < run, ducking) {
-        (true, _, false) => (7, 3),
-        (true, _, true) => (9, 8),
-        (false, true, false) => (8, 5),
-        (false, true, true) => (10, 14),
-        (false, false, false) => (6, 2),
-        (false, false, true) => (8, 6),
+    let walking = speed_q6 < ups_to_q6(if ducking || ladder { 80 } else { 210 });
+    // (period in 50 ms ticks, volume in hundredths).
+    let (ticks, vol): (u8, u32) = if ladder {
+        (7, 35)
+    } else if step == STEP_WADE {
+        (12, 65)
+    } else {
+        let (walk, run) = match step {
+            STEP_DIRT => (25, 55),
+            STEP_VENT => (40, 70),
+            _ => (20, 50),
+        };
+        if walking {
+            (8, walk)
+        } else {
+            (6, run)
+        }
     };
-    (ticks, Some(den))
+    let (ticks, vol) = if ducking {
+        (ticks + 2, vol * 35 / 100)
+    } else if ladder {
+        (ticks + 2, vol)
+    } else {
+        (ticks, vol)
+    };
+    // The divisor is the rounded reciprocal of the volume.
+    (ticks, Some(((200 + vol) / (2 * vol)) as u16))
 }
 
 // ---------------------------------------------------------------------- use
@@ -563,14 +606,14 @@ mod tests {
     #[test]
     fn footsteps_walk_slowly_and_quietly_run_fast_and_loud() {
         // standing still: silent
-        assert_eq!(step_tick(0, true, false, 0, false), (0, None));
+        assert_eq!(step_tick(0, true, false, 0, false, STEP_CONCRETE), (0, None));
         // walking at 150 u/s: step at once, quiet (1/0.2 = 5), then 8 ticks
-        let (c, s) = step_tick(0, true, false, ups_to_q6(150), false);
+        let (c, s) = step_tick(0, true, false, ups_to_q6(150), false, STEP_CONCRETE);
         assert_eq!((c, s), (8, Some(5)));
         let mut c = c;
         let mut next = 0;
         for t in 1..=8 {
-            let (nc, s) = step_tick(c, true, false, ups_to_q6(150), false);
+            let (nc, s) = step_tick(c, true, false, ups_to_q6(150), false, STEP_CONCRETE);
             c = nc;
             if s.is_some() {
                 next = t;
@@ -580,21 +623,40 @@ mod tests {
         assert_eq!(next, 8);
         // running at 320 u/s: every 6 ticks, half volume
         assert_eq!(
-            step_tick(0, true, false, ups_to_q6(320), false),
+            step_tick(0, true, false, ups_to_q6(320), false, STEP_CONCRETE),
             (6, Some(2))
         );
         // ducked run: slower, much quieter (0.5 * 0.35 = 0.175)
         assert_eq!(
-            step_tick(0, true, false, ups_to_q6(100), true),
+            step_tick(0, true, false, ups_to_q6(100), true, STEP_CONCRETE),
             (8, Some(6))
         );
-        // ladder rung
+        // ladder rung: 0.35 s plus the ladder's 0.1 s (flduck), 0.35 volume
         assert_eq!(
-            step_tick(0, false, true, ups_to_q6(100), false),
-            (7, Some(3))
+            step_tick(0, false, true, ups_to_q6(100), false, STEP_CONCRETE),
+            (9, Some(3))
         );
         // airborne: nothing
-        assert_eq!(step_tick(0, false, false, ups_to_q6(300), false), (0, None));
+        assert_eq!(step_tick(0, false, false, ups_to_q6(300), false, STEP_CONCRETE), (0, None));
+        // wading: every 0.6 s at 0.65 whatever the speed
+        assert_eq!(
+            step_tick(0, true, false, ups_to_q6(320), false, STEP_WADE),
+            (12, Some(2))
+        );
+        // dirt walk 0.25, vent run 0.7
+        assert_eq!(
+            step_tick(0, true, false, ups_to_q6(150), false, STEP_DIRT),
+            (8, Some(4))
+        );
+        assert_eq!(
+            step_tick(0, true, false, ups_to_q6(320), false, STEP_VENT),
+            (6, Some(1))
+        );
+        // wood, computer and glass floors step as concrete
+        assert_eq!(material_step(1), STEP_METAL);
+        assert_eq!(material_step(6), STEP_SLOSH);
+        assert_eq!(material_step(7), STEP_CONCRETE);
+        assert_eq!(material_step(9), STEP_CONCRETE);
     }
 
     #[test]
