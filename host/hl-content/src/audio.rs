@@ -2136,6 +2136,13 @@ fn base_floor(p: &Planned<'_>, base: u32) -> u32 {
         .unwrap_or(base)
 }
 
+/// The last step of `p`'s ladder at or above its rate in the pre-cue cook
+/// ([`PRE_CUE_REFERENCE`]), if that cook had it.
+fn pre_cue_step(p: &Planned<'_>, pre_cue: &HashMap<&str, u32>) -> Option<usize> {
+    let &rate = pre_cue.get(p.entry.key.as_str())?;
+    Some(p.ladder.iter().rposition(|&r| r >= rate).unwrap_or(0))
+}
+
 /// The suit sentence on trial costs the map more than its rates above the base
 /// disc can give: it leaves the block and is not tried again.
 fn reject_trial(map_name: &str, extra: &mut Vec<u8>, rejected: &mut Vec<u8>) {
@@ -2781,9 +2788,21 @@ fn check_training_banks(valve: &Path, map_list: &str) -> Result<()> {
 /// edited: it is the floor the cooker holds every later cook to (`build_voices`).
 const VOICE_REFERENCE: &str = include_str!("../base-disc/voices-e03e9bc.tsv");
 
+/// Every map-audio sample of the cook before the player's step cues and the breakable
+/// noises joined the banks (hl-psx 9ed02a6) and the rate it was cooked at, rows as in
+/// [`VOICE_REFERENCE`], regenerated from that cook's `rates.txt`, never edited. Until the
+/// trade is decided, those cues and the suit sentences past the block cap take only what
+/// these rates leave: every sample listed keeps at least its rate here (`build_voices`).
+const PRE_CUE_REFERENCE: &str = include_str!("../base-disc/voices-9ed02a6.tsv");
+
 /// The base disc's rate of each of `map`'s samples, by key.
 fn voice_reference(map: &str) -> HashMap<&'static str, u32> {
-    VOICE_REFERENCE
+    reference_rates(VOICE_REFERENCE, map)
+}
+
+/// The rate of each of `map`'s samples in a `map TAB key TAB Hz` table, by key.
+fn reference_rates(table: &'static str, map: &str) -> HashMap<&'static str, u32> {
+    table
         .lines()
         .filter_map(|line| {
             let mut field = line.split('\t');
@@ -2858,6 +2877,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // A sentence-group speaker's announcements take only what the rest leaves.
         let speaker = speaker_keys(&bsp_entities(&bsp)?, &sentences);
         let reference = voice_reference(map_name);
+        let pre_cue = reference_rates(PRE_CUE_REFERENCE, map_name);
         // The suit's own sentences, from what this map can make it say.
         let hev_wanted = crate::hev::wanted(map_name, &bsp_entities(&bsp)?, &map_classes(&bsp)?);
         // The map's own audio comes first: when it cannot keep the base
@@ -3032,6 +3052,19 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 cues.push(planned.remove(i));
             }
         }
+        // The cues from STEP_METAL on (the player's steps and fall cry, breakable noises)
+        // came after the pre-cue cook; they join last, on their own terms (below).
+        let cue_slot = |p: &Planned<'_>| -> usize {
+            setpiece
+                .iter()
+                .find(|(_, e)| e.key == p.entry.key)
+                .map_or(0, |(slot, _)| *slot)
+        };
+        let first_new = cues
+            .iter()
+            .position(|p| cue_slot(p) >= hl_format::setpiece_audio::STEP_METAL as usize)
+            .unwrap_or(cues.len());
+        let new_cues: Vec<Planned<'_>> = cues.split_off(first_new);
         while minimum_pack_size(&planned) > budget || planned.len() > RUNTIME_MAX_MAP_AUDIO {
             let Some(victim) = joined
                 .iter()
@@ -3171,6 +3204,15 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     c.max_step = c.max_step.min(step);
                 }
             }
+            // Every sample the pre-cue cook had keeps at least its rate there: a hard
+            // floor, which no relaxation below takes back.
+            let pre_steps: Vec<Option<usize>> =
+                planned.iter().map(|p| pre_cue_step(p, &pre_cue)).collect();
+            for (c, step) in candidates.iter_mut().zip(&pre_steps) {
+                if let Some(step) = *step {
+                    c.max_step = c.max_step.min(step);
+                }
+            }
             // No regressions: an entry the previous cooker also placed keeps at
             // least the playback quality it had there (measured, both pipelines,
             // only for entries the allocation would put below their previous
@@ -3262,7 +3304,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     }
                     for (i, c) in attempt.iter_mut().enumerate() {
                         if planned[i].entry.class == class {
-                            c.max_step = planned[i].ladder.len() - 1;
+                            c.max_step = pre_steps[i].unwrap_or(planned[i].ladder.len() - 1);
                             floors[i] = Some(c.max_step);
                         }
                     }
@@ -3290,17 +3332,17 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // (a line the map's story has at one rate without them and a lower one with), they
         // go back to the spare-only list instead: authored speech never pays for a cry.
         // Small talk (chatter), loops and effects may give up a step.
+        let speech_rates = |planned: &[Planned<'_>], steps: &Option<Vec<usize>>| -> Vec<(String, u32)> {
+            steps
+                .iter()
+                .flatten()
+                .zip(planned)
+                .filter(|(_, p)| p.entry.class == MapAudioClass::Dialogue)
+                .map(|(&s, p)| (p.entry.key.clone(), p.ladder[s]))
+                .collect()
+        };
         let mut base = allocate(&mut planned)?;
         if !cues.is_empty() {
-            let speech_rates = |planned: &[Planned<'_>], steps: &Option<Vec<usize>>| -> Vec<(String, u32)> {
-                steps
-                    .iter()
-                    .flatten()
-                    .zip(planned)
-                    .filter(|(_, p)| p.entry.class == MapAudioClass::Dialogue)
-                    .map(|(&s, p)| (p.entry.key.clone(), p.ladder[s]))
-                    .collect()
-            };
             let before = speech_rates(&planned, &base.1);
             let kept_len = planned.len();
             let fits = {
@@ -3364,12 +3406,65 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             if kept > 0 {
                 planned.extend(cues.drain(..kept));
                 base = allocate(&mut planned)?;
-                for p in planned.iter().filter(|p| cue_keys.contains(&p.entry.key)) {
-                    setpiece_kept.push(format!("{} (cue)", p.entry.wavs[0]));
-                }
             }
             // The cues that did not make it compete as spare-only samples instead.
             spare.extend(cues.drain(..));
+        }
+        // The cues the pre-cue cook did not have take only what its rates leave (the
+        // floor in `allocate`): each joins in slot order if the bank still fits with no
+        // dialogue line slower and no more floors relaxed, at the rate the allocator
+        // gives it within its own ladder. A sample whose family's previous slot stayed
+        // out stays out too: a step family is its pair, or its first sample alone (both
+        // feet), or the resident concrete pair; a breakable family is a leading run. A
+        // cue that does not join is dropped, not spare: the spare bytes are the floors'.
+        if !new_cues.is_empty() {
+            let before = speech_rates(&planned, &base.1);
+            for cue in new_cues {
+                let slot = cue_slot(&cue);
+                let sounds = &hl_format::setpiece_audio::SOUNDS;
+                let after_gap = slot > 0
+                    && sounds[slot - 1].class == sounds[slot].class
+                    && !setpiece.iter().any(|(s, e)| {
+                        *s == slot - 1 && planned.iter().any(|p| p.entry.key == e.key)
+                    });
+                // The least the bank can take with every floored sample at its floor.
+                let floored_min = pack_overhead(planned.len() + 1)
+                    + cue.bytes.last().copied().unwrap_or(0)
+                    + planned
+                        .iter()
+                        .map(|p| p.bytes[pre_cue_step(p, &pre_cue).unwrap_or(p.ladder.len() - 1)])
+                        .sum::<usize>();
+                if after_gap
+                    || base.1.is_none()
+                    || floored_min > budget
+                    || planned.len() + 1 > RUNTIME_MAX_MAP_AUDIO
+                {
+                    setpiece_dropped.push(format!("{} (pre-cue rates)", cue.entry.wavs[0]));
+                    continue;
+                }
+                let relaxed_before = base.2.len();
+                let count = planned.len();
+                planned.push(cue);
+                let trial = allocate(&mut planned)?;
+                let after = speech_rates(&planned, &trial.1);
+                let intact = trial.1.is_some()
+                    && trial.2.len() <= relaxed_before
+                    && planned.len() == count + 1
+                    && before.iter().all(|(key, rate)| {
+                        after.iter().find(|(a, _)| a == key).is_none_or(|(_, r)| r >= rate)
+                    });
+                if intact {
+                    base = trial;
+                } else {
+                    let cue = planned.pop().expect("trial cue");
+                    setpiece_dropped.push(format!("{} (pre-cue rates)", cue.entry.wavs[0]));
+                }
+            }
+            // Settle on what joined (a rejected trial may have changed the plan).
+            base = allocate(&mut planned)?;
+        }
+        for p in planned.iter().filter(|p| cue_keys.contains(&p.entry.key)) {
+            setpiece_kept.push(format!("{} (cue)", p.entry.wavs[0]));
         }
         let (candidates, steps, relaxed) = base;
         if !relaxed.is_empty() {
@@ -3508,6 +3603,22 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             let base = *reference.get(p.entry.key.as_str())?;
             (rate < base_floor(p, base)).then(|| format!("{} {base} -> {rate} Hz", p.entry.key))
         }));
+        // Nor anything slower than the pre-cue cook (the floor is hard; this is the proof).
+        lost.extend(planned.iter().zip(&rates).filter_map(|(p, &rate)| {
+            let floor = *pre_cue.get(p.entry.key.as_str())?;
+            (rate < floor).then(|| format!("{} {floor} -> {rate} Hz (pre-cue)", p.entry.key))
+        }));
+        let pre_cue_missing: Vec<&str> = pre_cue
+            .keys()
+            .copied()
+            .filter(|key| !planned.iter().any(|p| p.entry.key == *key))
+            .collect();
+        if !pre_cue_missing.is_empty() && hev_trial.is_none() {
+            println!(
+                "  {map_name}: pre-cue samples not in the bank: {}",
+                pre_cue_missing.join(", ")
+            );
+        }
         if !lost.is_empty() {
             if hev_trial.take().is_some() {
                 hev_floor = hev_floor_kept.clone();
