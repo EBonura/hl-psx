@@ -2869,6 +2869,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         let mut hev_extra: Vec<u8> = Vec::new();
         let mut hev_rejected: Vec<u8> = Vec::new();
         let mut hev_trial: Option<(usize, usize, Vec<(String, u32)>)> = None;
+        let mut hev_floor: HashMap<String, u32> = HashMap::new();
         'hev: loop {
         let mut hev_chosen = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP);
         hev_chosen.extend(hev_extra.iter().copied());
@@ -3159,6 +3160,14 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     c.max_step = c.max_step.min(step);
                 }
             }
+            // A suit sentence on trial: dialogue, cues and set-piece sounds keep the
+            // rates they had without it.
+            for (p, c) in planned.iter().zip(candidates.iter_mut()) {
+                if let Some(&rate) = hev_floor.get(&p.entry.key) {
+                    let step = p.ladder.iter().rposition(|&r| r >= rate).unwrap_or(0);
+                    c.max_step = c.max_step.min(step);
+                }
+            }
             // No regressions: an entry the previous cooker also placed keeps at
             // least the playback quality it had there (measured, both pipelines,
             // only for entries the allocation would put below their previous
@@ -3368,6 +3377,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         }
         let Some(steps) = steps else {
             if hev_trial.take().is_some() {
+                hev_floor.clear();
                 reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
                 continue 'hev;
             }
@@ -3497,6 +3507,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         }));
         if !lost.is_empty() {
             if hev_trial.take().is_some() {
+                hev_floor.clear();
                 reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
                 continue 'hev;
             }
@@ -3518,16 +3529,23 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         }
         // A suit sentence the block cap left out may still be paid for by the map's
         // rates above the base disc: it is tried, and kept only when no set-piece
-        // sound is lost to it, no dialogue line loses rate and no class needs its
-        // previous-cooker floor relaxed (a lost base-disc sample or no allocation
-        // at all rejects it above).
+        // sound is lost to it, no dialogue line, monster cue or set-piece sound
+        // loses rate and no class needs its previous-cooker floor relaxed (a lost
+        // base-disc sample or no allocation at all rejects it above). Loops,
+        // effects and small talk above their base-disc rates pay.
         let speech: Vec<(String, u32)> = planned
             .iter()
             .zip(&rates)
-            .filter(|(p, _)| p.entry.class == MapAudioClass::Dialogue)
+            .filter(|(p, _)| {
+                p.entry.class == MapAudioClass::Dialogue
+                    || cue_keys.contains(&p.entry.key)
+                    || spare_keys.contains(&p.entry.key)
+                    || joined.iter().any(|(_, key)| key == &p.entry.key)
+            })
             .map(|(p, &r)| (p.entry.key.clone(), r))
             .collect();
         if let Some((dropped, soft, before)) = hev_trial.take() {
+            hev_floor.clear();
             let slower = before.iter().any(|(key, rate)| {
                 speech.iter().find(|(k, _)| k == key).is_none_or(|(_, r)| r < rate)
             });
@@ -3549,6 +3567,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 with.push(s);
                 // Spare SPU takes it without a trial (below).
                 if hev_words.spu_cost(&with) > hev_spu + spare_after as u32 {
+                    hev_floor = speech.iter().cloned().collect();
                     hev_trial = Some((setpiece_dropped.len(), relaxed.len(), speech));
                     hev_extra.push(s);
                     continue 'hev;
