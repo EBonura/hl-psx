@@ -899,35 +899,99 @@ fn resident_core_chunk(map_index: usize) -> u32 {
     }
 }
 
-fn strip_sentence_params(token: &str) -> String {
-    let mut depth = 0u32;
-    token
-        .chars()
-        .filter(|&ch| match ch {
-            '(' => {
-                depth += 1;
-                false
-            }
-            ')' => {
-                depth = depth.saturating_sub(1);
-                false
-            }
-            _ => depth == 0,
-        })
-        .collect::<String>()
-        .trim_matches(['(', ')'])
-        .to_string()
-}
-
 fn load_sentences(valve: &Path) -> Result<HashMap<String, Vec<String>>> {
     let path = valve.join("sound/sentences.txt");
     if !path.exists() {
         return Ok(HashMap::new());
     }
     let text: String = fs::read(path)?.iter().map(|&b| b as char).collect();
-    Ok(parse_sentences(&text))
+    let mut sentences = parse_sentences(&text);
+    // A pause word plays nothing where its directory has no `_comma`/`_period`.
+    let sound = valve.join("sound");
+    for words in sentences.values_mut() {
+        words.retain(|w| {
+            let file = normalized_sound_path(w);
+            let pause = file.rsplit('/').next().is_some_and(|f| f.starts_with('_'));
+            !pause || sound.join(&file).is_file()
+        });
+    }
+    Ok(sentences)
 }
 
+/// A sentence word's playback parameters (GoldSrc VOX: `(p102)` pitch,
+/// `(v60)` volume, `(s10)` start and `(e95)` end in percent of the word,
+/// `(t30)` time compression in percent).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct VoxParams {
+    pitch: u32,
+    volume: u32,
+    start: u32,
+    end: u32,
+    time: u32,
+}
+
+const VOX_DEFAULT: VoxParams = VoxParams {
+    pitch: 100,
+    volume: 100,
+    start: 0,
+    end: 100,
+    time: 0,
+};
+
+impl VoxParams {
+    /// Apply the commands of one `( ... )` group over `self`.
+    fn read(mut self, group: &str) -> Self {
+        let bytes = group.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            let command = bytes[i];
+            i += 1;
+            if !matches!(command, b'p' | b'v' | b's' | b'e' | b't') {
+                continue;
+            }
+            let digits = bytes[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+            if digits == 0 {
+                continue;
+            }
+            let n: u32 = group[i..i + digits].parse().unwrap_or(0);
+            i += digits;
+            match command {
+                b'p' => self.pitch = n.clamp(1, 65_535),
+                b'v' => self.volume = n.min(65_535),
+                b's' => self.start = n.min(100),
+                b'e' => self.end = n.min(100),
+                _ => self.time = n.min(100),
+            }
+        }
+        self
+    }
+
+    /// The suffix a word path carries for these parameters (none at the default).
+    fn suffix(&self) -> String {
+        if *self == VOX_DEFAULT {
+            return String::new();
+        }
+        format!(
+            "#p{},v{},s{},e{},t{}",
+            self.pitch, self.volume, self.start, self.end, self.time
+        )
+    }
+
+    /// The parameters of a word path written by [`parse_sentences`].
+    fn of_word(word: &str) -> Self {
+        word.split_once('#')
+            .map_or(VOX_DEFAULT, |(_, params)| VOX_DEFAULT.read(params))
+    }
+}
+
+/// sentences.txt as GoldSrc's VOX reads it: one directory per sentence (up to
+/// the last `/`, `vox/` when there is none), words split at spaces, commas and
+/// periods; a comma or period inside the line is a `_comma` / `_period` pause
+/// word from the same directory (left out when that directory has none, see
+/// [`concat_sources`]); a `( ... )` group attached to a word sets that word's
+/// parameters over the current defaults, a group on its own sets new defaults
+/// for the words after it. A word with parameters keeps them as a `#` suffix on
+/// its path ([`VoxParams::suffix`]).
 fn parse_sentences(text: &str) -> HashMap<String, Vec<String>> {
     let mut result = HashMap::new();
     for raw in text.lines() {
@@ -935,26 +999,43 @@ fn parse_sentences(text: &str) -> HashMap<String, Vec<String>> {
         if line.is_empty() || line.starts_with("//") {
             continue;
         }
-        let mut parts = line.split_whitespace();
-        let Some(name) = parts.next() else { continue };
-        // A sentence whose words name no directory is spoken from vox/, as the engine reads it.
-        let mut current_dir = String::from("vox/");
+        let Some((name, rest)) = line.split_once(char::is_whitespace) else {
+            continue;
+        };
+        let rest = rest.trim().trim_start_matches('/');
+        let (dir, body) = match rest.rfind('/') {
+            Some(at) => (&rest[..=at], &rest[at + 1..]),
+            None => ("vox/", rest),
+        };
+        let mut defaults = VOX_DEFAULT;
         let mut wavs = Vec::new();
-        for raw_token in parts {
-            // GoldSrc accepts commas both as standalone sentence pauses and
-            // directly between words. Treat them as separators rather than
-            // part of a WAV filename (HEV_AAx uses both forms).
-            for comma_part in raw_token.split(',') {
-                let token = strip_sentence_params(comma_part);
-                if token.is_empty() || token == "." {
-                    continue;
-                }
-                if let Some((directory, _)) = token.rsplit_once('/') {
-                    current_dir = format!("{directory}/");
-                    wavs.push(format!("{token}.wav"));
-                } else {
-                    wavs.push(format!("{current_dir}{token}.wav"));
-                }
+        let bytes = body.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            // One token: a word with an optional attached group, or a group alone.
+            let start = i;
+            while i < bytes.len() && !matches!(bytes[i], b' ' | b'\t' | b'.' | b',' | b'(') {
+                i += 1;
+            }
+            let word = &body[start..i];
+            let mut params = defaults;
+            if i < bytes.len() && bytes[i] == b'(' {
+                let close = body[i..].find(')').map_or(bytes.len(), |c| i + c);
+                params = defaults.read(&body[i + 1..close]);
+                i = (close + 1).min(bytes.len());
+            }
+            if word.is_empty() {
+                defaults = params;
+            } else {
+                wavs.push(format!("{dir}{word}.wav{}", params.suffix()));
+            }
+            // A comma or period before more text is a pause word.
+            if i < bytes.len() && matches!(bytes[i], b'.' | b',') && i + 1 < bytes.len() {
+                let pause = if bytes[i] == b'.' { "_period" } else { "_comma" };
+                wavs.push(format!("{dir}{pause}.wav{}", defaults.suffix()));
+            }
+            while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'.' | b',') {
+                i += 1;
             }
         }
         if !wavs.is_empty() {
@@ -1312,6 +1393,8 @@ struct MapAudioKey {
 }
 
 fn normalized_sound_path(path: &str) -> String {
+    // A sentence word's VOX parameters ride after `#` (parse_sentences).
+    let path = path.split_once('#').map_or(path, |(file, _)| file);
     path.trim()
         // GoldSrc accepts both a leading slash and the `*` streaming marker
         // on ambient voice samples. Both refer to the same file below sound/.
@@ -1820,7 +1903,67 @@ fn prepend_scientist_dialogue_keys(
     }
 }
 
-/// A sentence's WAVs joined at the highest of their authored rates.
+/// Quiet level a cut word edge may move over (16-bit scale), and how far.
+const VOX_TRIM_QUIET: f64 = 512.0;
+const VOX_TRIM_SCAN: usize = 255;
+
+/// One word as VOX plays it: `start`/`end` cut the word at those percentages
+/// (each cut edge then moves past up to 255 quiet samples, so it does not
+/// click), `time` drops that share of the word in short slices spread over it
+/// (the pitch stays), `volume` scales it, `pitch` plays it that much faster
+/// and higher. The defaults leave the source untouched.
+fn apply_vox_params(source: &mut Source, p: VoxParams) {
+    if p == VOX_DEFAULT {
+        return;
+    }
+    let rate = source.wav.rate.max(1);
+    let x = &source.wav.samples;
+    let n = x.len();
+    if p.start > 0 || p.end < 100 {
+        let mut s = (p.start as usize * n + 50) / 100;
+        let mut e = if p.end <= p.start { n } else { (p.end as usize * n + 50) / 100 };
+        if p.start > 0 {
+            let stop = (s + VOX_TRIM_SCAN).min(e);
+            while s < stop && x[s].abs() <= VOX_TRIM_QUIET {
+                s += 1;
+            }
+        }
+        if e < n {
+            let stop = e.saturating_sub(VOX_TRIM_SCAN).max(s);
+            while e > stop && x[e - 1].abs() <= VOX_TRIM_QUIET {
+                e -= 1;
+            }
+        }
+        source.wav.samples = source.wav.samples[s.min(e)..e].to_vec();
+    }
+    if p.time > 0 {
+        // Slices of 20 ms; slice i is kept while the kept share stays under 1 - t.
+        let slice = (rate as usize / 50).max(1);
+        let keep = 100 - p.time.min(99) as usize;
+        let mut out = Vec::with_capacity(source.wav.samples.len() * keep / 100 + slice);
+        for (i, chunk) in source.wav.samples.chunks(slice).enumerate() {
+            if (i + 1) * keep / 100 > i * keep / 100 {
+                out.extend_from_slice(chunk);
+            }
+        }
+        source.wav.samples = out;
+    }
+    if p.volume != 100 {
+        let gain = p.volume as f64 / 100.0;
+        for v in &mut source.wav.samples {
+            *v = (*v * gain).clamp(-32768.0, 32767.0);
+        }
+    }
+    if p.pitch != 100 {
+        let from = (rate as u64 * p.pitch as u64 / 100).max(1) as u32;
+        source.wav.samples = Sinc::new().resample(&source.wav.samples, from, rate);
+    }
+    source.wav.loop_start = None;
+    source.wav.loop_end = None;
+}
+
+/// A sentence's WAVs joined at the highest of their authored rates, each word
+/// first shaped by its VOX parameters ([`apply_vox_params`]).
 pub(crate) fn concat_sources(valve: &Path, wavs: &[String]) -> Result<Option<Source>> {
     let mut parts = Vec::with_capacity(wavs.len());
     for relative in wavs {
@@ -1828,7 +1971,9 @@ pub(crate) fn concat_sources(valve: &Path, wavs: &[String]) -> Result<Option<Sou
         if !path.exists() {
             return Ok(None);
         }
-        parts.push(read_source(&path)?);
+        let mut part = read_source(&path)?;
+        apply_vox_params(&mut part, VoxParams::of_word(relative));
+        parts.push(part);
     }
     if parts.len() == 1 {
         return Ok(parts.pop());
@@ -4561,32 +4706,94 @@ mod tests {
     }
 
     #[test]
-    fn sentence_parameters_are_not_part_of_wav_name() {
-        assert_eq!(strip_sentence_params("barney/hello(p120)"), "barney/hello");
-    }
-
-    #[test]
     fn suit_logon_sentence_splits_attached_goldsrc_commas() {
         let sentences = parse_sentences(
             "HEV_AAx fvox/bell, HEV_logon, powerarmor_on, \
              atmospherics_on,vitalsigns_on, automedic_on, weaponselect_on, \
              munitionview_on, communications_on, safe_day",
         );
+        let c = "fvox/_comma.wav";
         assert_eq!(
             sentences.get("HEV_AAX").unwrap(),
             &[
                 "fvox/bell.wav",
+                c,
                 "fvox/HEV_logon.wav",
+                c,
                 "fvox/powerarmor_on.wav",
+                c,
                 "fvox/atmospherics_on.wav",
+                c,
                 "fvox/vitalsigns_on.wav",
+                c,
                 "fvox/automedic_on.wav",
+                c,
                 "fvox/weaponselect_on.wav",
+                c,
                 "fvox/munitionview_on.wav",
+                c,
                 "fvox/communications_on.wav",
+                c,
                 "fvox/safe_day.wav",
             ]
         );
+    }
+
+    #[test]
+    fn sentences_read_as_goldsrc_vox() {
+        let s = parse_sentences(
+            "NA0 access denied\n\
+             NA18 (p105) no, no, and no(p80)\n\
+             C1A1_2 buzwarn buzwarn (p102) warning, unauthorized biological forms\n\
+             HG_GREN3 hgrunt/(p110 t40) clik(p120) get!(e78) down!(t30) clik \n\
+             HEV_DMG1 fvox/(p160) boop, boop, (p100) major_lacerations\n\
+             C1A1_5 buzwarn warning, sector c elevator failure. do not use.",
+        );
+        assert_eq!(s["NA0"], ["vox/access.wav", "vox/denied.wav"]);
+        let p105 = "#p105,v100,s0,e100,t0";
+        assert_eq!(
+            s["NA18"],
+            [
+                format!("vox/no.wav{p105}"),
+                format!("vox/_comma.wav{p105}"),
+                format!("vox/no.wav{p105}"),
+                format!("vox/_comma.wav{p105}"),
+                format!("vox/and.wav{p105}"),
+                "vox/no.wav#p80,v100,s0,e100,t0".to_string(),
+            ]
+        );
+        assert_eq!(s["C1A1_2"][1], "vox/buzwarn.wav");
+        assert_eq!(s["C1A1_2"][2], "vox/warning.wav#p102,v100,s0,e100,t0");
+        assert_eq!(s["C1A1_2"][3], "vox/_comma.wav#p102,v100,s0,e100,t0");
+        assert_eq!(
+            s["HG_GREN3"],
+            [
+                "hgrunt/clik.wav#p120,v100,s0,e100,t40",
+                "hgrunt/get!.wav#p110,v100,s0,e78,t40",
+                "hgrunt/down!.wav#p110,v100,s0,e100,t30",
+                "hgrunt/clik.wav#p110,v100,s0,e100,t40",
+            ]
+        );
+        assert_eq!(s["HEV_DMG1"].last().unwrap(), "fvox/major_lacerations.wav");
+        assert_eq!(s["HEV_DMG1"][1], "fvox/_comma.wav#p160,v100,s0,e100,t0");
+        assert_eq!(
+            s["C1A1_5"],
+            [
+                "vox/buzwarn.wav",
+                "vox/warning.wav",
+                "vox/_comma.wav",
+                "vox/sector.wav",
+                "vox/c.wav",
+                "vox/elevator.wav",
+                "vox/failure.wav",
+                "vox/_period.wav",
+                "vox/do.wav",
+                "vox/not.wav",
+                "vox/use.wav",
+            ]
+        );
+        assert_eq!(VoxParams::of_word("vox/no.wav#p80,v100,s0,e100,t0").pitch, 80);
+        assert_eq!(normalized_sound_path("vox/No.wav#p80,v100,s0,e100,t0"), "vox/no.wav");
     }
 
     #[test]
