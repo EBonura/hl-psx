@@ -3563,19 +3563,39 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             hev_floor_kept = hev_floor.clone();
         }
         if hev_keep == usize::MAX {
-            let next = hev_wanted.iter().copied().find(|&s| {
+            // The most loops, effects and small talk could give up: each down to the
+            // lowest rate its floors allow. A sentence that costs more than that and
+            // the spare is not tried, since no trial could keep it.
+            let headroom: usize = planned
+                .iter()
+                .zip(&steps)
+                .zip(&candidates)
+                .filter(|((p, _), _)| !speech.iter().any(|(k, _)| k == &p.entry.key))
+                .map(|((p, &s), c)| p.bytes[s].saturating_sub(p.bytes[c.max_step.max(s)]))
+                .sum();
+            while let Some(s) = hev_wanted.iter().copied().find(|&s| {
                 !hev_chosen.contains(&s) && !hev_rejected.contains(&s) && hev_words.sentence_ready(s)
-            });
-            if let Some(s) = next {
+            }) {
                 let mut with = hev_chosen.clone();
                 with.push(s);
-                // Spare SPU takes it without a trial (below).
-                if hev_words.spu_cost(&with) > hev_spu + spare_after as u32 {
-                    hev_floor = speech.iter().cloned().collect();
-                    hev_trial = Some((setpiece_dropped.len(), relaxed.len(), speech));
-                    hev_extra.push(s);
-                    continue 'hev;
+                let cost = hev_words.spu_cost(&with).saturating_sub(hev_spu) as usize;
+                if cost <= spare_after {
+                    // Spare SPU takes it without a trial (below).
+                    break;
                 }
+                if cost > spare_after + headroom {
+                    hev_rejected.push(s);
+                    println!(
+                        "  {map_name}: suit sentence {} not kept, it needs {cost} B and {} B could be given up",
+                        crate::hev::sentence_name(s),
+                        spare_after + headroom
+                    );
+                    continue;
+                }
+                hev_floor = speech.iter().cloned().collect();
+                hev_trial = Some((setpiece_dropped.len(), relaxed.len(), speech));
+                hev_extra.push(s);
+                continue 'hev;
             }
         }
         let hev_spu_planned = hev_spu;
