@@ -372,12 +372,12 @@ func_door_rotating|stopsnd|cosmetic|cook:ordinal_sound|-
 func_door_rotating|unlocked_sentence|cosmetic|-|-
 func_door_rotating|unlocked_sound|cosmetic|cook:ordinal_sound|-
 func_door_rotating|wait|yes|cook:"distance"|-
-func_friction|@class|yes|cook:LOGIC_GRAVITY_FRICTION|-|cooked as a trigger_gravity style record carrying the modifier
+func_friction|@class|yes|cook:LOGIC_GRAVITY_FRICTION|-|cooked as a trigger_gravity style record carrying the modifier, and drawn as a non-solid brush (no EF_NODRAW)
 func_friction|modifier|yes|cook:"modifier"|-
-func_friction|renderamt|na|-|-|not read; CFrictionModifier is SOLID_TRIGGER, never drawn
-func_friction|rendercolor|na|-|-|not read; CFrictionModifier is SOLID_TRIGGER, never drawn
-func_friction|renderfx|na|-|-|not read; CFrictionModifier is SOLID_TRIGGER, never drawn
-func_friction|rendermode|na|-|-|not read; CFrictionModifier is SOLID_TRIGGER, never drawn
+func_friction|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_friction|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_friction|renderfx|cosmetic|-|-|not read by brush_render_class
+func_friction|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
 func_guntarget|@class|yes|cook:"func_guntarget"|-|moving damageable target
 func_guntarget|@use|yes|game:LOGIC_FUNC_GUNTARGET|-
 func_guntarget|health|yes|cook:LOGIC_FUNC_GUNTARGET|-|cook: LOGIC_FUNC_GUNTARGET health ("health", default 5)

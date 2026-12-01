@@ -7578,19 +7578,21 @@ fn collect_entities(
         if cls.starts_with("trigger")
             || (cls == "func_tracktrain" && submodel == main_tram_submodel)
             || cls == "func_monsterclip"
-            || cls == "func_friction"
             || cls == "func_mortar_field"
             || cls == "env_bubbles"
         {
             // Invisible/non-world-solid volumes. The selected player tram has
             // its own rotated render/collision path; other func_tracktrains are
             // retained here and driven through the generic train pool.
-            // GoldSrc spawns func_friction as SOLID_TRIGGER and both
-            // func_mortar_field and env_bubbles as non-solid, invisible
-            // controller volumes; none may fall through to the static-solid
-            // brush path. Their BSP model bounds remain available to a
-            // dedicated logic/effect collector without retaining a
-            // render/collision EntRec (as func_monsterclip already does).
+            // GoldSrc spawns func_mortar_field and env_bubbles as non-solid,
+            // invisible controller volumes; neither may fall through to the
+            // static-solid brush path. Their BSP model bounds remain
+            // available to a dedicated logic/effect collector without
+            // retaining a render/collision EntRec (as func_monsterclip
+            // already does). func_friction is different: CFrictionModifier
+            // is SOLID_TRIGGER but never sets EF_NODRAW, so it is drawn
+            // (c1a1's pipe room oil film, rendermode 2 at 60) and cooks
+            // below as a non-solid static brush like func_illusionary.
             continue;
         }
         let origin_hl = ent_value(block, "origin")
@@ -8048,10 +8050,12 @@ fn collect_entities(
                     // remains zero while mv[2] carries the complete fixed Euler.
                     7
                 } else if cls == "func_illusionary"
+                    || cls == "func_friction"
                     || (cls == "func_conveyor" && parse_spawnflags(block) & 2 != 0)
                 {
                     // SF_CONVEYOR_NOTSOLID belts are SOLID_NOT (Xen's light
-                    // columns).
+                    // columns); func_friction is SOLID_TRIGGER, drawn but
+                    // never in the player's way.
                     2
                 } else {
                     0
