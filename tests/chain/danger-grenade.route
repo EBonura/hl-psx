@@ -1,0 +1,143 @@
+@journey name=hl-danger-grenade title="Half-Life c1a1b: from the save after the first aid unit, the vortigaunt breaks out, a hand grenade thrown at it warns it (a danger sound) and it breaks off to take cover from the sound, then the player kills it" prologue=load card_fixture=tests/cards/c1a1b-charged.mcd card_sha256=86812540943bd99ff88b17c53d800e25dc642aabfade173f8140c1bd53b7dd7c sync=poll max_ticks=40000
+# Exercises the typed sound table (bits_SOUND_DANGER from CGrenade::TumbleThink) and CISlave::GetSchedule's first
+# rule: a heard danger sound sends it to SCHED_TAKE_COVER_FROM_BEST_SOUND in any state. Of the UC monsters on the
+# schedule engine only the vortigaunt hears danger (CISlave::ISoundMask); CZombie and CHeadCrab keep
+# CBaseMonster::ISoundMask (world, combat, player) and CBullsquid's has scents instead, so none of them reacts.
+# The player has no grenades on the chain's line through c1a1b (the map's three weapon_handgrenade lie off it, at
+# (-140,-800,-19)), so the Debug page's All Weapons is switched on from the pause menu after the load: a debug aid,
+# like dev-c1a2a-arrival's fly. Same card as vort-fight (the chain's play to c1a1b, saved at out-of-room).
+# The grenade is thrown once georgeclinton has broken out and taken the player as its enemy (slSlaveAttack1 and
+# slChaseEnemy both stop on a danger sound), so its run for cover is in sight.
+map c1a1b next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @checkpoint resumed
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 50"
+  @assert expr="u8(PROP_KIND[12]) == 9 && u8(PROP_HEALTH[12]) > 0 && u8(PROP_AI_TARGET[12]) == 254"
+  # pause, Debug (sixth row), All Weapons (second row), back out
+  @raw [[step]]
+  @raw label = "pause"
+  @raw press = ["start"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw label = "down to Debug (row 5)"
+  @raw press = ["down"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw repeat = 5
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "PAUSE_STATE", size = 4, op = "eq", value = 5 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "open Debug, down to All Weapons, toggle it"
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["down"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw [[step]]
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "DEBUG_FLAGS", size = 1, op = "eq", value = 2 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "back to the root page, then resume"
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 10
+  @face 1018 right
+  10
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-615 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-587 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=720 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-612 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-584 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=766 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-608 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-580 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=812 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-605 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-577 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=858 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-601 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-573 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=904 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-612 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-556 timeout=40
+  @hold f72 s-105 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-472 timeout=58
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=972 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1028 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1034 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-481 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-453 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1079 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-486 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-458 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1125 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-491 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-463 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1171 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-495 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-467 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1217 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-500 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-472 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1262 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-505 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-477 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1308 timeout=45
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=-452 hi=-440 timeout=60
+  @face 1018 right
+  10
+  @checkpoint before-door
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) < 1340 && u8(PROP_HEALTH[12]) > 0 && u8(PROP_AI_TARGET[12]) == 254 && u8(SCHED[12]) == 1"
+  @weapon crowbar
+  @weapon snark
+  @weapon tripmine
+  @weapon satchel
+  @weapon grenade
+  @checkpoint grenade-drawn
+  # the trigger near x 1390 starts teartheroofoff; back off west at once so the fight happens down the corridor
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1390 timeout=40
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1120 timeout=60
+  @face 1018 right
+  # finalbust: the vortigaunt comes out and takes the player as its enemy
+  @wait expr="u8(PROP_AI_TARGET[12]) == 255" timeout=300
+  @checkpoint slave-acquired
+  @assert expr="u8(SCHED[12]) != 24"
+  @aim prop=12 aimup=24
+  # a tap pulls the pin and throws (CHandGrenade: the throw on release), then keep the distance
+  4 attack
+  @hold f-60 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1040 timeout=30
+  @checkpoint thrown
+  # TumbleThink's last second marks the blast point (bits_SOUND_DANGER, 400 units); CISlave::GetSchedule answers
+  # it with SCHED_TAKE_COVER_FROM_BEST_SOUND, breaking off its attack or chase
+  @wait expr="u8(SCHED[12]) == 24" timeout=120
+  @checkpoint takes-cover
+  @assert expr="u8(PROP_HEALTH[12]) > 0"
+  40
+  @checkpoint after
+  @kill prop=12 aimup=36 rounds=12
+  @level
+  @checkpoint slave-dead
+  @assert expr="u8(PROP_HEALTH[12]) == 0"
+  20
+  @stop

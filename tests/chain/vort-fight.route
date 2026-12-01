@@ -1,0 +1,84 @@
+@journey name=hl-vort-fight title="Half-Life c1a1b: from the save after the first aid unit, along the south corridor to the barred door, the vortigaunt breaks out, takes the player as its enemy and zaps him, and the player kills it" prologue=load card_fixture=tests/cards/c1a1b-charged.mcd card_sha256=86812540943bd99ff88b17c53d800e25dc642aabfade173f8140c1bd53b7dd7c sync=poll max_ticks=40000
+# Exercises the vortigaunt on the schedule engine (sched.rs SLAVE_HOOKS: CISlave::GetSchedule, slSlaveAttack1).
+# The card is the chain's own play to c1a1b: inbound-anomalous.route up to its out-of-room checkpoint (x 706,
+# after the first aid unit), then an @save (written by a scratch copy of that route; regenerate it the same way
+# after a cook that changes c1a1b's logic list, mapsnap has no map identity).
+# georgeclinton (monster_alien_slave, spawnflags 2 = gag only, no script) waits behind bustdoor1..4; the
+# trigger_once before the corridor end fires teartheroofoff, which bangs the doors and breaks finalbust at +5 s.
+# Retail: nothing holds it back (no SF_MONSTER_WAIT_UNTIL_PROVOKED), so it takes the player as its enemy on sight
+# and zaps him (slSlaveAttack1) or claws him within reach.
+map c1a1b next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @checkpoint resumed
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 50"
+  @assert expr="u8(PROP_HEALTH[1]) == 0 && u8(PROP_HEALTH[6]) == 0"
+  @assert expr="u8(PROP_KIND[12]) == 9 && u8(PROP_HEALTH[12]) > 0 && u8(PROP_AI_TARGET[12]) == 254"
+  @face 1018 right
+  10
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-615 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-587 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=720 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-612 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-584 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=766 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-608 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-580 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=812 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-605 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-577 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=858 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-601 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-573 timeout=40
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=904 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-612 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-556 timeout=40
+  @hold f72 s-105 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-472 timeout=58
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=972 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1028 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1034 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-481 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-453 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1079 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-486 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-458 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1125 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-491 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-463 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1171 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-495 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-467 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1217 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-500 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-472 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1262 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-505 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-477 timeout=40
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1308 timeout=45
+  # the chain's s-70 hold to y >= -440 slides on to -424 from this start and the crate before the barred door stops the walk east at x 1357: settle the line first
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=-452 hi=-440 timeout=60
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1390 timeout=40
+  @checkpoint door-corridor
+  @assert expr="u8(PROP_HEALTH[12]) > 0"
+  # finalbust breaks the door 5 s after the trigger; the vortigaunt takes the player as its enemy at once, from its post
+  @wait expr="u8(PROP_AI_TARGET[12]) == 255" timeout=300
+  @checkpoint slave-acquired
+  @assert expr="i32(PROP_POS[36]) >= 1520 && i16(LOGIC_PLAYER_HEALTH) == 100"
+  # slSlaveAttack1: the zap from where it stands
+  @wait expr="u8(PROP_STATE[12]) == 2" timeout=100
+  @checkpoint slave-zaps
+  # two beams of sk_islave_dmg_zap (10 each on Medium) land while it is still out of claw reach
+  @wait expr="i16(LOGIC_PLAYER_HEALTH) < 100" timeout=100
+  @checkpoint zapped
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 80 && i16(LOGIC_PLAYER_HEALTH) <= 90"
+  @assert expr="i32(PROP_POS[36]) - i32(LOGIC_PLAYER_POS[0]) > 70"
+  # then it closes in and claws (sk_islave_dmg_claw, 10 on Medium)
+  @wait expr="i16(LOGIC_PLAYER_HEALTH) <= 70" timeout=200
+  @checkpoint clawed
+  @assert expr="i32(PROP_POS[36]) - i32(LOGIC_PLAYER_POS[0]) <= 110 && u8(PROP_HEALTH[12]) > 0"
+  @kill prop=12 aimup=36 rounds=12
+  @level
+  @checkpoint slave-dead
+  @assert expr="u8(PROP_HEALTH[12]) == 0"
+  20
+  @stop
