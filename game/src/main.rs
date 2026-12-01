@@ -17153,8 +17153,9 @@ unsafe fn prop_try_step(
             let np = match prop_floor_y(m, pi, cand) {
                 Some(y)
                     if prop_free_mover(ty)
-                        || ground_logic::actor_floor_step_reachable(pos[1], y)
-                        || prop_ramp_step(m, pi, pos, cand, y) =>
+                        || ((ground_logic::actor_floor_step_reachable(pos[1], y)
+                            || prop_ramp_step(m, pi, pos, cand, y))
+                            && prop_descent_step(m, pi, pos, cand, y)) =>
                 {
                     [cand[0], y, cand[2]]
                 }
@@ -17205,6 +17206,22 @@ unsafe fn prop_try_step(
         reference_trace::nav_step(SIM_NOW as u32, pi as u16, dx, dz, probe_result);
     }
     false
+}
+
+/// WALK_MOVE does not walk off an edge: SV_movestep looks for ground at most sv_stepsize
+/// (18) below the step and refuses it otherwise (a walking monster never drops off a
+/// ledge; only a fall it is pushed into takes it down). A 10 Hz stride may go down a ramp
+/// or stairs by more than 18, so each half of it may drop 18. Scripted moves keep the old
+/// rule (their marks may lie below an authored drop).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn prop_descent_step(m: &Map, pi: usize, pos: [i32; 3], cand: [i32; 3], y: i32) -> bool {
+    if PROP_SCRIPT_MODE[pi] != 0 || pos[1] - y <= 18 {
+        return true;
+    }
+    let mid = [(pos[0] + cand[0]) >> 1, pos[1], (pos[2] + cand[2]) >> 1];
+    pos[1] - y <= 36
+        && prop_floor_y(m, pi, mid).is_some_and(|h| pos[1] - h <= 18 && h - y <= 18)
 }
 
 /// WALK_MOVE climbs a ramp in sv_stepsize (18) steps as it goes; a 10 Hz
