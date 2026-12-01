@@ -10,8 +10,10 @@
 # - The first aid unit *95 (-2340, 856) heals about 40 in all (23, then 17 more: it is empty after that).
 # - Door *3 (hinge -2526, 748) is a touch door in a 60 wide passage (x -2520..-2480, y 740..820) onto a ledge only 68 wide (y 668..736): walk through slowly (`f50 until y<=712`), a full speed run
 #   slides 40 units and falls into the canal, and the closing door sweeps anything standing in the passage north into the water.
-# - Pistol 5 + 13 rounds: reload to 17 inside the passage BEFORE opening the door. Two headcrabs wait in the water at the door, the bullsquid (40 health, spits for 10 from 700 units, swims along
-#   the canal) comes down the canal and is shot from the doorway (`@fight near=330 kind=7`, repeated at the ledge: at near=900 the pistol emptied on a squid 400 units away when it did not come, as it did in the run from the card). The platform crabs (4 fodder) are not fought: the ledge lane y ~700..705 east to x -1010 draws no bites,
+# - Pistol 5 + 13 rounds. The bullsquid (40 health, spits for 10 from 784 units) spits three of the four fodder crabs dead, then comes to its bank and spits at the
+#   player on the north platform: five pistol rounds from the platform's edge kill it before the swim (`@fight near=600 kind=7`). Reload to 17 inside the passage BEFORE opening
+#   the door. Two headcrabs wait in the water at the door; the door and ledge squid guards (`@fight near=330 kind=7`) find nothing. The last fodder crab is met on the ledge with the
+#   crowbar: the ledge lane y ~700..705 east to x -1010,
 #   then a turn south and an @align on x -958..-946 (the door *42 at (-928, 905) is 48 wide) and the room and corridor to the changelevel *43.
 # - Real arrival in c1a1d is (612, -368, up -188) yaw 35, 40 units off the segment start stage-c1a1d used before.
 map c1a1c next x
@@ -40,6 +42,20 @@ map c1a1c next x
   8
   @checkpoint n80
   @probe
+  # The bullsquid spits the squid_fodder headcrabs on its platform dead (CSquidSpit::Touch hurts any creature), takes the player when it
+  # sees him here, walks to its bank and spits across the canal: no walkable line or node route crosses the water to this platform, so
+  # its chase fails into slSquidRangeAttack1. It is shot from this platform (about 460 units) before the swim; a swimmer it follows
+  # down its sloped bank into the canal and spits to death.
+  @hold f127 until y>=170 timeout=40
+  8
+  @weapon glock
+  @checkpoint squid-edge
+  @probe
+  @fight near=600 kind=7 below=200 above=200 aimup=30 for=900 sleep=2 stance=400,0,700 reload=3 until="u8(PROP_HEALTH[3]) == 0"
+  @checkpoint squid-north
+  @probe
+  @hold reload until expr="i16(LOGIC_PLAYER_CLIP_AMMO) >= 17 || i16(LOGIC_PLAYER_RESERVE_AMMO) == 0" timeout=100
+  @face 60 left
   # No crates: walk off the platform's south edge (y 250) into the canal at x -1156, as the walkthrough says ("jump into the canal"), and swim south-west to the lane
   # (the barnacle over (-1150,474) hooks a hull within 24 units, so the dive angles away from it: it is passed 100 units to the west).
   @hold f127 until y>=262 timeout=40
@@ -53,6 +69,11 @@ map c1a1c next x
   @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 3052" timeout=10
   @checkpoint facew
   @probe
+  # The dive slides on past y 522 by a varying amount (586 after the squid fight), and a lane at y ~600 meets the barnacle at
+  # (-1808, ~608), which hooks and kills the player: settle onto y 548..572 (facing west, strafe right is +y) first, as the chain does.
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=548 hi=572 timeout=60 settle=8
+  @checkpoint lane2
+  @probe
   @hold f127 jump until x<=-1000 timeout=100
   @checkpoint w1000
   @probe
@@ -65,6 +86,8 @@ map c1a1c next x
   @hold f127 jump until x<=-2500 timeout=200
   @checkpoint w2500
   @probe
+  # The way west past x -2600 is the floor under the water at y 564..588 (as the chain): settle onto it.
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=568 hi=580 timeout=60 settle=8
   @hold f127 jump until x<=-2700 timeout=200
   @checkpoint w2700
   @probe
@@ -100,7 +123,8 @@ map c1a1c next x
   @aim at=-2340,-2975,856 timeout=60
   @checkpoint aimedc
   @probe
-  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100" timeout=300
+  # the charger holds 36 (LOGIC_COUNTER[110]): full health or an empty charger ends the charge (as the chain does)
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[110]) == 0" timeout=300
   @checkpoint healed
   @probe
   @face 3072 left
