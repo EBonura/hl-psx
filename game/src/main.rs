@@ -42149,6 +42149,9 @@ fn play(
                 );
                 let Some((fade_blend, shade)) = corpse_fade_blend(pi, shade) else {
                     CROSSFADE = (0, 0, 0);
+                    // The mixed pose decoded above belongs to this actor: the next model drawn
+                    // (another actor, the viewmodel) must not read its bone count.
+                    CROSSFADE_BONES = 0;
                     continue;
                 };
                 model_projected_vertices = model_projected_vertices.saturating_add(draw_model(
