@@ -151,6 +151,13 @@ select e.*, s.uc,
       and exists(select 1 from port_logic p where p.ref = (select ref from today) and p.map = e.map
                  and (p.target = e.dst_name or p.killtarget = e.dst_name or p.arg0_name = e.dst_name or p.arg1_name = e.dst_name))
       then 'honoured (a cooked record targets the destination)'
+    -- A func_door's netname is its close-only output: the cook stores it as the door
+    -- record's aux close target (hl-bsp collect_logic_entities_with_lightstyles, LOGIC_FUNC_DOOR
+    -- close_target), which port_logic does not list. A cooked FUNC_DOOR of that name carries it.
+    when e.kind = 'netname' and e.src_class in ('func_door', 'func_door_rotating')
+      and exists(select 1 from port_logic p where p.ref = (select ref from today) and p.map = e.map
+                 and p.kind_name = 'FUNC_DOOR' and p.targetname = e.src_name)
+      then 'honoured (door close target, cooked as the record aux)'
     when e.src_name <> '' and not exists(select 1 from port_logic p where p.ref = (select ref from today) and p.map = e.map and p.targetname = e.src_name)
       then 'source has no cooked logic record'
     else 'link not cooked'
