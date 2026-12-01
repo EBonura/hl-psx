@@ -2990,7 +2990,8 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
     for entry in fs::read_dir(output)? {
         let path = entry?.path();
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if name.starts_with("chunk_") || name == "manifest.txt" || name == "rates.txt" {
+        let listing = matches!(name, "manifest.txt" | "rates.txt" | "unbanked.txt");
+        if name.starts_with("chunk_") || listing {
             fs::remove_file(path)?;
         }
     }
@@ -3019,7 +3020,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         .unwrap_or(1)
         .clamp(1, 16);
     let per_thread = all_maps.len().div_ceil(threads).max(1);
-    type Part = (Vec<String>, Vec<String>);
+    type Part = (Vec<String>, Vec<String>, Vec<String>);
     let parts: Vec<std::result::Result<Part, String>> = std::thread::scope(|scope| {
         let handles: Vec<_> = all_maps
             .chunks(per_thread)
@@ -3037,6 +3038,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     (|| -> Result<Part> {
     let mut manifest = Vec::new();
     let mut rates_report: Vec<String> = Vec::new();
+    let mut unbanked: Vec<String> = Vec::new();
     // Band loss depends only on the source, and blobs only on (source, rate,
     // loop); many maps share both.
     let mut loss_cache: HashMap<String, Vec<(u32, f64)>> = HashMap::new();
@@ -3069,6 +3071,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             })
             .collect();
         keys.retain(|entry| !unreachable.contains(&entry.key));
+        unbanked.extend(unreachable.iter().map(|key| format!("{map_index}|{key}")));
         if !unreachable.is_empty() {
             println!(
                 "  {map_name}: bank audit removed {} sample(s) nothing in the map can play: {}",
@@ -4171,7 +4174,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         break 'hev;
         }
     }
-                    Ok((manifest, rates_report))
+                    Ok((manifest, rates_report, unbanked))
                     })()
                     .map_err(|e| e.to_string())
                 })
@@ -4186,12 +4189,18 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
     let mut rates_report = vec![String::from(
         "map|id|key|class|rate_hz|bytes|seconds|predicted_loss_db|wavs",
     )];
+    let mut unbanked = Vec::new();
     for part in parts {
-        let (m, r) = part?;
+        let (m, r, u) = part?;
         manifest.extend(m);
+        unbanked.extend(u);
         rates_report.extend(r);
     }
     fs::write(output.join("manifest.txt"), manifest.join("\n") + "\n")?;
+    // What the bank audit left out, so the map cook keeps those entities (silent) and
+    // the map's logic, and with it its saved-progress identity, does not change.
+    let unbanked: String = unbanked.iter().map(|line| format!("{line}\n")).collect();
+    fs::write(output.join("unbanked.txt"), unbanked)?;
     fs::write(output.join("rates.txt"), rates_report.join("\n") + "\n")?;
     println!(
         "map audio -> {} ({} samples across maps)",
