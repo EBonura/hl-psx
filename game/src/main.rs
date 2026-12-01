@@ -17539,6 +17539,24 @@ unsafe fn nav_route_fail_open(pi: usize, goal: [i32; 3]) -> Option<[i32; 3]> {
     }
 }
 
+/// FGetNodeRoute's answer for two nodes: one node, or the exact route table has a hop
+/// from `src` towards `dst`.
+#[inline(never)]
+unsafe fn nav_graph_route(m: &Map, src: u8, dst: u8) -> bool {
+    let n = nav_node_count(m);
+    if src as usize >= n || dst as usize >= n {
+        return false;
+    }
+    if src == dst {
+        return true;
+    }
+    if !m.nav_has_exact_routes() {
+        return false;
+    }
+    let hop = m.nav_route_next(src as usize, dst as usize);
+    hop != src as usize && hop < n
+}
+
 #[optimize(size)]
 unsafe fn nav_waypoint_towards(
     m: &Map,
@@ -17615,6 +17633,10 @@ unsafe fn nav_waypoint_towards(
     // Before a route has a `next` node, retain its verified source waypoint
     // while the actor approaches it. Once reached, accepting the cached source
     // avoids a second exact nearest scan before the route BFS below.
+    // An unscripted walker (not a following scientist) heads for its source node only
+    // while the graph has a route on from it (FGetNodeRoute fails without one, and
+    // the monster does not walk to its nearest node).
+    let walker = PROP_SCRIPT_MODE[pi] == 0 && !prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
     let cached_src = prop_nav_cache_get(pi, PROP_NAV_SRC_SLOT) as usize;
     let mut src = NAV_NODE_NONE;
     if cached_src < n && nav_actor_node(m, pi, cached_src) {
@@ -17622,9 +17644,13 @@ unsafe fn nav_waypoint_towards(
         let src_d2 = nav_actor_distance(pi, pos, src_pos);
         if nav_actor_vertical(pi, pos, src_pos) && src_d2 < NAV_NEAREST_RANGE2 {
             if src_d2 > reached_range2 {
-                return Some(src_pos);
+                let dst = prop_nav_cache_get(pi, PROP_NAV_DST_SLOT);
+                if !walker || nav_graph_route(m, cached_src as u8, dst) {
+                    return Some(src_pos);
+                }
+            } else {
+                src = cached_src as u8;
             }
-            src = cached_src as u8;
         }
     }
     if src == NAV_NODE_NONE {
@@ -17653,6 +17679,12 @@ unsafe fn nav_waypoint_towards(
         if prop_scientist_flag(pi, PROP_SCI_FOLLOWING) && PROP_SCRIPT_MODE[pi] == 0 {
             // Retain the intended endpoint while approaching the source so a
             // moving player's new destination can invalidate this approach.
+            prop_nav_cache_set_route(pi, src, dst, NAV_NODE_NONE);
+        } else if walker {
+            if !nav_graph_route(m, src, dst) {
+                prop_nav_cache_invalidate(pi);
+                return None;
+            }
             prop_nav_cache_set_route(pi, src, dst, NAV_NODE_NONE);
         }
         return Some(src_pos);
