@@ -2329,8 +2329,8 @@ unsafe fn hound_attacks(cx: &mut Ctx) -> u32 {
 
 /// The chase: within reach of an enemy it sees (its rest running) it stands in madidle2 and
 /// growls at the clip's sound events (7, 17 and 34 of 46 frames at 37 fps, counted in the AI
-/// timer); on the run, the hunting cry five ticks in (CHoundeye::PrescheduleThink's WarnSound
-/// as the port measured it).
+/// timer); on the run, the hunting cry at random (CHoundeye::PrescheduleThink's WarnSound: one
+/// 10 Hz think in five while it runs in combat, one 20 Hz tick in ten here).
 unsafe fn hound_hold(cx: &Ctx) -> bool {
     let pi = cx.pi;
     if cx.visible && cx.d2 <= HOUND_REACH * HOUND_REACH {
@@ -2349,7 +2349,7 @@ unsafe fn hound_hold(cx: &Ctx) -> bool {
         1
     };
     PROP_AI_TIMER[pi] = run;
-    if run == 5 {
+    if HOUND_WAS == PROP_STATE_MOVE && state(pi) == ST_COMBAT && hash(pi) % 10 == 0 {
         species::cue(SP::HE_HUNT, PROP_POS[pi]);
     }
     false
