@@ -1009,7 +1009,8 @@ pub(crate) unsafe fn squid_bout_tick(
     let near = d2 <= 85 * 85;
     if t & 32 == 0 && left == 25 {
         let dir = dir_q12(from, aim);
-        spawn_projectile_dir(PROJ_SPIT, skill_hit(Sk::SquidSpit), from, dir, true);
+        let slot = spawn_projectile_dir(PROJ_SPIT, skill_hit(Sk::SquidSpit), from, dir, true);
+        PROJECTILES[slot].owner = pi as u8;
         cue_or(SP::BC_SPIT, sfx::HC_ATTACK, pos);
     } else if t & 96 == 96 && left == SQUID_WHIP_TICKS - 16 && near {
         // BSQUID_AE_TAILWHIP (whip frame 23): the whip's damage, the punch
