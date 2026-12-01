@@ -11570,6 +11570,7 @@ fn collect_props(
 ) -> Vec<(u16, [i32; 3], i32, i16, u16, u16)> {
     let names = logic_names.clone();
     let links = trigger_links.len();
+    // CMonsterMaker makes its whole monstercount: stock one copy per child.
     let props = collect_props_trimmed(
         ents,
         nodes,
@@ -11579,13 +11580,30 @@ fn collect_props(
         logic_names,
         trigger_links,
         0,
+        MAKER_FULL_STOCK,
     );
     if props.len() <= MAX_RUNTIME_LIVE_PROPS {
         return props;
     }
-    // Over the live-prop cap: take the excess from the last snark stock copies (a maker whose
-    // stock runs short remakes its dead children, as for any maker making more than it stocks)
-    // and collect again from the same starting state.
+    // Over the live-prop cap: stock at most four per maker (a maker whose stock runs short
+    // remakes its dead children), then take any excess from the last snark stock copies, and
+    // collect again from the same starting state.
+    *logic_names = names.clone();
+    trigger_links.truncate(links);
+    let props = collect_props_trimmed(
+        ents,
+        nodes,
+        planes,
+        models,
+        scale,
+        logic_names,
+        trigger_links,
+        0,
+        MAKER_SHORT_STOCK,
+    );
+    if props.len() <= MAX_RUNTIME_LIVE_PROPS {
+        return props;
+    }
     *logic_names = names;
     trigger_links.truncate(links);
     collect_props_trimmed(
@@ -11597,14 +11615,21 @@ fn collect_props(
         logic_names,
         trigger_links,
         props.len() - MAX_RUNTIME_LIVE_PROPS,
+        MAKER_SHORT_STOCK,
     )
 }
 
-/// How many dormant copies a monstermaker stocks: its `monstercount`, at most four.
-fn maker_stock_count(block: &str) -> usize {
+/// Dormant copies a maker stocks when its map has room: its whole monstercount (bounded so
+/// an endless maker, monstercount -1, or a stray huge count stays one copy or a sane few).
+const MAKER_FULL_STOCK: usize = 32;
+/// The fallback stock when the full one would pass the live-prop cap.
+const MAKER_SHORT_STOCK: usize = 4;
+
+/// How many dormant copies a monstermaker stocks: its `monstercount`, at most `cap`.
+fn maker_stock_count(block: &str, cap: usize) -> usize {
     parse_f32_key(block, "monstercount", 1.0)
         .round()
-        .clamp(1.0, 4.0) as usize
+        .clamp(1.0, cap as f32) as usize
 }
 
 /// `collect_props` with the last `drop_snark` snark stock copies left out.
@@ -11617,6 +11642,7 @@ fn collect_props_trimmed(
     logic_names: &mut Vec<String>,
     trigger_links: &mut Vec<MonsterTriggerLink>,
     drop_snark: usize,
+    stock_cap: usize,
 ) -> Vec<(u16, [i32; 3], i32, i16, u16, u16)> {
     let s = entity_text(ents);
     let mut out = Vec::new();
@@ -11626,7 +11652,7 @@ fn collect_props_trimmed(
             ent_value(block, "classname") == Some("monstermaker")
                 && ent_value(block, "monstertype") == Some("monster_snark")
         })
-        .map(maker_stock_count)
+        .map(|block| maker_stock_count(block, stock_cap))
         .sum();
     let mut snark_seen = 0usize;
     let map_uses_scripted_sitter = s.split('{').any(|candidate| {
@@ -11813,13 +11839,14 @@ fn collect_props_trimmed(
                 _ => continue,
             },
             "monstermaker" => {
-                // Spawner: cook up to 4 DORMANT copies (bit 0x4000) of the
-                // monster it makes; the runtime activates them one per fire.
+                // Spawner: cook its monstercount of DORMANT copies (bit 0x4000,
+                // four when the map is over the live-prop cap) of the monster it
+                // makes; the runtime activates them one per fire.
                 let mt = ent_value(block, "monstertype").unwrap_or("");
                 let Some(base) = maker_child_type(mt) else {
                     continue;
                 };
-                let count = maker_stock_count(block);
+                let count = maker_stock_count(block, stock_cap);
                 let origin_hl = ent_value(block, "origin")
                     .and_then(parse_vec3)
                     .unwrap_or([0.0; 3]);
@@ -20651,14 +20678,39 @@ mod tests {
           "monstercount" "3" "origin" "64 0 0" }
         "#;
         let mut names = vec!["a".to_string(), "b".to_string()];
-        let all = collect_props_trimmed(ents, &[], &[], &[], 1.0, &mut names, &mut Vec::new(), 0);
+        let all = collect_props_trimmed(ents, &[], &[], &[], 1.0, &mut names, &mut Vec::new(), 0, MAKER_SHORT_STOCK);
         assert_eq!(all.len(), 5);
         assert!(all.iter().all(|p| p.0 == 0x4000 | 58));
         // Dropping two takes them from the last maker, never the first.
-        let less = collect_props_trimmed(ents, &[], &[], &[], 1.0, &mut names, &mut Vec::new(), 2);
+        let less = collect_props_trimmed(ents, &[], &[], &[], 1.0, &mut names, &mut Vec::new(), 2, MAKER_SHORT_STOCK);
         assert_eq!(less.len(), 3);
         assert_eq!(less.iter().filter(|p| p.4 == 1).count(), 2);
         assert_eq!(less.iter().filter(|p| p.4 == 2).count(), 1);
+    }
+
+    #[test]
+    fn a_maker_stocks_its_whole_count_when_the_map_has_room() {
+        // c1a1c's hck2: monstercount 5, two alive at a time.
+        let ents = br#"
+        { "classname" "monstermaker" "targetname" "hck2" "monstertype" "monster_headcrab"
+          "monstercount" "5" "m_imaxlivechildren" "2" "origin" "0 0 0" }
+        "#;
+        let mut names = vec!["hck2".to_string()];
+        let props = collect_props(ents, &[], &[], &[], 1.0, &mut names, &mut Vec::new());
+        assert_eq!(props.len(), 5);
+        assert!(props.iter().all(|p| p.0 & 0x4000 != 0));
+        let short = collect_props_trimmed(
+            ents,
+            &[],
+            &[],
+            &[],
+            1.0,
+            &mut names,
+            &mut Vec::new(),
+            0,
+            MAKER_SHORT_STOCK,
+        );
+        assert_eq!(short.len(), 4);
     }
 
     #[test]
