@@ -312,10 +312,10 @@ static mut CORE_SFX_PROFILE: [u16; sfx::CORE_TABLE_MAPS] = [0; sfx::CORE_TABLE_M
 // the OT's prepend semantics can reverse their intended near/far relationship.
 // Keep the same shift for world and models so an actor also sorts correctly
 // against nearby BSP geometry. The GPU submit DMA walks the whole chain every
-// frame, so keep only the slots the chosen far plane actually needs. 640
-// covers FAR_VIEW_WIDE (2400)>>2 plus the backdrop bias without reducing depth
-// precision; on every other map the far half of the chain stays empty.
-const OT_LEN: usize = 640;
+// frame, so keep only the slots the chosen far plane actually needs. 1100
+// covers FAR_VIEW (4096)>>2 plus the backdrop bias without reducing depth
+// precision.
+const OT_LEN: usize = 1100;
 const OT_SHIFT: u32 = ordering::OT_SHIFT;
 const HUD_OT_LEN: usize = 1;
 const FX_OT_LEN: usize = 1;
@@ -790,36 +790,24 @@ const PLAYER_TOUCH_HEIGHT: i32 = 56;
 // touches test spans that far below and above it.
 const PLAYER_HULL_HALF_HEIGHT: i32 = 36;
 const PLAYER_DUCK_HALF_HEIGHT: i32 = 18;
-// Distance cull on world face centers (sphere_visible). HL maps are enclosed, so
-// every spawn sightline terminates (corner/door/dark) well within 2000 units; the
-// conservative PVS still flags far geometry as potentially visible and the renderer
-// processes it for no visible pixel. Culling past 2000 reclaims that: ~30%
-// room_surface_draw at the c0a0 spawn, pixel-identical to the old 16000 across
-// c0a0/c1a0/c1a1/c1a2/c1a3/c1a4 spawns. The depth fog below dissolves the cut
-// edge, so this can sit closer than the old 2000/1400 for fps on open maps.
-// VISUAL/FPS KNOB: the original GoldSrc default was 4096 and map-authored
-// MaxRange values reach 12000, which the PS1 cannot afford. 1200 is a measured
-// compromise: 20% farther than the prior performance cutoff while remaining
-// below the old 1400 path that cost heavily on c2a5. Sky is fog-exempt.
-const FAR_VIEW: i32 = 1200;
-// Distance fog. World geometry fades to black between FOG_START and FAR_VIEW so
-// the far-cull edge dissolves instead of popping -- which lets FAR_VIEW sit much
-// closer than the old 2000 (distant geometry is a large share of the per-frame
-// triangle work; pulling the cull in is the biggest fps lever on open maps).
-// Sky/backdrop faces are exempt so the horizon stays. Reciprocal is compile-time
-// (no runtime divide). Raise FOG_START toward FAR_VIEW for a lighter haze (more
-// visible cull), lower it for more fps. Kept at two thirds of FAR_VIEW.
-const FOG_START: i32 = 800;
+// Distance cull on world face centers (sphere_visible): the original's view
+// distance. CWorld::Spawn sets sv_zmax from the worldspawn MaxRange key, else
+// 4096, and none of the first segment's UC maps sets MaxRange. GoldSrc draws no
+// distance fog. The port used to cull at 1200 and fade world vertices to black
+// from 800 to hide the cut, which turned every long UC sightline (c1a1b
+// corridors, the c1a1c canal halls) black past 800 units (12-01 frames against
+// the reference renderer at the same poses). Visual fidelity first: the cull
+// sits at 4096 and the fade is gone; the frame cost belongs to the fit phase.
+const FAR_VIEW: i32 = 4096;
+// The vertex fade toward black (fog_rgb_word_no_flash) is kept as machinery but
+// starts one unit before FAR_VIEW, so it never shows.
+const FOG_START: i32 = FAR_VIEW - 1;
 const FOG_INV: i32 = (256i32 << 12) / (FAR_VIEW - FOG_START); // compile-time
 const _: () = assert!(OT_LEN > (FAR_VIEW_WIDE as usize >> OT_SHIFT));
-// The tram ride's canyon (c0a0b) is seen through tunnel openings well past
-// FAR_VIEW, and with FAR_VIEW the openings showed only sky over black. That
-// map alone draws and fogs to FAR_VIEW_WIDE, and only while the sky windows
-// are drawing, since the canyon is only visible where the sky is: -6.5% on
-// c0a0b and -4.1% over the tram ride, measured, against -11% for the wide
-// view on every c0a0b frame and -14.5% for the whole ride.
-const FAR_VIEW_WIDE: i32 = 2400;
-const FOG_START_WIDE: i32 = 1600;
+// The tram ride's canyon (c0a0b) used a wider plane than FAR_VIEW while the sky
+// windows drew; with FAR_VIEW at the original distance both planes are the same.
+const FAR_VIEW_WIDE: i32 = FAR_VIEW;
+const FOG_START_WIDE: i32 = FOG_START;
 const FOG_INV_WIDE: i32 = (256i32 << 12) / (FAR_VIEW_WIDE - FOG_START_WIDE);
 static mut FAR_NOW: i32 = FAR_VIEW;
 static mut FOG_START_NOW: i32 = FOG_START;
