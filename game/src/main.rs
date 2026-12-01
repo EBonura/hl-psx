@@ -16301,6 +16301,14 @@ fn actor_line_clear(m: &Map, movers: &[phys::Mover], from: [i32; 3], to: [i32; 3
     phys::line_clear_world(m, from, to) && phys::line_clear_movers(m, movers, from, to)
 }
 
+/// A monster's sight (CBaseEntity::FVisible: UTIL_TraceLine with ignore_monsters and
+/// ignore_glass): `actor_line_clear` with every brush entity whose rendermode is not
+/// kRenderNormal left out, so glass and other see-through brushes do not hide.
+#[inline]
+fn actor_sight_clear(m: &Map, movers: &[phys::Mover], from: [i32; 3], to: [i32; 3]) -> bool {
+    phys::line_clear_world(m, from, to) && phys::line_clear_movers_sight(m, movers, from, to)
+}
+
 /// Find the world floor surface Y directly under `pos` by point-tracing the BSP
 /// node tree (leaf 0 == solid, the same tree `camera_leaf` walks). GoldSrc's
 /// dmodel.headnode[0] is a render-node root, whereas hulls 1/3 are expanded
@@ -18342,7 +18350,7 @@ unsafe fn monster_sight_ai_triggers(
             pending = true;
             if state_ok && yaw_off < m.logic(li).speed as i32 {
                 let clear = *line_clear.get_or_insert_with(|| {
-                    actor_line_clear(
+                    actor_sight_clear(
                         m,
                         movers,
                         prop_target(PROP_KIND[pi], pos),
@@ -18644,7 +18652,7 @@ unsafe fn alert_friends(m: &Map, movers: &[phys::Mover], nprops: usize, vi: usiz
             prop_scientist_set_flag(fi, PROP_SCI_FOLLOWING, false);
             let p = PROP_POS[fi];
             if PROP_SCRIPT_MODE[fi] == 0
-                && actor_line_clear(m, movers, from, [p[0], p[1] + 40, p[2]])
+                && actor_sight_clear(m, movers, from, [p[0], p[1] + 40, p[2]])
             {
                 prop_scientist_set_flag(fi, PROP_SCI_PROVOKED, true);
                 #[cfg(feature = "interaction-probe")]
@@ -20049,7 +20057,7 @@ unsafe fn retained_actor_target(
     }
     let aim = target_aim_point(target, player_pos, nprops)?;
     let from = prop_eye(m, pi);
-    Some((target, actor_line_clear(m, movers, from, aim)))
+    Some((target, actor_sight_clear(m, movers, from, aim)))
 }
 
 /// CBaseMonster::StartMonster puts a named monster that no script owns into
@@ -20119,7 +20127,7 @@ unsafe fn pick_target(
             && senses::in_view_cone(kind, fx, fz, player_pos[0] - pos[0], player_pos[2] - pos[2])
         {
             let to = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
-            if actor_line_clear(m, movers, from, to) {
+            if actor_sight_clear(m, movers, from, to) {
                 best = PROP_TARGET_PLAYER;
                 best_rel = rel;
                 best_d2 = d2;
@@ -20146,7 +20154,7 @@ unsafe fn pick_target(
                     )
                 {
                     let to = prop_target(PROP_KIND[ti], PROP_POS[ti]);
-                    if actor_line_clear(m, movers, from, to) {
+                    if actor_sight_clear(m, movers, from, to) {
                         best = ti as u8;
                         best_rel = rel;
                         best_d2 = d2;
@@ -20184,7 +20192,7 @@ unsafe fn find_barney_target(
         // A provoked Barney hates the player above everything else.
         let eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
         if dist2_xz(pos, player_pos) < BARNEY_ATTACK_RANGE2
-            && actor_line_clear(m, movers, from, eye)
+            && actor_sight_clear(m, movers, from, eye)
         {
             return PROP_TARGET_PLAYER;
         }
@@ -20210,7 +20218,7 @@ unsafe fn find_barney_target(
             let d2 = dist2_xz(pos, PROP_POS[ti]);
             if d2 < best_d2 {
                 let to = prop_target(PROP_KIND[ti], PROP_POS[ti]);
-                if actor_line_clear(m, movers, from, to) {
+                if actor_sight_clear(m, movers, from, to) {
                     best = ti as u8;
                     best_d2 = d2;
                 }
@@ -20225,7 +20233,7 @@ unsafe fn find_barney_target(
             LOGIC_PLAYER_POS[1] + VIEW_HEIGHT,
             LOGIC_PLAYER_POS[2],
         ];
-        if actor_line_clear(m, movers, from, to) {
+        if actor_sight_clear(m, movers, from, to) {
             best = PROP_TARGET_PLAYER;
         }
     }
@@ -20256,7 +20264,7 @@ unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, npro
             let d2 = dist2_xz(pos, PROP_POS[ti]);
             if d2 < best_d2 {
                 let to = prop_target(PROP_KIND[ti], PROP_POS[ti]);
-                if actor_line_clear(m, movers, from, to) {
+                if actor_sight_clear(m, movers, from, to) {
                     best = ti as u8;
                     best_d2 = d2;
                 }
@@ -20727,7 +20735,7 @@ unsafe fn tick_headcrab(
                 let from = prop_target(kind, pos);
                 if dist2_xz(pos, aim) <= reach2
                     && melee_target_vertical_reachable(kind, pos, target, player_pos, nprops)
-                    && actor_line_clear(m, sight_movers, from, aim)
+                    && actor_sight_clear(m, sight_movers, from, aim)
                 {
                     let damage = skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8);
                     #[cfg(feature = "interaction-probe")]
@@ -20975,7 +20983,7 @@ unsafe fn scientist_try_hello(
         return false;
     }
     let player_eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
-    if !actor_line_clear(
+    if !actor_sight_clear(
         m,
         sight_movers,
         prop_target(PROP_TYPE_SCIENTIST, pos),
@@ -21019,7 +21027,7 @@ unsafe fn scientist_talk_friend(m: &Map, sight_movers: &[phys::Mover], pi: usize
                 let dy = to[1] - from[1];
                 let dz = to[2] - from[2];
                 let d2 = dx * dx + dy * dy + dz * dz;
-                if d2 < nearest_d2 && actor_line_clear(m, sight_movers, from, to) {
+                if d2 < nearest_d2 && actor_sight_clear(m, sight_movers, from, to) {
                     nearest = Some(qi);
                     nearest_d2 = d2;
                 }
@@ -21127,7 +21135,7 @@ unsafe fn scientist_try_idle_speak(
         let player_top = [player_pos[0], player_pos[1] + 36, player_pos[2]];
         let actor_top = [pos[0], pos[1] + 72, pos[2]];
         if !scientist_logic::friend_in_talk_range(actor_top, player_top)
-            || !actor_line_clear(m, sight_movers, actor_top, player_top)
+            || !actor_sight_clear(m, sight_movers, actor_top, player_top)
         {
             return false;
         }
@@ -39627,6 +39635,11 @@ fn play(
                         } else {
                             e.head0
                         };
+                        // Monster sight passes any brush whose rendermode is not normal
+                        // (cooked render class other than opaque, or hidden).
+                        if e.blend != visibility_logic::BRUSH_RENDER_OPAQUE {
+                            head0 |= phys::MOVER_SIGHT_GLASS;
+                        }
                         if e.kind == ENT_KIND_PENDULUM
                             || e.kind == 7
                             || e.kind == ENT_KIND_ROT_BUTTON

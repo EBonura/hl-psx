@@ -683,7 +683,7 @@ impl leech::World for LeechWorld<'_> {
         let delta = [dx, eye[1] - self.pos[1], dz];
         if dist2_3([0; 3], delta) > leech::LOOK_RANGE * leech::LOOK_RANGE
             || !leech::in_view(self.yaw, dx, dz)
-            || !actor_line_clear(self.m, self.movers, self.pos, eye)
+            || !actor_sight_clear(self.m, self.movers, self.pos, eye)
         {
             return None;
         }
@@ -925,7 +925,7 @@ unsafe fn nearest_carcass(
     );
     let seen = in_cone && {
         let eye = prop_eye(m, pi);
-        actor_line_clear(m, sight, eye, [food[0], food[1] + 8, food[2]])
+        actor_sight_clear(m, sight, eye, [food[0], food[1] + 8, food[2]])
     };
     Some((food, seen))
 }
