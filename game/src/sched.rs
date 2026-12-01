@@ -1620,9 +1620,11 @@ unsafe fn sci_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
     table
 }
 
-/// The crouch, its idle and the crouchstand, and the scared run, after the five clips.
+/// The crouch, its idle and the crouchstand, and the scared run, after the five clips; the
+/// panic (ACT_EXCITED, slSciPanic) is the cooked attack slot.
 fn sci_clip(what: u8) -> u8 {
     (match what {
+        ACT_EXCITED => PROP_CLIP_ATTACK,
         ACT_CROUCH => SCI_CLIP_CROUCH,
         ACT_CROUCHIDLE => SCI_CLIP_CROUCH_IDLE,
         ACT_STAND => SCI_CLIP_STAND,
