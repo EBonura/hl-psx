@@ -500,6 +500,9 @@ pub mod logic {
     pub const SHOOTER: u8 = 56;
     /// `arg1` bit of a SHOOTER whose shootmodel is models/can.mdl.
     pub const SHOOTER_CAN: u16 = 0x100;
+    /// `arg1` bit of an env_shooter whose pieces make bounce sounds (shootsounds 0..4:
+    /// a material CBreakable::MaterialSoundRandom has samples for).
+    pub const SHOOTER_SOUND: u16 = 0x10;
     /// trigger_camera (CTriggerCamera, static: no path): `origin` = the view,
     /// `target` = what it looks at, `mins` = that target's cooked position,
     /// `wait_ticks` = hold, `speed` = initial yaw (q12).
@@ -588,6 +591,7 @@ pub mod logic {
     pub const LOGIC_INFODECAL: u8 = INFODECAL;
     pub const LOGIC_SHOOTER: u8 = SHOOTER;
     pub const LOGIC_SHOOTER_CAN: u16 = SHOOTER_CAN;
+    pub const LOGIC_SHOOTER_SOUND: u16 = SHOOTER_SOUND;
     pub const LOGIC_TRIGGER_CAMERA: u8 = TRIGGER_CAMERA;
     pub const LOGIC_ENV_BLOOD: u8 = ENV_BLOOD;
     pub const LOGIC_ENV_BUBBLES: u8 = ENV_BUBBLES;
@@ -855,7 +859,10 @@ pub mod setpiece_audio {
     pub const BUST2_CONCRETE: u8 = 116;
     pub const BUST2_FLESH: u8 = 117;
     pub const BREAK_FLESH: u8 = 118;
-    pub const COUNT: usize = 124;
+    // A glock or MP5 casing landing (TE_BOUNCE_SHELL: the client plays pl_shell1..3 on
+    // its first hard bounce and one in four after; the port banks the first sample).
+    pub const SHELL: u8 = 124;
+    pub const COUNT: usize = 125;
 
     /// Indexed by slot; within a tier, earlier slots are kept first.
     pub const SOUNDS: [Sound; COUNT] = [
@@ -1031,6 +1038,7 @@ pub mod setpiece_audio {
         sc("@break_flesh", "debris/flesh5.wav", 3),
         sc("@break_flesh", "debris/flesh6.wav", 3),
         sc("@break_flesh", "debris/flesh7.wav", 3),
+        sc("@player", "player/pl_shell1.wav", 3),
     ];
 }
 

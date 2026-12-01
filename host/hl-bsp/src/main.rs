@@ -9356,7 +9356,16 @@ fn collect_logic_entities_with_lightstyles(
                 };
                 let can = ent_value(block, "shootmodel")
                     .is_some_and(|m| m.eq_ignore_ascii_case("models/can.mdl"));
-                material | if can { LOGIC_SHOOTER_CAN } else { 0 }
+                // CGib::BounceGibTouch sounds only an env_shooter's material gibs
+                // (gibshooter gibs and shootsounds -1 are matNone).
+                let sounds = cls == "env_shooter"
+                    && matches!(
+                        ent_value(block, "shootsounds").map(str::trim),
+                        Some("0" | "1" | "2" | "3" | "4")
+                    );
+                material
+                    | if can { LOGIC_SHOOTER_CAN } else { 0 }
+                    | if sounds { LOGIC_SHOOTER_SOUND } else { 0 }
             }
             LOGIC_ENV_FUNNEL => load_sprites_manifest()
                 .get(&(map_index, "flare6.spr".to_string()))

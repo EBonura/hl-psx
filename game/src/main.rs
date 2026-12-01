@@ -7261,24 +7261,86 @@ unsafe fn breakable_damage_sound(li: usize, material: u16, ei: usize) {
     }
     let roll = breakable_sound_roll(li);
     let material = if material == 6 && roll & 0x100 != 0 { 2 } else { material };
-    let (first, count) = match material {
-        0 | 6 => (setpiece_audio::BREAK_GLASS, 3),
-        2 => (setpiece_audio::BREAK_METAL, 2),
-        3 => (setpiece_audio::BREAK_FLESH, 6),
-        4 | 8 => (setpiece_audio::BREAK_CONCRETE, 3),
+    let family = match material {
+        0 | 6 => NOISE_GLASS,
+        2 => NOISE_METAL,
+        3 => NOISE_FLESH,
+        4 | 8 => NOISE_CONCRETE,
         5 | 7 | 9 => return,
+        _ => NOISE_WOOD,
+    };
+    if play_material_noise(family, roll, breakable_center(ei)) {
+        BREAK_NOISE_LAST = stamp;
+    }
+}
+
+/// CBreakable's material sound sets (pSoundsGlass .. pSoundsFlesh), as the
+/// set-piece families the map's bank carries.
+const NOISE_GLASS: u8 = 0;
+const NOISE_WOOD: u8 = 1;
+const NOISE_METAL: u8 = 2;
+const NOISE_FLESH: u8 = 3;
+const NOISE_CONCRETE: u8 = 4;
+
+/// One sample of a material sound set picked by `roll`, at `pos`; false when
+/// the map's bank has none of the set. The cue group keeps a leading run of
+/// slots, so only the bound ones are counted.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn play_material_noise(family: u8, roll: u32, pos: [i32; 3]) -> bool {
+    let (first, count) = match family {
+        NOISE_GLASS => (setpiece_audio::BREAK_GLASS, 3),
+        NOISE_METAL => (setpiece_audio::BREAK_METAL, 2),
+        NOISE_FLESH => (setpiece_audio::BREAK_FLESH, 6),
+        NOISE_CONCRETE => (setpiece_audio::BREAK_CONCRETE, 3),
         _ => (setpiece_audio::BREAK_WOOD, 3),
     };
-    // The cue group keeps a leading run of slots: count the bound ones.
     let mut n = 0u8;
     while n < count && setpiece_sfx::has(first + n) {
         n += 1;
     }
     if n == 0 {
-        return;
+        return false;
     }
-    BREAK_NOISE_LAST = stamp;
-    setpiece_sfx::play(first + (roll % n as u32) as u8, breakable_center(ei));
+    setpiece_sfx::play(first + (roll % n as u32) as u8, pos);
+    true
+}
+
+/// A piece of debris bouncing off the world. A break shard (TE_BREAKMODEL)
+/// sounds its break's family one bounce in six (the client's temp-entity hit
+/// sound; computer breaks as metal, ceiling tile silent); an env_shooter gib
+/// with a sounding material one in three (CGib::BounceGibTouch,
+/// MaterialSoundRandom); a casing (TE_BOUNCE_SHELL) on its first hard bounce,
+/// 200 u/s or more straight down, and one in four after. Monster gibs are
+/// matNone: silent. `vy` is the vertical speed before the bounce (1/16 unit
+/// per tick). Not impact_rng: a draw there would shift a replay.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn debris_bounce_sound(i: usize, kind: u8, pos16: [i32; 3], vy: i32) {
+    let roll = ((SIM_NOW as u32) << 8 ^ i as u32).wrapping_mul(2_654_435_761) >> 16;
+    let pos = [pos16[0] >> 4, pos16[1] >> 4, pos16[2] >> 4];
+    let k = kind & DEBRIS_KIND_MASK;
+    if kind & DEBRIS_SHARD != 0 {
+        if !(DEBRIS_BREAK_BASE..DEBRIS_BREAK_BASE + 10).contains(&k) || roll % 6 != 0 {
+            return;
+        }
+        let family = match k - DEBRIS_BREAK_BASE {
+            0 => NOISE_GLASS,
+            2 | 6 => NOISE_METAL,
+            3 => NOISE_FLESH,
+            4 | 8 => NOISE_CONCRETE,
+            5 | 7 | 9 => return,
+            _ => NOISE_WOOD,
+        };
+        play_material_noise(family, roll >> 3, pos);
+    } else if k == DEBRIS_CASING {
+        if vy.abs() >= 160 || roll % 4 == 0 {
+            setpiece_sfx::play(setpiece_audio::SHELL, pos);
+        }
+    } else if kind & DEBRIS_SOUND != 0 && (3..=7).contains(&k) && roll % 3 == 0 {
+        // env_shooter kinds: 3 + glass, wood, metal, flesh, rocks.
+        play_material_noise(k - 3, roll >> 2, pos);
+    }
 }
 
 /// CBreakable::BreakTouch for the player. SF_BREAK_TOUCH: running into it at a
@@ -26553,6 +26615,9 @@ const DEBRIS_BUBBLE: u8 = 15;
 const DEBRIS_BREAK_BASE: u8 = 3; // + GoldSrc Materials enum (0..9)
 /// Kind flag: a break shard (tempent physics, world-OT draw).
 const DEBRIS_SHARD: u8 = 0x40;
+/// Kind flag of a solid that is not a shard (on a shard these bits are its colour):
+/// an env_shooter piece that sounds its material on a bounce (map::LOGIC_SHOOTER_SOUND).
+const DEBRIS_SOUND: u8 = map::LOGIC_SHOOTER_SOUND as u8;
 /// Kind flag: the shard came to rest on a floor.
 const DEBRIS_REST: u8 = 0x80;
 const DEBRIS_KIND_MASK: u8 = 0x0f;
@@ -26733,6 +26798,8 @@ unsafe fn tick_shard(m: &Map, i: usize, gravity: i32) {
                 (hit.pos[1] + (n[1] >> 11)) << 4,
                 (hit.pos[2] + (n[2] >> 11)) << 4,
             ];
+            // Every contact is a hit for the bounce sound, the one it settles on too.
+            debris_bounce_sound(i, kind, pos, vel[1]);
             if n[1] > 3686 && vel[1] <= 0 && vel[1] >= -SHARD_REST_VY {
                 vel = [0; 3];
                 kind |= DEBRIS_REST;
