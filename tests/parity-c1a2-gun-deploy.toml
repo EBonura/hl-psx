@@ -9,7 +9,7 @@ card_observe = true
 max_ticks = 30000
 [card_fixture]
 path = "tests/cards/dev-c1a2-gunroom.mcd"
-sha256 = "97afedf11a83de7ecd8f571e64e51257a63653da22b8615963343a3349e4b34b"
+sha256 = "420fd546101ba24c584100329505ff2faee8f58ff407053aae902b3ebb9c9153"
 
 [[step]]
 label = "skip the studio splash and the startup movie, if the disc has them"

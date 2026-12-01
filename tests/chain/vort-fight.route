@@ -1,4 +1,4 @@
-@journey name=hl-vort-fight title="Half-Life c1a1b: from the save after the first aid unit, along the south corridor to the barred door, the vortigaunt breaks out, takes the player as its enemy and zaps him, and the player kills it" prologue=load card_fixture=tests/cards/c1a1b-charged.mcd card_sha256=86812540943bd99ff88b17c53d800e25dc642aabfade173f8140c1bd53b7dd7c sync=poll max_ticks=40000
+@journey name=hl-vort-fight title="Half-Life c1a1b: from the save after the first aid unit, along the south corridor to the barred door, the vortigaunt breaks out, takes the player as its enemy and zaps him, and the player kills it" prologue=load card_fixture=tests/cards/c1a1b-charged.mcd card_sha256=9309ba180bdce550d7ca42dd51be025514c871b92b162f32d8faf1ca45bf51ec sync=poll max_ticks=40000
 # Exercises the vortigaunt on the schedule engine (sched.rs SLAVE_HOOKS: CISlave::GetSchedule, slSlaveAttack1).
 # The card is the chain's own play to c1a1b: inbound-anomalous.route up to its out-of-room checkpoint (x 706,
 # after the first aid unit), then an @save (written by a scratch copy of that route; regenerate it the same way
