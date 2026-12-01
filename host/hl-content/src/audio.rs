@@ -4822,6 +4822,37 @@ mod tests {
     }
 
     #[test]
+    fn vox_parameters_shape_the_word() {
+        let word = || Source {
+            wav: Wav {
+                rate: 11_025,
+                samples: (0..11_025).map(|i| ((i % 50) as f64 - 25.0) * 400.0).collect(),
+                loop_start: None,
+                loop_end: None,
+                bits: 16,
+            },
+            has_loop_metadata: false,
+        };
+        let len = |p: &str| {
+            let mut s = word();
+            apply_vox_params(&mut s, VOX_DEFAULT.read(p));
+            s.wav.samples.len()
+        };
+        assert_eq!(len(""), 11_025);
+        // (p200): an octave up, half as long; (p50) twice as long.
+        assert!((5_500..=5_525).contains(&len("p200")), "{}", len("p200"));
+        assert!((22_040..=22_060).contains(&len("p50")), "{}", len("p50"));
+        // (e50) and (s50): half the word (the cut moves past quiet samples only).
+        assert!((5_500..=5_525).contains(&len("e50")));
+        assert!((5_500..=5_525).contains(&len("s50")));
+        // (t30): 30 % dropped in 20 ms slices, the rate kept.
+        assert!((7_600..=7_900).contains(&len("t30")), "{}", len("t30"));
+        let mut quiet = word();
+        apply_vox_params(&mut quiet, VOX_DEFAULT.read("v50"));
+        assert_eq!(quiet.wav.samples[0], word().wav.samples[0] * 0.5);
+    }
+
+    #[test]
     fn sentences_read_as_goldsrc_vox() {
         let s = parse_sentences(
             "NA0 access denied\n\
