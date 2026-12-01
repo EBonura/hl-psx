@@ -1231,6 +1231,64 @@ fn read_palette(l: &[u8], mo: usize, w: usize, h: usize) -> Option<[(u8, u8, u8)
     Some(p)
 }
 
+/// The underwater fog of a map, packed for the worldspawn record as
+/// `r | g << 8 | b << 16 | density << 24`, or 0 for a map without water.
+/// GoldSrc's GL renderer fogs the view under water with the colour and density
+/// the water texture carries in its palette: entry 3 is the colour and entry 4's
+/// red the density, for every `!` texture and every texture named `water...`
+/// (Xash3D FWGS Image_LoadMIP, R_CheckFog; GL_EXP fog of density
+/// `d * 0.000025` per unit). The engine takes the texture of the water surface
+/// nearest the eye; the cook keeps one per map, the liquid texture on the most
+/// world and brush faces.
+fn water_fog(tl: &[u8], faces: &[u8], texinfo: &[u8], wads: &WadIndex) -> u32 {
+    let n_texs = i32le(tl, 0).filter(|&n| n >= 0).unwrap_or(0) as usize;
+    let liquid = |name: &str| {
+        name.starts_with('!') || name.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("water"))
+    };
+    let mut uses = vec![0u32; n_texs];
+    for f in 0..faces.len() / SZ_FACE {
+        let Some(ti) = u16le(faces, f * SZ_FACE + 10) else {
+            continue;
+        };
+        let Some(tex) = i32le(texinfo, ti as usize * SZ_TEXINFO + 32) else {
+            continue;
+        };
+        if let Some(n) = uses.get_mut(tex.max(0) as usize) {
+            *n += 1;
+        }
+    }
+    let mut best: Option<(u32, usize)> = None;
+    for (i, &n) in uses.iter().enumerate() {
+        let Some(d) = i32le(tl, 4 + i * 4).filter(|&d| d >= 0) else {
+            continue;
+        };
+        if n > 0 && liquid(&miptex_name(tl, d as usize)) && best.is_none_or(|(b, _)| n > b) {
+            best = Some((n, d as usize));
+        }
+    }
+    let Some((_, mo)) = best else {
+        return 0;
+    };
+    let name = miptex_name(tl, mo);
+    let (src, src_mo) = if u32le(tl, mo + 24).unwrap_or(0) != 0 {
+        (tl, mo)
+    } else {
+        match wads.miptex(&name) {
+            Some(m) => (m, 0),
+            None => return 0,
+        }
+    };
+    let (Some(w), Some(h)) = (u32le(src, src_mo + 16), u32le(src, src_mo + 20)) else {
+        return 0;
+    };
+    let Some(pal) = read_palette(src, src_mo, w as usize, h as usize) else {
+        return 0;
+    };
+    let (r, g, b) = pal[3];
+    let density = pal[4].0;
+    r as u32 | (g as u32) << 8 | (b as u32) << 16 | (density as u32) << 24
+}
+
 /// Cook one embedded miptex. Returns the cooked texture + its original
 /// (width, height) so UVs (in original texels) can scale to the cooked size.
 fn cook_miptex(l: &[u8], mo: usize, wads: &WadIndex) -> (CookedTex, (u32, u32)) {
@@ -15147,6 +15205,12 @@ fn cook_pass(
         &transition_types,
         &dynamic_lightstyles,
     )?;
+    // The worldspawn record has no bounds of its own; its mins[0] carries the
+    // map's underwater fog (water_fog) for the runtime.
+    let fog = water_fog(tl, faces, texinfo, &wads);
+    if let Some(world) = logic.ents.iter_mut().find(|e| e.kind == LOGIC_MAP_FLAGS) {
+        world.mins[0] = fog as i32;
+    }
     let tram_head_raw = if tram_model > 0 {
         model_headnode(models, tram_model as usize, 1).unwrap_or(0)
     } else {

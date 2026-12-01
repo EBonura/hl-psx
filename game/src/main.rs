@@ -832,6 +832,10 @@ fn set_far(wide: bool) {
             FOG_START_NOW = FOG_START;
             FOG_INV_NOW = FOG_INV;
         }
+        // Under water the vertex fog turns into the water fog (water_fog_rgb_word).
+        if PLAYER_EYE_UNDER && WATER_FOG_ON {
+            FOG_START_NOW = -1;
+        }
     }
 }
 // Studio models (enemies/NPCs/items) cull no farther than the world: each is
@@ -12842,29 +12846,29 @@ unsafe fn draw_screen_fx(m: &Map, suit_equipped: bool) {
     if PLAYER_EYE_UNDER {
         use psx_gpu::material::BlendMode;
 
-        // GoldSrc distorts the view while submerged. The PS1 port cannot
-        // resample the completed framebuffer cheaply, so use its native
-        // subtractive blend to remove red and a little green: the result is an
-        // unmistakable cool-water grade over the actual scene for two prims.
-        // A slow two-level pulse keeps it alive without touching geometry or
-        // adding a per-vertex cost.
-        let pulse = ((SIM_NOW >> 3) & 1) as u8 * 3;
-        let red = 18 + pulse;
-        let green = 5 + pulse / 2;
-        fx_tri_flat_blended(
-            [(0, 0), (320, 0), (0, 240)],
-            red,
-            green,
-            0,
-            BlendMode::Subtract,
-        );
-        fx_tri_flat_blended(
-            [(320, 0), (320, 240), (0, 240)],
-            red,
-            green,
-            0,
-            BlendMode::Subtract,
-        );
+        // Under water the world takes the water texture's fog per vertex
+        // (water_fog_rgb_word) and the view wobbles (underwater_warp). A map
+        // whose water carries no fog keeps the old cool grade: a subtractive
+        // blend that removes red and a little green, with a slow pulse.
+        if !WATER_FOG_ON {
+            let pulse = ((SIM_NOW >> 3) & 1) as u8 * 3;
+            let red = 18 + pulse;
+            let green = 5 + pulse / 2;
+            fx_tri_flat_blended(
+                [(0, 0), (320, 0), (0, 240)],
+                red,
+                green,
+                0,
+                BlendMode::Subtract,
+            );
+            fx_tri_flat_blended(
+                [(320, 0), (320, 240), (0, 240)],
+                red,
+                green,
+                0,
+                BlendMode::Subtract,
+            );
+        }
 
         // The HEV owns the readout, so a suitless swimmer still drowns but has
         // no instrument panel. Air is the same 12-second counter consumed by
@@ -15036,6 +15040,8 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                 };
                 CHAPTER_TITLE_ID = rec.arg0;
                 CHAPTER_TITLE_HOLD = rec.speed;
+                // The cook packs the map's underwater fog into mins[0] (water_fog).
+                water_fog_load(rec.mins[0] as u32);
                 // gametitle bit: flash the big HALF-LIFE card at level start (c0a0).
                 if rec.arg1 & 2 != 0 {
                     GAMETITLE_TICKS = 130; // ~6.5 s
@@ -30331,6 +30337,9 @@ fn fog_rgb_word_no_flash(rgb: u32, sz: i32) -> u32 {
     if sz <= start {
         return rgb;
     }
+    if start < 0 {
+        return water_fog_rgb_word(rgb, sz);
+    }
     if sz >= far {
         return 0;
     }
@@ -30342,6 +30351,87 @@ fn fog_rgb_word_no_flash(rgb: u32, sz: i32) -> u32 {
     let rb = ((rgb & 0x00ff_00ff).wrapping_mul(f) >> 8) & 0x00ff_00ff;
     let g = ((rgb & 0x0000_ff00).wrapping_mul(f) >> 8) & 0x0000_ff00;
     rb | g
+}
+
+/// Underwater fog of one world vertex colour: GL_EXP fog toward the map's water
+/// colour (`water_fog_load`), `c * v + fog * (1 - v)` with the visibility `v`
+/// read from the per-128-unit table and blended between its steps. The fog
+/// colour stands in for the fogged pixel through the vertex colour, so a fully
+/// fogged surface is its texture times the fog colour, not the flat colour.
+#[inline(never)]
+fn water_fog_rgb_word(rgb: u32, sz: i32) -> u32 {
+    let z = sz.max(0) as u32;
+    let i = ((z >> 7) as usize).min(WATER_VIS_STEPS - 1);
+    let (v0, v1, fog) = unsafe {
+        (
+            WATER_VIS[i] as u32,
+            WATER_VIS[(i + 1).min(WATER_VIS_STEPS - 1)] as u32,
+            WATER_FOG_RGB,
+        )
+    };
+    let v = if v1 < v0 {
+        v0 - (((v0 - v1) * (z & 127)) >> 7)
+    } else {
+        v0
+    };
+    let k = 256 - v;
+    // R and B in independent 16-bit lanes: 255 * v + 255 * k = 255 * 256 fits.
+    let rb = (((rgb & 0x00ff_00ff) * v + (fog & 0x00ff_00ff) * k) >> 8) & 0x00ff_00ff;
+    let g = (((rgb & 0x0000_ff00) * v + (fog & 0x0000_ff00) * k) >> 8) & 0x0000_ff00;
+    rb | g
+}
+
+/// Visibility steps of 128 units over the 4096-unit view.
+const WATER_VIS_STEPS: usize = 33;
+/// The map's water fog colour as a packed vertex colour (0 = no water fog).
+static mut WATER_FOG_RGB: u32 = 0;
+/// `exp(-density * z)` at `z = 128 * i`, 256 = clear.
+static mut WATER_VIS: [u16; WATER_VIS_STEPS] = [256; WATER_VIS_STEPS];
+/// Whether the loaded map has a water fog at all.
+static mut WATER_FOG_ON: bool = false;
+
+/// Load the map's underwater fog from the worldspawn record (`water_fog` in
+/// the cook: colour from the water texture's palette entry 3, density from
+/// entry 4's red, GL_EXP at `density * 0.000025` per unit as Xash3D FWGS
+/// R_CheckFog sets it). The visibility table is built once here with integer
+/// maths: `q = exp(-a)`, `a = density * 0.0032` (128 units), by its series.
+fn water_fog_load(packed: u32) {
+    let density = packed >> 24;
+    unsafe {
+        WATER_FOG_ON = packed & 0x00ff_ffff != 0 || density != 0;
+        WATER_FOG_RGB = packed & 0x00ff_ffff;
+    }
+    // a in Q16 (0.0032 * 65536 = 209.7); a <= 53,550, so a * a fits a u32.
+    let a = density * 210;
+    let a2 = (a * a) >> 16;
+    let a3 = (a2 * a) >> 16;
+    let a4 = (a3 * a) >> 16;
+    let q = (65536 + a2 / 2 + a4 / 24).saturating_sub(a + a3 / 6);
+    let mut v: u32 = 65536;
+    let mut i = 0;
+    while i < WATER_VIS_STEPS {
+        unsafe { WATER_VIS[i] = (v >> 8) as u16 };
+        v = (v * (q >> 4)) >> 12;
+        i += 1;
+    }
+}
+
+/// The underwater view wobble: the view's x and y scale swing against each
+/// other by 3% on a 4.2 s cycle (Xash3D FWGS V_ApplyRefUnderwater: the field of
+/// view's tangents times 0.97 + 0.03 sin(1.5 t) across and 1.03 - 0.03 sin(1.5 t)
+/// down), standing in for the software renderer's screen warp (sw_waterwarp),
+/// which the PS1 cannot resample.
+fn underwater_warp(rot: &mut Mat3I16) {
+    // 1.5 rad/s at 20 ticks/s: 4096 / (2 pi / 1.5 * 20) = 48.9 per tick.
+    let s = sincos::sin_q12((unsafe { SIM_NOW } as u32).wrapping_mul(49) as u16);
+    let fx = 3973 + ((123 * s) >> 12);
+    let fy = 4219 - ((123 * s) >> 12);
+    let mut j = 0;
+    while j < 3 {
+        rot.m[0][j] = (rot.m[0][j] as i32 * 4096 / fx) as i16;
+        rot.m[1][j] = (rot.m[1][j] as i32 * 4096 / fy) as i16;
+        j += 1;
+    }
 }
 
 /// PS1-cheap vertex analogue of GoldSrc's hit-centred flashlight light. The
@@ -41290,7 +41380,11 @@ fn play(
         let projection_h = if zoom_aim { CROSSBOW_PROJ_H } else { H_PROJ };
         scene::set_projection_plane(projection_h);
         unsafe { render::set_projection_h(projection_h as i32) };
-        let rot = view_rotation_roll(view_yaw, view_pitch, view_roll);
+        let mut rot = view_rotation_roll(view_yaw, view_pitch, view_roll);
+        if unsafe { PLAYER_EYE_UNDER } {
+            underwater_warp(&mut rot);
+        }
+        let rot = rot;
         scene::load_rotation(&rot);
         let base_t = [
             -dot12(rot.m[0], eye),
