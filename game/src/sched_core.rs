@@ -51,6 +51,7 @@ pub const MEM_INCOVER: u8 = 1 << 1;
 // ---- Activities a task argument names ----
 pub const ACT_IDLE: u8 = 0;
 pub const ACT_VICTORY_DANCE: u8 = 1;
+pub const ACT_EXCITED: u8 = 2;
 
 // ---- Task opcodes (TASK_*) ----
 pub const T_STOP_MOVING: u8 = 1;
@@ -96,6 +97,8 @@ pub const T_RANGE_ATTACK1: u8 = 0x40;
 pub const T_RANGE_ATTACK2: u8 = 0x41;
 pub const T_MELEE_ATTACK1: u8 = 0x42;
 pub const T_MELEE_ATTACK2: u8 = 0x43;
+/// The bullsquid's hop and turn toward the enemy (ACT_HOP).
+pub const T_SQUID_HOPTURN: u8 = 0x44;
 
 // ---- Schedule types (SCHED_*), the argument of SET_SCHEDULE and SET_FAIL_SCHEDULE ----
 pub const SCHED_NONE: u8 = 0xff;
@@ -117,6 +120,8 @@ pub const SCHED_VICTORY_DANCE: u8 = 14;
 pub const SCHED_FAIL: u8 = 15;
 /// The pick GetSchedule makes when nothing fits ("No suitable combat schedule").
 pub const SCHED_ERROR: u8 = 16;
+pub const SCHED_SQUID_HURTHOP: u8 = 17;
+pub const SCHED_SQUID_SEECRAB: u8 = 18;
 
 pub type Task = [u8; 2];
 
@@ -146,6 +151,10 @@ pub const S_VICTORY_DANCE: u8 = 15;
 pub const S_ERROR: u8 = 16;
 pub const S_HC_RANGE_ATTACK1: u8 = 17;
 pub const S_HC_RANGE_ATTACK1_FAST: u8 = 18;
+pub const S_SQUID_RANGE_ATTACK1: u8 = 19;
+pub const S_SQUID_CHASE_ENEMY: u8 = 20;
+pub const S_SQUID_HURTHOP: u8 = 21;
+pub const S_SQUID_SEECRAB: u8 = 22;
 
 const IDLE_BREAK: u32 = C_NEW_ENEMY
     | C_SEE_FEAR
@@ -158,7 +167,7 @@ const IDLE_BREAK: u32 = C_NEW_ENEMY
 const ATTACK_BREAK: u32 =
     C_NEW_ENEMY | C_ENEMY_DEAD | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE | C_ENEMY_OCCLUDED;
 
-pub static SCHEDULES: [Schedule; 19] = [
+pub static SCHEDULES: [Schedule; 23] = [
     // slFail
     Schedule {
         tasks: &[
@@ -331,6 +340,57 @@ pub static SCHEDULES: [Schedule; 19] = [
         ],
         interrupts: C_ENEMY_OCCLUDED | C_NO_AMMO_LOADED,
     },
+    // slSquidRangeAttack1: the spit.
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_FACE_IDEAL, 0],
+            [T_RANGE_ATTACK1, 0],
+            [T_SET_ACTIVITY, ACT_IDLE],
+        ],
+        interrupts: C_NEW_ENEMY
+            | C_ENEMY_DEAD
+            | C_HEAVY_DAMAGE
+            | C_ENEMY_OCCLUDED
+            | C_NO_AMMO_LOADED,
+    },
+    // slSquidChaseEnemy: a failed chase spits instead (its fail schedule).
+    Schedule {
+        tasks: &[
+            [T_SET_FAIL_SCHEDULE, SCHED_RANGE_ATTACK1],
+            [T_GET_PATH_TO_ENEMY, 0],
+            [T_RUN_PATH, 0],
+            [T_WAIT_FOR_MOVEMENT, 0],
+        ],
+        interrupts: C_NEW_ENEMY
+            | C_ENEMY_DEAD
+            | C_SMELL_FOOD
+            | C_CAN_RANGE_ATTACK1
+            | C_CAN_MELEE_ATTACK1
+            | C_CAN_MELEE_ATTACK2
+            | C_TASK_FAILED
+            | C_HEAR_SOUND,
+    },
+    // slSquidHurtHop
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SOUND_WAKE, 0],
+            [T_SQUID_HOPTURN, 0],
+            [T_FACE_ENEMY, 0],
+        ],
+        interrupts: 0,
+    },
+    // slSquidSeeCrab: the once-a-life dance at the sight of a headcrab.
+    Schedule {
+        tasks: &[
+            [T_STOP_MOVING, 0],
+            [T_SOUND_WAKE, 0],
+            [T_PLAY_SEQUENCE, ACT_EXCITED],
+            [T_FACE_ENEMY, 0],
+        ],
+        interrupts: C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
+    },
 ];
 
 /// A species on the engine: what its own GetScheduleOfType changes and what its model has.
@@ -368,6 +428,48 @@ pub static BABYCRAB: Species = Species {
     active_idle: false,
     fail_leaps: true,
 };
+
+/// monster_bullchicken: CBullsquid::GetScheduleOfType (the meals and the wallow stay in
+/// squid_meal: the port keeps no garbage scent, and its meal runs outside the tables).
+pub static BULLSQUID: Species = Species {
+    overrides: &[
+        (SCHED_RANGE_ATTACK1, S_SQUID_RANGE_ATTACK1),
+        (SCHED_CHASE_ENEMY, S_SQUID_CHASE_ENEMY),
+        (SCHED_SQUID_HURTHOP, S_SQUID_HURTHOP),
+        (SCHED_SQUID_SEECRAB, S_SQUID_SEECRAB),
+    ],
+    victory_dance: false,
+    active_idle: false,
+    fail_leaps: false,
+};
+
+/// CBullsquid::GetSchedule: a hurt alert squid hops round; in combat a first sight of a
+/// headcrab (`sees_crab`: a new hated enemy and the dance not yet done) makes it dance, and
+/// it spits, whips, bites or chases, never flinching. Everything else is CBaseMonster's.
+pub fn squid_schedule(state: u8, conds: u32, mem: u8, ahead: bool, sees_crab: bool) -> u8 {
+    let has = |c: u32| conds & c != 0;
+    match state {
+        ST_ALERT if has(C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) => SCHED_SQUID_HURTHOP,
+        ST_COMBAT if !has(C_ENEMY_DEAD) => {
+            if has(C_NEW_ENEMY) {
+                if sees_crab {
+                    SCHED_SQUID_SEECRAB
+                } else {
+                    SCHED_WAKE_ANGRY
+                }
+            } else if has(C_CAN_RANGE_ATTACK1) {
+                SCHED_RANGE_ATTACK1
+            } else if has(C_CAN_MELEE_ATTACK1) {
+                SCHED_MELEE_ATTACK1
+            } else if has(C_CAN_MELEE_ATTACK2) {
+                SCHED_MELEE_ATTACK2
+            } else {
+                SCHED_CHASE_ENEMY
+            }
+        }
+        _ => get_schedule(&BULLSQUID, state, conds, mem, ahead),
+    }
+}
 
 /// CBaseMonster::GetScheduleOfType with the species' changes. `roll15` is RANDOM_LONG(0, 14)
 /// (the active idle's chance), `conds` the current conditions.
@@ -606,6 +708,24 @@ mod tests {
         };
         assert_eq!(schedule_of_type(&s, SCHED_IDLE_STAND, 0, 0), S_ACTIVE_IDLE);
         assert_eq!(schedule_of_type(&s, SCHED_IDLE_STAND, 3, 0), S_IDLE_STAND);
+    }
+
+    #[test]
+    fn the_bullsquid_chases_rather_than_waits_and_never_flinches_in_combat() {
+        let pick = |st, c, crab| schedule_of_type(&BULLSQUID, squid_schedule(st, c, 0, false, crab), 1, c);
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY, false), S_SQUID_CHASE_ENEMY);
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY | C_LIGHT_DAMAGE, false), S_SQUID_CHASE_ENEMY);
+        assert_eq!(
+            pick(ST_COMBAT, C_SEE_ENEMY | C_CAN_RANGE_ATTACK1 | C_CAN_MELEE_ATTACK2, false),
+            S_SQUID_RANGE_ATTACK1
+        );
+        assert_eq!(pick(ST_COMBAT, C_SEE_ENEMY | C_CAN_MELEE_ATTACK2, false), S_MELEE_ATTACK2);
+        assert_eq!(pick(ST_COMBAT, C_NEW_ENEMY | C_SEE_ENEMY, true), S_SQUID_SEECRAB);
+        assert_eq!(pick(ST_COMBAT, C_NEW_ENEMY | C_SEE_ENEMY, false), S_WAKE_ANGRY);
+        assert_eq!(pick(ST_ALERT, C_LIGHT_DAMAGE, false), S_SQUID_HURTHOP);
+        assert_eq!(pick(ST_ALERT, 0, false), S_ALERT_STAND);
+        // A failed chase spits.
+        assert_eq!(SCHEDULES[S_SQUID_CHASE_ENEMY as usize].tasks[0], [T_SET_FAIL_SCHEDULE, SCHED_RANGE_ATTACK1]);
     }
 
     #[test]
