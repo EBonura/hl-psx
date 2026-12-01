@@ -7653,6 +7653,13 @@ fn collect_entities(
             // below as a non-solid static brush like func_illusionary.
             continue;
         }
+        // A func_friction its render keys make invisible (c1a1c's shaft *93,
+        // rendermode 2 at 0) would only cook a hidden brush: leave it out so
+        // the map's brush entity list, and every save keyed to it, stays as
+        // it was.
+        if cls == "func_friction" && brush_render_class(block) & 0x80 != 0 {
+            continue;
+        }
         let origin_hl = ent_value(block, "origin")
             .and_then(parse_vec3)
             .unwrap_or([0.0; 3]);
