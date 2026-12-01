@@ -21897,7 +21897,11 @@ unsafe fn tick_props(
             || PROP_STATE[pi] == PROP_STATE_MOVE_AWAY_FACE
             || PROP_AI_TIMER[pi] > 0
             || prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
-        let ai_awake = in_player_pvs || behavior_awake;
+        // CBaseMonster::RunAI runs MaintainSchedule whether or not the player's PVS holds the
+        // monster; only Look, Listen and GetEnemy wait for it (sched::think). The schedule
+        // engine's kinds therefore think everywhere: an idle houndeye can fall asleep and a
+        // squad forms before the player arrives.
+        let ai_awake = in_player_pvs || behavior_awake || sched::runs(ty);
         // Floor probes are only reachable for actors that can move. The old
         // placement refreshed this O(brush-entities) shortlist for corpses,
         // pickups, cockroaches, passive models, and turrets too. Refresh a
