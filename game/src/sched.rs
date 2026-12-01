@@ -43,6 +43,20 @@ const HURT_GAVE_ENEMY: u8 = 1 << 6;
 static mut FLINCH_GUARD: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 /// ZOMBIE_FLINCH_DELAY, 2 s.
 const ZOMBIE_FLINCH_GUARD: u8 = 40;
+/// Bits 0-6 the clip a task plays (HOPTURN, PLAY_SEQUENCE), `NO_CLIP` for none; bit 7 the
+/// bullsquid's headcrab dance is done (m_fCanThreatDisplay cleared).
+static mut SHOW: [u8; LIVE_PROPS] = [NO_CLIP; LIVE_PROPS];
+const NO_CLIP: u8 = 0x7f;
+const SHOW_DANCED: u8 = 0x80;
+
+/// The clip an engine task plays on actor `pi`, if any.
+#[inline(always)]
+pub(crate) unsafe fn shown_clip(pi: usize) -> Option<usize> {
+    match SHOW[pi] & NO_CLIP {
+        NO_CLIP => None,
+        c => Some(c as usize),
+    }
+}
 
 const MIND_STATE: u8 = 3;
 const MIND_IDEAL_SHIFT: u8 = 2;
@@ -62,6 +76,7 @@ pub(crate) unsafe fn reset(pi: usize) {
     LAST_POS[pi] = [0; 3];
     HURT[pi] = 0;
     FLINCH_GUARD[pi] = 0;
+    SHOW[pi] = NO_CLIP;
 }
 
 /// CBaseMonster::TakeDamage's conditions for a monster on the engine: `cond` is
@@ -128,9 +143,30 @@ struct Hooks {
     /// model row's.
     speed: u8,
     /// A chase holds still inside this distance of the enemy.
-    stop: u8,
+    stop: u16,
+    /// The hold needs the enemy in sight and stands idle (the port's measured bullsquid,
+    /// which holds within 500 units where CBullsquid chases: OPEN.md, until a retail capture).
+    hold_seen_idle: bool,
     /// Damage does not break the attack for 2 s after a flinch (CZombie::IgnoreConditions).
     flinch_guard: bool,
+    /// The species' GetSchedule (state, conditions, memory, facing the attacker).
+    schedule: unsafe fn(&mut Ctx, u8, u32, u8, bool) -> u8,
+    /// After the senses: true when the think is the species' own (a bullsquid's meal).
+    busy: unsafe fn(&mut Ctx) -> bool,
+    /// The clip a PLAY_SEQUENCE activity or HOPTURN plays, `NO_CLIP` for none.
+    clip: fn(u8) -> u8,
+}
+
+unsafe fn base_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
+    get_schedule(hooks(PROP_KIND[cx.pi]).map_or(&ZOMBIE, |h| h.sp), st, conds, mem, ahead)
+}
+
+unsafe fn never_busy(_: &mut Ctx) -> bool {
+    false
+}
+
+fn no_clip(_: u8) -> u8 {
+    NO_CLIP
 }
 
 static ZOMBIE_HOOKS: Hooks = Hooks {
@@ -141,7 +177,11 @@ static ZOMBIE_HOOKS: Hooks = Hooks {
     task: zombie_task,
     speed: 4,
     stop: 0,
+    hold_seen_idle: false,
     flinch_guard: true,
+    schedule: base_schedule,
+    busy: never_busy,
+    clip: no_clip,
 };
 
 static HEADCRAB_HOOKS: Hooks = Hooks {
@@ -151,8 +191,27 @@ static HEADCRAB_HOOKS: Hooks = Hooks {
     attacks: crab_attacks,
     task: crab_task,
     speed: 0,
-    stop: HEADCRAB_STOP_RANGE as u8,
+    stop: HEADCRAB_STOP_RANGE as u16,
+    hold_seen_idle: false,
     flinch_guard: false,
+    schedule: base_schedule,
+    busy: never_busy,
+    clip: no_clip,
+};
+
+static SQUID_HOOKS: Hooks = Hooks {
+    sp: &BULLSQUID,
+    pre: no_pre,
+    sense: squid_sense,
+    attacks: squid_attacks,
+    task: squid_task,
+    speed: 15,
+    stop: 500,
+    hold_seen_idle: true,
+    flinch_guard: false,
+    schedule: squid_get_schedule,
+    busy: squid_busy,
+    clip: squid_clip,
 };
 
 static BABYCRAB_HOOKS: Hooks = Hooks {
@@ -170,6 +229,7 @@ fn hooks(kind: u8) -> Option<&'static Hooks> {
         5 | 55 => Some(&ZOMBIE_HOOKS),
         PROP_TYPE_HEADCRAB => Some(&HEADCRAB_HOOKS),
         59 => Some(&BABYCRAB_HOOKS),
+        PROP_TYPE_BULLSQUID => Some(&SQUID_HOOKS),
         _ => None,
     }
 }
@@ -200,6 +260,7 @@ unsafe fn change(pi: usize, s: u8) {
     SCHED[pi] = s;
     TASK[pi] = 0;
     FAIL[pi] = SCHED_NONE;
+    SHOW[pi] |= NO_CLIP;
 }
 
 /// The engine's think for a kind `runs` accepts.
@@ -281,6 +342,9 @@ pub(crate) unsafe fn think(
         None if st == ST_COMBAT => C_ENEMY_DEAD,
         None => 0,
     };
+    if (h.busy)(&mut cx) {
+        return;
+    }
     let hurt = cx.hurt;
     if hurt & crate::monster_damage::LIGHT != 0 {
         conds |= C_LIGHT_DAMAGE;
@@ -347,7 +411,7 @@ pub(crate) unsafe fn think(
                 let ahead = conds & (C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) != 0
                     && hurt & HURT_BY_PLAYER != 0
                     && prop_faces_player_for_flinch(pi);
-                get_schedule(h.sp, state(pi), conds, memory(pi), ahead)
+                (h.schedule)(&mut cx, state(pi), conds, memory(pi), ahead)
             };
             change(pi, schedule_of_type(h.sp, ty, roll, conds));
             conds &= C_STANDING;
@@ -556,8 +620,22 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             }
             Step::Running
         }
-        // No species on the engine has the activity (victory dance).
-        T_PLAY_SEQUENCE => Step::Done,
+        // The activity's clip, played once (a species without it goes on at once).
+        T_PLAY_SEQUENCE | T_SQUID_HOPTURN => {
+            let clip = (h.clip)(if op == T_SQUID_HOPTURN { op } else { arg });
+            let ticks = if clip == NO_CLIP {
+                0
+            } else {
+                actor_clip_ticks(pi, clip as usize)
+            };
+            if ticks == 0 {
+                return Step::Done;
+            }
+            PROP_STATE[pi] = PROP_STATE_IDLE;
+            SHOW[pi] = (SHOW[pi] & SHOW_DANCED) | clip;
+            WAIT_UNTIL[pi] = SIM_NOW.wrapping_add(ticks);
+            Step::Running
+        }
         T_SPECIES.. => (h.task)(cx, op, arg, false),
         _ => Step::Done,
     }
@@ -572,6 +650,14 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
     match op {
         T_WAIT | T_WAIT_RANDOM => {
             if time_reached(SIM_NOW, WAIT_UNTIL[pi]) {
+                Step::Done
+            } else {
+                Step::Running
+            }
+        }
+        T_PLAY_SEQUENCE | T_SQUID_HOPTURN => {
+            if time_reached(SIM_NOW, WAIT_UNTIL[pi]) {
+                SHOW[pi] |= NO_CLIP;
                 Step::Done
             } else {
                 Step::Running
@@ -601,8 +687,10 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
                 }
                 PROP_STATE[pi] = PROP_STATE_MOVE;
                 let stop = h.stop as i32;
-                if cx.d2 > stop * stop {
+                if cx.d2 > stop * stop || (h.hold_seen_idle && !cx.visible) {
                     prop_move_towards_point(cx.m, cx.movers, pi, cx.aim, speed);
+                } else if h.hold_seen_idle {
+                    PROP_STATE[pi] = PROP_STATE_IDLE;
                 }
                 // The chase goes on until a condition interrupts it.
                 return Step::Running;
@@ -844,4 +932,113 @@ unsafe fn crab_pre(cx: &mut Ctx) -> bool {
         }
     }
     true
+}
+
+// ---- monster_bullchicken ----
+
+/// Look for an enemy within 900 units; with none, the meal (squid_meal) goes on, and an enemy
+/// breaks it.
+unsafe fn squid_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
+    let pi = cx.pi;
+    let seen = species::acquire(cx.m, cx.sight, pi, cx.player_pos, cx.nprops, 900);
+    if seen.is_some() {
+        species::SQUID_MEAL[pi].phase = squid_meal::Phase::None;
+    } else {
+        PROP_AI_TIMER[pi] = 0;
+        species::squid_forage(cx.m, cx.movers, cx.sight, pi, cx.nprops);
+    }
+    seen
+}
+
+/// A meal in progress takes the think (its walk, sniff and eat run in squid_meal).
+unsafe fn squid_busy(cx: &mut Ctx) -> bool {
+    cx.target == PROP_TARGET_NONE
+        && species::SQUID_MEAL[cx.pi].phase != squid_meal::Phase::None
+}
+
+/// The hop (suprisedhop) and the dance (seecrab) follow the meal clips in the roster.
+fn squid_clip(what: u8) -> u8 {
+    match what {
+        T_SQUID_HOPTURN => 11,
+        ACT_EXCITED => 12,
+        _ => NO_CLIP,
+    }
+}
+
+unsafe fn squid_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
+    let pi = cx.pi;
+    let t = cx.target;
+    let sees_crab = conds & C_NEW_ENEMY != 0
+        && SHOW[pi] & SHOW_DANCED == 0
+        && (t as usize) < LIVE_PROPS
+        && senses::relation(PROP_KIND[pi], PROP_KIND[t as usize]) == senses::R_HT;
+    let ty = squid_schedule(st, conds, mem, ahead, sees_crab);
+    if ty == SCHED_SQUID_SEECRAB {
+        // Only the first headcrab of its life.
+        SHOW[pi] |= SHOW_DANCED;
+    }
+    ty
+}
+
+/// CBullsquid's attack checks as the port measured them: while no bout runs, a bite (or the
+/// whip when it would kill) within 64 units of the seen enemy, else a spit within 784 units,
+/// not from a run beyond 512, when the last spit's wait is over (it sets the next: half a
+/// second standing, five seconds on the move).
+unsafe fn squid_attacks(cx: &mut Ctx) -> u32 {
+    let pi = cx.pi;
+    let t = PROP_AI_TIMER[pi];
+    if (t & 31) | ((t >> 2) & 32) != 0 {
+        return 0;
+    }
+    if cx.d2 <= 64 * 64 {
+        let victim = if cx.target == PROP_TARGET_PLAYER {
+            *cx.health
+        } else {
+            PROP_HEALTH[cx.target as usize] as u16
+        };
+        return if victim <= skill_hit(Sk::SquidWhip) as u16 {
+            C_CAN_MELEE_ATTACK1
+        } else {
+            C_CAN_MELEE_ATTACK2
+        };
+    }
+    let running = PROP_STATE[pi] == PROP_STATE_MOVE;
+    if cx.d2 <= 784 * 784 && prop_attack_cooldown(pi) == 0 && !(running && cx.d2 >= 512 * 512) {
+        prop_attack_cooldown_set(pi, if running { 100 } else { 10 });
+        return C_CAN_RANGE_ATTACK1;
+    }
+    0
+}
+
+/// The spit (RANGE_ATTACK1, 30 ticks), the whip (MELEE_ATTACK1) and the bite
+/// (MELEE_ATTACK2, both with the attack growl), run by species::squid_bout_tick.
+#[optimize(size)]
+unsafe fn squid_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
+    let pi = cx.pi;
+    if !started {
+        if cx.target == PROP_TARGET_NONE {
+            return Step::Failed;
+        }
+        PROP_STATE[pi] = PROP_STATE_ATTACK;
+        let w = species::SQUID_WHIP_TICKS;
+        PROP_AI_TIMER[pi] = match op {
+            T_RANGE_ATTACK1 => 30,
+            T_MELEE_ATTACK1 => 32 | 64 | (w & 31) | ((w & 32) << 2),
+            _ => 32 | species::SQUID_BITE_TICKS,
+        };
+        if op != T_RANGE_ATTACK1 {
+            species::cue(SP::BC_GROWL, cx.pos);
+        }
+        return Step::Running;
+    }
+    if cx.target == PROP_TARGET_NONE {
+        return Step::Failed;
+    }
+    let ran = species::squid_bout_tick(cx.m, pi, cx.target, cx.aim, cx.health, cx.armor);
+    let t = PROP_AI_TIMER[pi];
+    if !ran || (t & 31) | ((t >> 2) & 32) == 0 {
+        Step::Done
+    } else {
+        Step::Running
+    }
 }

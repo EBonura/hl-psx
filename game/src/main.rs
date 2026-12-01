@@ -11232,6 +11232,21 @@ unsafe fn script_play_hold_ticks(m: &Map, pi: usize) -> u16 {
 }
 
 #[inline]
+/// How long actor `pi`'s clip `clip` plays once, 0 when its model does not keep it.
+#[inline(never)]
+pub(crate) unsafe fn actor_clip_ticks(pi: usize, clip: usize) -> u16 {
+    let slot = TYPE_TO_SLOT[(PROP_KIND[pi] as usize).min(N_MODEL_TYPES - 1)];
+    if slot == MODEL_SLOT_NONE {
+        return 0;
+    }
+    let md = loaded_model(slot as usize);
+    if clip < md.clip_count() {
+        md.clip_hold_ticks(clip)
+    } else {
+        0
+    }
+}
+
 unsafe fn script_clip_hold_ticks(pi: usize, clip: u8, fallback: u16) -> u16 {
     let ty = (PROP_KIND[pi] as usize).min(N_MODEL_TYPES - 1);
     let slot = TYPE_TO_SLOT[ty];
@@ -15593,6 +15608,9 @@ fn prop_clip(pi: usize, state: u8, hit_flash: bool) -> usize {
         if let Some(clip) = unsafe { scientist_fear_clip(pi) } {
             return clip;
         }
+    }
+    if let Some(clip) = unsafe { sched::shown_clip(pi) } {
+        return clip;
     }
     if unsafe { PROP_KIND[pi] } == PROP_TYPE_BULLSQUID {
         if let Some(clip) = unsafe { species::squid_meal_clip(pi) } {

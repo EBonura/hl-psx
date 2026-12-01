@@ -8,7 +8,7 @@ use hl_format::setpiece_audio as SP;
 
 /// A cue from the map's monster sound bank (silent when the bank lacks it).
 #[inline(always)]
-unsafe fn cue(slot: u8, pos: [i32; 3]) {
+pub(crate) unsafe fn cue(slot: u8, pos: [i32; 3]) {
     setpiece_sfx::play(slot, pos);
 }
 
@@ -877,7 +877,6 @@ pub(crate) unsafe fn tick_monster(
     match model_def(ty).archetype() {
         ARCH_BITER => tick_headcrab(m, movers, sight, pi, player_pos, health, armor, nprops),
         ARCH_HOUND => tick_hound(m, movers, sight, pi, player_pos, health, armor, nprops),
-        ARCH_SQUID => tick_squid(m, movers, sight, pi, player_pos, health, armor, nprops),
         ARCH_GRUNT => tick_grunt(m, movers, sight, pi, player_pos, health, armor, nprops),
         ARCH_SLAVE => tick_slave(m, movers, sight, pi, player_pos, health, armor, nprops),
         ARCH_SHOOTER => tick_shooter(
@@ -961,7 +960,7 @@ unsafe fn nearest_carcass(
 /// A bullsquid with no enemy: its meal (SCHED_SQUID_EAT, SCHED_SQUID_SNIFF_AND_EAT).
 #[inline(never)]
 #[optimize(size)]
-unsafe fn squid_forage(
+pub(crate) unsafe fn squid_forage(
     m: &Map,
     movers: &[phys::Mover],
     sight: &[phys::Mover],
@@ -1008,113 +1007,70 @@ pub(crate) unsafe fn squid_meal_clip(pi: usize) -> Option<usize> {
     }
 }
 
-/// monster_bullchicken: spits twice from 65 to 780 units (10 damage, a 30-tick
-/// stationary animation each), then runs in and bites (25, the cvar the retail
-/// close attack reads) every 44 ticks or so, knocking the player back. Far targets are approached at 15 units per tick.
+/// One tick of a bullsquid's bout (`PROP_AI_TIMER`: low 5 bits the animation ticks left, bit 7
+/// adding 32 for the whip's long bout, bit 5 a melee bout, bit 6 the whip rather than the
+/// bite): the spit 5 ticks in, the whip's or the bite's hit and the bite's throw. False when
+/// no bout runs.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn tick_squid(
+pub(crate) unsafe fn squid_bout_tick(
     m: &Map,
-    movers: &[phys::Mover],
-    sight: &[phys::Mover],
     pi: usize,
-    player_pos: [i32; 3],
+    target: u8,
+    aim: [i32; 3],
     health: &mut u16,
     armor: &mut u16,
-    nprops: usize,
-) {
-    let Some((target, visible, aim)) = acquire(m, sight, pi, player_pos, nprops, 900) else {
-        PROP_AI_TIMER[pi] = 0;
-        squid_forage(m, movers, sight, pi, nprops);
-        return;
-    };
-    // An enemy (or the damage that brings one) breaks a meal.
-    SQUID_MEAL[pi] = squid_meal::Meal {
-        phase: squid_meal::Phase::None,
-        ..SQUID_MEAL[pi]
-    };
+) -> bool {
     let pos = PROP_POS[pi];
     let d2 = dist2_xz(pos, aim);
-    // Low 5 bits: animation ticks left (bit 7 adds 32 for the whip's long bout), bit 5: a
-    // melee bout, bit 6: the whip rather than the bite.
     let t = PROP_AI_TIMER[pi];
     let left = (t & 31) | ((t >> 2) & 32);
-    if left > 0 {
-        PROP_STATE[pi] = PROP_STATE_ATTACK;
-        let next = left - 1;
-        PROP_AI_TIMER[pi] = (t & 0x60) | (next & 31) | ((next & 32) << 2);
-        let from = prop_eye(m, pi);
-        let fwd = dir_q12(pos, aim);
-        let near = d2 <= 85 * 85;
-        if t & 32 == 0 && left == 25 {
-            let dir = dir_q12(from, aim);
-            spawn_projectile_dir(PROJ_SPIT, skill_hit(Sk::SquidSpit), from, dir, true);
-            cue_or(SP::BC_SPIT, sfx::HC_ATTACK, pos);
-        } else if t & 96 == 96 && left == SQUID_WHIP_TICKS - 16 && near {
-            // BSQUID_AE_TAILWHIP (whip frame 23): the whip's damage, the punch
-            // (x 20, z -20) and a shove 200 to the squid's right and 100 up.
-            cue(SP::BC_BITE, pos);
-            DMG_ALWAYSGIB = true;
-            damage_target(target, skill_hit(Sk::SquidWhip), pos, health, armor);
-            DMG_ALWAYSGIB = false;
-            if target == PROP_TARGET_PLAYER {
-                set_view_punch(Some(20), None, Some(-20));
-                KNOCK = [(fwd[2] * 10) >> 12, 5, -(fwd[0] * 10) >> 12];
-            }
-        } else if t & 96 == 32 && left == SQUID_BITE_TICKS - 5 && near {
-            // BSQUID_AE_BITE (bite frame 7): the bite pulls the prey 100 in and 100 up.
-            cue(SP::BC_BITE, pos);
-            damage_target(target, skill_hit(Sk::SquidBite), pos, health, armor);
-            if target == PROP_TARGET_PLAYER {
-                KNOCK = [-(fwd[0] * 5) >> 12, 5, -(fwd[2] * 5) >> 12];
-            }
-        } else if t & 96 == 32 && left == SQUID_BITE_TICKS - 7 && near {
-            // BSQUID_AE_THROW (bite frame 10): it flings a player 300 away and 300 up
-            // and shakes his view (UTIL_ScreenShake 25, 0.7 s).
-            if target == PROP_TARGET_PLAYER {
-                crate::garg::shake(LOGIC_PLAYER_POS, 25, 14, 2);
-                KNOCK = [(fwd[0] * 15) >> 12, 15, (fwd[2] * 15) >> 12];
-            }
-        }
-    } else if visible && d2 <= 64 * 64 {
-        // CheckMeleeAttack1 (the whip) is the finisher, used when it would kill;
-        // CheckMeleeAttack2 (the bite) otherwise.
-        let victim = if target == PROP_TARGET_PLAYER {
-            *health
-        } else {
-            PROP_HEALTH[target as usize] as u16
-        };
-        PROP_STATE[pi] = PROP_STATE_ATTACK;
-        PROP_AI_TIMER[pi] = if victim <= skill_hit(Sk::SquidWhip) as u16 {
-            32 | 64 | (SQUID_WHIP_TICKS & 31) | ((SQUID_WHIP_TICKS & 32) << 2)
-        } else {
-            32 | SQUID_BITE_TICKS
-        };
-        cue(SP::BC_GROWL, pos);
-    } else if visible
-        && d2 <= 784 * 784
-        && prop_attack_cooldown(pi) == 0
-        && !(PROP_STATE[pi] == PROP_STATE_MOVE && d2 >= 512 * 512)
-    {
-        // CBullsquid::CheckRangeAttack1: a spit between 64 and 784 units, but not
-        // from a run beyond 512; the next comes half a second later when it stood,
-        // five seconds when it spat on the move.
-        let running = PROP_STATE[pi] == PROP_STATE_MOVE;
-        PROP_STATE[pi] = PROP_STATE_ATTACK;
-        PROP_AI_TIMER[pi] = 30;
-        prop_attack_cooldown_set(pi, if running { 100 } else { 10 });
-    } else if d2 > 500 * 500 || !visible {
-        PROP_STATE[pi] = PROP_STATE_MOVE;
-        prop_move_towards_point(m, movers, pi, aim, 15);
-    } else {
-        PROP_STATE[pi] = PROP_STATE_IDLE;
+    if left == 0 {
+        return false;
     }
+    PROP_STATE[pi] = PROP_STATE_ATTACK;
+    let next = left - 1;
+    PROP_AI_TIMER[pi] = (t & 0x60) | (next & 31) | ((next & 32) << 2);
+    let from = prop_eye(m, pi);
+    let fwd = dir_q12(pos, aim);
+    let near = d2 <= 85 * 85;
+    if t & 32 == 0 && left == 25 {
+        let dir = dir_q12(from, aim);
+        spawn_projectile_dir(PROJ_SPIT, skill_hit(Sk::SquidSpit), from, dir, true);
+        cue_or(SP::BC_SPIT, sfx::HC_ATTACK, pos);
+    } else if t & 96 == 96 && left == SQUID_WHIP_TICKS - 16 && near {
+        // BSQUID_AE_TAILWHIP (whip frame 23): the whip's damage, the punch
+        // (x 20, z -20) and a shove 200 to the squid's right and 100 up.
+        cue(SP::BC_BITE, pos);
+        DMG_ALWAYSGIB = true;
+        damage_target(target, skill_hit(Sk::SquidWhip), pos, health, armor);
+        DMG_ALWAYSGIB = false;
+        if target == PROP_TARGET_PLAYER {
+            set_view_punch(Some(20), None, Some(-20));
+            KNOCK = [(fwd[2] * 10) >> 12, 5, -(fwd[0] * 10) >> 12];
+        }
+    } else if t & 96 == 32 && left == SQUID_BITE_TICKS - 5 && near {
+        // BSQUID_AE_BITE (bite frame 7): the bite pulls the prey 100 in and 100 up.
+        cue(SP::BC_BITE, pos);
+        damage_target(target, skill_hit(Sk::SquidBite), pos, health, armor);
+        if target == PROP_TARGET_PLAYER {
+            KNOCK = [-(fwd[0] * 5) >> 12, 5, -(fwd[2] * 5) >> 12];
+        }
+    } else if t & 96 == 32 && left == SQUID_BITE_TICKS - 7 && near {
+        // BSQUID_AE_THROW (bite frame 10): it flings a player 300 away and 300 up
+        // and shakes his view (UTIL_ScreenShake 25, 0.7 s).
+        if target == PROP_TARGET_PLAYER {
+            crate::garg::shake(LOGIC_PLAYER_POS, 25, 14, 2);
+            KNOCK = [(fwd[0] * 15) >> 12, 15, (fwd[2] * 15) >> 12];
+        }
+    }
+    true
 }
 
 /// The bullsquid's bite (29 frames at 30 fps, kept at its old 24-tick bout) and
 /// its whip (55 frames at 30 fps).
-const SQUID_BITE_TICKS: u8 = 24;
-const SQUID_WHIP_TICKS: u8 = 37;
+pub(crate) const SQUID_BITE_TICKS: u8 = 24;
+pub(crate) const SQUID_WHIP_TICKS: u8 = 37;
 
 /// The hop back's AI timer runs from `HOUND_HOP_END + HOUND_HOP_TICKS` down to
 /// `HOUND_HOP_END`; the slide's stays at 30 and under.
