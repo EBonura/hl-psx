@@ -1317,6 +1317,8 @@ const HEADCRAB_ATTACK_TICKS: u8 = 21;
 const HEADCRAB_ATTACK_IMPACT_TICK: u8 = 13;
 /// A leaping headcrab's step per tick (x, z), set once at the launch (`leap_step`).
 static mut CRAB_LEAP: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
+/// Whether a leaping headcrab touched its target in the air this leap (CHeadCrab::LeapTouch).
+static mut CRAB_TOUCHED: [bool; LIVE_PROPS] = [false; LIVE_PROPS];
 
 /// The per-tick step of a headcrab leap from `from` at `aim`: the whole distance over the
 /// eight flight ticks, at most 650 units a second (CHeadCrab::HandleAnimEvent caps the

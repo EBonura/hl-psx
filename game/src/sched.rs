@@ -867,6 +867,7 @@ unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     PROP_STATE[pi] = PROP_STATE_ATTACK;
     PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_TICKS;
     CRAB_LEAP[pi] = leap_step(cx.pos, cx.aim);
+    CRAB_TOUCHED[pi] = false;
     // The next bite is 2 s after the leap plus up to half a second of waiting.
     prop_attack_cooldown_set(
         pi,
@@ -900,12 +901,16 @@ unsafe fn crab_pre(cx: &mut Ctx) -> bool {
             if dist2_xz(PROP_POS[pi], aim) <= 40 * 40 {
                 // Touching the target in mid-air: the bite lands next tick.
                 PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_IMPACT_TICK + 1;
+                CRAB_TOUCHED[pi] = true;
             }
         } else if PROP_AI_TIMER[pi] == HEADCRAB_ATTACK_IMPACT_TICK {
             let pos = PROP_POS[pi];
             let kind = PROP_KIND[pi];
             let from = prop_target(kind, pos);
-            if dist2_xz(pos, aim) <= HEADCRAB_BITE_RANGE2
+            // CHeadCrab::LeapTouch bites only on contact during the leap: a crab that lands
+            // beside a target that stepped aside does not bite.
+            if CRAB_TOUCHED[pi]
+                && dist2_xz(pos, aim) <= HEADCRAB_BITE_RANGE2
                 && melee_target_vertical_reachable(kind, pos, target, cx.player_pos, cx.nprops)
                 && actor_line_clear(cx.m, cx.sight, from, aim)
             {
