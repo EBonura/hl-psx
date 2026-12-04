@@ -173,7 +173,8 @@ pub fn upload(blob: &[u8]) {
                 (HUD_RIGHT_W / 4) as u16,
                 HUD_RIGHT_H as u16,
             ),
-            &blob[HUD_HEADER_BYTES + HUD_LEFT_BYTES..HUD_BLOB_BYTES],
+            &blob[HUD_HEADER_BYTES + HUD_LEFT_BYTES
+                ..HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES],
         );
         upload_bytes(
             VramRect::new(HUD_AMBER_CLUT_X, HUD_CLUT_Y, 16, 1),
@@ -1108,7 +1109,7 @@ mod tests {
         assert_eq!(DRAW_CAP, 44);
         // Gameplay text owns u=160..255 only for v=0..127.
         assert!(WEAPON_RIGHT_V >= 128);
-        assert_eq!(HUD_BLOB_BYTES, 23_108);
+        assert_eq!(HUD_BLOB_BYTES, 24_132);
     }
 
     #[test]
