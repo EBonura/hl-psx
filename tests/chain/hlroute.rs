@@ -697,7 +697,7 @@ fn aim_items(head: &str, kv: &[(String, String)]) -> Result<Vec<Item>, String> {
     Ok(out)
 }
 
-/// `@fight near=R [kind=K] [below=B] [reload=N] [reloadquiet=R] [for=300] [sleep=10] [stance=DX,DUP,DY] [lat=8] [aimup=0] [rounds=3]`: a guard that
+/// `@fight near=R [kind=K] [below=B] [reload=N] [reloadquiet=R] [dry=true] [for=300] [sleep=10] [stance=DX,DUP,DY] [lat=8] [aimup=0] [rounds=3]`: a guard that
 /// shoots whatever living prop (of `kind`) comes within `near` units, nearest first, for `for` polls. Each
 /// round is `@kill near=` (no cost when nothing is in range), `sleep` neutral polls, and, when a `stance` is
 /// given, `@aim rel=` back to the direction the enemies come from (skipped at once while one is in range).
@@ -766,8 +766,17 @@ fn fight_items(kv: &[(String, String)]) -> Result<Vec<Item>, String> {
     // take over with the crowbar and rounds stay for later fights).
     let stopif = get("stopif").map(|s| s.trim_matches('"').to_string());
     let mut stance = stance;
+    // `dry=true`: the aim and shot holds also end on an empty magazine, so the next round's `reload` runs instead of
+    // a hold that keeps attack down on an empty gun until its timeout. Opt-in, so other journeys stay as they are.
+    let dry = get("dry").as_deref() == Some("true");
+    let empty = "i16(LOGIC_PLAYER_CLIP_AMMO) == 0";
+    match (&stopif, dry) {
+        (Some(e), true) => kill.push(("breakoff".into(), format!("({e}) || ({empty})"))),
+        (Some(e), false) => kill.push(("breakoff".into(), e.clone())),
+        (None, true) => kill.push(("breakoff".into(), empty.to_string())),
+        (None, false) => {}
+    }
     if let Some(e) = &stopif {
-        kill.push(("breakoff".into(), e.clone()));
         if let Some(st) = stance.as_mut() {
             st.push(("breakoff".into(), e.clone()));
         }
