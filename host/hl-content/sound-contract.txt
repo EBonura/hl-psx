@@ -155,8 +155,8 @@ monster_barnacle|barnaclethink|sp:BCL_BITE|game:"setpiece_audio::BCL_BITE"|
 monster_barnacle|killed|sp:BCL_DIE|game:"SP::BCL_DIE"|
 monster_leech|attack|sp:LEECH_BITE|game:"setpiece_audio::LEECH_BITE"|
 monster_leech|alert|none|-|
-monster_cockroach|killed|sp:ROACH_DIE|game:"SP::ROACH_DIE"|
-monster_cockroach|picknewdest|none|-|
+monster_cockroach|killed|sp:ROACH_DIE,sp:ROACH_SMASH|game:"setpiece_audio::ROACH_DIE";game:"setpiece_audio::ROACH_SMASH"|
+monster_cockroach|picknewdest|sp:ROACH_WALK|game:"setpiece_audio::ROACH_WALK"|
 
 # ---- sentry / turrets ----
 monster_sentry|shoot|core:mp5|game:"8 | 20.. => sfx::play_world(sfx::MP5"|hks1 is the MP5 sample

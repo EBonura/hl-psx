@@ -119,6 +119,7 @@ mod leech;
 mod mapsnap;
 mod monster_voice;
 mod monster_damage;
+mod roach;
 mod sched;
 mod sched_core;
 mod pose_variants;
@@ -10150,6 +10151,7 @@ unsafe fn restore_transition_actors(
         PROP_MOVE_COOLDOWN[pi] = 0;
         PROP_AI_TIMER[pi] = 0;
         sched::spawned(pi);
+        own_think_spawned(pi);
         PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
         PROP_HEALTH[pi] = health;
         if kind == 8 {
@@ -12875,6 +12877,7 @@ unsafe fn maker_make(
     PROP_ACTIVE[pi] = 1;
     PROP_MAKER[pi] = tag;
     sched::spawned(pi);
+    own_think_spawned(pi);
     // The maker targetname is only an allocation-free link to its dormant
     // stock. GoldSrc copies `netname`, not the maker's own targetname, onto
     // a spawned child.
@@ -19400,6 +19403,10 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
     if PROP_HEALTH[pi] == 0 || !prop_scientist_flag(pi, PROP_SCRIPT_NOINTERRUPT) {
         prop_script_clear(pi);
     }
+    if PROP_HEALTH[pi] == 0 && PROP_KIND[pi] == PROP_TYPE_ROACH {
+        roach_killed(pi);
+        return;
+    }
     if PROP_HEALTH[pi] == 0 {
         PROP_JUMP[pi] = monsterjump::State::EMPTY;
         (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
@@ -19504,6 +19511,234 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         }
         si += 1;
     }
+}
+
+/// The cockroach (CRoach): it keeps its own think instead of the actor AI; `roach` holds
+/// the decisions, this the per-roach state and the world (look, light, walk, sounds).
+const PROP_TYPE_ROACH: u8 = 14;
+/// m_iMode.
+static mut ROACH_MODE: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+/// The tick of the next think, and of the last (the walk covers the time between).
+static mut ROACH_NEXT: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut ROACH_LAST: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+/// m_flLastLightLevel, and whether the first think has taken it (m_fLightHacked).
+static mut ROACH_SETTLED: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut ROACH_LIT: [bool; LIVE_PROPS] = [false; LIVE_PROPS];
+/// The light here as last sampled, and where (x, z): taken again after a move or every
+/// eighth think, for switched lights.
+static mut ROACH_LIGHT: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut ROACH_LIGHT_AT: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
+/// m_Route[0] (x, z) and the walk's remainder in twentieths of a unit.
+static mut ROACH_GOAL: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
+static mut ROACH_REM: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+
+/// A spawned actor's own-think state (the roach's and the seated scientist's): fresh until
+/// its first tick.
+const ROACH_FRESH: u8 = 0xFF;
+unsafe fn own_think_spawned(pi: usize) {
+    if pi < LIVE_PROPS {
+        ROACH_MODE[pi] = ROACH_FRESH;
+        ROACH_LIT[pi] = false;
+        ROACH_REM[pi] = 0;
+    }
+}
+
+/// A per-actor draw in 0..n for `salt` that leaves the shared random streams alone.
+#[inline(always)]
+unsafe fn actor_rand(pi: usize, salt: u32, n: u32) -> u32 {
+    (((SIM_NOW as u32) ^ (pi as u32) << 8 ^ salt << 20).wrapping_mul(0x9E37_79B1) >> 15) % n
+}
+
+/// GETENTITYILLUM at the roach.
+#[inline(never)]
+unsafe fn roach_light(m: &Map, pi: usize, think: u32) -> u8 {
+    let pos = PROP_POS[pi];
+    let at = ROACH_LIGHT_AT[pi];
+    if (pos[0] - at[0] as i32).abs() > 4 || (pos[2] - at[1] as i32).abs() > 4 || think & 7 == 0 {
+        ROACH_LIGHT[pi] = light_point(m, pos)
+            .map(|l| l.0)
+            .unwrap_or_else(|| leaf_room_light(m, PROP_LEAF[pi] as i32));
+        ROACH_LIGHT_AT[pi] = [pos[0] as i16, pos[2] as i16];
+    }
+    ROACH_LIGHT[pi]
+}
+
+/// Look(150): anything alive within 150 units that the roach fears, through walls.
+#[inline(never)]
+unsafe fn roach_sees_fear(pi: usize, nprops: usize) -> bool {
+    let pos = PROP_POS[pi];
+    let r = roach::LOOK_RANGE;
+    if LOGIC_PLAYER_HEALTH > 0 && senses::relation(PROP_TYPE_ROACH, senses::KIND_PLAYER) == senses::R_FR {
+        // The sphere meets the player's box.
+        let p = LOGIC_PLAYER_POS;
+        let feet = p[1] - LOGIC_PLAYER_HALF_HEIGHT;
+        let dy = pos[1].clamp(feet, p[1] + LOGIC_PLAYER_HALF_HEIGHT) - pos[1];
+        let dx = ((p[0] - pos[0]).abs() - 16).max(0);
+        let dz = ((p[2] - pos[2]).abs() - 16).max(0);
+        if dx * dx + dy * dy + dz * dz <= r * r {
+            return true;
+        }
+    }
+    let mut o = 0usize;
+    while o < nprops {
+        if o != pi
+            && PROP_ACTIVE[o] != 0
+            && PROP_HEALTH[o] != 0
+            && senses::relation(PROP_TYPE_ROACH, PROP_KIND[o]) == senses::R_FR
+            && dist2_3(PROP_POS[o], pos) <= r * r
+        {
+            return true;
+        }
+        o += 1;
+    }
+    false
+}
+
+/// PickNewDest: run off to a random point 256 to 511 units away (at least 128 on the
+/// flat), one time in ten with the skitter.
+#[inline(never)]
+unsafe fn roach_pick(movers: &[phys::Mover], pi: usize, mode: u8) {
+    ROACH_MODE[pi] = mode;
+    let pos = PROP_POS[pi];
+    let mut salt = 100u32;
+    let goal = loop {
+        let dx = actor_rand(pi, salt, 8193) as i32 - 4096;
+        let dz = actor_rand(pi, salt + 1, 8193) as i32 - 4096;
+        let dist = 256 + actor_rand(pi, salt + 2, 256) as i32;
+        salt += 3;
+        if let Some(g) = roach::dest([pos[0], pos[2]], dx, dz, dist) {
+            break g;
+        }
+        if salt > 124 {
+            break [pos[0] + dist, pos[2]];
+        }
+    };
+    ROACH_GOAL[pi] = [goal[0] as i16, goal[1] as i16];
+    if PROP_STATE[pi] != PROP_STATE_MOVE {
+        PROP_STATE[pi] = PROP_STATE_MOVE;
+        refresh_prop_near_ents(movers, pi);
+    }
+    if actor_rand(pi, 40, 10) == 1 {
+        setpiece_sfx::play(setpiece_audio::ROACH_WALK, pos);
+    }
+}
+
+/// Move: walk toward the point for the time since the last think, probing the path
+/// one step in eight; arriving, settle on the light there.
+#[inline(never)]
+unsafe fn roach_move(m: &Map, movers: &[phys::Mover], pi: usize, ticks: u16, think: u32) {
+    let pos = PROP_POS[pi];
+    let goal = ROACH_GOAL[pi];
+    let (dx, dz) = (goal[0] as i32 - pos[0], goal[1] as i32 - pos[2]);
+    let rate = (senses::turn_rate_q12(PROP_TYPE_ROACH) as u32 * ticks as u32).min(2048) as u16;
+    PROP_YAW[pi] = prop_with_yaw(
+        PROP_YAW[pi],
+        turn_toward(prop_yaw_value(PROP_YAW[pi]), yaw_from_vec(dx, dz), rate),
+    );
+    if think & 15 == 0 {
+        refresh_prop_near_ents(movers, pi);
+    }
+    if actor_rand(pi, 41, 8) == 1
+        && !prop_try_step(m, movers, pi, dx, dz, roach::PROBE_UNITS, false)
+    {
+        roach_pick(movers, pi, ROACH_MODE[pi]);
+    }
+    let (step, rem) = roach::walk(ticks, ROACH_REM[pi]);
+    ROACH_REM[pi] = rem;
+    prop_try_step(m, movers, pi, dx, dz, step, false);
+    if roach::arrives([pos[0], pos[2]], [goal[0] as i32, goal[1] as i32], step) {
+        PROP_STATE[pi] = PROP_STATE_IDLE;
+        ROACH_SETTLED[pi] = roach_light(m, pi, think);
+        ROACH_MODE[pi] = roach::arrived_mode(ROACH_MODE[pi]);
+    }
+    if roach::skitters(ROACH_MODE[pi], actor_rand(pi, 42, 150)) {
+        roach_pick(movers, pi, roach::MODE_IDLE);
+    }
+}
+
+/// CRoach::Touch (squashed by the moving player, leaving a smear) and MonsterThink.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn tick_roach(
+    m: &Map,
+    movers: &[phys::Mover],
+    pi: usize,
+    nprops: usize,
+    player_pvs_current: bool,
+) {
+    if pi >= LIVE_PROPS {
+        return;
+    }
+    let pos = PROP_POS[pi];
+    let feet = LOGIC_PLAYER_POS[1] - LOGIC_PLAYER_HALF_HEIGHT;
+    if roach::squashed(pos, LOGIC_PLAYER_POS, feet, 2 * LOGIC_PLAYER_HALF_HEIGHT, PLAYER_LAST_SPEED != 0) {
+        if let Some(h) = phys::trace_line(m, &[], [pos[0], pos[1] + 8, pos[2]], [pos[0], pos[1] - 16, pos[2]]) {
+            spawn_impact_mark(m, &h, IMPACT_KIND_YBLOOD);
+        }
+        damage_prop(pi, PROP_HEALTH[pi], true);
+        return;
+    }
+    if ROACH_MODE[pi] == ROACH_FRESH {
+        // The first think waits a second for the lightmaps (m_fLightHacked).
+        ROACH_MODE[pi] = roach::MODE_IDLE;
+        ROACH_NEXT[pi] = SIM_NOW.wrapping_add(roach::FIRST_THINK);
+        ROACH_LAST[pi] = SIM_NOW;
+        return;
+    }
+    if !time_reached(SIM_NOW, ROACH_NEXT[pi]) {
+        return;
+    }
+    let in_pvs = player_pvs_current
+        && (PROP_LEAF[pi] <= 0 || pvs_leaf_visible(m, PROP_LEAF[pi] as usize));
+    ROACH_NEXT[pi] = SIM_NOW.wrapping_add(if in_pvs {
+        roach::THINK_NEAR
+    } else {
+        roach::THINK_FAR + actor_rand(pi, 0, roach::THINK_FAR_SPREAD) as u16
+    });
+    let ticks = SIM_NOW.wrapping_sub(ROACH_LAST[pi]);
+    ROACH_LAST[pi] = SIM_NOW;
+    let think = AI_TICK.wrapping_add(pi as u32) >> 1;
+    if !ROACH_LIT[pi] {
+        ROACH_LIT[pi] = true;
+        ROACH_LIGHT_AT[pi] = [i16::MIN; 2];
+        ROACH_SETTLED[pi] = roach_light(m, pi, think);
+    }
+    match ROACH_MODE[pi] {
+        roach::MODE_IDLE => {
+            let look = actor_rand(pi, 2, 4);
+            let bored = actor_rand(pi, 3, 150);
+            let light = roach_light(m, pi, think);
+            match roach::idle(look, bored, || in_pvs && roach_sees_fear(pi, nprops), light, ROACH_SETTLED[pi]) {
+                roach::Idle::Stay => {}
+                roach::Idle::Scared => roach_pick(movers, pi, roach::MODE_SCARED_BY_ENT),
+                roach::Idle::Bored => roach_pick(movers, pi, roach::MODE_BORED),
+                roach::Idle::Light => roach_pick(movers, pi, roach::MODE_SCARED_BY_LIGHT),
+            }
+        }
+        roach::MODE_SCARED_BY_LIGHT => {
+            let light = roach_light(m, pi, think);
+            if light <= ROACH_SETTLED[pi] {
+                PROP_STATE[pi] = PROP_STATE_IDLE;
+                ROACH_SETTLED[pi] = light;
+            }
+        }
+        _ => {}
+    }
+    if PROP_STATE[pi] == PROP_STATE_MOVE {
+        roach_move(m, movers, pi, ticks, think);
+    }
+}
+
+/// CRoach::Killed: rch_die one time in five, else rch_smash, a world noise, and gone.
+unsafe fn roach_killed(pi: usize) {
+    let pos = PROP_POS[pi];
+    if roach::dies_crying(actor_rand(pi, 43, 5)) {
+        setpiece_sfx::play(setpiece_audio::ROACH_DIE, pos);
+    } else {
+        setpiece_sfx::play(setpiece_audio::ROACH_SMASH, pos);
+    }
+    make_world_noise(pos, 128);
+    PROP_ACTIVE[pi] = 0;
 }
 
 /// Noises carrying through the level that idle monsters turn toward: the
@@ -21891,6 +22126,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         PROP_MOVE_COOLDOWN[i] = 0;
         PROP_AI_TIMER[i] = 0;
         sched::spawned(i);
+        own_think_spawned(i);
         PROP_AI_TARGET[i] = PROP_TARGET_NONE;
         PROP_HEALTH[i] = 0;
         PROP_HIT_FLASH[i] = 0;
@@ -22308,6 +22544,11 @@ unsafe fn tick_props(
             monster_sight_ai_triggers(m, movers, pi, player_pos, player_pvs_current);
         }
 
+        if ty == PROP_TYPE_ROACH {
+            tick_roach(m, movers, pi, nprops, player_pvs_current);
+            pi += 1;
+            continue;
+        }
         let ai = model_def(ty).ai;
         // Render-only/passive actors have no thinker at all. Once their common
         // cooldown/death bookkeeping above is done, the remainder of this loop

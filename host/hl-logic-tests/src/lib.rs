@@ -50,6 +50,8 @@ pub mod leech;
 pub mod player_rules;
 #[path = "../../../game/src/proj_logic.rs"]
 pub mod proj_logic;
+#[path = "../../../game/src/roach.rs"]
+pub mod roach;
 #[path = "../../../game/src/senses.rs"]
 pub mod senses;
 #[path = "../../../game/src/tentacle.rs"]
