@@ -3857,12 +3857,25 @@ static mut BLEND_PACKET_KEY: u32 = u32::MAX; // tex id | blend class << 16
 
 #[inline(always)]
 unsafe fn emit_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMaterial {
-    // A colour brush draws its faces from the white texel block in its colour
-    // (`set_emit_brush_face`): the slot's texture window keeps every UV inside it.
-    let (slot, tex) = match (BRUSH_FLAT, &*core::ptr::addr_of!(FLAT_WHITE)) {
-        (true, Some(white)) => (white, FLAT_WHITE_TEX),
-        _ => (slot, tex),
-    };
+    if BRUSH_FLAT {
+        return flat_packet(slot, tex);
+    }
+    blend_packet_of(slot, tex)
+}
+
+/// A colour brush draws its faces from the white texture in its colour
+/// (`set_emit_brush_face`): the slot's texture window keeps every UV inside it. Out of
+/// line so the many inlined `emit_packet_of` sites only pay the test.
+#[inline(never)]
+unsafe fn flat_packet(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMaterial {
+    match &*core::ptr::addr_of!(FLAT_WHITE) {
+        Some(white) => blend_packet_of(white, FLAT_WHITE_TEX),
+        None => blend_packet_of(slot, tex),
+    }
+}
+
+#[inline(always)]
+unsafe fn blend_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMaterial {
     let blend = EMIT_POLICY.blend();
     if blend == 0 {
         return slot.packet;
