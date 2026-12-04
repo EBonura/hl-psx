@@ -1671,7 +1671,7 @@ unsafe fn talk_pre(cx: &mut Ctx) -> bool {
 }
 
 /// Barney's look, on his staggered look ticks: the nearest hostile in clear sight within
-/// 1,024 units (or the player once provoked). A provoked Barney keeps the player as an
+/// 2,048 units (or the player once provoked). A provoked Barney keeps the player as an
 /// unseen enemy within 2,048 units, so he closes in (the port's measured provoked range).
 unsafe fn barney_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     let pi = cx.pi;
@@ -1926,7 +1926,7 @@ unsafe fn feared_now(pi: usize) {
 }
 
 /// The scientist's look, on its staggered look ticks: the nearest hostile in clear sight
-/// within 896 units, else the enemy it remembers (the player who hurt it: in sight while the
+/// within 2,048 units, else the enemy it remembers (the player who hurt it: in sight while the
 /// line to his eye is clear). Seeing it renews m_fearTime; fifteen seconds unseen and the
 /// enemy is disregarded. It turns to an enemy in sight while it stands.
 unsafe fn sci_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
@@ -2098,7 +2098,7 @@ unsafe fn sci_talk(cx: &mut Ctx) -> bool {
 // ---- monster_zombie ----
 
 unsafe fn zombie_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
-    species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, 700)
+    species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, senses::LOOK_DISTANCE)
 }
 
 /// CZombie keeps CBaseMonster::CheckMeleeAttack1.
@@ -2318,11 +2318,11 @@ unsafe fn crab_pre(cx: &mut Ctx) -> bool {
 
 // ---- monster_bullchicken ----
 
-/// Look for an enemy within 900 units; with none, the meal (squid_meal) goes on, and an enemy
+/// Look for an enemy (m_flDistLook); with none, the meal (squid_meal) goes on, and an enemy
 /// breaks it.
 unsafe fn squid_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     let pi = cx.pi;
-    let seen = species::acquire(cx.m, cx.sight, pi, cx.player_pos, cx.nprops, 900);
+    let seen = species::acquire(cx.m, cx.sight, pi, cx.player_pos, cx.nprops, senses::LOOK_DISTANCE);
     if seen.is_some() {
         species::SQUID_MEAL[pi].phase = squid_meal::Phase::None;
     } else {
@@ -2457,7 +2457,7 @@ unsafe fn crab_leap_touches(pi: usize, target: u8, aim: [i32; 3], player_pos: [i
 
 // ---- monster_alien_slave ----
 
-/// CISlave::CheckRangeAttack1's reach, also its waking distance.
+/// CISlave::CheckRangeAttack1's reach.
 const SLAVE_RANGE: i32 = 784;
 /// The claw's reach as the port measured it.
 const SLAVE_CLAW: i32 = 70;
@@ -2467,7 +2467,7 @@ const SLAVE_ZAP: u8 = 46;
 const SLAVE_ZAP_SHOOT: u8 = 33;
 
 unsafe fn slave_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
-    species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, SLAVE_RANGE)
+    species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, senses::LOOK_DISTANCE)
 }
 
 /// The claw within 70 units; the zap from 64 to 784 units at an enemy in sight once the last
@@ -2780,11 +2780,11 @@ unsafe fn hound_pre(cx: &mut Ctx) -> bool {
     false
 }
 
-/// Look within 900 units; the alert cry at first sight.
+/// Look (m_flDistLook); the alert cry at first sight.
 unsafe fn hound_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     let pi = cx.pi;
     let had = PROP_AI_TARGET[pi] != PROP_TARGET_NONE;
-    let seen = species::acquire(cx.m, cx.sight, pi, cx.player_pos, cx.nprops, 900);
+    let seen = species::acquire(cx.m, cx.sight, pi, cx.player_pos, cx.nprops, senses::LOOK_DISTANCE);
     match seen {
         Some(_) if !had => species::cue(SP::HE_ALERT, PROP_POS[pi]),
         None => PROP_AI_TIMER[pi] = 0,

@@ -1364,7 +1364,6 @@ const PROP_SPAWN_DROP_DOWN: i32 = 256; // engine pfnDropToFloor endpoint
 // crab, 2.51 a tick). A walker steps every other tick with twice this, 6 here, and the per-axis
 // truncation of the step nets 5 to 6; 2 netted only 3 (60%).
 const HEADCRAB_SPEED: i32 = 3;
-const HEADCRAB_WAKE_RANGE2: i32 = 700 * 700;
 const HEADCRAB_STOP_RANGE: i32 = 34;
 const HEADCRAB_LEAP_RANGE2: i32 = 256 * 256;
 const HEADCRAB_ATTACK_DAMAGE: u16 = 6;
@@ -1388,6 +1387,9 @@ fn leap_step(from: [i32; 3], aim: [i32; 3]) -> [i16; 2] {
 }
 const HEADCRAB_BITE_RANGE2: i32 = 48 * 48;
 const BARNEY_ATTACK_RANGE2: i32 = 1024 * 1024;
+/// m_flDistLook squared: every monster but the leech looks 2,048 units (MonsterInit), in
+/// the player's PVS or in combat (RunAI).
+const LOOK_RANGE2: i32 = senses::LOOK_DISTANCE * senses::LOOK_DISTANCE;
 // Retail Barney fires every 14 ticks (17 shots in 242 ticks under Xash3D) and
 // plays shootgun for 12.8 of them: the schedule engine's attack task lasts that
 // long (the draw before the first shot is his draw clip, slBarneyEnemyDraw).
@@ -1403,7 +1405,6 @@ const SQUID_WHIP_CLIP: usize = 6;
 /// Barney's run (his chase and cover runs): 217 units over 15 frames at 25 fps, 362 u/s.
 const BARNEY_RUN_SPEED: i32 = 18;
 const BARNEY_DAMAGE: u8 = 5; // sk_9mm_bullet 5/5/8 (skill.cfg), scaled by skill
-const SCIENTIST_FEAR_RANGE2: i32 = 896 * 896;
 const SCIENTIST_FEAR_TICKS: u8 = 80;
 const SCIENTIST_FOLLOW_STOP_RANGE2: i32 = 128 * 128;
 /// A follower has arrived when it is within the stop range on the plane and on
@@ -20739,7 +20740,7 @@ unsafe fn find_headcrab_target(
         pi,
         player_pos,
         nprops,
-        HEADCRAB_WAKE_RANGE2,
+        LOOK_RANGE2,
         from,
     )
 }
@@ -20845,14 +20846,14 @@ unsafe fn find_barney_target(
     if prop_scientist_flag(pi, PROP_SCI_PROVOKED) {
         // A provoked Barney hates the player above everything else.
         let eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
-        if dist2_xz(pos, player_pos) < BARNEY_ATTACK_RANGE2
+        if dist2_xz(pos, player_pos) < LOOK_RANGE2
             && actor_sight_clear(m, movers, from, eye)
         {
             return PROP_TARGET_PLAYER;
         }
     }
     let mut best = PROP_TARGET_NONE;
-    let mut best_d2 = BARNEY_ATTACK_RANGE2;
+    let mut best_d2 = LOOK_RANGE2;
     let hot_count = prop_hotlist_count(PROP_KIND[nprops], nprops);
     let indexed = hot_count.is_some();
     let scan_count = hot_count.unwrap_or(nprops);
@@ -20901,7 +20902,7 @@ unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, npro
     let pos = PROP_POS[pi];
     let from = prop_target(PROP_TYPE_SCIENTIST, pos);
     let mut best = PROP_TARGET_NONE;
-    let mut best_d2 = SCIENTIST_FEAR_RANGE2;
+    let mut best_d2 = LOOK_RANGE2;
     let hot_count = prop_hotlist_count(PROP_KIND[nprops], nprops);
     let indexed = hot_count.is_some();
     let scan_count = hot_count.unwrap_or(nprops);
@@ -21206,9 +21207,9 @@ unsafe fn tick_shooter(
     let def = model_def(ty);
     let range = def.atk_range as i32;
     let range2 = range.saturating_mul(range);
-    // Wake a little beyond firing range so movers start closing; turrets only
+    // A walker looks as far as any monster (m_flDistLook) and closes in; turrets only
     // engage once the target is actually inside range.
-    let wake = if can_move { range + 384 } else { range };
+    let wake = if can_move { senses::LOOK_DISTANCE } else { range };
     let wake2 = wake.saturating_mul(wake);
 
     let reacquire = ai_reacquire(pi);
