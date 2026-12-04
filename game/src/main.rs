@@ -39,7 +39,7 @@ mod dlight;
 mod door_transition;
 mod glow_blur;
 mod overlay;
-use overlay::{fx_quad_flat, fx_quad_textured_material, fx_tri_flat_blended, OverlayTail};
+use overlay::{fx_quad_textured_material, fx_tri_flat_blended, OverlayTail};
 use psx_goldsrc::driver;
 #[cfg(feature = "performance-telemetry")]
 use psx_goldsrc::emit::words::affine_heatmap_color;
@@ -980,6 +980,25 @@ unsafe fn interpolated_tram_pose(phase_q12: i32) -> ([i32; 3], u16) {
         ],
         ((TRAM_POSE_PREV.1 as i32 + ((yaw_delta * t) >> 12)) & 0xFFF) as u16,
     )
+}
+
+/// Eye height behind the body on stairs, in half units (V_CalcNormalRefdef
+/// "smooth out stair step ups"): on the ground the eye rises at most 150 u/s
+/// (7.5 units a tick) and trails the body by at most 18 units; off the ground,
+/// or level or going down, it follows at once.
+static mut STEP_OLDZ2: i32 = 0;
+
+/// The camera's base height this tick for a body at `y`.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn step_smoothed_y(y: i32, on_ground: bool) -> i32 {
+    let y2 = y * 2;
+    STEP_OLDZ2 = if on_ground && y2 > STEP_OLDZ2 {
+        (STEP_OLDZ2 + 15).min(y2).max(y2 - 36)
+    } else {
+        y2
+    };
+    STEP_OLDZ2 >> 1
 }
 
 /// Record the post-tick camera pose. A teleport-sized jump snaps instead of
@@ -6333,6 +6352,9 @@ static mut SHAKE_AMP: u16 = 0;
 // weapon recoil, hard landings, taking damage, and enemy hits. HL's punchangle.
 static mut PUNCH_PITCH: i32 = 0;
 static mut PUNCH_YAW: i32 = 0;
+// The client-side weapon kick (ev_punchangle, V_PunchAxis): it moves the
+// camera only and never the aim. Q12 turns, positive up, like PUNCH_PITCH.
+static mut EV_PUNCH_PITCH: i32 = 0;
 // GoldSrc V_CalcBob state. The phase is a Q12 turn of the 0.8 s cl_bobcycle and
 // advances on every grounded sim tick whatever the speed; the offset (Q4 world
 // units) is recomputed on those ticks and held while airborne or on a ladder,
@@ -6350,8 +6372,8 @@ static mut DAMAGE_EDGE: [u8; 4] = [0; 4]; // front, right, rear, left
 static mut PUNCH_ROLL: i32 = 0;
 static mut GEIGER_COOLDOWN: u8 = 0;
 
-/// Kick the view (decaying) -- HL's punchangle. `pitch` up is negative here to
-/// match the view pitch convention; `yaw` is a small left/right jolt.
+/// Kick the view (decaying) -- HL's punchangle, in Q12 view units (up is
+/// positive, the view pitch convention).
 #[inline]
 unsafe fn add_view_punch(pitch: i32, yaw: i32) {
     PUNCH_PITCH = (PUNCH_PITCH + pitch).clamp(-400, 400);
@@ -6360,13 +6382,14 @@ unsafe fn add_view_punch(pitch: i32, yaw: i32) {
 
 /// A monster's hit writes the player's punchangle (the SDK assigns these
 /// components, it does not add): HL degrees per component, `None` keeps it.
+/// HL's pitch is positive down and the view's positive up, so the pitch flips.
 /// Decays with the other punches.
 #[inline(never)]
 #[optimize(size)]
 pub(crate) unsafe fn set_view_punch(pitch: Option<i32>, yaw: Option<i32>, roll: Option<i32>) {
     let q12 = |degrees: i32| degrees * 4096 / 360;
     if let Some(p) = pitch {
-        PUNCH_PITCH = q12(p);
+        PUNCH_PITCH = -q12(p);
     }
     if let Some(y) = yaw {
         PUNCH_YAW = q12(y);
@@ -6377,9 +6400,9 @@ pub(crate) unsafe fn set_view_punch(pitch: Option<i32>, yaw: Option<i32>, roll: 
 }
 
 /// Rotation a shot is actually aimed along. Every GoldSrc attack builds its
-/// vectors from `v_angle + punchangle`, so accumulated recoil steers the
-/// bullets, not just the camera: an MP5 burst climbs and its later rounds go
-/// high. Firing off the un-punched look direction made recoil pure decoration.
+/// vectors from `v_angle + punchangle`. Of the guns only CGlock::GlockFire
+/// writes the server punch, so only glock rounds climb; every other kick is
+/// the client's view-only punch (EV_PUNCH_PITCH) and leaves the aim alone.
 #[inline]
 unsafe fn aim_rotation(yaw: u16, pitch: i16) -> Mat3I16 {
     view_rotation(
@@ -6400,8 +6423,17 @@ static mut TITLE_EFFECT: u8 = 0; // 0 fade, 1 flicker credits, 2 typewriter
 static mut TITLE_LEFT_ALIGNED: bool = false;
 /// Authored GoldSrc top edge in 1/31-screen steps; zero means vertically centered.
 static mut TITLE_Y_Q5: u8 = 0;
+/// The message's fade-in, highlight time and colours (hl_format::title).
+static mut TITLE_STYLE: hl_format::title::Style = hl_format::title::CUSTOM;
+/// strlen of the message (line breaks count: the scan-out waits on them).
+static mut TITLE_LEN: u16 = 0;
+/// Ticks the message shows for (CHudMessage::Draw's end time).
+static mut TITLE_END: u16 = 0;
 static mut CHAPTER_TITLE_ID: u16 = 0; // worldspawn chaptertitle, shown after load
 static mut CHAPTER_TITLE_HOLD: u16 = 0;
+static mut CHAPTER_TITLE_FLAGS: u16 = 0;
+static mut CHAPTER_TITLE_LEN: u16 = 0;
+static mut CHAPTER_TITLE_STYLE: [i32; 3] = [0; 3];
 static mut GAMETITLE_TICKS: u16 = 0; // worldspawn gametitle: HALF-LIFE card countdown
 static mut FADE_ACTIVE: bool = false;
 static mut FADE_IN: bool = false; // ramp 255 -> clear (else clear -> full + hold)
@@ -6414,6 +6446,8 @@ static mut FADE_HOLD: u16 = 0;
 static mut REVERT_MSG_AT: u16 = 0;
 static mut REVERT_LOAD_AT: u16 = 0;
 static mut REVERT_MSG: [i32; 3] = [0; 3];
+/// The revert message's look words and strlen (fadein/fxtime, colour, length).
+static mut REVERT_STYLE: [i32; 3] = [0; 3];
 static mut REVERT_REQUEST: bool = false;
 // Ticks+1 until the port's end card starts (after END3 has shown), and the
 // sim frame it started on; both zero while the campaign runs.
@@ -8991,6 +9025,19 @@ unsafe fn player_tram_audio_start(m: &Map, li: u16, pos: [i32; 3]) {
     if rec.sound0 != u8::MAX {
         sfx::play_map_loop_world(rec.sound0, pos, li);
     }
+}
+
+/// CFuncTrackTrain::UpdateSound as EV_TrainPitchAdjust plays it: the run loop
+/// at pitch 60 + speed x 140 / 1000 (to tens), at the train's volume
+/// (`wait_ticks`, percent). `speed` in units a second.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn tracktrain_sound_drive(rec: map::LogicEnt, li: u16, speed: i32) {
+    if rec.sound0 == u8::MAX {
+        return;
+    }
+    let pitch = (60 + speed.abs() * 140 / 1000) / 10 * 10;
+    ambient_ramp::drive(li, pitch.min(250) as u8, rec.wait_ticks.clamp(0, 100) as u8);
 }
 
 #[inline]
@@ -12395,16 +12442,16 @@ unsafe fn logic_use_entity(
             WEAPONSTRIP_REQUEST = true;
         }
         map::LOGIC_ENV_MESSAGE => {
-            TITLE_TEXT_ID = rec.arg0;
-            TITLE_T = 0;
-            TITLE_HOLD = rec.speed.max(20);
-            TITLE_FADE = ((rec.arg1 >> 8) & 0xFF).max(1);
+            start_title(
+                rec.arg0,
+                m.logic_name(rec.arg0).len() as u16,
+                rec.arg1,
+                rec.speed,
+                hl_format::title::Style::unpack(rec.maxs),
+            );
             if rec.flags & map::LOGIC_ENV_MESSAGE_ENDS_GAME != 0 {
-                ENDING_IN = TITLE_FADE + TITLE_HOLD + TITLE_FADE + 1;
+                ENDING_IN = TITLE_END + 1;
             }
-            TITLE_EFFECT = (rec.arg1 & 3) as u8;
-            TITLE_LEFT_ALIGNED = rec.arg1 & 4 != 0;
-            TITLE_Y_Q5 = ((rec.arg1 >> 3) & 31) as u8;
         }
         map::LOGIC_CDTRACK => cd_play(li, rec),
         map::LOGIC_SENTENCE => {
@@ -12453,6 +12500,7 @@ unsafe fn logic_use_entity(
             }
             let ticks = sfx::play_voice_authored(rec.arg0 as u8, sound_pos, rec.flags, rec.sound1);
             if ticks != 0 && speaker != TALKING_PROP_NONE {
+                sfx::dialogue_pitch(talker_voice_pitch(speaker as usize));
                 TALKING_PROP = speaker;
                 TALKING_VOICE = rec.arg0 as u8;
                 TALKING_UNTIL = now.wrapping_add(ticks);
@@ -12622,7 +12670,7 @@ unsafe fn logic_use_entity(
         map::LOGIC_ENV_EXPLOSION => env_explode(m, rec.origin, rec.arg0, rec.spawnflags),
         map::LOGIC_ENV_FADE => {
             if rec.arg1 & map::LOGIC_ENV_FADE_REVERT != 0 {
-                revert_saved_use(rec);
+                revert_saved_use(m, rec);
             }
             FADE_ACTIVE = true;
             FADE_IN = rec.arg1 & 1 != 0;
@@ -13035,9 +13083,14 @@ unsafe fn camera_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
 /// in the point record's unused bounds words.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn revert_saved_use(rec: map::LogicEnt) {
+unsafe fn revert_saved_use(m: &Map, rec: map::LogicEnt) {
     REVERT_LOAD_AT = (rec.wait_ticks.max(0) as u16).saturating_add(1);
     REVERT_MSG = rec.mins;
+    REVERT_STYLE = [
+        rec.maxs[1],
+        rec.maxs[2],
+        m.logic_name(rec.mins[0] as u16).len() as i32,
+    ];
     REVERT_MSG_AT = if rec.mins[0] != 0 {
         (rec.maxs[0].clamp(0, u16::MAX as i32 - 1) as u16) + 1
     } else {
@@ -13051,14 +13104,13 @@ unsafe fn revert_saved_tick() {
     if REVERT_MSG_AT != 0 {
         REVERT_MSG_AT -= 1;
         if REVERT_MSG_AT == 0 {
-            let flags = REVERT_MSG[1] as u16;
-            TITLE_TEXT_ID = REVERT_MSG[0] as u16;
-            TITLE_T = 0;
-            TITLE_HOLD = (REVERT_MSG[2] as u16).max(20);
-            TITLE_FADE = ((flags >> 8) & 0xFF).max(1);
-            TITLE_EFFECT = (flags & 3) as u8;
-            TITLE_LEFT_ALIGNED = flags & 4 != 0;
-            TITLE_Y_Q5 = ((flags >> 3) & 31) as u8;
+            start_title(
+                REVERT_MSG[0] as u16,
+                REVERT_STYLE[2] as u16,
+                REVERT_MSG[1] as u16,
+                REVERT_MSG[2] as u16,
+                hl_format::title::Style::unpack([REVERT_STYLE[0], REVERT_STYLE[1], 0]),
+            );
         }
     }
     REVERT_LOAD_AT -= 1;
@@ -13077,6 +13129,7 @@ unsafe fn drop_punch_angle() {
         &mut *core::ptr::addr_of_mut!(PUNCH_PITCH),
         &mut *core::ptr::addr_of_mut!(PUNCH_YAW),
         &mut *core::ptr::addr_of_mut!(PUNCH_ROLL),
+        &mut *core::ptr::addr_of_mut!(EV_PUNCH_PITCH),
     ] {
         let a = p.abs();
         *p = p.signum() * ((a * 16 - 91 - a * 2 / 5 + 8) / 16).max(0);
@@ -13122,8 +13175,7 @@ unsafe fn tick_screen_fx(sim_frame_no: u32) {
     }
     if TITLE_TEXT_ID != 0 {
         TITLE_T = TITLE_T.saturating_add(1);
-        let total = TITLE_FADE + TITLE_HOLD + TITLE_FADE;
-        if TITLE_T > total {
+        if TITLE_T > TITLE_END {
             TITLE_TEXT_ID = 0;
         }
     }
@@ -13139,24 +13191,54 @@ unsafe fn tick_screen_fx(sim_frame_no: u32) {
         }
     }
     if CHAPTER_TITLE_ID != 0 && sim_frame_no == CHAPTER_TITLE_AT {
-        TITLE_TEXT_ID = CHAPTER_TITLE_ID;
-        TITLE_T = 0;
-        TITLE_HOLD = CHAPTER_TITLE_HOLD.max(80);
-        TITLE_FADE = 30;
-        TITLE_EFFECT = 2; // HL chapter cards scan out
-        TITLE_LEFT_ALIGNED = false;
-        TITLE_Y_Q5 = 0;
+        start_title(
+            CHAPTER_TITLE_ID,
+            CHAPTER_TITLE_LEN,
+            CHAPTER_TITLE_FLAGS,
+            CHAPTER_TITLE_HOLD,
+            hl_format::title::Style::unpack(CHAPTER_TITLE_STYLE),
+        );
         CHAPTER_TITLE_ID = 0;
     }
 }
-const CHAPTER_TITLE_AT: u32 = 30; // ~1.5 s after load
+/// CWorld::Spawn: the chaptertitle's env_message is used 0.3 s after load.
+const CHAPTER_TITLE_AT: u32 = 6;
+/// titles.txt GAMETITLE: $fadein 1.0, $holdtime 3.0, $fadeout 1.5, in ticks.
+const GAMETITLE_FADEIN: u16 = 20;
+const GAMETITLE_FADEOUT: u16 = 30;
+const GAMETITLE_TOTAL: u16 = GAMETITLE_FADEIN + 60 + GAMETITLE_FADEOUT;
+
+/// Show a titles.txt message: `flags` as the cook packs them (effect | left
+/// aligned << 2 | y_q5 << 3 | fade-out ticks << 8), `hold` in ticks, `len`
+/// its strlen.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn start_title(text_id: u16, len: u16, flags: u16, hold: u16, style: hl_format::title::Style) {
+    TITLE_TEXT_ID = text_id;
+    TITLE_T = 0;
+    TITLE_HOLD = hold;
+    TITLE_FADE = (flags >> 8) & 0xFF;
+    TITLE_EFFECT = (flags & 3) as u8;
+    TITLE_LEFT_ALIGNED = flags & 4 != 0;
+    TITLE_Y_Q5 = ((flags >> 3) & 31) as u8;
+    TITLE_STYLE = style;
+    TITLE_LEN = len;
+    let end_ms = hl_format::title::end_ms(
+        TITLE_EFFECT,
+        &style,
+        len as u32,
+        hold as u32 * 50,
+        TITLE_FADE as u32 * 50,
+    );
+    TITLE_END = ((end_ms + 49) / 50).min(u16::MAX as u32) as u16;
+}
 const FADE_OUT_CLEAR_TICKS: u16 = 10;
 
 /// Draw the screen fade and then the active title text as immediate prims (on
 /// top of the whole frame; the fade covers the HUD, the titles sit above it).
 #[inline(never)]
 #[optimize(size)]
-unsafe fn draw_screen_fx(m: &Map, suit_equipped: bool) {
+unsafe fn draw_screen_fx(m: &Map) {
     if PLAYER_EYE_UNDER {
         use psx_gpu::material::BlendMode;
 
@@ -13184,46 +13266,8 @@ unsafe fn draw_screen_fx(m: &Map, suit_equipped: bool) {
             );
         }
 
-        // The HEV owns the readout, so a suitless swimmer still drowns but has
-        // no instrument panel. Air is the same 12-second counter consumed by
-        // player.cpp-compatible drowning, not a second presentation timer.
-        if suit_equipped {
-            const BAR_X: i16 = 270;
-            const BAR_Y: i16 = 21;
-            const BAR_W: i16 = 40;
-            let fill =
-                (BREATH.air as i32 * (BAR_W - 2) as i32 / player_rules::AIR_TICKS as i32) as i16;
-            hltext::draw_text_gameplay_scaled(244, 17, "O2", 192, (210, 160, 48));
-            fx_quad_flat(
-                [
-                    (BAR_X, BAR_Y),
-                    (BAR_X + BAR_W, BAR_Y),
-                    (BAR_X, BAR_Y + 6),
-                    (BAR_X + BAR_W, BAR_Y + 6),
-                ],
-                20,
-                18,
-                12,
-            );
-            let (r, g, b) = if BREATH.air < player_rules::AIR_TICKS / 4 {
-                (220, 50, 28)
-            } else {
-                (224, 174, 48)
-            };
-            if fill > 0 {
-                fx_quad_flat(
-                    [
-                        (BAR_X + 1, BAR_Y + 1),
-                        (BAR_X + 1 + fill, BAR_Y + 1),
-                        (BAR_X + 1, BAR_Y + 5),
-                        (BAR_X + 1 + fill, BAR_Y + 5),
-                    ],
-                    r,
-                    g,
-                    b,
-                );
-            }
-        }
+        // No air readout: the HUD has none (cl_dll draws health, battery,
+        // ammo, flashlight, history and damage icons only).
     }
 
     // No death tint: CBasePlayer::Killed leaves its red fade commented out
@@ -13259,104 +13303,106 @@ unsafe fn draw_screen_fx(m: &Map, suit_equipped: bool) {
         fx_tri_flat_blended([(0, 0), (320, 0), (0, 240)], g, g, g, mode);
         fx_tri_flat_blended([(320, 0), (320, 240), (0, 240)], g, g, g, mode);
     }
-    // gametitle: the big HALF-LIFE card at level start (c0a0). ponytail: rendered
-    // as large text, not the logo.tga bitmap (its VRAM band is reused in gameplay).
+    // gametitle (c0a0): CHudMessage::Draw puts the title_half and title_life
+    // sprites in the screen's centre, faded by titles.txt GAMETITLE: grey 180,
+    // in over 1 s, held 3 s, out over 1.5 s.
     if GAMETITLE_TICKS > 0 {
-        let elapsed = 130u16.saturating_sub(GAMETITLE_TICKS);
-        let a = if GAMETITLE_TICKS < 30 {
-            (GAMETITLE_TICKS * 255 / 30) as u8 // fade out
-        } else if elapsed < 20 {
-            (elapsed * 255 / 20) as u8 // fade in
+        let elapsed = GAMETITLE_TOTAL - GAMETITLE_TICKS;
+        let fade = if elapsed < GAMETITLE_FADEIN {
+            elapsed * 255 / GAMETITLE_FADEIN
+        } else if GAMETITLE_TICKS < GAMETITLE_FADEOUT {
+            GAMETITLE_TICKS * 255 / GAMETITLE_FADEOUT
         } else {
             255
         };
-        let scale = 512u16; // 200%
-        let w = hltext::text_width_scaled("HALF-LIFE", scale);
-        if a > 0 {
-            // The native gameplay face is 16 px high; the 2x line is 36 px
-            // including its authored leading, so this avoids shipping scale math.
-            draw_dark_text_panel(84, 132);
-        }
-        hltext::draw_text_scaled(160 - w / 2, 92, "HALF-LIFE", scale, (a, a, a));
+        hud::draw_game_title(32, 112, (fade * 180 / 255) as u8);
     }
     if TITLE_TEXT_ID != 0 {
         let text = m.logic_name(TITLE_TEXT_ID);
         if !text.is_empty() {
-            // Brightness ramp: up over TITLE_FADE, hold, down over TITLE_FADE.
-            let t = TITLE_T;
-            let a = if t < TITLE_FADE {
-                (t as i32 * 255) / TITLE_FADE.max(1) as i32
-            } else if t < TITLE_FADE + TITLE_HOLD {
-                255
-            } else {
-                let d = t - TITLE_FADE - TITLE_HOLD;
-                255 - ((d as i32 * 255) / TITLE_FADE.max(1) as i32).min(255)
-            }
-            .clamp(0, 255);
-            // HL intro credits are dim gray; scan-out titles a touch brighter.
-            let base: i32 = if TITLE_EFFECT == 2 { 235 } else { 190 };
-            let g = ((base * a) >> 8) as u8;
-            let col = (g, g, g);
-            // Typewriter reveal for effect 2 (chars per tick).
-            let reveal = if TITLE_EFFECT == 2 {
-                (TITLE_T as usize) * 2
-            } else {
-                usize::MAX
-            };
-            // Match the menu's clean native 8x16 font path. Fractional
-            // minification on the PS1 drops source rows from thin glyphs;
-            // only unusually long authored lines fall back to scaling.
-            const TITLE_BASE_SCALE_Q8: u16 = 256;
-            const TITLE_MIN_SCALE_Q8: u16 = 128;
-            const TITLE_SAFE_WIDTH: i16 = 296;
-            let mut title_scale_q8 = TITLE_BASE_SCALE_Q8;
-            while title_scale_q8 > TITLE_MIN_SCALE_Q8
-                && text.split('\n').any(|line| {
-                    hltext::text_width_gameplay_scaled(line, title_scale_q8) > TITLE_SAFE_WIDTH
-                })
-            {
-                title_scale_q8 -= 1;
-            }
-            let n_lines = text.split('\n').count() as i16;
-            let lh = hltext::line_height_scaled(title_scale_q8);
-            let total_h = n_lines * lh;
-            let mut y = if TITLE_Y_Q5 != 0 {
-                ((TITLE_Y_Q5 as i16 * 240 + 15) / 31).min(240 - total_h)
-            } else {
-                120 - total_h / 2
-            };
-            // Size the plate from the complete text rather than the current
-            // typewriter prefix, so the backdrop remains stable as letters
-            // scan in. Average-blended black is a real 50% PS1 semi-transparent
-            // surface and costs only two flat triangles for the whole card.
-            if a > 0 {
-                draw_dark_text_panel(y - 5, y + n_lines * lh + 3);
-            }
-            let mut shown = 0usize;
-            for line in text.split('\n') {
-                let take = line.chars().count().min(reveal.saturating_sub(shown));
-                shown += line.chars().count();
-                if take == 0 {
-                    y += lh;
-                    continue;
-                }
-                let end = line
-                    .char_indices()
-                    .nth(take)
-                    .map(|(i, _)| i)
-                    .unwrap_or(line.len());
-                let part = &line[..end];
-                if TITLE_LEFT_ALIGNED {
-                    // Stock titles.txt uses x=0.1 for credits: 32 px at 320 wide.
-                    hltext::draw_text_gameplay_scaled(32, y, part, title_scale_q8, col);
-                } else {
-                    // centre on the FULL line width so the reveal doesn't slide
-                    let w = hltext::text_width_gameplay_scaled(line, title_scale_q8);
-                    hltext::draw_text_gameplay_scaled(160 - w / 2, y, part, title_scale_q8, col);
-                }
-                y += lh;
-            }
+            draw_title(text);
         }
+    }
+}
+
+/// The running titles.txt message, character by character in its own colour
+/// (hl_format::title::char_rgb) and with no backdrop: CHudMessage draws only
+/// the characters. A run of characters of one colour is one text call.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn draw_title(text: &str) {
+    // Match the menu's clean native 8x16 font path. Fractional
+    // minification on the PS1 drops source rows from thin glyphs;
+    // only unusually long authored lines fall back to scaling.
+    const TITLE_BASE_SCALE_Q8: u16 = 256;
+    const TITLE_MIN_SCALE_Q8: u16 = 128;
+    const TITLE_SAFE_WIDTH: i16 = 296;
+    let t_ms = TITLE_T as u32 * 50;
+    let hold_ms = TITLE_HOLD as u32 * 50;
+    let fade_ms = TITLE_FADE as u32 * 50;
+    let style = TITLE_STYLE;
+    let mut title_scale_q8 = TITLE_BASE_SCALE_Q8;
+    while title_scale_q8 > TITLE_MIN_SCALE_Q8
+        && text
+            .split('\n')
+            .any(|line| hltext::text_width_gameplay_scaled(line, title_scale_q8) > TITLE_SAFE_WIDTH)
+    {
+        title_scale_q8 -= 1;
+    }
+    let n_lines = text.split('\n').count() as i16;
+    let lh = hltext::line_height_scaled(title_scale_q8);
+    let total_h = n_lines * lh;
+    let mut y = if TITLE_Y_Q5 != 0 {
+        ((TITLE_Y_Q5 as i16 * 240 + 15) / 31).min(240 - total_h)
+    } else {
+        120 - total_h / 2
+    };
+    let mut index = 0u32;
+    for line in text.split('\n') {
+        // Centre on the full line so the scan-out does not slide.
+        let mut x = if TITLE_LEFT_ALIGNED {
+            // Stock titles.txt uses x=0.1 for credits: 32 px at 320 wide.
+            32
+        } else {
+            160 - hltext::text_width_gameplay_scaled(line, title_scale_q8) / 2
+        };
+        let mut run_start = 0usize;
+        let mut run_rgb = [0u8; 3];
+        for (at, _) in line.char_indices().chain(core::iter::once((line.len(), ' '))) {
+            let rgb = if at < line.len() {
+                hl_format::title::char_rgb(
+                    TITLE_EFFECT,
+                    &style,
+                    TITLE_LEN as u32,
+                    hold_ms,
+                    fade_ms,
+                    index,
+                    t_ms,
+                )
+            } else {
+                [0, 0, 0]
+            };
+            if at == line.len() || (at > run_start && rgb != run_rgb) {
+                let run = &line[run_start..at];
+                if run_rgb != [0, 0, 0] {
+                    hltext::draw_text_gameplay_scaled(
+                        x,
+                        y,
+                        run,
+                        title_scale_q8,
+                        (run_rgb[0], run_rgb[1], run_rgb[2]),
+                    );
+                }
+                x += hltext::text_width_gameplay_scaled(run, title_scale_q8);
+                run_start = at;
+            }
+            run_rgb = rgb;
+            index += 1;
+        }
+        // The line break is not drawn and takes no scan time of its own
+        // (MessageScanNextChar runs per drawn character).
+        index -= 1;
+        y += lh;
     }
 }
 
@@ -13461,22 +13507,6 @@ fn draw_damage_compass() {
         }
         edge += 1;
     }
-}
-
-/// A 75%-dark cinematic strip behind gameplay text. Fixed horizontal bounds
-/// keep every localized/title line covered and avoid per-card packet geometry.
-#[inline(never)]
-fn draw_dark_text_panel(y0: i16, y1: i16) {
-    let x0 = 12;
-    let x1 = 308;
-    // Title coordinates come from the 240-line layout; the GPU draw area
-    // clips an unusually tall authored card without guest-side branches.
-    fx_tri_flat_blended([(x0, y0), (x1, y0), (x0, y1)], 0, 0, 0, BlendMode::Average);
-    fx_tri_flat_blended([(x1, y0), (x1, y1), (x0, y1)], 0, 0, 0, BlendMode::Average);
-    // A second 50% black pass leaves 25% of the scene: strong enough for the
-    // one-pixel title strokes without turning the strip fully opaque.
-    fx_tri_flat_blended([(x0, y0), (x1, y0), (x0, y1)], 0, 0, 0, BlendMode::Average);
-    fx_tri_flat_blended([(x1, y0), (x1, y1), (x0, y1)], 0, 0, 0, BlendMode::Average);
 }
 
 /// Corner readout for the Show Stats debug toggle: map, BSP leaf, measured
@@ -13737,6 +13767,13 @@ unsafe fn logic_tick_rotating(nents: usize, li: usize, rec: map::LogicEnt, now: 
             sfx::play_map_loop_world(rec.sound0, e.center, li as u16);
         } else if previous.speed_percent != 0 && next.speed_percent == 0 {
             sfx::stop_map_loop(li as u16);
+        }
+        if next.speed_percent != 0 {
+            // CFuncRotating::RampPitchVol: pitch 30..100 and the volume
+            // (`wait_ticks`, percent) times the fraction of full speed.
+            let pct = next.speed_percent.min(100) as i32;
+            let vol = rec.wait_ticks.clamp(0, 100) as i32 * pct / 100;
+            ambient_ramp::drive(li as u16, (30 + 70 * pct / 100) as u8, vol.max(1) as u8);
         }
     }
 }
@@ -14250,7 +14287,7 @@ unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
     if voice == u8::MAX {
         return;
     }
-    let duration = sfx::play_voice_world(voice, PROP_POS[pi]);
+    let duration = talker_say(voice, pi);
     TALKING_PROP = pi as u8;
     TALKING_VOICE = voice;
     TALKING_UNTIL = now.wrapping_add(duration.max(1));
@@ -14565,18 +14602,22 @@ unsafe fn logic_spark_use(li: usize, rec: map::LogicEnt, now: u16) {
     }
 }
 
-/// UTIL_ShowMessage for a trigger's `message`: the text fades in, holds five
-/// seconds and fades out, like a plain title card.
+/// UTIL_ShowMessage for a trigger's `message`: literal text, which the client
+/// shows as its custom message (CHudMessage::MessageAdd): a scan-out at
+/// y = 0.7 that holds five seconds and fades over 1.5 s.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn show_trigger_hint(text_id: u16) {
-    TITLE_TEXT_ID = text_id;
-    TITLE_T = 0;
-    TITLE_HOLD = 100;
-    TITLE_FADE = 10;
-    TITLE_EFFECT = 0;
-    TITLE_LEFT_ALIGNED = false;
-    TITLE_Y_Q5 = 0;
+unsafe fn show_trigger_hint(m: &Map, text_id: u16) {
+    use hl_format::title as ht;
+    // title_y_q5(0.7) in the cook: round(0.7 x 31).
+    const FLAGS: u16 = ht::CUSTOM_EFFECT as u16 | 22 << 3 | ((ht::CUSTOM_FADEOUT_MS / 50) as u16) << 8;
+    start_title(
+        text_id,
+        m.logic_name(text_id).len() as u16,
+        FLAGS,
+        (ht::CUSTOM_HOLD_MS / 50) as u16,
+        ht::CUSTOM,
+    );
 }
 
 /// One trigger_hurt: when its half-second timer is up, hurt every toucher that
@@ -14813,7 +14854,7 @@ unsafe fn logic_touch_triggers(
                     };
                     if !gated && LOGIC_STATE[li] != LOGIC_STATE_WAITING {
                         if rec.arg0 != 0 && !is_cl && !is_end {
-                            show_trigger_hint(rec.arg0);
+                            show_trigger_hint(m, rec.arg0);
                         }
                         logic_use_entity(
                             m,
@@ -15431,11 +15472,14 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                 };
                 CHAPTER_TITLE_ID = rec.arg0;
                 CHAPTER_TITLE_HOLD = rec.speed;
+                CHAPTER_TITLE_FLAGS = rec.mins[1] as u16;
+                CHAPTER_TITLE_STYLE = rec.maxs;
+                CHAPTER_TITLE_LEN = m.logic_name(rec.arg0).len() as u16;
                 // The cook packs the map's underwater fog into mins[0] (water_fog).
                 water_fog_load(rec.mins[0] as u32);
                 // gametitle bit: flash the big HALF-LIFE card at level start (c0a0).
                 if rec.arg1 & 2 != 0 {
-                    GAMETITLE_TICKS = 130; // ~6.5 s
+                    GAMETITLE_TICKS = GAMETITLE_TOTAL;
                 }
                 let track = ((rec.arg1 >> 8) & 0x3F) as i16;
                 if track > 0 {
@@ -16655,6 +16699,36 @@ unsafe fn prop_render_transform(pi: usize) -> ([i32; 3], u16) {
         current_yaw
     };
     (origin, yaw)
+}
+
+/// CTalkMonster::GetVoicePitch: the head's pitch plus 0..3 for every line.
+/// CScientist::Spawn picks by `body % 3`: glasses 105, Einstein 100, Luther 95;
+/// Barney and any other talker speak at 100. The 0..3 comes from the clock and
+/// the speaker, not the simulation's random stream.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn talker_voice_pitch(pi: usize) -> u8 {
+    let head = if prop_is_scientist(PROP_KIND[pi]) {
+        match prop_body_value(PROP_YAW[pi]) % 3 {
+            0 => 105,
+            1 => 100,
+            _ => 95,
+        }
+    } else {
+        100
+    };
+    head + ((SIM_NOW as usize ^ pi.wrapping_mul(7)) & 3) as u8
+}
+
+/// A talker says local line `voice` at `pi`'s position, at its voice pitch.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn talker_say(voice: u8, pi: usize) -> u16 {
+    let duration = sfx::play_voice_world(voice, PROP_POS[pi]);
+    if duration != 0 {
+        sfx::dialogue_pitch(talker_voice_pitch(pi));
+    }
+    duration
 }
 
 #[inline]
@@ -20243,6 +20317,9 @@ unsafe fn tick_trains(m: &Map, nlogic: usize, nents: usize) {
         // speed/20 remainder in TRAIN_STATE's upper bits. This also removes the
         // old forced 40-units/s minimum while staying integer-only on R3000.
         let speed = TRAIN_WAIT[t].max(1) as i32;
+        if is_track {
+            tracktrain_sound_drive(rec, li as u16, speed);
+        }
         let frac = ((TRAIN_STATE[t] & TRAIN_REMAINDER_MASK) >> 1) as i32 + speed % 20;
         let step = speed / 20 + frac / 20;
         TRAIN_STATE[t] =
@@ -20461,8 +20538,9 @@ fn damage_player_hit(health: &mut u16, armor: &mut u16, dmg: u16) {
     unsafe {
         // GoldSrc uses the directional pain compass plus view punch, not a
         // full-screen red damage wash.
-        // CBasePlayer::TakeDamage: a fixed 2 degree nod, whatever the damage.
-        PUNCH_PITCH = -23;
+        // CBasePlayer::TakeDamage: `punchangle.x = -2`, a fixed 2 degree nod
+        // up (the view's pitch is positive up), whatever the damage.
+        PUNCH_PITCH = 23;
     }
     if *armor > 0 {
         // GoldSrc's HEV suit keeps only 20% of generic damage on health and
@@ -21454,7 +21532,7 @@ unsafe fn scientist_try_hello(
     let ordinal = scientist_ordinal(pi);
     let voice = scientist_hello_local_id(pi, map_index);
     let duration = scientist_logic::hello_duration_ticks(map_index, ordinal);
-    let _ = sfx::play_voice_world(voice, pos);
+    let _ = talker_say(voice, pi);
     TALKING_PROP = pi as u8;
     TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
     TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
@@ -21536,8 +21614,7 @@ unsafe fn scientist_try_response(
     let ordinal = scientist_ordinal(pi);
     let voice = scientist_dialogue_local_id(pi, map_index, SCI_DIALOG_ANSWER, base_nprops);
     let duration = scientist_logic::scientist_answer_duration_ticks(map_index, ordinal);
-    let pos = PROP_POS[pi];
-    let _ = sfx::play_voice_world(voice, pos);
+    let _ = talker_say(voice, pi);
     TALKING_PROP = pi as u8;
     TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
     TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
@@ -21615,7 +21692,7 @@ unsafe fn scientist_try_idle_speak(
     } else {
         scientist_logic::predisaster_idle_duration_ticks(map_index, ordinal)
     };
-    let _ = sfx::play_voice_world(voice, pos);
+    let _ = talker_say(voice, pi);
     TALKING_PROP = pi as u8;
     TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
     TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
@@ -21815,7 +21892,9 @@ unsafe fn barney_fire(
     } else if let Some(hit) = world {
         // DecalGunshot and the ricochet; a brush entity takes the round.
         put_impact_mark(m, &hit, IMPACT_KIND_WORLD, sprite::DECAL_SHOT, impact_rng().next_mixed());
-        sfx::play_world(sfx::RIC, hit.pos);
+        let material = ray_hit_material(m, movers, &hit);
+        play_texture_sound(material, hit.pos);
+        bullet_ricochet(material, hit.pos);
         if hit.mover >= 0 {
             damage_brush_ent(m, m.n_logic, m.n_ents, hit.mover as usize, damage, false, SIM_NOW);
         }
@@ -22945,24 +23024,47 @@ const SATCHEL_TO_RADIO: u8 = 1;
 const SATCHEL_RADIO: u8 = 2;
 const SATCHEL_TO_PACK: u8 = 3;
 
-/// Per-weapon upward view-punch on fire (12-bit view-pitch units) -- a glock taps,
-/// the .357/shotgun/RPG kick hard, the crowbar barely nudges. Order = W_* ids.
+/// The client's view-only kick per shot (ev_hldm.cpp V_PunchAxis pitch), Q12
+/// view units, up positive: 2 degrees = 23, 5 = 57, 10 = 114. Order = W_* ids.
+/// The MP5 and the hornet gun roll theirs (`weapon_view_kick`); the crowbar,
+/// egon and the thrown weapons have none.
 const WEAPON_KICK: [i32; N_WEAPONS] = [
-    6,  // CROWBAR (swing nudge)
-    18, // GLOCK
-    70, // 357 (hand cannon)
-    12, // MP5 (per auto shot)
-    75, // SHOTGUN
-    28, // CROSSBOW
-    55, // RPG
-    30, // GAUSS
-    8,  // EGON (beam)
-    10, // HORNET
-    6,  // GRENADE (throw)
-    6,  // SNARK
-    6,  // TRIPMINE
-    6,  // SATCHEL
+    0,   // CROWBAR
+    23,  // GLOCK (EV_FireGlock1/2)
+    114, // 357 (EV_FirePython)
+    0,   // MP5 (EV_FireMP5: random -2..2 degrees)
+    57,  // SHOTGUN (EV_FireShotGunSingle; the double is 114)
+    23,  // CROSSBOW (EV_FireCrossbow)
+    57,  // RPG (EV_FireRpg)
+    23,  // GAUSS (EV_FireGauss)
+    0,   // EGON
+    0,   // HORNET (EV_HornetGunFire: 0..2 degrees down)
+    0,   // GRENADE
+    0,   // SNARK
+    0,   // TRIPMINE
+    0,   // SATCHEL
 ];
+
+/// One shot's view-only kick (`secondary`: the L2 attack). The MP5's grenade
+/// (EV_FireMP52) and the shotgun's double blast kick 10 degrees.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn weapon_view_kick(weapon: usize, secondary: bool) {
+    const DEG: i32 = 4096;
+    let k = match (weapon, secondary) {
+        (W_MP5, true) | (W_SHOTGUN, true) => 10 * DEG / 360,
+        // RandomFloat(-2, 2) degrees, in quarter degrees.
+        (W_MP5, false) => (impact_rng().below(17) as i32 - 8) * DEG / 1440,
+        // RandomLong(0, 2): pitch down.
+        (W_HORNET, _) => -(impact_rng().below(3) as i32) * DEG / 360,
+        _ => WEAPON_KICK[weapon],
+    };
+    EV_PUNCH_PITCH = (EV_PUNCH_PITCH + k).clamp(-400, 400);
+    if weapon == W_GLOCK {
+        // CGlock::GlockFire: `punchangle.x -= 2` on the server too.
+        add_view_punch(23, 0);
+    }
+}
 
 const WEAPON_FIRST_MAP: [usize; N_WEAPONS] = map_catalog::WEAPON_FIRST_MAP;
 
@@ -24647,6 +24749,85 @@ unsafe fn shoot_buttons(m: &Map, eye: [i32; 3], end: [i32; 3], limit_frac: i32) 
 /// for the MP5, 0 for every other bullet weapon).
 static mut TRACER_ON: bool = false;
 
+/// The cooked material of the face a ray struck, on a brush entity in its own
+/// frame (TEXTURETYPE_Trace / PM_FindTextureType's lookup).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn ray_hit_material(m: &Map, movers: &[phys::Mover], hit: &phys::RayHit) -> u8 {
+    if hit.mover >= 0 {
+        let mut found = map::MATERIAL_CONCRETE;
+        if let Some(mv) = movers.iter().find(|mv| mv.id == hit.mover) {
+            let (local_pos, local_normal) = phys::mover_local_impact(mv, hit.pos, hit.normal);
+            let ent = m.entity(hit.mover as usize);
+            found = m.submodel_impact_material(ent.submodel, local_pos, local_normal);
+        }
+        found
+    } else {
+        let sample = [
+            hit.pos[0] + ((hit.normal[0] * 2) >> 12),
+            hit.pos[1] + ((hit.normal[1] * 2) >> 12),
+            hit.pos[2] + ((hit.normal[2] * 2) >> 12),
+        ];
+        m.world_impact_material(hit.pos, hit.normal, camera_leaf(m, sample))
+    }
+}
+
+/// TEXTURETYPE_PlaySound / EV_HLDM_PlayTextureSound: the struck surface's own
+/// impact sound, from the resident samples (concrete steps, wood debris; the
+/// ricochet stands in for metal, vent and grate). Returns the volume divisor
+/// the crowbar's world hit plays at (0 = silent).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn play_texture_sound(material: u8, pos: [i32; 3]) -> u16 {
+    match material {
+        map::MATERIAL_CONCRETE => {
+            // next_mixed, not next: bit 0 of the LCG strictly alternates.
+            let sample = if impact_rng().next_mixed() & 1 == 0 {
+                sfx::STEP1
+            } else {
+                sfx::STEP2
+            };
+            sfx::play_world(sample, pos);
+            2
+        }
+        map::MATERIAL_WOOD => {
+            sfx::play_world(sfx::WOOD_IMPACT, pos);
+            5
+        }
+        map::MATERIAL_DIRT => {
+            sfx::play_world(sfx::STEP1, pos);
+            10
+        }
+        map::MATERIAL_TILE => {
+            sfx::play_world(sfx::STEP2, pos);
+            5
+        }
+        map::MATERIAL_SLOSH => 0,
+        _ => {
+            sfx::play_world(sfx::RIC, pos);
+            if material == map::MATERIAL_GRATE {
+                2
+            } else {
+                3
+            }
+        }
+    }
+}
+
+/// EV_HLDM_DecalGunshot's ricochet: on about half of the world hits, unless
+/// the surface's own sound already was the ricochet.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn bullet_ricochet(material: u8, pos: [i32; 3]) {
+    let surface_rang = !matches!(
+        material,
+        map::MATERIAL_CONCRETE | map::MATERIAL_WOOD | map::MATERIAL_DIRT | map::MATERIAL_TILE | map::MATERIAL_SLOSH
+    );
+    if !surface_rang && impact_rng().next_mixed() & 1 == 0 {
+        sfx::play_world(sfx::RIC, pos);
+    }
+}
+
 #[optimize(size)]
 /// One hitscan trace. `damage`/`range` from the weapon; (`aim_x`,`aim_y`) is the
 /// half-cone in screen px; (`cx_px`,`cy_px`) offsets the cone centre (shotgun
@@ -24807,60 +24988,12 @@ unsafe fn fire_hitscan(
                 hit.pos[2] + ((hit.normal[2] * 2) >> 12),
             ];
             spawn_impact_fx(m, &hit, rot, base_t);
+            let material = ray_hit_material(m, movers, &hit);
+            let den = play_texture_sound(material, decal_pos);
             if club_damage {
-                let material = if hit.mover >= 0 {
-                    let mut found = map::MATERIAL_CONCRETE;
-                    if let Some(mv) = movers.iter().find(|mv| mv.id == hit.mover) {
-                        let (local_pos, local_normal) =
-                            phys::mover_local_impact(mv, hit.pos, hit.normal);
-                        let ent = m.entity(hit.mover as usize);
-                        found = m.submodel_impact_material(ent.submodel, local_pos, local_normal);
-                    }
-                    found
-                } else {
-                    let sample = [
-                        hit.pos[0] + ((hit.normal[0] * 2) >> 12),
-                        hit.pos[1] + ((hit.normal[1] * 2) >> 12),
-                        hit.pos[2] + ((hit.normal[2] * 2) >> 12),
-                    ];
-                    m.world_impact_material(hit.pos, hit.normal, camera_leaf(m, sample))
-                };
-                CROWBAR_HIT_VOLUME_DEN = match material {
-                    map::MATERIAL_CONCRETE => {
-                        // next_mixed, not next: bit 0 of the LCG strictly alternates, so this
-                        // was ticking STEP1, STEP2, STEP1 rather than choosing.
-                        let sample = if impact_rng().next_mixed() & 1 == 0 {
-                            sfx::STEP1
-                        } else {
-                            sfx::STEP2
-                        };
-                        sfx::play_world(sample, decal_pos);
-                        2
-                    }
-                    map::MATERIAL_WOOD => {
-                        sfx::play_world(sfx::WOOD_IMPACT, decal_pos);
-                        5
-                    }
-                    map::MATERIAL_DIRT => {
-                        sfx::play_world(sfx::STEP1, decal_pos);
-                        10
-                    }
-                    map::MATERIAL_TILE => {
-                        sfx::play_world(sfx::STEP2, decal_pos);
-                        5
-                    }
-                    map::MATERIAL_SLOSH => 0,
-                    _ => {
-                        sfx::play_world(sfx::RIC, decal_pos);
-                        if material == map::MATERIAL_GRATE {
-                            2
-                        } else {
-                            3
-                        }
-                    }
-                };
+                CROWBAR_HIT_VOLUME_DEN = den;
             } else {
-                sfx::play_world(sfx::RIC, decal_pos);
+                bullet_ricochet(material, decal_pos);
             }
             if hit.mover >= 0 {
                 damage_brush_ent(
@@ -36491,9 +36624,6 @@ const VM_OT_Z0: u32 = 48;
 const VM_OT_STEP: u32 = 2;
 const VM_CULL_POS: bool = true; // winding sign that is the backface
 const VM_TWO_SIDED_TEX: usize = 0; // GLOVED_sleeve: avoid punched gaps in the orange arm
-                                   // 2 px per VM unit approximates H/Z at the viewmodel's representative depth
-                                   // (160 / 80) while keeping the projected cache invariant under procedural motion.
-const VM_SCREEN_PX_PER_UNIT: i32 = 2;
 const SHOW_VIEWMODEL: bool = true;
 
 const VM_ANIM_IDLE: u8 = 0;
@@ -37332,14 +37462,18 @@ fn sky_draw(material: &TextureMaterial, v: [&SkyV; 3], t: [(u8, u8); 3]) {
     );
 }
 
-/// Small camera-space motion layered over the source animation. Reload/draw/fire
-/// articulation now comes from the retail MDL; retaining only a quarter of the
-/// old whole-model recoil avoids double-kicking while preserving impact.
-fn viewmodel_offset(recoil: i32, phase: u32) -> [i32; 2] {
-    let sin = |p: u32| Mat3I16::rotate_z((p as u16) & 0xFF).m[1][0] as i32; // q12 sine
-    let bob_x = (sin(phase.wrapping_mul(4)) * 3) >> 12;
-    let bob_y = (sin(phase.wrapping_mul(8)) * 2) >> 12;
-    [bob_x, bob_y - recoil / 4]
+/// Screen offset of the held weapon, in pixels (V_CalcNormalRefdef). The gun
+/// takes the view angles without either punch, so a kick that lifts the camera
+/// leaves the gun below the new aim for as long as the punch lasts. The walk
+/// bob (V_CalcBob, Q4 units, zero at rest) adds `yaw -= bob * 0.5` and
+/// `pitch -= bob * 0.3` degrees; the bob's lift itself moves eye and gun
+/// together. At the 160 px projection a degree is 2.79 px and a Q12 view unit
+/// 0.245 px. The roll and the 0.4 x bob forward shift are left out: the held
+/// model keeps one projected pose per frame of its animation.
+fn viewmodel_offset(bob_q4: i32, punch_pitch: i32) -> [i16; 2] {
+    let x = bob_q4 * 1396 / 16000;
+    let y = bob_q4 * 838 / 16000 + punch_pitch * 245 / 1000;
+    [x as i16, y as i16]
 }
 
 /// The viewmodel's directional shade, lit as the actors are (`load_model_light_rig`):
@@ -40072,6 +40206,7 @@ fn play(
     unsafe {
         // Seed both interpolation poses with the spawn camera so the first
         // presented frames do not sweep in from stale coordinates.
+        STEP_OLDZ2 = player.pos[1] * 2;
         tick_camera_snapshot(player.pos, view_h_cur, yaw, pitch);
         tick_camera_snapshot(player.pos, view_h_cur, yaw, pitch);
         tick_tram_snapshot(ride_off, tram_yaw_render);
@@ -40715,6 +40850,11 @@ fn play(
                         player_tram_audio_stop(&m, tram_audio_li, prev_train_pos);
                     }
                 }
+            }
+            if tram_active && tram_audio_li != u16::MAX {
+                unsafe {
+                    tracktrain_sound_drive(m.logic(tram_audio_li as usize), tram_audio_li, tram_speed)
+                };
             }
             if tram_started_this_tick {
                 // Use computes the next linear/angular velocity immediately,
@@ -41596,9 +41736,15 @@ fn play(
                 };
             unsafe {
                 PLAYER_EYE_UNDER = eye_under;
+                sfx::set_underwater(eye_under);
                 // player.cpp WaterMove: 12 s of air, then 3,4,5,5.. a second
                 // apart; surfacing hands the drowned health back, ten at a
                 // time every two seconds.
+                if health > 0 {
+                    if let Some(alt) = (*core::ptr::addr_of!(BREATH)).gasp(eye_under) {
+                        setpiece_sfx::play_body(hl_format::setpiece_audio::STEP_WADE, alt, 1);
+                    }
+                }
                 let (hurt, heal) = (*core::ptr::addr_of_mut!(BREATH)).tick(eye_under, health > 0);
                 if hurt > 0 {
                     fall_damage_player(&mut health, hurt, hev::Kind::Drown);
@@ -42099,7 +42245,7 @@ fn play(
                         viewmodel_anim = VM_ANIM_CHARGED_FIRE;
                         viewmodel_anim_start = sim_frame_no;
                         recoil = 20;
-                        add_view_punch(WEAPON_KICK[W_GAUSS] * 2, 0);
+                        weapon_view_kick(W_GAUSS, true);
                     }
                     GAUSS_EVENT_OVERCHARGE => {
                         viewmodel_anim = VM_ANIM_IDLE;
@@ -42257,13 +42403,7 @@ fn play(
                         aim_rotation(yaw, pitch),
                     )
                 };
-                unsafe {
-                    // Camera kick: up per the weapon's class + a small random
-                    // horizontal jolt so bursts wander like the real guns.
-                    let k = WEAPON_KICK[weapon.current];
-                    let yj = (impact_rng().below(5) as i32) - 2;
-                    add_view_punch(k, yj * k / 24);
-                }
+                unsafe { weapon_view_kick(weapon.current, false) };
                 let fire_base_t = [
                     -dot12(fire_rot.m[0], eye),
                     -dot12(fire_rot.m[1], eye),
@@ -42403,7 +42543,7 @@ fn play(
                         };
                         viewmodel_anim_start = sim_frame_no;
                         recoil = 16;
-                        add_view_punch(WEAPON_KICK[weapon.current], 0);
+                        weapon_view_kick(weapon.current, true);
                         if matches!(weapon.current, W_GLOCK | W_SHOTGUN) {
                             eject_casing(eye, &alt_rot);
                         }
@@ -42649,7 +42789,13 @@ fn play(
             unsafe { record_prop_anim_clips(&m, sim_frame_no) };
             ticks_this_visual = ticks_this_visual.saturating_add(1);
             unsafe {
-                tick_camera_snapshot(player.pos, view_h_cur, yaw, pitch);
+                let cam_y = step_smoothed_y(player.pos[1], player.on_ground);
+                tick_camera_snapshot(
+                    [player.pos[0], cam_y, player.pos[2]],
+                    view_h_cur,
+                    yaw,
+                    pitch,
+                );
                 tick_tram_snapshot(ride_off, tram_yaw_render);
             }
         }
@@ -42730,8 +42876,8 @@ fn play(
                 0
             };
             // View punch (recoil / landing / damage), decaying via tick_screen_fx.
-            view_pitch =
-                (view_pitch as i32 + PUNCH_PITCH).clamp(-PITCH_MAX as i32, PITCH_MAX as i32) as i16;
+            view_pitch = (view_pitch as i32 + PUNCH_PITCH + EV_PUNCH_PITCH)
+                .clamp(-PITCH_MAX as i32, PITCH_MAX as i32) as i16;
             view_yaw = ((view_yaw as i32 + PUNCH_YAW) & 0xFFF) as u16;
             if SHAKE_TICKS > 0 {
                 let amp = SHAKE_AMP as i32 * SHAKE_TICKS as i32 / SHAKE_DUR.max(1) as i32;
@@ -44160,11 +44306,7 @@ fn play(
                 && death_ticks == 0;
             WEAPON_MUZZLE_SLOT = weapon.current;
             let viewmodel_draw = if draw_viewmodel_now {
-                let vm_off = viewmodel_offset(recoil, sim_frame_no);
-                viewmodel_screen_off = [
-                    (vm_off[0] * VM_SCREEN_PX_PER_UNIT) as i16,
-                    (vm_off[1] * VM_SCREEN_PX_PER_UNIT) as i16,
-                ];
+                viewmodel_screen_off = viewmodel_offset(BOB_Q4, PUNCH_PITCH + EV_PUNCH_PITCH);
                 let requested_wm = weapon_viewmodel(weapon.current, satchel_mode);
                 let (vm_model, vm_slot, vm_n, vm_weapon) = viewmodel_for(requested_wm);
                 let (vm_frame, vm_frame2, vm_frac16) = viewmodel_anim_frame(
@@ -44378,7 +44520,7 @@ fn play(
                 draw_muzzle_flash(sim_frame_no);
             }
             draw_damage_compass();
-            draw_screen_fx(&m, suit_equipped);
+            draw_screen_fx(&m);
             if settings::debug_on(settings::DEBUG_STATS) {
                 draw_debug_stats(
                     launch.room_id as i32,

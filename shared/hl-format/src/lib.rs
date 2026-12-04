@@ -15,6 +15,7 @@ pub mod pvs_pair;
 pub mod room_budget;
 pub mod skill;
 pub mod snapshot;
+pub mod title;
 pub mod weapon_audio;
 
 /// Gib models: break shards (CBreakable, TE_BREAKMODEL), monster gibs
