@@ -4119,6 +4119,13 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 );
                 continue 'hev;
             }
+            // Small talk goes before the map fails: the runtime knows a map without
+            // greetings has none (TALK_VOICES' 0x80) and keeps its talkers quiet.
+            if keys.iter().any(|k| k.class == MapAudioClass::Chatter) {
+                keys.retain(|k| k.class != MapAudioClass::Chatter);
+                println!("  {map_name}: small talk dropped, the map's own audio needs its SPU");
+                continue 'hev;
+            }
             let class_bytes = |class| {
                 planned
                     .iter()
