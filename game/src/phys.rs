@@ -2387,7 +2387,8 @@ impl Player {
     /// units along the ground velocity falls 34 units without touching
     /// anything (the ground there is more than 70 below the feet), so ground
     /// friction doubles (sv_edgefriction 2) and the player stops short of
-    /// the drop. A hull that starts in solid is not an edge.
+    /// the drop. A hull that starts in solid (world or brush entity) is not
+    /// an edge.
     #[inline(never)]
     #[cfg_attr(target_arch = "mips", optimize(size))]
     fn at_edge(&self, map: &Map, movers: &[Mover]) -> bool {
@@ -2403,8 +2404,12 @@ impl Player {
             self.pos[2] + fz * 16 / speed,
         ];
         let stop = [start[0], start[1] - 34, start[2]];
-        let t = trace_all(map, self.head(map), movers, start, stop);
-        !t.startsolid && !t.allsolid && t.frac >= 4096
+        let head = self.head(map);
+        let t = trace_all(map, head, movers, start, stop);
+        // trace_all leaves a mover's startsolid out (a player inside a brush
+        // entity must not freeze), but PM_PlayerTrace counts it: a hull that
+        // starts inside the platform underfoot is no edge.
+        !t.startsolid && !t.allsolid && t.frac >= 4096 && movers_clear_at_hull(map, movers, start, head)
     }
 
     #[inline(always)]
