@@ -15,7 +15,7 @@
 use psx_gpu::material::{BlendMode, TextureMaterial};
 use psx_gpu::ot::OrderingTable;
 use crate::{max_reserve_for, Arsenal, AMMO_ARGREN, AMMO_NONE, WEAPON_DEFS};
-use psx_gpu::prim::{RectFlat, Sprite};
+use psx_gpu::prim::{QuadTextured, RectFlat, Sprite};
 use psx_hw::gpu::packet;
 use psx_vram::{upload_bytes, Clut, TextureDepth, TexturePage, VramRect};
 
@@ -41,10 +41,11 @@ pub(crate) const HUD_BLOB_BYTES: usize =
     HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES + HUD_EXTRA_BYTES;
 
 /// The native HUD's busiest possible frame is MP5 + secondary ammo + selection
-/// strip + item history + active flashlight + five damage icons. Each packet explicitly restores
+/// strip + item history + active flashlight + three damage icons (the shock and heat icons
+/// are quads of their own, see [`draw_damage_icons`]). Each packet explicitly restores
 /// TextureWindow::NONE: world materials can leave a window active before the
 /// HUD OT is submitted.
-pub const DRAW_CAP: usize = 49;
+pub const DRAW_CAP: usize = 47;
 /// Flat rectangles of the weapon list: a box for each weapon of the closed buckets (at most
 /// thirteen) and the two halves of each ammo bar of the open one (at most eight).
 pub const RECT_CAP: usize = 20;
@@ -918,6 +919,7 @@ unsafe fn draw_damage_icons<const N: usize>(
     prims: &mut [Sprite; DRAW_CAP],
     count: &mut usize,
 ) {
+    let mut extra = 0usize;
     // CHudHealth::DrawDamage: the active icons flash in the health colour from the lower left,
     // the newest lowest, and leave at the dark end of a flash once their time is up.
     {
@@ -936,29 +938,66 @@ unsafe fn draw_damage_icons<const N: usize>(
                 continue;
             }
             let rank = unsafe { DMG_COUNT } - 1 - i;
-            let place = if cell < 3 {
-                Some((amber, 160 + cell * DMG_SIZE, DMG_V))
-            } else {
-                unsafe { EXTRA }.map(|(_, mat, [u, v])| (mat, u + (cell - 3) * DMG_SIZE, v))
-            };
-            if let Some((mat, u, v)) = place {
+            let y = 240 - 2 * DMG_SIZE as i16 - rank as i16 * DMG_SIZE as i16;
+            if cell < 3 {
                 sprite(
-                    alpha_mat(mat, a as u8),
+                    alpha_mat(amber, a as u8),
                     ot,
                     prims,
                     count,
-                    u,
-                    v,
+                    160 + cell * DMG_SIZE,
+                    DMG_V,
                     DMG_SIZE,
                     DMG_SIZE,
                     DMG_SIZE as i16 / 8,
-                    240 - 2 * DMG_SIZE as i16 - rank as i16 * DMG_SIZE as i16,
+                    y,
                 );
+            } else if let Some((_, mat, [u, v])) = unsafe { EXTRA } {
+                if extra < EXTRA_QUADS_CAP {
+                    let u = u + (cell - 3) * DMG_SIZE;
+                    let (x, s) = (DMG_SIZE as i16 / 8, DMG_SIZE as i16);
+                    let (u1, v1) = (u.saturating_add(DMG_SIZE), v.saturating_add(DMG_SIZE));
+                    unsafe {
+                        EXTRA_QUADS[extra] = QuadTextured::with_material(
+                            [(x, y), (x + s, y), (x, y + s), (x + s, y + s)],
+                            [(u, v), (u1, v), (u, v1), (u1, v1)],
+                            alpha_mat(mat, a as u8),
+                        )
+                    };
+                    extra += 1;
+                }
             }
             i += 1;
         }
     }
+    // The atlas icons are quads: a sprite has no page of its own and draws from the one the
+    // HUD set. A quad's page stays set after it, so the HUD's draw mode is linked to be drawn
+    // right after them, ahead of every HUD sprite queued before (insertion prepends).
+    if extra > 0 {
+        unsafe {
+            let env = &mut *core::ptr::addr_of_mut!(EXTRA_ENV);
+            env.draw_mode = amber.draw_mode_word();
+            env.tex_window = amber.texture_window_word();
+            ot.resume_frame()
+                .add_raw(0, core::ptr::from_mut(env).cast(), GpuEnv::WORDS);
+            let quads = &mut *core::ptr::addr_of_mut!(EXTRA_QUADS);
+            for quad in quads.iter_mut().take(extra) {
+                ot.resume_frame()
+                    .add_raw(0, core::ptr::from_mut(quad).cast(), QuadTextured::WORDS);
+            }
+        }
+    }
 }
+
+/// The shock and heat icons' quads and the HUD draw mode restored after them
+/// ([`draw_damage_icons`]): linked into the HUD table, so live until its walk ends.
+const EXTRA_QUADS_CAP: usize = 2;
+static mut EXTRA_QUADS: [QuadTextured; EXTRA_QUADS_CAP] = [QuadTextured::with_material(
+    [(0, 0); 4],
+    [(0, 0); 4],
+    TextureMaterial::blended(0, 0, (0, 0, 0), BlendMode::Add),
+); EXTRA_QUADS_CAP];
+static mut EXTRA_ENV: GpuEnv = GpuEnv::new();
 
 // ---- pickup history (CHudAmmoHistory) ----
 const HIST_SLOTS: usize = 4;
