@@ -4198,6 +4198,9 @@ const SENTENCE_SPEAKER_REFUSED: u8 = 0xfc;
 /// scripted_sentence spawnflags: only a follower of the player speaks; speak even when busy.
 const SF_SENTENCE_FOLLOWERS: u16 = 2;
 const SF_SENTENCE_INTERRUPT: u16 = 4;
+/// scripted_sentence spawnflag 8: StartSentence passes bConcurrent FALSE, so
+/// PlayScriptedSentence runs ShutUpFriends before the line.
+const SF_SENTENCE_SHUT_UP_FRIENDS: u16 = 8;
 /// A sentence-group speaker holds talk (CSpeaker sets g_talkWaitTime); no prop.
 const TALKING_PROP_SPEAKER: u8 = 0xfd;
 /// Talk may start this long after the last line ends.
@@ -12483,6 +12486,13 @@ unsafe fn logic_use_entity(
             if speaker != TALKING_PROP_NONE {
                 // PlayScriptedSentence explicitly forgets CLIENT_PUSH.
                 prop_client_push_set(speaker as usize, false);
+            }
+            if rec.spawnflags & SF_SENTENCE_SHUT_UP_FRIENDS != 0 && TALKING_PROP != speaker {
+                // ShutUpFriends: every friend's SentenceStop. The dialogue channel holds one
+                // line, so stopping it and its talker silences them all.
+                sfx::stop_dialogue();
+                TALKING_PROP = TALKING_PROP_NONE;
+                TALKING_UNTIL = now;
             }
             let ticks = sfx::play_voice_authored(rec.arg0 as u8, sound_pos, rec.flags, rec.sound1);
             if ticks != 0 && speaker != TALKING_PROP_NONE {
