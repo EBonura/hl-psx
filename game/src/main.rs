@@ -3655,6 +3655,7 @@ unsafe fn reset_emit_policy() {
     EMIT_POLICY = EmitPolicy::OPAQUE;
     Map::reset_dynamic_face();
     BRUSH_TINT = 0;
+    BRUSH_FLAT = false;
     WORLD_SHADE_ON = WORLD_SHADE_BASE;
 }
 
@@ -3856,6 +3857,12 @@ static mut BLEND_PACKET_KEY: u32 = u32::MAX; // tex id | blend class << 16
 
 #[inline(always)]
 unsafe fn emit_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMaterial {
+    // A colour brush draws its faces from the white texel block in its colour
+    // (`set_emit_brush_face`): the slot's texture window keeps every UV inside it.
+    let (slot, tex) = match (BRUSH_FLAT, &*core::ptr::addr_of!(FLAT_WHITE)) {
+        (true, Some(white)) => (white, FLAT_WHITE_TEX),
+        _ => (slot, tex),
+    };
     let blend = EMIT_POLICY.blend();
     if blend == 0 {
         return slot.packet;
@@ -30747,13 +30754,53 @@ fn brush_render(byte: u8) -> (u8, u32) {
 const EMIT_BLEND_ADD_QUARTER: u8 = 3;
 
 /// `set_emit_face` for a face of a brush entity with render byte `byte`: its blend, and
-/// its colour when the engine draws it without light.
+/// its colour when the engine draws it without light. A colour brush (class 3 unlit, the
+/// cook's flat class) is drawn untextured in `color` (0x00BBGGRR, the entity's `mv[1]`).
 #[inline]
-unsafe fn set_emit_brush_face(m: &Map, face: usize, byte: u8) {
-    let (blend, tint) = brush_render(byte);
+unsafe fn set_emit_brush_face(m: &Map, face: usize, byte: u8, color: i32) {
+    let (blend, mut tint) = brush_render(byte);
+    BRUSH_FLAT = byte & 0xc3 == 0x43;
+    if BRUSH_FLAT {
+        tint = flat_tint(color as u32);
+    }
     set_emit_face(m, face, blend);
     BRUSH_TINT = tint;
     WORLD_SHADE_ON = WORLD_SHADE_BASE || tint != 0;
+}
+
+/// A colour brush's vertex colour: the texel is white, so half the colour on the PS1's
+/// 128-is-one scale, each channel at least 1 so black still reads as unlit.
+const fn flat_tint(rgb: u32) -> u32 {
+    let mut out = 0;
+    let mut i = 0;
+    while i < 3 {
+        let c = (rgb >> (8 * i)) & 0xff;
+        out |= ((c + 1) / 2).max(1) << (8 * i);
+        i += 1;
+    }
+    out
+}
+
+/// The faces being emitted belong to a colour brush (`set_emit_brush_face`).
+static mut BRUSH_FLAT: bool = false;
+/// An 8x8 all-white atlas texture the colour brushes draw from (`upload_flat_white`).
+static mut FLAT_WHITE: Option<TexSlot> = None;
+/// The blend packet cache key of the white texture: no map texture has this index.
+const FLAT_WHITE_TEX: usize = 0xffff;
+
+/// Upload the colour brushes' white texture into the atlas, right after the HUD's icons
+/// (the order a resident load allocates them again in, `reserve_flat_white`).
+unsafe fn upload_flat_white() {
+    const WHITE: [u8; 32] = [0xff; 32];
+    FLAT_WHITE = vram::upload_4bit(8, 8, &WHITE, &[0; 32]);
+}
+
+/// A resident load: the white texture's window allocated again where it was.
+unsafe fn reserve_flat_white() -> bool {
+    match &*core::ptr::addr_of!(FLAT_WHITE) {
+        Some(slot) => vram::reserve_again(slot, 8, 8),
+        None => false,
+    }
 }
 
 /// Put this frame's dynamic lights in view space for `dlight_rgb_word` (a light wholly
@@ -30784,6 +30831,7 @@ unsafe fn prepare_dlights(eye: [i32; 3], rot: &Mat3I16) {
     WORLD_SHADE_BASE = FLASHLIGHT_ON || n != 0;
     WORLD_SHADE_ON = WORLD_SHADE_BASE;
     BRUSH_TINT = 0;
+    BRUSH_FLAT = false;
 }
 
 /// One world vertex lit by the dynamic lights (R_AddDynamicLights): each light within
@@ -33310,7 +33358,7 @@ unsafe fn emit_platrot_entity(
             }
         }
         let (first, cnt) = m.face_tris(f);
-        set_emit_brush_face(m, f, e.blend);
+        set_emit_brush_face(m, f, e.blend, e.mv[1]);
         emit_submodel_face(packets, m, f, first, cnt, submodel_token, np);
     }
     reset_emit_policy();
@@ -37520,7 +37568,7 @@ unsafe fn load_shared_textures(
     stream_sectors: &mut u32,
 ) -> hud::Materials {
     vram::begin_map();
-    if LOAD_RESIDENT && hud::reserve_extra() && sprite::reserve_resident() {
+    if LOAD_RESIDENT && hud::reserve_extra() && reserve_flat_white() && sprite::reserve_resident() {
         return hud::materials();
     }
     vram::begin_map();
@@ -37534,6 +37582,7 @@ unsafe fn load_shared_textures(
     let n = read(hud::HUD_CHUNK_ID);
     LOAD_RESIDENT = n >= hud::HUD_BLOB_BYTES;
     hud::upload(streamed_map_bytes(n.max(68)));
+    upload_flat_white();
     // Explosion (s_explod.spr) and the weapon effects' sprites: blasts happen on any map.
     let en = read(sprite::EXPL_CHUNK_ID);
     if en >= 20 {
@@ -42590,7 +42639,7 @@ fn play(
                         let (ff, nf) = m.submodel(e.submodel);
                         reset_emit_policy();
                         for f in ff..ff + nf {
-                            set_emit_brush_face(&m, f, e.blend);
+                            set_emit_brush_face(&m, f, e.blend, e.mv[1]);
                             let (first, cnt) = m.face_tris(f);
                             emit_submodel_face(
                                 &mut packets,
@@ -42667,7 +42716,7 @@ fn play(
                             }
                             let (first, cnt) = m.face_tris(f);
                             // Glass/glow entities blend; liquid faces also sway.
-                            set_emit_brush_face(&m, f, e.blend);
+                            set_emit_brush_face(&m, f, e.blend, e.mv[1]);
                             if m.face_is_loop(f) {
                                 emit_world_face_loop(
                                     &mut packets,
@@ -42719,7 +42768,7 @@ fn play(
                     WATER_VOID_ON = e.kind == 6;
                     WATER_VOID_OFF = off;
                     for f in ff..ff + nf {
-                        set_emit_brush_face(&m, f, e.blend);
+                        set_emit_brush_face(&m, f, e.blend, e.mv[1]);
                         let (first, cnt) = m.face_tris(f);
                         let (fnrm, fd) = m.face_plane_cooked(f);
                         // A water brush's side and bottom faces sit inside the
