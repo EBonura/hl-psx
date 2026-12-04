@@ -1908,6 +1908,39 @@ fn prepend_scientist_dialogue_keys(
             }
         }
     }
+
+    // Seated scientists (CSittingScientist, always pre-disaster) greet, talk and answer
+    // too: their lines follow, in the same four groups, numbered on from the standing.
+    let first_seated = scientists.len();
+    let seated: Vec<usize> = entities
+        .iter()
+        .filter(|entity| {
+            entity.get("classname").map(String::as_str) == Some("monster_sitting_scientist")
+        })
+        .enumerate()
+        .map(|(j, _)| first_seated + j)
+        .collect();
+    let mut keys: Vec<String> = seated
+        .iter()
+        .map(|&index| format!("SC_PHELLO{}", (map_index as usize * 5 + index * 2 + 5) % 7))
+        .collect();
+    for (prefix, variant) in [
+        (
+            "SC_PIDLE",
+            predisaster_idle_variant as fn(u16, usize) -> usize,
+        ),
+        ("SC_PQUEST", predisaster_question_variant),
+        ("SC_ANSWER", scientist_answer_variant),
+    ] {
+        keys.extend(seated.iter().map(|&index| format!("{prefix}{}", variant(map_index, index))));
+    }
+    for key in keys {
+        if let Some(wavs) = sentences.get(&key) {
+            if seen.insert(key.clone()) {
+                result.push((key, wavs.clone()));
+            }
+        }
+    }
 }
 
 /// Quiet level a cut word edge may move over (16-bit scale), and how far.

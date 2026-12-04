@@ -1415,6 +1415,16 @@ unsafe fn look_at(pi: usize, at: [i32; 3], body: bool) {
     HEAD_WANT[pi] = d.clamp(lo, hi) as i16;
 }
 
+/// SetBoneController(0, `degrees`) of a seated scientist (SittingThink): the head turns
+/// there at once, in the controller's sense (the port's yaw turns the other way).
+pub(crate) unsafe fn seat_head(pi: usize, degrees: i32) {
+    if pi < LIVE_PROPS {
+        let q = (-degrees * 4096 / 360) as i16;
+        HEAD_WANT[pi] = q;
+        HEAD_YAW[pi] = q;
+    }
+}
+
 /// After talker `pi`'s think: a task that did not aim the head leaves it on the talk target
 /// while it talks (CTalkMonster::RunTask's default), else straight ahead; the drawn head
 /// then turns toward that.

@@ -4265,8 +4265,7 @@ const MOUTH_ENVELOPE: [u8; 16] = [0, 31, 55, 22, 46, 63, 17, 39, 8, 52, 28, 60, 
 // PROP_COUNT, so they add no BSS.  The first tail byte is the count and the
 // following bytes are prop indices; 0xFF requests the original full scan.
 //
-//   PROP_AI_TARGET tail: humans (scientist/barney, plus seated scientists that
-//                        may turn into standing scientists at runtime)
+//   PROP_AI_TARGET tail: humans (scientist/barney, plus seated scientists)
 //   PROP_KIND tail:      headcrabs (barney/scientist threat searches)
 //   PROP_ACTIVE tail:    pickups
 //
@@ -16258,29 +16257,22 @@ fn prop_anim_frame(
             unsafe { PROP_ANIM_CLIP[pi] = PROP_ANIM_CLIP_NONE };
         }
     };
-    // CSittingScientist owns five consecutive non-looping source sequences
-    // (sitlookleft/right, sitscared, sitting2/3) and chooses another whenever
-    // one finishes. Retain their exact authored durations; a stable actor
-    // phase replaces GoldSrc's process-global RNG for replay determinism.
+    // CSittingScientist plays one of five non-looping sequences (sitlookleft/right,
+    // sitscared, sitting2/3) at a time and holds its last frame until SittingThink
+    // (tick_seated) picks the next.
     if unsafe { PROP_KIND[pi] } == PROP_TYPE_SITTING_SCI
         && state != PROP_STATE_DEAD
         && hit_flash == 0
     {
         forget_clip();
-        const SLOTS: [usize; 5] = [0, 1, 2, 5, 6];
-        const DURATIONS: [usize; 5] = [60, 40, 128, 100, 160];
-        const CYCLE: usize = 60 + 40 + 128 + 100 + 160;
-        let mut phase = (sim_frame_no as usize + pi.wrapping_mul(97)) % CYCLE;
-        let mut sequence = 0usize;
-        while sequence + 1 < DURATIONS.len() && phase >= DURATIONS[sequence] {
-            phase -= DURATIONS[sequence];
-            sequence += 1;
-        }
         if !pose {
             return (0, 0, 0);
         }
-        let clip = SLOTS[sequence].min(md.clip_count().saturating_sub(1));
-        return md.one_shot_clip_phase(clip, DURATIONS[sequence], phase);
+        let (sequence, start) = unsafe { ((SEAT_SEQ[pi] as usize).min(4), SEAT_START[pi]) };
+        let ticks = SEAT_TICKS[sequence] as usize;
+        let phase = ((sim_frame_no as u16).wrapping_sub(start) as usize).min(ticks - 1);
+        let clip = SEAT_SLOTS[sequence].min(md.clip_count().saturating_sub(1));
+        return md.one_shot_clip_phase(clip, ticks, phase);
     }
     // The houndeye's hop back replaces its flinch (CHoundeye::GetSchedule in combat).
     let hopping =
@@ -19496,21 +19488,6 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
     if player_inflicted && PROP_HEALTH[pi] > 0 && matches!(ai, AI_MELEE | AI_RANGED | AI_TURRET) {
         PROP_AI_TARGET[pi] = PROP_TARGET_PLAYER;
     }
-    // A fight anywhere nearby also spooks seated scientists: mark them alarmed
-    // (AI_TARGET != NONE) so tick_props stands them up and switches to flee AI.
-    let dp = PROP_POS[pi];
-    let n2 = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
-    let mut si = 0usize;
-    while si < n2 {
-        if PROP_KIND[si] == PROP_TYPE_SITTING_SCI
-            && PROP_ACTIVE[si] != 0
-            && PROP_AI_TARGET[si] == PROP_TARGET_NONE
-            && dist2_3(PROP_POS[si], dp) < SQUAD_ALERT_RADIUS2
-        {
-            PROP_AI_TARGET[si] = PROP_TARGET_PLAYER;
-        }
-        si += 1;
-    }
 }
 
 /// The cockroach (CRoach): it keeps its own think instead of the actor AI; `roach` holds
@@ -19540,6 +19517,7 @@ unsafe fn own_think_spawned(pi: usize) {
         ROACH_MODE[pi] = ROACH_FRESH;
         ROACH_LIT[pi] = false;
         ROACH_REM[pi] = 0;
+        SEAT_SEQ[pi] = SEAT_FRESH;
     }
 }
 
@@ -19931,7 +19909,6 @@ unsafe fn monster_shot_lands(
 /// worth; chest, stomach, arms and legs are 1 (CBasePlayer::TraceAttack).
 const PLAYER_HEAD_MULT: u8 = 3;
 
-const SQUAD_ALERT_RADIUS2: i32 = 400 * 400;
 const SFX_NONE: u8 = 0xFF;
 static mut MON_PAIN_COOLDOWN: u8 = 0;
 static mut MOVERS: [phys::Mover; MAX_ENTS + 1] = [phys::ZERO_MOVER; MAX_ENTS + 1];
@@ -21607,6 +21584,264 @@ unsafe fn scientist_dialogue_local_id(
     0
 }
 
+/// The seated scientist (CSittingScientist::SittingThink): its sequence (index into
+/// SEAT_SLOTS) and when it began; SEAT_FRESH until its first tick picks one at random.
+static mut SEAT_SEQ: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut SEAT_START: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+const SEAT_FRESH: u8 = 0xFF;
+/// sitlookleft, sitlookright, sitscared, sitting2, sitting3: their roster slots and
+/// authored lengths in ticks.
+const SEAT_SLOTS: [usize; 5] = [0, 1, 2, 5, 6];
+const SEAT_TICKS: [u16; 5] = [60, 40, 128, 100, 160];
+const SEAT_LOOK_LEFT: u8 = 0;
+const SEAT_LOOK_RIGHT: u8 = 1;
+const SEAT_SCARED: u8 = 2;
+const SEAT_SITTING2: u8 = 3;
+const SEAT_SITTING3: u8 = 4;
+
+/// A scientist's hull top above its origin: FindNearestFriend measures between tops.
+#[inline]
+unsafe fn scientist_top(pi: usize) -> i32 {
+    if PROP_KIND[pi] == PROP_TYPE_SITTING_SCI {
+        36
+    } else {
+        72
+    }
+}
+
+/// A seated scientist's place in the cooker's scientist order: after every standing one.
+#[inline(never)]
+unsafe fn seated_ordinal(pi: usize, base_nprops: usize) -> usize {
+    let nprops = base_nprops.min(PROP_COUNT).min(CARRY_MAILBOX_FIRST);
+    let mut ordinal = 0usize;
+    let mut qi = 0usize;
+    while qi < nprops {
+        let k = PROP_KIND[qi];
+        if prop_is_scientist(k) || (k == PROP_TYPE_SITTING_SCI && qi < pi) {
+            ordinal += 1;
+        }
+        qi += 1;
+    }
+    ordinal
+}
+
+/// The local voice id of scientist line `code` of `group` (0 greeting, as 9 + variant
+/// for a pre-disaster one; 1 idle statement, 2 question, 3 answer) as host/hl-content
+/// lays out a map's pack: the standing scientists' four groups, then the seated
+/// scientists' (always pre-disaster), each line once where it first comes.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn scientist_voice_local_id(map_index: u16, group: u8, code: u8, base_nprops: usize) -> u8 {
+    let nprops = base_nprops.min(PROP_COUNT).min(CARRY_MAILBOX_FIRST);
+    let mut standing = 0usize;
+    let mut qi = 0usize;
+    while qi < nprops {
+        if prop_is_scientist(PROP_KIND[qi]) {
+            standing += 1;
+        }
+        qi += 1;
+    }
+    let mut local_id = MAP_VOICE_PREFIX & 0x7f;
+    let mut seen = [0u32; 4];
+    let mut pass = 0u8;
+    while pass < 2 {
+        let seated = pass == 1;
+        let mut g = 0u8;
+        while g < 4 {
+            let mut ordinal = if seated { standing } else { 0 };
+            qi = 0;
+            while qi < nprops {
+                let k = PROP_KIND[qi];
+                let (one, pre) = if seated {
+                    (k == PROP_TYPE_SITTING_SCI, true)
+                } else {
+                    (prop_is_scientist(k), prop_scientist_flag(qi, PROP_SCI_PREDISASTER))
+                };
+                if one {
+                    if g == 0 || pre {
+                        let c = if g == 0 {
+                            let v = scientist_logic::hello_variant(map_index, ordinal, pre);
+                            if pre { 9 + v } else { v }
+                        } else {
+                            scientist_dialogue_variant(g - 1, map_index, ordinal)
+                        };
+                        let bit = 1u32 << c;
+                        if seen[g as usize] & bit == 0 {
+                            if g == group && c == code {
+                                return local_id;
+                            }
+                            seen[g as usize] |= bit;
+                            local_id = local_id.saturating_add(1);
+                        }
+                    }
+                    ordinal += 1;
+                }
+                qi += 1;
+            }
+            g += 1;
+        }
+        pass += 1;
+    }
+    0
+}
+
+/// Start sequence `seq` from its first frame (ResetSequenceInfo, frame 0).
+#[inline]
+unsafe fn seat_play(pi: usize, seq: u8) {
+    SEAT_SEQ[pi] = seq;
+    SEAT_START[pi] = SIM_NOW;
+}
+
+/// sitlookleft or sitlookright, toward the side `at` is on.
+#[inline(never)]
+unsafe fn seat_look_side(pi: usize, at: [i32; 3]) -> u8 {
+    let pos = PROP_POS[pi];
+    let want = yaw_from_vec(at[0] - pos[0], at[2] - pos[2]);
+    let d = (want.wrapping_sub(prop_yaw_value(PROP_YAW[pi])) & 0x0fff) as i32;
+    // The port turns the other way from GoldSrc's yaw: a target on GoldSrc's positive
+    // side (to the left) is a turn of more than half a circle here.
+    if d > 2048 {
+        SEAT_LOOK_LEFT
+    } else {
+        SEAT_LOOK_RIGHT
+    }
+}
+
+/// CSittingScientist::FIdleSpeak: a question to a nearby scientist (who answers once his
+/// sequence ends), else an idle statement, each one time in two.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn seated_try_idle_speak(
+    m: &Map,
+    sight_movers: &[phys::Mover],
+    pi: usize,
+    map_index: u16,
+    in_player_pvs: bool,
+) -> bool {
+    if MAP_VOICE_PREFIX & 0x80 != 0
+        || !in_player_pvs
+        || LOGIC_PLAYER_HEALTH == 0
+        || PROP_HEALTH[pi] == 0
+        || prop_talk_gag(m, pi)
+        || !talk_wait_ready(SIM_NOW)
+    {
+        return false;
+    }
+    let friend = scientist_talk_friend(m, sight_movers, pi);
+    let ordinal = seated_ordinal(pi, m.n_props);
+    let (group, duration) = if friend.is_some() && actor_rand(pi, 60, 2) == 1 {
+        (
+            SCI_DIALOG_QUESTION,
+            scientist_logic::predisaster_question_duration_ticks(map_index, ordinal),
+        )
+    } else if actor_rand(pi, 61, 2) == 1 {
+        (
+            SCI_DIALOG_IDLE,
+            scientist_logic::predisaster_idle_duration_ticks(map_index, ordinal),
+        )
+    } else {
+        talker_lock_clear();
+        return false;
+    };
+    let code = scientist_dialogue_variant(group, map_index, ordinal);
+    let voice = scientist_voice_local_id(map_index, group + 1, code, m.n_props);
+    let pos = PROP_POS[pi];
+    let _ = sfx::play_voice_world(voice, pos);
+    TALKING_PROP = pi as u8;
+    TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
+    TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
+    if group == SCI_DIALOG_QUESTION {
+        if let Some(friend) = friend {
+            // SetAnswerQuestion: the friend answers its asker.
+            sched::set_talk_target(pi, friend as u8);
+            sched::set_talk_target(friend, pi as u8);
+            PROP_DORMANT[friend] |= PROP_RUNTIME_TALK_RESPONSE;
+            PROP_DEATH_START[friend] = TALKING_UNTIL;
+            sched::answer_question(friend);
+        }
+    }
+    true
+}
+
+/// SittingThink, every 0.1 s: greet the player (looking his way); when a sequence ends,
+/// answer a pending question (sitscared), else one time in three try to talk (sitting3,
+/// looking at whom it spoke to, else a random head turn), one in three sit (sitting3
+/// with a head turn, one time in twenty talking), one in five sitting2, else sitscared.
+/// It never stands up.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn tick_seated(
+    m: &Map,
+    sight_movers: &[phys::Mover],
+    pi: usize,
+    player_pos: [i32; 3],
+    map_index: u16,
+    in_player_pvs: bool,
+) {
+    if pi >= LIVE_PROPS {
+        return;
+    }
+    if SEAT_SEQ[pi] == SEAT_FRESH {
+        seat_play(pi, actor_rand(pi, 50, 5) as u8);
+    }
+    if SIM_NOW & 1 != 0 {
+        return;
+    }
+    if scientist_try_hello(m, sight_movers, pi, player_pos, map_index, in_player_pvs, false) {
+        seat_play(pi, seat_look_side(pi, player_pos));
+        sched::seat_head(pi, 0);
+        return;
+    }
+    let seq = SEAT_SEQ[pi].min(4) as usize;
+    if SIM_NOW.wrapping_sub(SEAT_START[pi]) < SEAT_TICKS[seq] {
+        return;
+    }
+    let i = actor_rand(pi, 51, 100);
+    let turn = |salt| actor_rand(pi, salt, 9) as i32 * 10 - 40;
+    let mut head = 0;
+    let next = if PROP_DORMANT[pi] & PROP_RUNTIME_TALK_RESPONSE != 0
+        && time_reached(SIM_NOW, PROP_DEATH_START[pi])
+    {
+        // IdleRespond.
+        let _ = scientist_try_response(pi, map_index, in_player_pvs, m.n_props);
+        PROP_DORMANT[pi] &= !PROP_RUNTIME_TALK_RESPONSE;
+        SEAT_SCARED
+    } else if i < 30 {
+        // FindNearestFriend(TRUE) until it has greeted the player, then (FALSE).
+        let pos = PROP_POS[pi];
+        let top = [pos[0], pos[1] + 36, pos[2]];
+        let friend = if !prop_scientist_flag(pi, PROP_SCI_HELLO_SAID) {
+            let player_top = [player_pos[0], player_pos[1] + 36, player_pos[2]];
+            (LOGIC_PLAYER_HEALTH != 0
+                && scientist_logic::friend_in_talk_range(top, player_top)
+                && actor_sight_clear(m, sight_movers, top, player_top))
+            .then_some(player_pos)
+        } else {
+            scientist_talk_friend(m, sight_movers, pi).map(|f| PROP_POS[f])
+        };
+        let spoke = seated_try_idle_speak(m, sight_movers, pi, map_index, in_player_pvs);
+        match friend {
+            Some(at) if spoke => seat_look_side(pi, at),
+            _ => {
+                head = turn(52);
+                SEAT_SITTING3
+            }
+        }
+    } else if i < 60 {
+        head = turn(53);
+        if actor_rand(pi, 54, 100) < 5 {
+            let _ = seated_try_idle_speak(m, sight_movers, pi, map_index, in_player_pvs);
+        }
+        SEAT_SITTING3
+    } else if i < 80 {
+        SEAT_SITTING2
+    } else {
+        SEAT_SCARED
+    };
+    seat_play(pi, next);
+    sched::seat_head(pi, head);
+}
+
 #[optimize(size)]
 /// Source FIdleHello for standing scientists. PVS gating is supplied by the
 /// caller because tick_props already paid for that exact leaf test.
@@ -21623,7 +21858,8 @@ unsafe fn scientist_try_hello(
     if MAP_VOICE_PREFIX & 0x80 != 0 {
         return false;
     }
-    if if scripted_moving {
+    let seated = PROP_KIND[pi] == PROP_TYPE_SITTING_SCI;
+    if if seated || scripted_moving {
         SIM_NOW & 1 != 0
     } else {
         !scientist_logic::idle_hello_attempt(SIM_NOW)
@@ -21648,7 +21884,7 @@ unsafe fn scientist_try_hello(
     // centred in the 72-unit player hull. This source-exact 500-unit gate also
     // prevents PVS-connected actors on another floor from greeting the player.
     if !scientist_logic::friend_in_talk_range(
-        [pos[0], pos[1] + 72, pos[2]],
+        [pos[0], pos[1] + scientist_top(pi), pos[2]],
         [player_pos[0], player_pos[1] + 36, player_pos[2]],
     ) {
         return false;
@@ -21665,14 +21901,25 @@ unsafe fn scientist_try_hello(
     if !actor_sight_clear(
         m,
         sight_movers,
-        prop_target(PROP_TYPE_SCIENTIST, pos),
+        prop_target(if seated { PROP_TYPE_SITTING_SCI } else { PROP_TYPE_SCIENTIST }, pos),
         player_eye,
     ) {
         return false;
     }
-    let ordinal = scientist_ordinal(pi);
-    let voice = scientist_hello_local_id(pi, map_index);
-    let duration = scientist_logic::hello_duration_ticks(map_index, ordinal);
+    let (voice, duration) = if seated {
+        let ordinal = seated_ordinal(pi, m.n_props);
+        let code = 9 + scientist_logic::hello_variant(map_index, ordinal, true);
+        (
+            scientist_voice_local_id(map_index, 0, code, m.n_props),
+            scientist_logic::hello_duration_ticks(map_index, ordinal),
+        )
+    } else {
+        let ordinal = scientist_ordinal(pi);
+        (
+            scientist_hello_local_id(pi, map_index),
+            scientist_logic::hello_duration_ticks(map_index, ordinal),
+        )
+    };
     let _ = sfx::play_voice_world(voice, pos);
     TALKING_PROP = pi as u8;
     TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
@@ -21688,7 +21935,7 @@ unsafe fn scientist_try_hello(
 #[optimize(size)]
 #[inline(never)]
 unsafe fn scientist_talk_friend(m: &Map, sight_movers: &[phys::Mover], pi: usize) -> Option<usize> {
-    let from = [PROP_POS[pi][0], PROP_POS[pi][1] + 72, PROP_POS[pi][2]];
+    let from = [PROP_POS[pi][0], PROP_POS[pi][1] + scientist_top(pi), PROP_POS[pi][2]];
     let mut nearest = None;
     let mut nearest_d2 = scientist_logic::TALK_RANGE_MIN * scientist_logic::TALK_RANGE_MIN;
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
@@ -21697,11 +21944,11 @@ unsafe fn scientist_talk_friend(m: &Map, sight_movers: &[phys::Mover], pi: usize
         if qi != pi
             && PROP_ACTIVE[qi] != 0
             && PROP_HEALTH[qi] != 0
-            && prop_is_scientist(PROP_KIND[qi])
-            && prop_scientist_flag(qi, PROP_SCI_PREDISASTER)
+            && ((prop_is_scientist(PROP_KIND[qi]) && prop_scientist_flag(qi, PROP_SCI_PREDISASTER))
+                || PROP_KIND[qi] == PROP_TYPE_SITTING_SCI)
             && PROP_STATE[qi] == PROP_STATE_IDLE
         {
-            let to = [PROP_POS[qi][0], PROP_POS[qi][1] + 72, PROP_POS[qi][2]];
+            let to = [PROP_POS[qi][0], PROP_POS[qi][1] + scientist_top(qi), PROP_POS[qi][2]];
             if scientist_logic::friend_in_talk_range(from, to) {
                 let dx = to[0] - from[0];
                 let dy = to[1] - from[1];
@@ -21730,13 +21977,14 @@ unsafe fn scientist_try_response(
     in_player_pvs: bool,
     base_nprops: usize,
 ) -> bool {
+    let seated = PROP_KIND[pi] == PROP_TYPE_SITTING_SCI;
     if MAP_VOICE_PREFIX & 0x80 != 0
         || SIM_NOW & 1 != 0
         || PROP_DORMANT[pi] & PROP_RUNTIME_TALK_RESPONSE == 0
         || !in_player_pvs
         || LOGIC_PLAYER_HEALTH == 0
         || PROP_HEALTH[pi] == 0
-        || !prop_scientist_flag(pi, PROP_SCI_PREDISASTER)
+        || !(seated || prop_scientist_flag(pi, PROP_SCI_PREDISASTER))
     {
         return false;
     }
@@ -21745,16 +21993,27 @@ unsafe fn scientist_try_response(
         return false;
     }
     let late = SIM_NOW.wrapping_sub(due);
-    if late > 40 && late < 0x8000 {
+    if !seated && late > 40 && late < 0x8000 {
         PROP_DORMANT[pi] &= !PROP_RUNTIME_TALK_RESPONSE;
         return false;
     }
     if !time_reached(SIM_NOW, TALKING_UNTIL) {
         return false;
     }
-    let ordinal = scientist_ordinal(pi);
-    let voice = scientist_dialogue_local_id(pi, map_index, SCI_DIALOG_ANSWER, base_nprops);
-    let duration = scientist_logic::scientist_answer_duration_ticks(map_index, ordinal);
+    let (voice, duration) = if seated {
+        let ordinal = seated_ordinal(pi, base_nprops);
+        let code = scientist_logic::scientist_answer_variant(map_index, ordinal);
+        (
+            scientist_voice_local_id(map_index, 3, code, base_nprops),
+            scientist_logic::scientist_answer_duration_ticks(map_index, ordinal),
+        )
+    } else {
+        let ordinal = scientist_ordinal(pi);
+        (
+            scientist_dialogue_local_id(pi, map_index, SCI_DIALOG_ANSWER, base_nprops),
+            scientist_logic::scientist_answer_duration_ticks(map_index, ordinal),
+        )
+    };
     let pos = PROP_POS[pi];
     let _ = sfx::play_voice_world(voice, pos);
     TALKING_PROP = pi as u8;
@@ -22569,9 +22828,6 @@ unsafe fn tick_props(
         let primed_hold = scientist_logic::script_is_primed(PROP_SCRIPT_MODE[pi])
             && script_primed_actor_holds(m, pi, SIM_NOW);
         let scripted_move = scripted_mode != 0 && !primed_hold;
-        let seated_wake = ty == PROP_TYPE_SITTING_SCI
-            && PROP_AI_TARGET[pi] != PROP_TARGET_NONE
-            && TYPE_TO_SLOT[0] != MODEL_SLOT_NONE;
         let moving_ai = ai == AI_MELEE || ai == AI_RANGED || ai == AI_ALLY || ai == AI_FLEE;
         // GoldSrc only gathers new monster sensory conditions in the client's
         // PVS (combat schedules continue outside it). VIS_BITS is the same
@@ -22606,7 +22862,7 @@ unsafe fn tick_props(
         // eight-tick stagger while it moves.
         // The running gargantua covers 144 units in eight ticks, further
         // than the shortlist's slack: refresh it every tick.
-        if ((moving_ai && ai_awake) || scripted_move || seated_wake)
+        if ((moving_ai && ai_awake) || scripted_move)
             && (PROP_NEAR_COUNT[pi] == 0xFF
                 || ty == PROP_TYPE_GARG
                 || (pi as u32).wrapping_add(AI_TICK) & 7 == 0)
@@ -22683,19 +22939,8 @@ unsafe fn tick_props(
             pi += 1;
             continue;
         }
-        // Seated scientist: sits until a nearby fight alarms it (AI_TARGET set by
-        // damage_prop), then stands up and becomes a standing scientist -- switch
-        // the kind so it draws the standing model + runs flee AI, and drop it from
-        // the chair to the floor.
         if ty == PROP_TYPE_SITTING_SCI {
-            if PROP_AI_TARGET[pi] != PROP_TARGET_NONE && TYPE_TO_SLOT[0] != MODEL_SLOT_NONE {
-                prop_nav_cache_invalidate(pi);
-                PROP_KIND[pi] = 0;
-                PROP_SCRIPT_PLAY_CLIP[pi] = 0xFF;
-                PROP_SCRIPT_IDLE_CLIP[pi] = 0xFF;
-                let grounded = prop_grounded_pos(m, pi, PROP_POS[pi]);
-                prop_set_pos_grounded(m, pi, grounded);
-            }
+            tick_seated(m, movers, pi, player_pos, map_index, in_player_pvs);
             pi += 1;
             continue;
         }
