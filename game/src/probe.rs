@@ -730,6 +730,7 @@ pub unsafe fn step(
                     pi += 1;
                 }
             }
+            63 => crate::REVERT_REQUEST = true,
             32 => {
                 crate::mapsnap::keep_now(&crate::LIVE_CHECKPOINT);
                 crate::reference_trace::probe(
