@@ -1,4 +1,4 @@
-@journey name=hl-stage-c1a1c-vent title="Half-Life c1a1c stage: resume from the bridge approach save, cross the pipes to the vent box, draw the crowbar and break the vent cover" prologue=load card_fixture=tests/cards/c1a1c-bridge.mcd card_sha256=e5ca310a1c4ce721a96b459c7855570e075433e1f29e7d4d06c56563610f434a max_ticks=60000 sync=poll
+@journey name=hl-stage-c1a1c-vent title="Half-Life c1a1c stage: resume from the bridge approach save, cross the pipes to the vent box, draw the crowbar and break the vent cover" prologue=load card_fixture=tests/cards/c1a1c-bridge.mcd card_sha256=2b2aeea295299cee368b19066ca69b3be62c8b638a68194cac458f9a0bb0a950 max_ticks=60000 sync=poll
 # Resumes from the memory-card save the chain writes at the bridge approach (explore: savep, `@save` after yv5).
 # The map restarts fresh from the save, so the lift and the gauntlet are not played here.
 map c1a1c next x

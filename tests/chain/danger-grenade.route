@@ -1,4 +1,4 @@
-@journey name=hl-danger-grenade title="Half-Life c1a1b: from the save after the first aid unit, the vortigaunt breaks out, a hand grenade thrown at it warns it (a danger sound) and it breaks off to take cover from the sound, then the player kills it" prologue=load card_fixture=tests/cards/c1a1b-charged.mcd card_sha256=2d5a3ae11977c7b6866701d2c868bc3d2238cc65b3534f05fdc52491d4f7952a sync=poll max_ticks=40000
+@journey name=hl-danger-grenade title="Half-Life c1a1b: from the save after the first aid unit, the vortigaunt breaks out, a hand grenade thrown at it warns it (a danger sound) and it breaks off to take cover from the sound, then the player kills it" prologue=load card_fixture=tests/cards/c1a1b-charged.mcd card_sha256=f9e0604151f3da6eb96d13df1c4664c4afbcd88e9586988a9670d12f7f738a0b sync=poll max_ticks=40000
 # Exercises the typed sound table (bits_SOUND_DANGER from CGrenade::TumbleThink) and CISlave::GetSchedule's first
 # rule: a heard danger sound sends it to SCHED_TAKE_COVER_FROM_BEST_SOUND in any state. Of the UC monsters on the
 # schedule engine only the vortigaunt hears danger (CISlave::ISoundMask); CZombie and CHeadCrab keep
