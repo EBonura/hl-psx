@@ -157,6 +157,14 @@ pub(crate) unsafe fn spawned(pi: usize) {
     FEAR_TIME[pi] = 0;
 }
 
+/// SetAnswerQuestion: talker `pi` was asked a question; outside a script it stops and
+/// listens, then answers (slIdleResponse).
+pub(crate) unsafe fn answer_question(pi: usize) {
+    if pi < LIVE_PROPS && PROP_SCRIPT_MODE[pi] == 0 && runs(PROP_KIND[pi]) {
+        change(pi, S_IDLE_RESPONSE);
+    }
+}
+
 /// m_hTalkTarget of talker `pi` (`PROP_TARGET_PLAYER`, an actor, `PROP_TARGET_NONE`).
 pub(crate) unsafe fn set_talk_target(pi: usize, target: u8) {
     if pi < LIVE_PROPS {
@@ -940,7 +948,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             WAIT_UNTIL[pi] = SIM_NOW.wrapping_add(tenths_to_ticks(arg));
             Step::Running
         }
-        T_TLK_EYECONTACT | T_WALK_PATH_FOR_UNITS => Step::Running,
+        T_TLK_EYECONTACT | T_WALK_PATH_FOR_UNITS | T_TLK_RESPOND => Step::Running,
         T_TLK_IDEALYAW => {
             // Turn to within 45 degrees of the talk target, at once: the port's actors reach
             // their ideal yaw in the same think. No talk target, no turn.
@@ -1074,6 +1082,15 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
                 Step::Done
             } else {
                 Step::Running
+            }
+        }
+        T_TLK_RESPOND => {
+            // IdleRespond: the scientist's answer comes from `sci_talk` at the tick the
+            // question set (its measured gap); the task ends once it is said or dropped.
+            if crate::prop_awaits_answer(pi) && cx.in_pvs {
+                Step::Running
+            } else {
+                Step::Done
             }
         }
         T_TLK_EYECONTACT => {

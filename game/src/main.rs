@@ -4434,6 +4434,11 @@ const PROP_RUNTIME_DORMANT_STOCK: u8 = 1;
 // reuses PROP_DEATH_START while that actor is alive; death overwrites it with
 // the animation start tick, so the source conversation state costs no RAM.
 const PROP_RUNTIME_TALK_RESPONSE: u8 = 2;
+
+/// A scientist was asked a question and has not answered it yet.
+pub(crate) unsafe fn prop_awaits_answer(pi: usize) -> bool {
+    PROP_DORMANT[pi] & PROP_RUNTIME_TALK_RESPONSE != 0
+}
 // Barney (never a respondent) keeps CBarney's bits_MEMORY_SUSPICIOUS here: the
 // player hurt him once without facing him.
 const PROP_RUNTIME_BARNEY_SUSPICIOUS: u8 = 2;
@@ -21522,6 +21527,7 @@ unsafe fn scientist_try_idle_speak(
         sched::set_talk_target(friend, pi as u8);
         PROP_DORMANT[friend] |= PROP_RUNTIME_TALK_RESPONSE;
         PROP_DEATH_START[friend] = TALKING_UNTIL;
+        sched::answer_question(friend);
     }
     #[cfg(feature = "reference-trace")]
     reference_trace::talk(

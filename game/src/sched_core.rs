@@ -169,6 +169,8 @@ pub const T_MOVE_TO_TARGET_RANGE_SCARED: u8 = 54;
 pub const T_WAIT_FACE_ENEMY: u8 = 55;
 /// FIdleHello: greet the player the first time he is in view and in sight.
 pub const T_TLK_HELLO: u8 = 56;
+/// TASK_TLK_RESPOND: wait for the question to end, then answer it (IdleRespond).
+pub const T_TLK_RESPOND: u8 = 57;
 /// Opcodes from here on are the species' attacks, run by its task hook.
 pub const T_SPECIES: u8 = 0x40;
 pub const T_RANGE_ATTACK1: u8 = 0x40;
@@ -315,6 +317,8 @@ pub const S_HOUND_COVER: u8 = 60;
 pub const S_IDLE_HELLO: u8 = 61;
 /// slIdleSpeak: a question or remark, then eye contact.
 pub const S_IDLE_SPEAK: u8 = 62;
+/// slIdleResponse: stop, listen to the question with eye contact, answer, and face the asker.
+pub const S_IDLE_RESPONSE: u8 = 63;
 
 const IDLE_BREAK: u32 = C_NEW_ENEMY
     | C_SEE_FEAR
@@ -340,7 +344,7 @@ const WATCH_BREAK: u32 = C_NEW_ENEMY
 const TALK_SOUNDS: u8 = SND_COMBAT | SND_DANGER | SND_MEAT | SND_CARCASS | SND_GARBAGE;
 const TALK_BREAK: u32 = C_NEW_ENEMY | C_CLIENT_PUSH | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE;
 
-pub static SCHEDULES: [Schedule; 63] = [
+pub static SCHEDULES: [Schedule; 64] = [
     // slFail
     Schedule {
         tasks: &[
@@ -1034,6 +1038,21 @@ pub static SCHEDULES: [Schedule; 63] = [
             [T_WAIT_RANDOM, 5],
         ],
         interrupts: TALK_BREAK,
+        sounds: 0,
+    },
+    // slIdleResponse
+    Schedule {
+        tasks: &[
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_WAIT, 5],
+            [T_TLK_EYECONTACT, 0],
+            [T_TLK_RESPOND, 0],
+            [T_TLK_IDEALYAW, 0],
+            [T_FACE_IDEAL, 0],
+            [T_SET_ACTIVITY, ACT_SIGNAL3],
+            [T_TLK_EYECONTACT, 0],
+        ],
+        interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
         sounds: 0,
     },
 ];
