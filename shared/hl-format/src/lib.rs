@@ -17,6 +17,59 @@ pub mod skill;
 pub mod snapshot;
 pub mod weapon_audio;
 
+/// Gib models: break shards (CBreakable, TE_BREAKMODEL), monster gibs
+/// (CGib) and env_shooter pieces. Each cooks as model type `FIRST` + its index
+/// with its submodels as bodies, at most eight (the body mask is a byte),
+/// spread over the non-empty ones when there are more.
+pub mod gib_model {
+    pub const FIRST: u8 = 78;
+    pub const MODELS: [(&str, u8); 30] = [
+        ("metalplategibs", 8),
+        ("glassgibs", 7),
+        ("computergibs", 8),
+        ("woodgibs", 3),
+        ("concrete_gibs", 8),
+        ("fleshgibs", 4),
+        ("cindergibs", 8),
+        ("ceilinggibs", 4),
+        ("rockgibs", 3),
+        ("hgibs", 8),
+        ("agibs", 4),
+        ("mil_crategibs", 8),
+        ("tech_crategibs", 8),
+        ("ventgibs", 8),
+        ("metalplategibs_dark", 8),
+        ("office_gibs", 8),
+        ("mbarrel", 5),
+        ("med_crategibs", 8),
+        ("bookgibs", 8),
+        ("cactusgibs", 4),
+        ("metalgibs", 5),
+        ("garbagegibs", 8),
+        ("webgibs", 3),
+        ("catwalkgibs", 4),
+        ("concretegibs", 3),
+        ("wetfloorsign_gibs", 8),
+        ("metalplategibs_green", 8),
+        ("mechgibs", 5),
+        ("bonegibs", 5),
+        ("bleachbones", 5),
+    ];
+    pub const METAL_PLATE: u8 = 0;
+    pub const GLASS: u8 = 1;
+    pub const HGIBS: u8 = 9;
+    pub const AGIBS: u8 = 10;
+    pub const METAL_PLATE_GREEN: u8 = 26;
+
+    /// The index of a gib model by its file stem (any case).
+    pub fn index_of(stem: &str) -> Option<u8> {
+        MODELS
+            .iter()
+            .position(|(name, _)| name.eq_ignore_ascii_case(stem))
+            .map(|i| i as u8)
+    }
+}
+
 pub mod map {
     pub const SCIENTIST_CORPSE_POSES: [&str; 7] = [
         "lying_on_back",
@@ -138,19 +191,22 @@ pub mod map {
     /// u16 n_decals, u8 n_defs, u8 atlas texture slot, u16 light-style offset
     /// (0 = none), u16 n_mover_decals, decals (even-aligned), mover decals,
     /// definitions, light styles.
-    pub const L5_SECTION_MAGIC: [u8; 4] = *b"L5X1";
+    pub const L5_SECTION_MAGIC: [u8; 4] = *b"L5X2";
     pub const L5_SECTION_HEADER: usize = 12;
     /// u8 u, v, w, h (atlas cell), u8 half width, half height (world units),
     /// u8 r, g, b (vertex tint).
     pub const L5_DEF_BYTES: usize = 9;
     /// i16 pos[3], u16 PVS leaf, u16 code: definition (bits 0..4), right
     /// direction (5..9) and down direction (10..14), each one of the 26 cube
-    /// neighbours (ternary x + 3 y + 9 z, 13 unused) the texture's u and v axes run.
-    pub const L5_DECAL_BYTES: usize = 10;
+    /// neighbours (ternary x + 3 y + 9 z, 13 unused) the texture's u and v axes run;
+    /// u32 clip window: the drawn rectangle of the decal's square, signed bytes
+    /// left, right, top, bottom, each an edge's position from the centre in
+    /// 127ths of the half extent (game decal_light.rs `clip_word`).
+    pub const L5_DECAL_BYTES: usize = 14;
     /// A decal on a brush entity: i16 pos[3] in the entity's own frame, u16
     /// brush entity index, u16 code (as above, directions in that frame), u16
-    /// PVS leaf at the entity's rest pose.
-    pub const L5_MOVER_DECAL_BYTES: usize = 12;
+    /// PVS leaf at the entity's rest pose, u32 clip window (as above).
+    pub const L5_MOVER_DECAL_BYTES: usize = 16;
     pub const WORLD_PIPELINE_MAGIC: u32 = u32::from_le_bytes(*b"WRP1");
     pub const WORLD_PIPELINE_VERSION: u16 = 9;
     pub const WORLD_PIPELINE_HEADER_SIZE: usize = 48;
@@ -337,6 +393,8 @@ pub mod logic {
     pub const ITEM_BATTERY: u8 = 13;
     pub const TRIGGER_HURT: u8 = 14;
     pub const FUNC_TRACKTRAIN: u8 = 15;
+    /// func_breakable (and a breakable func_pushable): `flags` = its shard
+    /// model as a `gib_model` index + 1, 0 when that model is not cooked.
     pub const FUNC_BREAKABLE: u8 = 16;
     pub const TRIGGER_TELEPORT: u8 = 17;
     pub const TRIGGER_PUSH: u8 = 18;
@@ -496,10 +554,18 @@ pub mod logic {
     /// gibshooter / env_shooter (CGibShooter): `arg0` = gib count, `arg1` =
     /// debris kind (low byte) | SHOOTER_CAN, `wait_ticks` = interval, `mins` =
     /// world gib velocity per tick, `flags` = its per-axis jitter (variance x
-    /// velocity), `speed` = gib life in ticks (m_flGibLife).
+    /// velocity), `speed` = gib life in ticks (m_flGibLife). A sprite
+    /// shooter (SHOOTER_SPRITE) keeps its sprite in `maxs`: map-local sprite
+    /// id, draw word (as a placed sprite's: RGB555 colour times renderamt,
+    /// rendermode << 16, renderfx << 24) and world half width. A model-gib
+    /// shooter (SHOOTER_MODEL) keeps its gib model type and body count there.
     pub const SHOOTER: u8 = 56;
     /// `arg1` bit of a SHOOTER whose shootmodel is models/can.mdl.
     pub const SHOOTER_CAN: u16 = 0x100;
+    /// `arg1` bit of an env_shooter whose shootmodel is a sprite.
+    pub const SHOOTER_SPRITE: u16 = 0x200;
+    /// `arg1` bit of an env_shooter whose shootmodel is a cooked gib model.
+    pub const SHOOTER_MODEL: u16 = 0x400;
     /// `arg1` bit of an env_shooter whose pieces make bounce sounds (shootsounds 0..4:
     /// a material CBreakable::MaterialSoundRandom has samples for).
     pub const SHOOTER_SOUND: u16 = 0x10;
@@ -591,6 +657,8 @@ pub mod logic {
     pub const LOGIC_INFODECAL: u8 = INFODECAL;
     pub const LOGIC_SHOOTER: u8 = SHOOTER;
     pub const LOGIC_SHOOTER_CAN: u16 = SHOOTER_CAN;
+    pub const LOGIC_SHOOTER_SPRITE: u16 = SHOOTER_SPRITE;
+    pub const LOGIC_SHOOTER_MODEL: u16 = SHOOTER_MODEL;
     pub const LOGIC_SHOOTER_SOUND: u16 = SHOOTER_SOUND;
     pub const LOGIC_TRIGGER_CAMERA: u8 = TRIGGER_CAMERA;
     pub const LOGIC_ENV_BLOOD: u8 = ENV_BLOOD;

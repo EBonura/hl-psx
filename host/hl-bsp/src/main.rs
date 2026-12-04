@@ -5355,6 +5355,137 @@ fn load_sprites_manifest() -> std::collections::HashMap<(u16, String), (u16, u16
     out
 }
 
+/// An env_shooter whose shootmodel is a sprite this map keeps resident:
+/// `(map-local sprite id, draw word, world half width)`. CEnvShooter::CreateGib
+/// hands each gib the shooter's rendermode, renderamt, rendercolor, renderfx
+/// and scale, so a gib draws as a placed sprite with those keys would.
+/// The cooked model type of an env_shooter gib model and the submodels it
+/// keeps as bodies (at most eight: the body mask is a byte). CEnvShooter
+/// gives each gib a random submodel of all the model's bodies; a model with
+/// more than eight keeps eight spread over them (`gib_submodels`).
+fn shooter_gib_type(stem: &str) -> Option<(u16, u8)> {
+    let i = hl_format::gib_model::index_of(stem)?;
+    Some((
+        (hl_format::gib_model::FIRST + i) as u16,
+        hl_format::gib_model::MODELS[i as usize].1,
+    ))
+}
+
+/// The gib model index of a model path ("models/x.mdl", any case or slashes).
+fn gib_model_index(path: &str) -> Option<u8> {
+    let path = path.trim().replace('\\', "/");
+    let file = path.rsplit('/').next()?;
+    let stem = file.get(..file.len().checked_sub(4)?)?;
+    file[file.len() - 4..]
+        .eq_ignore_ascii_case(".mdl")
+        .then(|| hl_format::gib_model::index_of(stem))
+        .flatten()
+}
+
+/// A breakable's shard model as a gib model index: its `gibmodel`, else
+/// CBreakable::Precache's model for its material. None for a model that is not
+/// cooked (its shards stay material chunks).
+fn breakable_gib_index(block: &str) -> Option<u8> {
+    match ent_value(block, "gibmodel").filter(|v| !v.trim().is_empty()) {
+        Some(path) => gib_model_index(path),
+        None => gib_model_index(default_gib_model(breakable_material(block))?),
+    }
+}
+
+/// The gib models a map needs resident, as a bit per index: its breakables'
+/// shards, its env_shooters' pieces, and the gibs its monsters burst into
+/// (CBaseMonster::GibMonster: hgibs for humans, agibs for aliens; the
+/// gargantua throws metal plate, the apache its green plate, as
+/// CApache::Precache names it).
+fn map_gib_models(s: &str) -> u32 {
+    const HUMANS: [&str; 9] = [
+        "monster_scientist",
+        "monster_sitting_scientist",
+        "monster_scientist_dead",
+        "monster_barney",
+        "monster_barney_dead",
+        "monster_human_grunt",
+        "monster_hgrunt_dead",
+        "monster_human_assassin",
+        "monster_hevsuit_dead",
+    ];
+    const ALIENS: [&str; 12] = [
+        "monster_headcrab",
+        "monster_babycrab",
+        "monster_zombie",
+        "monster_houndeye",
+        "monster_bullsquid",
+        "monster_alien_slave",
+        "monster_alien_grunt",
+        "monster_alien_controller",
+        "monster_bigmomma",
+        "monster_bullchicken",
+        "monster_ichthyosaur",
+        "monster_barnacle",
+    ];
+    let mut need = 0u32;
+    for block in s.split('{') {
+        let Some(cls) = ent_value(block, "classname") else {
+            continue;
+        };
+        let cls = if cls == "monstermaker" {
+            ent_value(block, "monstertype").unwrap_or("")
+        } else {
+            cls
+        };
+        let gib = match cls {
+            "func_breakable" => breakable_gib_index(block),
+            "func_pushable" if parse_spawnflags(block) & SF_PUSH_BREAKABLE != 0 => {
+                breakable_gib_index(block)
+            }
+            "env_shooter" => ent_value(block, "shootmodel").and_then(gib_model_index),
+            "monster_gargantua" => Some(hl_format::gib_model::METAL_PLATE),
+            "monster_apache" => Some(hl_format::gib_model::METAL_PLATE_GREEN),
+            c if HUMANS.contains(&c) => Some(hl_format::gib_model::HGIBS),
+            c if ALIENS.contains(&c) => Some(hl_format::gib_model::AGIBS),
+            _ => None,
+        };
+        if let Some(i) = gib {
+            need |= 1 << i;
+        }
+    }
+    need
+}
+
+/// The gib model type and body count of an env_shooter's shootmodel.
+fn shooter_gib(block: &str) -> Option<(u16, u8)> {
+    let model = ent_value(block, "shootmodel")?.replace('\\', "/");
+    let file = model.rsplit('/').next()?;
+    shooter_gib_type(file.strip_suffix(".mdl").or(file.strip_suffix(".MDL"))?)
+}
+
+/// The submodels a gib model keeps: the ones with vertices, at most eight,
+/// spread evenly when there are more.
+fn gib_submodels(nonempty: &[usize]) -> Vec<usize> {
+    let n = nonempty.len();
+    if n <= 8 {
+        return nonempty.to_vec();
+    }
+    (0..8).map(|k| nonempty[k * n / 8]).collect()
+}
+
+fn shooter_sprite(block: &str, map_index: u16, scale: f32) -> Option<(i32, u32, i32)> {
+    if ent_value(block, "classname") != Some("env_shooter") {
+        return None;
+    }
+    let model = ent_value(block, "shootmodel")?;
+    let base = model.rsplit(['/', '\\']).next()?.trim().to_ascii_lowercase();
+    if !base.ends_with(".spr") {
+        return None;
+    }
+    let &(lid, bw, _) = load_sprites_manifest().get(&(map_index, base))?;
+    // A sprite drawn at scale 0 is drawn at 1.
+    let s = parse_f32_key(block, "scale", 1.0);
+    let s = if s > 0.0 { s } else { 1.0 };
+    let half = (bw as f32 * 0.5 * s * scale).round().max(1.0) as i32;
+    Some((lid as i32, sprite_render_word(block), half))
+}
+
 /// Intern a placed sprite's targetname into the shared logic-name table. Sprite
 /// records are written before the table itself, so appending here preserves all
 /// already-assigned logic ids and makes STARTON sprites targetable too.
@@ -5374,10 +5505,14 @@ fn intern_logic_name(names: &mut Vec<String>, name: &str) -> Result<u16, String>
 }
 
 /// A placed sprite's draw: `rendercolor` scaled by `renderamt` as RGB555 in bits 0..15
-/// (GoldSrc draws a sprite whose colour is 0 0 0 white), `rendermode` in 16..23 and
+/// (GoldSrc draws a sprite whose colour is 0 0 0 white), `rendermode` in 16..18,
+/// `framerate` in 19..23 (2 fps steps, up to 62; none is a still frame) and
 /// `renderfx` in 24..31.
 fn sprite_render_word(block: &str) -> u32 {
-    let mode = parse_f32_key(block, "rendermode", 0.0).clamp(0.0, 255.0) as u32;
+    let mode = parse_f32_key(block, "rendermode", 0.0).clamp(0.0, 7.0) as u32;
+    let fps2 = (parse_f32_key(block, "framerate", 0.0) / 2.0)
+        .round()
+        .clamp(0.0, 31.0) as u32;
     let fx = parse_f32_key(block, "renderfx", 0.0).clamp(0.0, 255.0) as u32;
     let amt = parse_f32_key(block, "renderamt", 255.0).clamp(0.0, 255.0);
     let mut color = ent_value(block, "rendercolor")
@@ -5387,7 +5522,7 @@ fn sprite_render_word(block: &str) -> u32 {
         color = [255.0; 3];
     }
     let c5 = |c: f32| ((c.clamp(0.0, 255.0) * amt / 255.0).round() as u32 >> 3) & 31;
-    c5(color[0]) | c5(color[1]) << 5 | c5(color[2]) << 10 | mode << 16 | fx << 24
+    c5(color[0]) | c5(color[1]) << 5 | c5(color[2]) << 10 | mode << 16 | fps2 << 19 | fx << 24
 }
 
 /// env_sprite / env_glow / cycler_sprite -> compact 16-byte SpriteRec payloads:
@@ -8981,6 +9116,13 @@ fn collect_logic_entities_with_lightstyles(
         }
 
         let (origin, mut mins, mut maxs) = entity_bounds_world(block, models, scale);
+        if kind == LOGIC_SHOOTER {
+            if let Some((id, word, half)) = shooter_sprite(block, map_index, scale) {
+                maxs = [id, word as i32, half];
+            } else if let Some((ty, bodies)) = shooter_gib(block) {
+                maxs = [ty as i32, bodies as i32, 0];
+            }
+        }
         if kind == LOGIC_WEAPONBOX {
             let low = to_world([-16.0, -16.0, 0.0], scale);
             let high = to_world([16.0, 16.0, 16.0], scale);
@@ -9474,9 +9616,13 @@ fn collect_logic_entities_with_lightstyles(
                         ent_value(block, "shootsounds").map(str::trim),
                         Some("0" | "1" | "2" | "3" | "4")
                     );
+                let sprite = shooter_sprite(block, map_index, scale).is_some();
+                let model = cls == "env_shooter" && shooter_gib(block).is_some();
                 material
+                    | if model { LOGIC_SHOOTER_MODEL } else { 0 }
                     | if can { LOGIC_SHOOTER_CAN } else { 0 }
                     | if sounds { LOGIC_SHOOTER_SOUND } else { 0 }
+                    | if sprite { LOGIC_SHOOTER_SPRITE } else { 0 }
             }
             LOGIC_ENV_FUNNEL => load_sprites_manifest()
                 .get(&(map_index, "flare6.spr".to_string()))
@@ -9680,6 +9826,9 @@ fn collect_logic_entities_with_lightstyles(
         };
         if cls == "func_friction" {
             record_flags |= LOGIC_GRAVITY_FRICTION;
+        }
+        if kind == LOGIC_FUNC_BREAKABLE {
+            record_flags = breakable_gib_index(block).map_or(0, |i| i + 1);
         }
         if kind == LOGIC_TRIGGER_HURT {
             const DMG_RADIATION: u32 = 1 << 18;
@@ -14525,7 +14674,7 @@ fn cook_pass(
         None => None,
     };
     // Lane L5: the map's static infodecals, with one extra atlas texture at
-    // the end of the list (no face names it; the L5X1 section does).
+    // the end of the list (no face names it; the L5X2 section does).
     let l5_decals = {
         let ents_text = entity_text(bsp.lump(LUMP_ENTITIES));
         let n_visleaves =
@@ -14581,13 +14730,15 @@ fn cook_pass(
         ) {
             Some((cook, atlas)) => {
                 eprintln!(
-                    "  static decals: {} placed ({} no host surface, {} on brush entities, {} on brush entities without a decal transform, {} unknown texture, {} budget-dropped), {} textures, {} B resident",
+                    "  static decals: {} placed ({} no host surface, {} on brush entities, {} on brush entities without a decal transform, {} unknown texture, {} budget-dropped, {} clipped to their surface, {} centred past its edge), {} textures, {} B resident",
                     cook.stats.placed,
                     cook.stats.no_host,
                     cook.stats.on_movers,
                     cook.stats.mover_dropped,
                     cook.stats.unknown_texture,
                     cook.stats.dropped_budget,
+                    cook.stats.clipped,
+                    cook.stats.off_centre,
                     cook.defs.len(),
                     cook.bytes()
                 );
@@ -16081,6 +16232,17 @@ fn cook_pass(
         &mut logic.names,
         &mut trigger_links,
     );
+    // One dormant prop per gib model the map needs: it keeps the model
+    // resident (stream_map_models loads by prop roster). Gib models stream
+    // last, after every actor and pickup, and a full pool drops them first.
+    let gibs = map_gib_models(&String::from_utf8_lossy(bsp.lump(LUMP_ENTITIES)));
+    for i in 0..hl_format::gib_model::MODELS.len() as u16 {
+        // Never past the live-prop cap: a gib model left out keeps its
+        // pieces material chunks.
+        if gibs & (1 << i) != 0 && props.len() < MAX_RUNTIME_LIVE_PROPS {
+            props.push(((hl_format::gib_model::FIRST as u16 + i) | 0x4000, [0; 3], 0, 0, 0, 0));
+        }
+    }
     logic.ents.extend(collect_grunt_equipment(
         bsp.lump(LUMP_ENTITIES),
         scale,
@@ -18183,7 +18345,11 @@ fn cook_mdl(
     let floor_anchor_frames = std::path::Path::new(path)
         .file_name()
         .and_then(|name| name.to_str())
-        .map_or(true, |name| !name.starts_with("v_") && name != "can.mdl");
+        .map_or(true, |name| {
+            !name.starts_with("v_")
+                && name != "can.mdl"
+                && name.strip_suffix(".mdl").and_then(shooter_gib_type).is_none()
+        });
     let i = |o: usize| i32le(&b, o).unwrap_or(0);
     let f = |o: usize| f32le(&b, o).unwrap_or(0.0);
     let h16 = |o: usize| i16::from_le_bytes([b[o], b[o + 1]]);
@@ -18199,6 +18365,8 @@ fn cook_mdl(
     // through (the runtime passes the skin as the body index). Geometry is
     // shared; only texture face runs differ.
     let can_skins = matches!(model_name.as_str(), "can" | "houndeye" | "bullsquid");
+    // An env_shooter gib model keeps its submodels as bodies: one per mask bit.
+    let gib_bodies = shooter_gib_type(&model_name).is_some();
 
     // Bone metadata: parent + value[6] (pos/rot defaults) + scale[6] (anim deltas).
     let (numbones, boneindex) = (i(140) as usize, i(144) as usize);
@@ -18328,14 +18496,31 @@ fn cook_mdl(
             continue;
         }
         let base = i(bpo + 68).max(1) as usize;
-        let models = if human_bodygroups { nummodels } else { 1 };
+        let first_model = i(bpo + 72) as usize;
+        let gib_picks = if gib_bodies {
+            let nonempty: Vec<usize> = (0..nummodels)
+                .filter(|&m| i(first_model + m * 112 + 80) > 0)
+                .collect();
+            gib_submodels(&nonempty)
+        } else {
+            Vec::new()
+        };
+        let models = if human_bodygroups {
+            nummodels
+        } else if gib_bodies {
+            gib_picks.len()
+        } else {
+            1
+        };
         // Non-human models cook ONE sub-model per bodypart: the one the entity's
         // body index selects, GoldSrc's own (body / base) % nummodels.
-        let selected = (!human_bodygroups).then(|| (body_group / base) % nummodels);
-        let first_model = i(bpo + 72) as usize;
+        let selected = (!human_bodygroups && !gib_bodies).then(|| (body_group / base) % nummodels);
         for model in 0..models {
-            let modelindex = first_model + selected.unwrap_or(model) * 112;
-            let body_mask = if human_bodygroups {
+            let pick = if gib_bodies { gib_picks[model] } else { model };
+            let modelindex = first_model + selected.unwrap_or(pick) * 112;
+            let body_mask = if gib_bodies {
+                1u8 << model
+            } else if human_bodygroups {
                 let mut mask = 0u8;
                 for body in 0..8usize {
                     if (body / base) % nummodels == model {
@@ -19281,7 +19466,7 @@ fn cook_mdl(
         return Err("HMD8 bone-range count exceeds u16".to_string());
     }
 
-    let has_body_masks = human_bodygroups || can_skins;
+    let has_body_masks = human_bodygroups || can_skins || gib_bodies;
     let has_mouth = mouth_bones.is_some() && mouth_xforms.len() == frames.len();
     let has_frame_times = frame_times.len() == frames.len();
     let has_hitboxes = !source_hitboxes.is_empty();
@@ -22664,6 +22849,41 @@ mod tests {
     }
 
     #[test]
+    fn breakables_and_monsters_name_the_gib_models_their_map_keeps() {
+        let glass = r#""classname" "func_breakable" "material" "0""#;
+        assert_eq!(breakable_gib_index(glass), Some(hl_format::gib_model::GLASS));
+        let vent = r#""classname" "func_breakable" "material" "2" "gibmodel" "Models/VentGibs.mdl""#;
+        assert_eq!(breakable_gib_index(vent), Some(13));
+        let books = r#""classname" "func_breakable" "gibmodel" "models/bookgibs.mdl""#;
+        assert_eq!(breakable_gib_index(books), Some(18));
+        let barrel = r#""classname" "func_breakable" "gibmodel" "/models/mbarrel.mdl""#;
+        assert_eq!(breakable_gib_index(barrel), Some(16));
+        let chair = r#""classname" "func_breakable" "gibmodel" "models/chair.mdl""#;
+        assert_eq!(breakable_gib_index(chair), None);
+        let green = hl_format::gib_model::METAL_PLATE_GREEN;
+        assert_eq!(hl_format::gib_model::index_of("MetalPlateGibs_Green"), Some(green));
+        let apache = r#"{ "classname" "monster_apache" }"#;
+        assert_eq!(map_gib_models(apache), 1 << green);
+        let map = r#"{ "classname" "monster_scientist" } { "classname" "monstermaker" "monstertype" "monster_headcrab" } { "classname" "func_pushable" "material" "1" }"#;
+        let h = hl_format::gib_model::HGIBS;
+        let a = hl_format::gib_model::AGIBS;
+        assert_eq!(map_gib_models(map), 1 << h | 1 << a);
+        let crate_map = r#"{ "classname" "func_pushable" "material" "1" "spawnflags" "128" }"#;
+        assert_eq!(map_gib_models(crate_map), 1 << 3);
+    }
+
+    #[test]
+    fn gib_shooters_keep_eight_bodies_spread_over_their_submodels() {
+        assert_eq!(gib_submodels(&[1, 2, 5]), vec![1, 2, 5]);
+        let all: Vec<usize> = (1..18).collect();
+        assert_eq!(gib_submodels(&all), vec![1, 3, 5, 7, 9, 11, 13, 15]);
+        let block = r#""classname" "env_shooter" "shootmodel" "models\\woodgibs.mdl""#;
+        assert_eq!(shooter_gib(block), Some((81, 3)));
+        let can = r#""classname" "env_shooter" "shootmodel" "models/can.mdl""#;
+        assert_eq!(shooter_gib(can), None);
+    }
+
+    #[test]
     fn human_bodygroups_share_low_orientation_word_without_changing_angle() {
         let ents = br#"
         { "classname" "monster_scientist" "body" "2" "angle" "90" }
@@ -24618,6 +24838,15 @@ mod tests {
         assert_eq!(names, vec!["lamp".to_string(), "flash".to_string()]);
         assert_eq!(sprites[1].2, sprites[2].2, "same targetname shares id");
         assert_eq!(sprites[0].4 & 0x7fff, 0x7fff, "no rendercolor draws white");
+    }
+
+    #[test]
+    fn sprite_render_word_keeps_the_framerate_in_two_fps_steps() {
+        let w = |b: &str| (sprite_render_word(b) >> 19) & 31;
+        assert_eq!(w(r#""framerate" "10.0""#), 5);
+        assert_eq!(w(r#""framerate" "40""#), 20);
+        assert_eq!(w(r#""rendermode" "5""#), 0);
+        assert_eq!((sprite_render_word(r#""rendermode" "5" "framerate" "15""#) >> 16) & 7, 5);
     }
 
     #[test]

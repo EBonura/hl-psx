@@ -210,6 +210,7 @@ use psx_spu;
 
 use combat_defs::*;
 use hl_format::map as cooked;
+use hl_format::gib_model;
 use hl_format::skill::Sk;
 use hl_format::setpiece_audio;
 use map::{Map, SKY_TEX_NONE};
@@ -1427,7 +1428,9 @@ const NAV_VERTICAL_MAX: i32 = 160;
 const NAV_FLEE_RANGE2: i32 = 1200 * 1200;
 const MAX_IMPACT_MARKS: usize = 24;
 const MAX_IMPACT_PARTICLES: usize = 64;
-const IMPACT_MARK_TICKS: u8 = 180;
+/// Kind flag of a mark a gib left (CGib::BounceGibTouch): a full pool gives
+/// up the oldest of these before any bullet, scorch or other blood mark.
+const IMPACT_MARK_GIB: u8 = 0x80;
 const IMPACT_KIND_WORLD: u8 = 0;
 /// BLOOD_COLOR_RED: humans, and the barnacle.
 const IMPACT_KIND_BLOOD: u8 = 1;
@@ -4495,7 +4498,6 @@ static mut SPRITE_VISIBLE: [u32; SPRITE_STATE_WORDS] = [0; SPRITE_STATE_WORDS];
 static mut SPRITE_REMOVED: [u32; SPRITE_STATE_WORDS] = [0; SPRITE_STATE_WORDS];
 static mut SPRITE_STARTED: [u16; MAX_SPRITE_INSTANCES] = [0; MAX_SPRITE_INSTANCES];
 static mut IMPACT_MARKS: [ImpactMark; MAX_IMPACT_MARKS] = [EMPTY_IMPACT_MARK; MAX_IMPACT_MARKS];
-static mut IMPACT_MARK_CURSOR: usize = 0;
 static mut CLIP_CV: [render::CVert; 4] = [render::EMPTY_CV; 4]; // near-clip scratch (reused)
 static mut CLIP_SV: [render::SVert; 8] = [render::EMPTY_SV; 8]; // guard-clip scratch (reused)
 
@@ -5304,13 +5306,14 @@ unsafe fn stream_map_models(
     let mut slot_idx = 0usize;
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let ncarry = logic_state::carry_record_count(carry_count).min(CARRY_CAPACITY);
-    // Three passes by importance: combat monsters, then pickups/items, then
+    // Passes by importance: combat monsters, then pickups/items, then
     // decorative render-only types (AI_IDLE: bosses, flyers, statues). A heavy
     // roster drops a statue -- never a fighting enemy, and pickups outrank
     // scenery (an invisible medkit still collects, but shouldn't happen).
     // The player's own tripmines and snarks need their models wherever the
     // player can hold the weapon: every map from the one it first turns up in
     // (the chapter and arrival loadouts hand out exactly those).
+    // Gib models come after all of them.
     let mut weapon_types = [0u8; WEAPON_MODEL_TYPES.len()];
     let mut weapon_n = 0usize;
     for (wty, w) in WEAPON_MODEL_TYPES {
@@ -5343,7 +5346,7 @@ unsafe fn stream_map_models(
                 pi = 0;
                 continue;
             }
-            if pass < 3 {
+            if pass < 4 {
                 pass += 1;
                 source = 0;
                 rank = 0;
@@ -5371,6 +5374,8 @@ unsafe fn stream_map_models(
         }
         let want_pass = match model_def(ty as u8).ai {
             _ if source == 2 => 3,
+            // Gib models last of all: a full pool leaves their pieces chunks.
+            _ if ty >= gib_model::FIRST as usize => 4,
             AI_IDLE => 2,
             AI_ITEM => 1,
             _ => 0,
@@ -18937,7 +18942,9 @@ unsafe fn gib_prop(pi: usize) {
     } else {
         GIBS_HUMAN
     };
-    spawn_gibs(PROP_POS[pi], 8, family);
+    // CBaseMonster::GibMonster: a head and four random gibs for a human, four
+    // for an alien.
+    spawn_gibs(PROP_POS[pi], if family == GIBS_HUMAN { 5 } else { 4 }, family);
 }
 
 /// Each body's health for CBaseMonster::DeadTakeDamage (half the monster's, BecomeDead);
@@ -23524,7 +23531,6 @@ unsafe fn clear_combat_fx() {
         IMPACT_MARKS[i] = EMPTY_IMPACT_MARK;
         i += 1;
     }
-    IMPACT_MARK_CURSOR = 0;
     IMPACT_MARKS_LIVE = false;
     let mut t = 0usize;
     while t < MAX_TRACERS {
@@ -23566,7 +23572,7 @@ unsafe fn decay_combat_fx(m: &Map) {
 #[optimize(size)]
 unsafe fn spawn_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8) {
     // The SDK's random pick within the decal family for this hit.
-    let family = match kind {
+    let family = match kind & !IMPACT_MARK_GIB {
         IMPACT_KIND_BLOOD => sprite::DECAL_BLOOD,
         IMPACT_KIND_YBLOOD => sprite::DECAL_YBLOOD,
         _ => sprite::DECAL_SHOT,
@@ -23607,23 +23613,30 @@ unsafe fn put_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8, family: usize, 
     ];
     let leaf = camera_leaf(m, pos);
     let pos = [pos[0] as i16, pos[1] as i16, pos[2] as i16];
-    let i = IMPACT_MARK_CURSOR % MAX_IMPACT_MARKS;
-    MARK_HOSTS[i] = find_mark_hosts(
+    let i = impact_mark_slot(kind & IMPACT_MARK_GIB != 0);
+    let half = sprite::decal_rec(decal)[3] as i32;
+    let pos32 = [pos[0] as i32, pos[1] as i32, pos[2] as i32];
+    MARK_HOSTS[i] = find_mark_hosts(m, leaf, pos32, hit.normal, half);
+    let normal = [
+        (hit.normal[0] >> 5).clamp(-127, 127) as i8,
+        (hit.normal[1] >> 5).clamp(-127, 127) as i8,
+        (hit.normal[2] >> 5).clamp(-127, 127) as i8,
+    ];
+    MARK_CLIP[i] = mark_clip(
         m,
-        leaf,
-        [pos[0] as i32, pos[1] as i32, pos[2] as i32],
-        hit.normal,
-        sprite::decal_rec(decal)[3] as i32,
+        pos32,
+        [
+            (normal[0] as i32) << 5,
+            (normal[1] as i32) << 5,
+            (normal[2] as i32) << 5,
+        ],
+        half,
     );
     IMPACT_MARKS[i] = ImpactMark {
         pos,
-        ttl: IMPACT_MARK_TICKS,
+        ttl: 1,
         kind,
-        normal: [
-            (hit.normal[0] >> 5).clamp(-127, 127) as i8,
-            (hit.normal[1] >> 5).clamp(-127, 127) as i8,
-            (hit.normal[2] >> 5).clamp(-127, 127) as i8,
-        ],
+        normal,
         decal,
         leaf: if valid_pvs_leaf(m, leaf) {
             leaf as u16
@@ -23631,8 +23644,117 @@ unsafe fn put_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8, family: usize, 
             0
         },
     };
-    IMPACT_MARK_CURSOR = (IMPACT_MARK_CURSOR + 1) % MAX_IMPACT_MARKS;
     IMPACT_MARKS_LIVE = true;
+}
+
+/// The pool slot a new mark takes, ageing every live mark by one (a mark's
+/// `ttl` is its age, 1 for the newest, held at 255; 0 is a free slot). A free
+/// slot first; then, for a gib's blood, the oldest gib blood mark; else the
+/// oldest mark of any kind.
+#[inline(never)]
+#[cold]
+#[optimize(size)]
+unsafe fn impact_mark_slot(gib: bool) -> usize {
+    let (mut free, mut oldest, mut oldest_gib) = (usize::MAX, 0usize, usize::MAX);
+    let mut i = 0usize;
+    while i < MAX_IMPACT_MARKS {
+        let mk = IMPACT_MARKS[i];
+        if mk.ttl == 0 {
+            if free == usize::MAX {
+                free = i;
+            }
+        } else {
+            let age = mk.ttl.saturating_add(1);
+            IMPACT_MARKS[i].ttl = age;
+            if age >= IMPACT_MARKS[oldest].ttl {
+                oldest = i;
+            }
+            if mk.kind & IMPACT_MARK_GIB != 0
+                && (oldest_gib == usize::MAX || age >= IMPACT_MARKS[oldest_gib].ttl)
+            {
+                oldest_gib = i;
+            }
+        }
+        i += 1;
+    }
+    if free != usize::MAX {
+        free
+    } else if gib && oldest_gib != usize::MAX {
+        oldest_gib
+    } else {
+        oldest
+    }
+}
+
+/// Each impact mark's clip window (`decal_light::clip_word`).
+static mut MARK_CLIP: [u32; MAX_IMPACT_MARKS] = [decal_light::CLIP_FULL; MAX_IMPACT_MARKS];
+
+/// The part of a mark's square its surface fills: R_DecalCreate clips a decal
+/// to the polygons it lies on, so a mark at a ledge, a panel edge or a pillar
+/// corner stops at the edge instead of hanging in the air. Probed once, when
+/// the mark is made: a short trace through the surface at points along the
+/// mark's axes says where the same plane still lies under it (same facing,
+/// within 1.5 units of the plane). First the reach along the two axes through
+/// the centre, then, for a mark wider than 16 units, along two more lines
+/// each way inside that cross; each edge takes the shortest reach.
+#[inline(never)]
+#[cold]
+#[optimize(size)]
+unsafe fn mark_clip(m: &Map, pos: [i32; 3], n: [i32; 3], half: i32) -> u32 {
+    if half <= 1 {
+        return decal_light::CLIP_FULL;
+    }
+    let movers = &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)];
+    let (up, across) = decal_axes(n);
+    // `pos` sits 2 units off the surface: trace from 4 above it to 4 below.
+    let on = |s: i32, t: i32| -> bool {
+        let mut a = [0i32; 3];
+        let mut b = [0i32; 3];
+        let mut k = 0;
+        while k < 3 {
+            let q = pos[k] + ((across[k] * s - up[k] * t) >> 12);
+            a[k] = q + ((n[k] * 2) >> 12);
+            b[k] = q - ((n[k] * 6) >> 12);
+            k += 1;
+        }
+        match phys::trace_line(m, movers, a, b) {
+            Some(h) => {
+                let facing = (h.normal[0] * n[0] + h.normal[1] * n[1] + h.normal[2] * n[2]) >> 12;
+                facing > 3900 && (1280..=2816).contains(&h.frac)
+            }
+            None => false,
+        }
+    };
+    // [left, right, up, down] as (s, t) unit steps.
+    const DIRS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+    let mut reach = [0i32; 4];
+    let mut k = 0;
+    while k < 4 {
+        let (ds, dt) = DIRS[k];
+        reach[k] = decal_light::surface_reach(half, |d| on(ds * d, dt * d));
+        k += 1;
+    }
+    if half > 8 {
+        let cross = reach;
+        let mut k = 0;
+        while k < 4 {
+            let (ds, dt) = DIRS[k];
+            // The other axis' reaches, 7/10 of the way out.
+            let side = if ds != 0 { 2 } else { 0 };
+            let mut j = 0;
+            while j < 2 {
+                let o = cross[side + j] * 7 / 10 * if j == 0 { -1 } else { 1 };
+                if o != 0 {
+                    let (os, ot) = if ds != 0 { (0, o) } else { (o, 0) };
+                    let r = decal_light::surface_reach(half, |d| on(os + ds * d, ot + dt * d));
+                    reach[k] = reach[k].min(r);
+                }
+                j += 1;
+            }
+            k += 1;
+        }
+    }
+    decal_light::clip_word([-reach[0], reach[1], -reach[2], reach[3]], [half, half])
 }
 
 /// Up to four small world faces under each impact mark (see `find_mark_hosts`).
@@ -23921,7 +24043,9 @@ fn decal_axes(n: [i32; 3]) -> ([i32; 3], [i32; 3]) {
 /// little in front of its centre so it stays ahead of that patch. Marks and
 /// painted decals hide outside the view's PVS; a bounding-sphere frustum test
 /// runs before any division. A corner the screen edge cuts off still draws;
-/// only the near plane (or a quad wholly off screen) rejects.
+/// the near plane cuts a piece rather than dropping it. Each decal stops where
+/// its surface does (its clip window: `mark_clip` for marks, the cook for
+/// painted decals).
 ///
 /// A `{` decal's alpha became three texel classes in the cook: clear, half
 /// (average blend: half the lit wall shows through) and full.
@@ -23964,11 +24088,12 @@ unsafe fn queue_impact_marks(
     };
     let mut i = first;
     while i < last {
-        let (pos, right, down, half, cell, rgb, packet);
+        let (pos, right, down, half, cell, rgb, packet, clip);
         let mut host_key = OT_LEN;
         if i < MAX_IMPACT_MARKS {
             let mark = IMPACT_MARKS[i];
             let hosts = MARK_HOSTS[i];
+            clip = MARK_CLIP[i];
             i += 1;
             if mark.ttl == 0
                 || (have_pvs && mark.leaf != 0 && !pvs_leaf_visible(m, mark.leaf as usize))
@@ -23976,7 +24101,7 @@ unsafe fn queue_impact_marks(
                 continue;
             }
             host_key = mark_host_key(m, hosts, rot, base_t);
-            let tint = match mark.kind {
+            let tint = match mark.kind & !IMPACT_MARK_GIB {
                 IMPACT_KIND_BLOOD => (40u32, 3u32, 3u32),
                 IMPACT_KIND_YBLOOD => (88, 78, 36),
                 _ => (0, 0, 0),
@@ -23998,12 +24123,12 @@ unsafe fn queue_impact_marks(
         } else {
             let k = i - MAX_IMPACT_MARKS;
             i += 1;
-            let (p, leaf, code, ent) = if k < n_painted {
-                let (p, leaf, code) = m.l5_decal(recs, k);
-                (p, leaf, code, usize::MAX)
+            let (p, leaf, code, ent, c) = if k < n_painted {
+                let (p, leaf, code, c) = m.l5_decal(recs, k);
+                (p, leaf, code, usize::MAX, c)
             } else {
-                let (p, ent, code, leaf) = m.l5_mover_decal(mover_recs, k - n_painted);
-                (p, leaf, code, ent)
+                let (p, ent, code, leaf, c) = m.l5_mover_decal(mover_recs, k - n_painted);
+                (p, leaf, code, ent, c)
             };
             if have_pvs && leaf != 0 && !pvs_leaf_visible(m, leaf) {
                 continue;
@@ -24024,6 +24149,14 @@ unsafe fn queue_impact_marks(
             cell = [def[0], def[1], def[2], def[3]];
             rgb = def[6] as u32 | ((def[7] as u32) << 8) | ((def[8] as u32) << 16);
             packet = &painted_packet;
+            clip = c;
+        }
+        // The clip window: edges [left, right, top, bottom] in 127ths of
+        // the half extents; an empty one draws nothing.
+        let [x0, x1, y0, y1] = decal_light::clip_edges(clip);
+        let (xw, yw) = (x1 - x0, y1 - y0);
+        if xw <= 0 || yw <= 0 {
+            continue;
         }
         // Everything is linear: move the centre and the two half-axes into
         // view space once, then add them per corner.
@@ -24048,40 +24181,60 @@ unsafe fn queue_impact_marks(
         // faces three buckets nearer still), paint over it face by face; worse
         // far away and at grazing angles, where a large decal spans many
         // buckets. So a decal draws as pieces of at most 24 units, each keyed
-        // on its nearest corner. Pieces also leave the near plane one by one.
-        let n = ((r + 11) / 12).clamp(1, 4);
+        // on its nearest corner. A piece the near plane crosses is cut there
+        // (its texels carried along the cut), not dropped.
+        let reach = (xw * half[0]).max(yw * half[1]) / 254;
+        let n = ((reach + 11) / 12).clamp(1, 4);
         let span = [cell[2] as i32 - 1, cell[3] as i32 - 1];
         let mut piece = 0;
         'piece: while piece < n * n {
             let (gi, gj) = (piece % n, piece / n);
             piece += 1;
-            let mut screen = [(0i16, 0i16); 4];
-            let mut uvs = [0u16; 4];
-            let mut nearest = i32::MAX;
+            let mut quad = [decal_light::ClipVert::default(); 4];
             let mut k = 0usize;
             while k < 4 {
-                let (ci, cj) = (gi + (k & 1) as i32, gj + ((k >> 1) & 1) as i32);
-                let (a, b) = (2 * ci - n, 2 * cj - n);
+                // Corners in order round the piece: (0,0) (1,0) (1,1) (0,1).
+                let ci = gi + ((k ^ (k >> 1)) & 1) as i32;
+                let cj = gj + ((k >> 1) & 1) as i32;
+                let a = x0 + xw * ci / n;
+                let b = y0 + yw * cj / n;
                 let mut v = centre;
                 let mut axis = 0;
                 while axis < 3 {
-                    v[axis] += (ax[0][axis] * a + ax[1][axis] * b) / n;
+                    v[axis] += (ax[0][axis] * a + ax[1][axis] * b) / 127;
                     axis += 1;
                 }
-                if v[2] < near || v[2] > far {
+                if v[2] > far {
                     continue 'piece;
                 }
-                let sx = 160 + v[0] * h_proj / v[2];
-                let sy = 120 + v[1] * h_proj / v[2];
+                quad[k] = decal_light::ClipVert {
+                    v,
+                    uv: [
+                        cell[0] as i32 + span[0] * (a + 127) / 254,
+                        cell[1] as i32 + span[1] * (b + 127) / 254,
+                    ],
+                };
+                k += 1;
+            }
+            let mut cut = [decal_light::ClipVert::default(); 6];
+            let corners = decal_light::clip_near(&quad, near, &mut cut);
+            if corners == 0 {
+                continue;
+            }
+            let mut screen = [(0i16, 0i16); 6];
+            let mut uvs = [0u16; 6];
+            let mut nearest = i32::MAX;
+            let mut k = 0usize;
+            while k < corners {
+                let c = cut[k];
+                let sx = 160 + c.v[0] * h_proj / c.v[2];
+                let sy = 120 + c.v[1] * h_proj / c.v[2];
                 if sx < -1000 || sx > 1320 || sy < -1000 || sy > 1240 {
                     continue 'piece;
                 }
                 screen[k] = (sx as i16, sy as i16);
-                uvs[k] = uv_word((
-                    cell[0] + (span[0] * ci / n) as u8,
-                    cell[1] + (span[1] * cj / n) as u8,
-                ));
-                nearest = nearest.min(v[2]);
+                uvs[k] = uv_word((c.uv[0] as u8, c.uv[1] as u8));
+                nearest = nearest.min(c.v[2]);
                 k += 1;
             }
             // Detail faces (small loop faces, brush entity panels) draw
@@ -24091,9 +24244,9 @@ unsafe fn queue_impact_marks(
             // toward the camera can key nearer than any corner of the piece.
             let own = ((nearest.max(4) >> OT_SHIFT) + KEY_BIAS_LOOP - 1).max(1) as usize;
             let otz = clamp_otz(own.min(host_key.saturating_sub(2)));
-            let mut t = 0usize;
-            while t < 2 {
-                let (x, y, z) = if t == 0 { (0, 1, 2) } else { (1, 3, 2) };
+            let mut t = 1usize;
+            while t + 1 < corners {
+                let (x, y, z) = (0, t, t + 1);
                 t += 1;
                 let prim = TriTexturedGouraud {
                     tag: 0,
@@ -25831,10 +25984,26 @@ fn explosion_smoke_half(magnitude: u16) -> i32 {
 unsafe fn env_explode(m: &Map, pos: [i32; 3], magnitude: u16, flags: u16) {
     let radius = magnitude as i32 * 5 / 2;
     let damage = flags & 1 == 0 && magnitude != 0;
-    sfx::play_world(sfx::EXPLODE, pos);
-    if flags & 16 == 0 {
-        scorch_below(m, pos, 40);
+    // CEnvExplosion::Use: look 40 units down from 8 above the origin; on a
+    // surface, scorch it and centre the blast (magnitude - 24) * 0.6 off it.
+    let mut pos = pos;
+    if let Some(h) = phys::trace_line(
+        m,
+        &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)],
+        [pos[0], pos[1] + 8, pos[2]],
+        [pos[0], pos[1] - 32, pos[2]],
+    ) {
+        if flags & 16 == 0 {
+            scorch_mark(m, &h);
+        }
+        let off = (magnitude as i32 * 3 - 72).max(0) / 5;
+        pos = [
+            h.pos[0] + ((h.normal[0] * off) >> 12),
+            h.pos[1] + ((h.normal[1] * off) >> 12),
+            h.pos[2] + ((h.normal[2] * off) >> 12),
+        ];
     }
+    sfx::play_world(sfx::EXPLODE, pos);
     if flags & 4 == 0 {
         let size = if damage {
             (radius / 3).clamp(20, 255) as u8
@@ -27041,6 +27210,13 @@ const DEBRIS_KIND_MASK: u8 = 0x0f;
 const DEBRIS_COLOR_SHIFT: u8 = 4;
 /// Opaque ticks 50..70 (2.5 s + 0..1 s) then a 40 tick fade (2 s).
 const SHARD_FADE_TICKS: u8 = 40;
+/// CBaseEntity::SUB_FadeOut takes a gib's renderamt from 255 down by 7 every
+/// 0.1 s: about 3.6 s.
+const GIB_FADE_TICKS: u8 = 73;
+/// CGib::Spawn: a monster gib lies 25 s once it has landed, then fades.
+const GIB_LIFE_TICKS: u16 = 500;
+/// CGib::Spawn: a monster gib leaves at most five blood decals.
+const GIB_BLOOD_DECALS: i16 = 5;
 /// CL_TempEntUpdate FTENT_SLOWGRAVITY: 400 u/s^2 = 1 unit per tick^2.
 const SHARD_GRAVITY: i16 = env_blood::SLOW_GRAVITY_Q4;
 /// Rest when a floor hit comes in slower than 3 frames of gravity: 120 u/s at
@@ -27057,6 +27233,14 @@ static mut DEBRIS_CURSOR: usize = 0;
 // Bubble volumes can outlive the existing debris byte counter. Other kinds
 // retain their layout and lifetime behavior; ttl is only a live marker here.
 static mut BUBBLE_TTL: [u16; MAX_DEBRIS] = [0; MAX_DEBRIS];
+/// A CGib piece's hold before its fade (`GIB_HOLD_TICKS` bits, 20 Hz ticks),
+/// counted once it rests (CGib::WaitTillLand) or, with `GIB_HOLD_IN_FLIGHT`,
+/// from its spawn. Its ttl stays put while the hold runs and until it rests.
+/// `GIB_HOLD_CGIB` marks a CGib piece: it fades over `GIB_FADE_TICKS`.
+static mut DEBRIS_HOLD: [u16; MAX_DEBRIS] = [0; MAX_DEBRIS];
+const GIB_HOLD_TICKS: u16 = 0x3fff;
+const GIB_HOLD_CGIB: u16 = 0x4000;
+const GIB_HOLD_IN_FLIGHT: u16 = 0x8000;
 /// RGB332 shard colours of the last four breaks (0xFF = the material's own).
 static mut SHARD_COLORS: [u8; 4] = [u8::MAX; 4];
 static mut SHARD_COLOR_NEXT: u8 = 0;
@@ -27074,6 +27258,7 @@ unsafe fn spawn_debris_fixed(pos: [i32; 3], vel: [i16; 3], kind: u8, ttl: u8) {
         blood_frame: 0,
         blood_half_q4: 0,
     };
+    DEBRIS_HOLD[DEBRIS_CURSOR % MAX_DEBRIS] = 0;
     env_blood::admit(
         &mut *core::ptr::addr_of_mut!(DEBRIS),
         &mut *core::ptr::addr_of_mut!(DEBRIS_CURSOR),
@@ -27143,6 +27328,10 @@ unsafe fn spawn_breakable_shards(rec: map::LogicEnt, live_center: [i32; 3]) {
             DEBRIS_SHARD | (slot << DEBRIS_COLOR_SHIFT) | (DEBRIS_BREAK_BASE + material),
             ttl,
         );
+        // TE_BREAKMODEL: each shard a random body of the breakable's gib model.
+        if rec.flags != 0 {
+            debris_set_gib_model(rec.flags - 1, None);
+        }
         shard += 1;
     }
 }
@@ -27161,11 +27350,24 @@ unsafe fn logic_shoot(m: &Map, li: usize, now: u16) {
     for v in &mut vel {
         *v += impact_rng().below(2 * var as u32 + 1) as i32 - var;
     }
-    let life = rec.speed.clamp(1, (u8::MAX - SHARD_FADE_TICKS) as u16) as u8;
-    spawn_debris(rec.origin, vel, rec.arg1 as u8, life + SHARD_FADE_TICKS);
+    spawn_debris(rec.origin, vel, rec.arg1 as u8, GIB_FADE_TICKS);
+    let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
+    // CGibShooter::ShootThink: the gib lives m_flGibLife. One shorter than
+    // the 4 s CGib::Spawn waits counts from now; a longer one from its
+    // landing (CGib::WaitTillLand). Either way it fades once it lies still.
+    let life = rec.speed.clamp(1, GIB_HOLD_TICKS);
+    DEBRIS_HOLD[slot] = life | GIB_HOLD_CGIB | if life < 80 { GIB_HOLD_IN_FLIGHT } else { 0 };
     if rec.arg1 & map::LOGIC_SHOOTER_CAN != 0 {
-        let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
         DEBRIS[slot].blood_frame = DEBRIS_MODEL_CAN;
+    } else if rec.arg1 & map::LOGIC_SHOOTER_MODEL != 0 {
+        // CEnvShooter::CreateGib: a random body of the gib model.
+        let gib = (rec.maxs[0] as u8).wrapping_sub(gib_model::FIRST);
+        debris_set_gib_model(gib, None);
+    } else if rec.arg1 & map::LOGIC_SHOOTER_SPRITE != 0 {
+        // The sprite and its draw stay on the shooter's record.
+        DEBRIS[slot].blood_frame = DEBRIS_MODEL_SPRITE;
+        DEBRIS[slot].blood_sprite = rec.maxs[0] as u8;
+        DEBRIS[slot].blood_half_q4 = li as i16;
     }
     LOGIC_COUNTER[li] -= 1;
     if LOGIC_COUNTER[li] > 0 {
@@ -27182,6 +27384,7 @@ unsafe fn clear_debris() {
     while i < MAX_DEBRIS {
         DEBRIS[i].ttl = 0;
         BUBBLE_TTL[i] = 0;
+        DEBRIS_HOLD[i] = 0;
         i += 1;
     }
     DEBRIS_CURSOR = 0;
@@ -27216,7 +27419,12 @@ unsafe fn tick_shard(m: &Map, i: usize, gravity: i32) {
             ];
             // Every contact is a hit for the bounce sound, the one it settles on too.
             debris_bounce_sound(i, kind, pos, vel[1]);
-            if n[1] > 3686 && vel[1] <= 0 && vel[1] >= -SHARD_REST_VY {
+            if DEBRIS_HOLD[i] & GIB_HOLD_CGIB != 0 {
+                vel = gib_bounce(m, i, pos, n, vel);
+                if vel == [0; 3] {
+                    kind |= DEBRIS_REST;
+                }
+            } else if n[1] > 3686 && vel[1] <= 0 && vel[1] >= -SHARD_REST_VY {
                 vel = [0; 3];
                 kind |= DEBRIS_REST;
             } else {
@@ -27239,14 +27447,75 @@ unsafe fn tick_shard(m: &Map, i: usize, gravity: i32) {
     DEBRIS[i].kind = kind;
 }
 
+/// A CGib piece (a monster gib or an env_shooter piece) touching the world at
+/// `pos` (1/16 unit) on a plane of Q12 normal `n`: MOVETYPE_BOUNCE at friction
+/// 0.55 (CGib::Spawn) keeps 0.45 of the speed into the plane and all of the
+/// speed along it; on a floor (normal up past 0.7) a piece slower than 60 u/s
+/// up stops, and a faster one loses a tenth (CGib::BounceGibTouch). A piece
+/// barely moving after any touch stops too, so none hangs in a crevice. A
+/// monster gib leaves a blood decal under it per touch, five at most
+/// (CGib::BounceGibTouch, UTIL_BloodDecalTrace). Returns the new velocity,
+/// zero when it rests.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn gib_bounce(m: &Map, i: usize, pos: [i32; 3], n: [i32; 3], vel: [i32; 3]) -> [i32; 3] {
+    let d = DEBRIS[i];
+    if d.kind & DEBRIS_KIND_MASK == DEBRIS_GIB {
+        let used = (d.blood_half_q4 >> 3) & 7;
+        let mark = if d.blood_frame == DEBRIS_MODEL_GIB {
+            match d.blood_sprite.wrapping_sub(gib_model::FIRST) {
+                gib_model::HGIBS => IMPACT_KIND_BLOOD,
+                gib_model::AGIBS => IMPACT_KIND_YBLOOD,
+                _ => IMPACT_KIND_NONE,
+            }
+        } else {
+            match d.blood_frame {
+                GIBS_HUMAN => IMPACT_KIND_BLOOD,
+                GIBS_ALIEN => IMPACT_KIND_YBLOOD,
+                _ => IMPACT_KIND_NONE,
+            }
+        };
+        if mark != IMPACT_KIND_NONE && used < GIB_BLOOD_DECALS {
+            let p = [pos[0] >> 4, pos[1] >> 4, pos[2] >> 4];
+            if let Some(hit) = phys::trace_line(m, &[], [p[0], p[1] + 8, p[2]], [p[0], p[1] - 16, p[2]]) {
+                spawn_impact_mark(m, &hit, mark | IMPACT_MARK_GIB);
+            }
+            DEBRIS[i].blood_half_q4 = (d.blood_half_q4 & !(7 << 3)) | ((used + 1) << 3);
+        }
+    }
+    // ClipVelocity with an overbounce of 2 - 0.55.
+    let back = (((vel[0] * n[0] + vel[1] * n[1] + vel[2] * n[2]) >> 12) * 5939) >> 12;
+    let mut v = [
+        vel[0] - ((back * n[0]) >> 12),
+        vel[1] - ((back * n[1]) >> 12),
+        vel[2] - ((back * n[2]) >> 12),
+    ];
+    if n[1] > 2867 {
+        if v[1] < 48 {
+            return [0; 3];
+        }
+        v = v.map(|c| c * 9 / 10);
+    }
+    if v.iter().all(|c| c.abs() < 16) {
+        return [0; 3];
+    }
+    v
+}
+
 /// Advance debris one sim tick: gravity + integrate, sparks fly straighter.
 unsafe fn tick_debris(m: &Map) {
     let mut i = 0;
     while i < MAX_DEBRIS {
         if DEBRIS[i].ttl > 0 {
+            let hold = DEBRIS_HOLD[i];
+            let rest = DEBRIS[i].kind & DEBRIS_REST != 0;
             if DEBRIS[i].kind == DEBRIS_BUBBLE {
                 DEBRIS[i].ttl = env_bubbles::advance_lifetime(&mut BUBBLE_TTL[i]) as u8;
-            } else {
+            } else if hold & GIB_HOLD_TICKS != 0 {
+                if rest || hold & GIB_HOLD_IN_FLIGHT != 0 {
+                    DEBRIS_HOLD[i] = hold - 1;
+                }
+            } else if rest || hold & GIB_HOLD_CGIB == 0 {
                 env_blood::advance_lifetime(&mut DEBRIS[i]);
             }
             if DEBRIS[i].kind == DEBRIS_BUBBLE {
@@ -27338,12 +27607,13 @@ unsafe fn queue_shards(
         if shard && matches!(kind, DEBRIS_RED_BLOOD | DEBRIS_YELLOW_BLOOD) {
             continue;
         }
-        if debris_is_can(d) && proj_fx::resident(PROP_TYPE_SODACAN).is_some() {
-            continue; // drawn from the can model (`draw_can_debris`)
+        if debris_model(d).is_some() {
+            continue; // drawn from its model (`draw_can_debris`)
         }
-        if d.ttl < SHARD_FADE_TICKS
-            && (((i as u32) + SIM_NOW as u32) & 7) >= d.ttl as u32 * 8 / SHARD_FADE_TICKS as u32
-        {
+        if debris_is_sprite(d) {
+            continue; // drawn as a billboard (`draw_sprite_debris`)
+        }
+        if debris_faded_out(i - 1, d.ttl, i) {
             continue;
         }
         let packed = if shard {
@@ -27368,41 +27638,159 @@ unsafe fn queue_shards(
     }
 }
 
-/// A soda machine's can (env_shooter with models/can.mdl).
-fn debris_is_can(d: Debris) -> bool {
+/// The fade length of debris slot `i`: a CGib piece's SUB_FadeOut, else the
+/// client temp entity's.
+unsafe fn debris_fade_ticks(i: usize) -> u8 {
+    if DEBRIS_HOLD[i] & GIB_HOLD_CGIB != 0 {
+        GIB_FADE_TICKS
+    } else {
+        SHARD_FADE_TICKS
+    }
+}
+
+/// Whether debris slot `i` with `ttl` left skips this frame while it fades:
+/// more and more frames drop, staggered by `seed`.
+unsafe fn debris_faded_out(i: usize, ttl: u8, seed: usize) -> bool {
+    let fade = debris_fade_ticks(i);
+    ttl < fade && (((seed as u32) + SIM_NOW as u32) & 7) >= ttl as u32 * 8 / fade as u32
+}
+
+/// A sprite gib of an env_shooter whose shootmodel is a sprite.
+fn debris_is_sprite(d: Debris) -> bool {
     d.kind & DEBRIS_SHARD == 0
         && matches!(d.kind & DEBRIS_KIND_MASK, 3..=12)
-        && d.blood_frame == DEBRIS_MODEL_CAN
+        && d.blood_frame == DEBRIS_MODEL_SPRITE
+}
+
+/// Draw an env_shooter's sprite gibs (CEnvShooter::CreateGib with a sprite
+/// shootmodel: flare3, hotglow, glow01) as billboards of the shooter's sprite,
+/// size and render mode, as a placed sprite with its keys draws. A gib
+/// sprite does not animate (the gib never advances its frame). The last 40
+/// ticks fade it out, as CGib::StartFadeOut lowers renderamt.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn draw_sprite_debris(
+    m: &Map,
+    packets: &mut PrimitivePacketArena<'_>,
+    np: &mut usize,
+    eye: [i32; 3],
+    rot: &Mat3I16,
+    base_t: [i32; 3],
+) {
+    let mut i = 0;
+    while i < MAX_DEBRIS {
+        let d = DEBRIS[i];
+        i += 1;
+        if d.ttl == 0 || !debris_is_sprite(d) {
+            continue;
+        }
+        let li = d.blood_half_q4 as usize;
+        let id = d.blood_sprite as usize;
+        if li >= m.n_logic || id >= sprite::n_sprites() {
+            continue;
+        }
+        let rec = m.logic(li);
+        let def = sprite::def(id);
+        let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
+        let (mut tint, scale) = sprite_tint(rec.maxs[1] as u32, p, eye);
+        let fade = debris_fade_ticks(i - 1);
+        if d.ttl < fade {
+            let k = d.ttl as u32;
+            let f = |c: u8| (c as u32 * k / fade as u32) as u8;
+            tint = (f(tint.0), f(tint.1), f(tint.2));
+        }
+        if tint == (0, 0, 0) {
+            continue;
+        }
+        let half = rec.maxs[2];
+        let hh = if def.base_w > 0 {
+            half * def.base_h as i32 / def.base_w as i32
+        } else {
+            half
+        };
+        emit_billboard_rgb(
+            packets,
+            np,
+            p,
+            half * scale / 16,
+            hh * scale / 16,
+            sprite::slot_for(id, 0),
+            def.crush_w,
+            def.crush_h,
+            rot,
+            base_t,
+            tint,
+        );
+    }
+}
+
+/// The resident model and body a soda can (env_shooter with models/can.mdl)
+/// or gib-model piece draws from, if any.
+unsafe fn debris_model(d: Debris) -> Option<(usize, u8)> {
+    let k = d.kind & DEBRIS_KIND_MASK;
+    if d.blood_frame == DEBRIS_MODEL_GIB
+        && (d.kind & DEBRIS_SHARD != 0 || k == DEBRIS_GIB || (3..=12).contains(&k))
+        && (d.blood_sprite as usize) < N_MODEL_TYPES
+    {
+        return proj_fx::resident(d.blood_sprite).map(|s| (s, d.blood_half_q4 as u8 & 7));
+    }
+    if d.kind & DEBRIS_SHARD != 0 || !(3..=12).contains(&k) || d.blood_frame != DEBRIS_MODEL_CAN {
+        return None;
+    }
+    proj_fx::resident(PROP_TYPE_SODACAN).map(|s| (s, 0))
+}
+
+/// Make the newest debris piece gib model `gib` (an index into
+/// `gib_model::MODELS`) with a random body, or `body` when given, as
+/// CGib::SpawnRandomGibs, CEnvShooter::CreateGib and the client's
+/// TE_BREAKMODEL pick one. A model the map does not keep resident leaves the
+/// piece a material chunk.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn debris_set_gib_model(gib: u8, body: Option<u8>) {
+    let Some(&(_, bodies)) = gib_model::MODELS.get(gib as usize) else {
+        return;
+    };
+    let ty = gib_model::FIRST + gib;
+    if proj_fx::resident(ty).is_none() {
+        return;
+    }
+    let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
+    let b = body.unwrap_or_else(|| impact_rng().below(bodies.max(1) as u32) as u8);
+    DEBRIS[slot].blood_frame = DEBRIS_MODEL_GIB;
+    DEBRIS[slot].blood_sprite = ty;
+    // Body in the low byte; the room light (0 = not yet taken) in the high one.
+    DEBRIS[slot].blood_half_q4 = b as i16 & 7;
 }
 
 /// Draw the soda cans an env_shooter threw from the map's resident can model
-/// (env_beverage's), spinning in flight and lying on their side once landed,
+/// (env_beverage's), and its gib-model pieces from their model and body,
+/// spinning in flight and lying flat once landed (a break shard on its side),
 /// dissolving with the other debris. Returns the vertices projected.
 #[inline(never)]
 #[optimize(size)]
 unsafe fn draw_can_debris(
+    m: &Map,
     packets: &mut ModelPacketWriter<'_>,
     eye: [i32; 3],
     rot: &Mat3I16,
     base_t: [i32; 3],
     np: &mut usize,
 ) -> u32 {
-    let Some(slot) = proj_fx::resident(PROP_TYPE_SODACAN) else {
-        return 0;
-    };
-    let lm = LOADED_MODELS[slot];
-    let md = loaded_model(slot);
     let mut projected = 0u32;
     let mut i = 0;
     while i < MAX_DEBRIS {
         let d = DEBRIS[i];
         i += 1;
-        if d.ttl == 0 || !debris_is_can(d) {
+        if d.ttl == 0 {
             continue;
         }
-        if d.ttl < SHARD_FADE_TICKS
-            && (((i as u32) + SIM_NOW as u32) & 7) >= d.ttl as u32 * 8 / SHARD_FADE_TICKS as u32
-        {
+        let Some((slot, body)) = debris_model(d) else {
+            continue;
+        };
+        let lm = LOADED_MODELS[slot];
+        let md = loaded_model(slot);
+        if debris_faded_out(i - 1, d.ttl, i) {
             continue;
         }
         let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
@@ -27410,15 +27798,37 @@ unsafe fn draw_can_debris(
         if !(-24..=2000).contains(&vz) {
             continue;
         }
-        // CGibShooter::ShootThink spins each gib 100..300 degrees a second.
+        // Lit like a prop: the room light of the leaf it is in, taken again
+        // every 16 ticks (staggered) while it flies.
+        let mut light = (d.blood_half_q4 as u16 >> 8) as u8;
+        if d.blood_frame == DEBRIS_MODEL_GIB
+            && (light == 0 || (d.kind & DEBRIS_REST == 0 && (SIM_NOW as usize + i) & 15 == 0))
+        {
+            light = leaf_room_light(m, camera_leaf(m, p)).max(1);
+            DEBRIS[i - 1].blood_half_q4 = (d.blood_half_q4 as u16 & 0xff | (light as u16) << 8) as i16;
+        }
+        if light == 0 {
+            light = MODEL_SHADE;
+        }
+        // TE_BREAKMODEL draws glass shards kRenderTransTexture at 128.
+        let blend = if d.blood_frame == DEBRIS_MODEL_GIB && d.blood_sprite == gib_model::FIRST + 1 {
+            BlendMode::Average
+        } else {
+            BlendMode::Opaque
+        };
+        // CGib::SpawnRandomGibs and CGibShooter::ShootThink spin a gib 100..300
+        // degrees a second about the vertical and 100..200 about the other
+        // axis; CGib::BounceGibTouch lays a landed gib flat (pitch and roll
+        // zero). A break shard lands on its side.
         let seed = (i as u32).wrapping_mul(613);
         let (yaw, tilt) = if d.kind & DEBRIS_REST != 0 {
-            ((seed & 0x0fff) as u16, 64)
+            let cgib = DEBRIS_HOLD[i - 1] & GIB_HOLD_CGIB != 0;
+            ((seed & 0x0fff) as u16, if cgib { 0 } else { 64 })
         } else {
             let t = SIM_NOW as u32;
             (
-                (seed.wrapping_add(t.wrapping_mul(60 + (i as u32 & 7) * 10)) & 0x0fff) as u16,
-                ((seed >> 4).wrapping_add(t.wrapping_mul(5 + (i as u32 & 3) * 2)) & 0xff) as u16,
+                (seed.wrapping_add(t.wrapping_mul(57 + (i as u32 & 7) * 16)) & 0x0fff) as u16,
+                ((seed >> 4).wrapping_add(t.wrapping_mul(4 + (i as u32 & 3))) & 0xff) as u16,
             )
         };
         CROSSFADE = (0, 0, 0);
@@ -27437,13 +27847,13 @@ unsafe fn draw_can_debris(
             p,
             yaw,
             tilt,
+            body,
             0,
             0,
             0,
             0,
-            0,
-            BlendMode::Opaque,
-            MODEL_SHADE,
+            blend,
+            light,
             eye,
             rot,
             np,
@@ -27612,6 +28022,12 @@ unsafe fn eject_casing(eye: [i32; 3], rot: &Mat3I16) {
 
 /// `Debris::blood_frame` of a shooter piece drawn as the soda can model.
 const DEBRIS_MODEL_CAN: u8 = 0x80;
+/// `Debris::blood_frame` of a sprite gib: `blood_sprite` is its sprite and
+/// `blood_half_q4` the shooter's logic record.
+const DEBRIS_MODEL_SPRITE: u8 = 0x40;
+/// `Debris::blood_frame` of a gib-model piece: `blood_sprite` is its model
+/// type and `blood_half_q4` its body.
+const DEBRIS_MODEL_GIB: u8 = 0x20;
 
 /// Gib families (`Debris::blood_frame` of a `DEBRIS_GIB`).
 const GIBS_HUMAN: u8 = 0;
@@ -27619,16 +28035,33 @@ const GIBS_ALIEN: u8 = 1;
 const GIBS_METAL: u8 = 2;
 
 /// Burst of gib chunks from a killed enemy, of one of the `GIBS_*` families.
-/// They bounce and lie for about eight seconds, then dissolve.
+/// A human's or an alien's (CGib) lie 25 s once landed, then fade; the
+/// apache's plates lie about eight seconds, then dissolve.
 unsafe fn spawn_gibs(pos: [i32; 3], n: u8, family: u8) {
     let mut k = 0;
     while k < n {
         let vx = (impact_rng().below(15) as i32) - 7;
         let vz = (impact_rng().below(15) as i32) - 7;
         let vy = 8 + (impact_rng().below(8) as i32);
-        spawn_debris([pos[0], pos[1] + 20, pos[2]], [vx, vy, vz], DEBRIS_GIB, 160);
+        let cgib = family != GIBS_METAL;
+        let ttl = if cgib { GIB_FADE_TICKS } else { 160 };
+        spawn_debris([pos[0], pos[1] + 20, pos[2]], [vx, vy, vz], DEBRIS_GIB, ttl);
         let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
         DEBRIS[slot].blood_frame = family;
+        if cgib {
+            DEBRIS_HOLD[slot] = GIB_LIFE_TICKS | GIB_HOLD_CGIB;
+        }
+        // hgibs body 0 is the skull (CGib::SpawnHeadGib, the first piece);
+        // SpawnRandomGibs gives a human the other bodies, an alien any.
+        match family {
+            GIBS_ALIEN => debris_set_gib_model(gib_model::AGIBS, None),
+            GIBS_METAL => debris_set_gib_model(gib_model::METAL_PLATE_GREEN, None),
+            _ => {
+                let rest = gib_model::MODELS[gib_model::HGIBS as usize].1.max(2) as u32 - 1;
+                let body = if k == 0 { 0 } else { 1 + impact_rng().below(rest) as u8 };
+                debris_set_gib_model(gib_model::HGIBS, Some(body));
+            }
+        }
         k += 1;
     }
 }
@@ -35084,7 +35517,7 @@ unsafe fn insert_model_depth_stream(first: *mut u32, end: *mut u32) {
 /// (kRenderFxNoDissipation), which keeps the full amount at any distance. The port does not
 /// test the glow's occlusion.
 fn sprite_tint(render: u32, org: [i32; 3], eye: [i32; 3]) -> ((u8, u8, u8), i32) {
-    let mode = (render >> 16) & 0xff;
+    let mode = (render >> 16) & 7;
     if mode == 0 {
         return ((255, 255, 255), 16);
     }
@@ -43446,7 +43879,7 @@ fn play(
                 proj_fx::draw_bodies(&mut model_packets, eye, &rot, base_t, sim_frame_no, &mut np),
             );
             model_projected_vertices = model_projected_vertices
-                .saturating_add(draw_can_debris(&mut model_packets, eye, &rot, base_t, &mut np));
+                .saturating_add(draw_can_debris(&m, &mut model_packets, eye, &rot, base_t, &mut np));
             if DBG_MODEL_SHOWCASE {
                 let mut k = 0i32;
                 for slot in 0..MAX_LOADED_MODELS {
@@ -43554,7 +43987,10 @@ fn play(
                     let d = sprite::def(id);
                     let nframes = d.n_frames.max(1) as usize;
                     let age = (sim_frame_no as u16).wrapping_sub(SPRITE_STARTED[i]) as usize;
-                    let mut sprite_frame = age / 2; // GoldSrc sprites default to ~10 fps
+                    // CSprite::Animate: pev->framerate frames a second (the
+                    // render word keeps it in 2 fps steps); none holds frame 0.
+                    let fps2 = ((m.sprite_render(i) >> 19) & 31) as usize;
+                    let mut sprite_frame = age * fps2 / 10;
                     if packed & map::SPRITE_ONCE != 0 && sprite_frame >= nframes {
                         sprite_set_visible(i, false, sim_frame_no as u16);
                         continue;
@@ -43587,6 +44023,7 @@ fn play(
             }
             // Animated explosion fireballs (weapon blasts + env_explosion), same
             // additive-billboard path as the placed sprites above.
+            draw_sprite_debris(&m, &mut packets, &mut np, eye, &rot, base_t);
             render_explosions(&mut packets, &mut np, &rot, base_t);
             render_blood_fx(&mut packets, &mut np, &rot, base_t);
             env_bubbles_fx::render(&mut packets, &mut np, &rot, base_t);

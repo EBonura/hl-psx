@@ -370,6 +370,7 @@ fn texture_blob(frame: &Crushed) -> Vec<u8> {
 /// Per-map sprite list. The bool marks names referenced by env_beam/env_laser:
 /// GoldSrc renders beams additive regardless of the .spr texFormat (lgtning.spr
 /// is SPR_NORMAL), so beam textures must take the additive CLUT path in crush().
+/// The same holds for an env_shooter's sprite gibs drawn additive or as glows.
 fn map_sprite_names(bsp: &Path) -> Result<Vec<(String, bool)>> {
     const CLASSES: [&str; 7] = [
         "env_sprite",
@@ -415,12 +416,22 @@ fn map_sprite_names(bsp: &Path) -> Result<Vec<(String, bool)>> {
             }
             continue;
         }
-        if !CLASSES.contains(&class) {
+        // CEnvShooter::CreateGib: a sprite shootmodel flies as sprite gibs
+        // drawn with the shooter's own render mode, so an additive or glow
+        // shooter takes the additive texture path whatever the .spr says.
+        let shooter = class == "env_shooter";
+        if !CLASSES.contains(&class) && !shooter {
             continue;
         }
-        let is_beam = class == "env_beam" || class == "env_laser";
+        let is_beam = class == "env_beam"
+            || class == "env_laser"
+            || (shooter
+                && matches!(
+                    entity.get("rendermode").map(|m| m.trim()),
+                    Some("3" | "5")
+                ));
         let model = entity
-            .get("model")
+            .get(if shooter { "shootmodel" } else { "model" })
             .or_else(|| entity.get("texture"))
             .cloned()
             .unwrap_or_default();
