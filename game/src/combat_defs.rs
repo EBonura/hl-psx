@@ -6,7 +6,7 @@
 //! retail behaviour (`parity.rs`). Gameplay code reads these tables directly;
 //! nothing here is a copy.
 
-pub const N_MODEL_TYPES: usize = 78;
+pub const N_MODEL_TYPES: usize = 83;
 
 pub const SCIENTIST_HEALTH: u8 = 20;
 pub const BARNEY_HEALTH: u8 = 35;
@@ -310,6 +310,12 @@ pub const MODEL_DEFS: [ModelDef; N_MODEL_TYPES] = [
     mdef(0, 16, ITEM_RENDER_RADIUS, AI_ITEM), // 76 authored ammunition box
     // c1a4i's rocket engine (the `rengine` cycler the engine test fires): one 172-unit pose.
     mdef(8, 86, 200, AI_IDLE), // 77 rocket engine
+    // env_shooter gib models (CEnvShooter): dormant, drawn only as flying gibs.
+    mdef(0, 8, 24, AI_IDLE), // 78 metal plate gibs
+    mdef(0, 8, 24, AI_IDLE), // 79 glass gibs
+    mdef(0, 8, 24, AI_IDLE), // 80 computer gibs
+    mdef(0, 8, 24, AI_IDLE), // 81 wood gibs
+    mdef(0, 8, 24, AI_IDLE), // 82 concrete gibs
 ];
 
 // (ammo pool, rounds) per ammo pickup type 40..=47.

@@ -5357,6 +5357,38 @@ fn load_sprites_manifest() -> std::collections::HashMap<(u16, String), (u16, u16
 /// `(map-local sprite id, draw word, world half width)`. CEnvShooter::CreateGib
 /// hands each gib the shooter's rendermode, renderamt, rendercolor, renderfx
 /// and scale, so a gib draws as a placed sprite with those keys would.
+/// The cooked model type of an env_shooter gib model and the submodels it
+/// keeps as bodies (at most eight: the body mask is a byte). CEnvShooter
+/// gives each gib a random submodel of all the model's bodies; a model with
+/// more than eight keeps eight spread over them (`gib_submodels`).
+fn shooter_gib_type(stem: &str) -> Option<(u16, u8)> {
+    match stem.to_ascii_lowercase().as_str() {
+        "metalplategibs" => Some((78, 8)),
+        "glassgibs" => Some((79, 7)),
+        "computergibs" => Some((80, 8)),
+        "woodgibs" => Some((81, 3)),
+        "concrete_gibs" => Some((82, 8)),
+        _ => None,
+    }
+}
+
+/// The gib model type and body count of an env_shooter's shootmodel.
+fn shooter_gib(block: &str) -> Option<(u16, u8)> {
+    let model = ent_value(block, "shootmodel")?.replace('\\', "/");
+    let file = model.rsplit('/').next()?;
+    shooter_gib_type(file.strip_suffix(".mdl").or(file.strip_suffix(".MDL"))?)
+}
+
+/// The submodels a gib model keeps: the ones with vertices, at most eight,
+/// spread evenly when there are more.
+fn gib_submodels(nonempty: &[usize]) -> Vec<usize> {
+    let n = nonempty.len();
+    if n <= 8 {
+        return nonempty.to_vec();
+    }
+    (0..8).map(|k| nonempty[k * n / 8]).collect()
+}
+
 fn shooter_sprite(block: &str, map_index: u16, scale: f32) -> Option<(i32, u32, i32)> {
     if ent_value(block, "classname") != Some("env_shooter") {
         return None;
@@ -8967,6 +8999,8 @@ fn collect_logic_entities_with_lightstyles(
         if kind == LOGIC_SHOOTER {
             if let Some((id, word, half)) = shooter_sprite(block, map_index, scale) {
                 maxs = [id, word as i32, half];
+            } else if let Some((ty, bodies)) = shooter_gib(block) {
+                maxs = [ty as i32, bodies as i32, 0];
             }
         }
         if kind == LOGIC_WEAPONBOX {
@@ -9463,7 +9497,9 @@ fn collect_logic_entities_with_lightstyles(
                         Some("0" | "1" | "2" | "3" | "4")
                     );
                 let sprite = shooter_sprite(block, map_index, scale).is_some();
+                let model = cls == "env_shooter" && shooter_gib(block).is_some();
                 material
+                    | if model { LOGIC_SHOOTER_MODEL } else { 0 }
                     | if can { LOGIC_SHOOTER_CAN } else { 0 }
                     | if sounds { LOGIC_SHOOTER_SOUND } else { 0 }
                     | if sprite { LOGIC_SHOOTER_SPRITE } else { 0 }
@@ -11882,6 +11918,7 @@ fn collect_props_trimmed(
         .map(|block| maker_stock_count(block, stock_cap))
         .sum();
     let mut snark_seen = 0usize;
+    let mut gib_types_seen = 0u32;
     let map_uses_scripted_sitter = s.split('{').any(|candidate| {
         ent_value(candidate, "classname") == Some("monster_scientist")
             && ent_value(candidate, "targetname")
@@ -12040,6 +12077,15 @@ fn collect_props_trimmed(
             // One dormant can per dispenser, reused only after collection.
             // GoldSrc blocks Use while that owner's can is still waiting.
             "env_beverage" => 75u16 | 0x4000,
+            // One dormant prop per gib model a map's shooters throw: it keeps
+            // the model resident (stream_map_models loads by prop roster).
+            "env_shooter" => match shooter_gib(block) {
+                Some((ty, _)) if gib_types_seen & (1 << (ty - 78)) == 0 => {
+                    gib_types_seen |= 1 << (ty - 78);
+                    ty | 0x4000
+                }
+                _ => continue,
+            },
             "item_longjump" => 49u16,
             "monster_tentacle" => TENTACLE_TYPE,
             "monster_human_assassin" => 51u16,
@@ -18158,7 +18204,11 @@ fn cook_mdl(
     let floor_anchor_frames = std::path::Path::new(path)
         .file_name()
         .and_then(|name| name.to_str())
-        .map_or(true, |name| !name.starts_with("v_") && name != "can.mdl");
+        .map_or(true, |name| {
+            !name.starts_with("v_")
+                && name != "can.mdl"
+                && name.strip_suffix(".mdl").and_then(shooter_gib_type).is_none()
+        });
     let i = |o: usize| i32le(&b, o).unwrap_or(0);
     let f = |o: usize| f32le(&b, o).unwrap_or(0.0);
     let h16 = |o: usize| i16::from_le_bytes([b[o], b[o + 1]]);
@@ -18174,6 +18224,8 @@ fn cook_mdl(
     // through (the runtime passes the skin as the body index). Geometry is
     // shared; only texture face runs differ.
     let can_skins = matches!(model_name.as_str(), "can" | "houndeye" | "bullsquid");
+    // An env_shooter gib model keeps its submodels as bodies: one per mask bit.
+    let gib_bodies = shooter_gib_type(&model_name).is_some();
 
     // Bone metadata: parent + value[6] (pos/rot defaults) + scale[6] (anim deltas).
     let (numbones, boneindex) = (i(140) as usize, i(144) as usize);
@@ -18302,14 +18354,31 @@ fn cook_mdl(
             continue;
         }
         let base = i(bpo + 68).max(1) as usize;
-        let models = if human_bodygroups { nummodels } else { 1 };
+        let first_model = i(bpo + 72) as usize;
+        let gib_picks = if gib_bodies {
+            let nonempty: Vec<usize> = (0..nummodels)
+                .filter(|&m| i(first_model + m * 112 + 80) > 0)
+                .collect();
+            gib_submodels(&nonempty)
+        } else {
+            Vec::new()
+        };
+        let models = if human_bodygroups {
+            nummodels
+        } else if gib_bodies {
+            gib_picks.len()
+        } else {
+            1
+        };
         // Non-human models cook ONE sub-model per bodypart: the one the entity's
         // body index selects, GoldSrc's own (body / base) % nummodels.
-        let selected = (!human_bodygroups).then(|| (body_group / base) % nummodels);
-        let first_model = i(bpo + 72) as usize;
+        let selected = (!human_bodygroups && !gib_bodies).then(|| (body_group / base) % nummodels);
         for model in 0..models {
-            let modelindex = first_model + selected.unwrap_or(model) * 112;
-            let body_mask = if human_bodygroups {
+            let pick = if gib_bodies { gib_picks[model] } else { model };
+            let modelindex = first_model + selected.unwrap_or(pick) * 112;
+            let body_mask = if gib_bodies {
+                1u8 << model
+            } else if human_bodygroups {
                 let mut mask = 0u8;
                 for body in 0..8usize {
                     if (body / base) % nummodels == model {
@@ -19252,7 +19321,7 @@ fn cook_mdl(
         return Err("HMD8 bone-range count exceeds u16".to_string());
     }
 
-    let has_body_masks = human_bodygroups || can_skins;
+    let has_body_masks = human_bodygroups || can_skins || gib_bodies;
     let has_mouth = mouth_bones.is_some() && mouth_xforms.len() == frames.len();
     let has_frame_times = frame_times.len() == frames.len();
     let has_hitboxes = !source_hitboxes.is_empty();
@@ -22586,6 +22655,17 @@ mod tests {
         assert_eq!(carry, [739, 2048, 739, 284, 2048]);
         assert!(props.iter().all(|p| p.0 == TENTACLE_TYPE));
         assert!(!prop_type_crosses_transition(TENTACLE_TYPE));
+    }
+
+    #[test]
+    fn gib_shooters_keep_eight_bodies_spread_over_their_submodels() {
+        assert_eq!(gib_submodels(&[1, 2, 5]), vec![1, 2, 5]);
+        let all: Vec<usize> = (1..18).collect();
+        assert_eq!(gib_submodels(&all), vec![1, 3, 5, 7, 9, 11, 13, 15]);
+        let block = r#""classname" "env_shooter" "shootmodel" "models\\woodgibs.mdl""#;
+        assert_eq!(shooter_gib(block), Some((81, 3)));
+        let can = r#""classname" "env_shooter" "shootmodel" "models/can.mdl""#;
+        assert_eq!(shooter_gib(can), None);
     }
 
     #[test]

@@ -26987,6 +26987,11 @@ unsafe fn logic_shoot(m: &Map, li: usize, now: u16) {
     let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
     if rec.arg1 & map::LOGIC_SHOOTER_CAN != 0 {
         DEBRIS[slot].blood_frame = DEBRIS_MODEL_CAN;
+    } else if rec.arg1 & map::LOGIC_SHOOTER_MODEL != 0 {
+        // CEnvShooter::CreateGib: a random body of the gib model.
+        DEBRIS[slot].blood_frame = DEBRIS_MODEL_GIB;
+        DEBRIS[slot].blood_sprite = rec.maxs[0] as u8;
+        DEBRIS[slot].blood_half_q4 = impact_rng().below(rec.maxs[1].clamp(1, 8) as u32) as i16;
     } else if rec.arg1 & map::LOGIC_SHOOTER_SPRITE != 0 {
         // The sprite and its draw stay on the shooter's record.
         DEBRIS[slot].blood_frame = DEBRIS_MODEL_SPRITE;
@@ -27164,8 +27169,8 @@ unsafe fn queue_shards(
         if shard && matches!(kind, DEBRIS_RED_BLOOD | DEBRIS_YELLOW_BLOOD) {
             continue;
         }
-        if debris_is_can(d) && proj_fx::resident(PROP_TYPE_SODACAN).is_some() {
-            continue; // drawn from the can model (`draw_can_debris`)
+        if debris_model(d).is_some() {
+            continue; // drawn from its model (`draw_can_debris`)
         }
         if debris_is_sprite(d) {
             continue; // drawn as a billboard (`draw_sprite_debris`)
@@ -27265,15 +27270,24 @@ unsafe fn draw_sprite_debris(
     }
 }
 
-/// A soda machine's can (env_shooter with models/can.mdl).
-fn debris_is_can(d: Debris) -> bool {
-    d.kind & DEBRIS_SHARD == 0
-        && matches!(d.kind & DEBRIS_KIND_MASK, 3..=12)
-        && d.blood_frame == DEBRIS_MODEL_CAN
+/// The resident model and body a soda can (env_shooter with models/can.mdl)
+/// or gib-model piece draws from, if any.
+unsafe fn debris_model(d: Debris) -> Option<(usize, u8)> {
+    if d.kind & DEBRIS_SHARD != 0 || !matches!(d.kind & DEBRIS_KIND_MASK, 3..=12) {
+        return None;
+    }
+    match d.blood_frame {
+        DEBRIS_MODEL_CAN => proj_fx::resident(PROP_TYPE_SODACAN).map(|s| (s, 0)),
+        DEBRIS_MODEL_GIB if (d.blood_sprite as usize) < N_MODEL_TYPES => {
+            proj_fx::resident(d.blood_sprite).map(|s| (s, d.blood_half_q4 as u8 & 7))
+        }
+        _ => None,
+    }
 }
 
 /// Draw the soda cans an env_shooter threw from the map's resident can model
-/// (env_beverage's), spinning in flight and lying on their side once landed,
+/// (env_beverage's), and its gib-model pieces from their model and body,
+/// spinning in flight and lying on their side once landed,
 /// dissolving with the other debris. Returns the vertices projected.
 #[inline(never)]
 #[optimize(size)]
@@ -27284,19 +27298,19 @@ unsafe fn draw_can_debris(
     base_t: [i32; 3],
     np: &mut usize,
 ) -> u32 {
-    let Some(slot) = proj_fx::resident(PROP_TYPE_SODACAN) else {
-        return 0;
-    };
-    let lm = LOADED_MODELS[slot];
-    let md = loaded_model(slot);
     let mut projected = 0u32;
     let mut i = 0;
     while i < MAX_DEBRIS {
         let d = DEBRIS[i];
         i += 1;
-        if d.ttl == 0 || !debris_is_can(d) {
+        if d.ttl == 0 {
             continue;
         }
+        let Some((slot, body)) = debris_model(d) else {
+            continue;
+        };
+        let lm = LOADED_MODELS[slot];
+        let md = loaded_model(slot);
         if d.ttl < SHARD_FADE_TICKS
             && (((i as u32) + SIM_NOW as u32) & 7) >= d.ttl as u32 * 8 / SHARD_FADE_TICKS as u32
         {
@@ -27334,7 +27348,7 @@ unsafe fn draw_can_debris(
             p,
             yaw,
             tilt,
-            0,
+            body,
             0,
             0,
             0,
@@ -27512,6 +27526,9 @@ const DEBRIS_MODEL_CAN: u8 = 0x80;
 /// `Debris::blood_frame` of a sprite gib: `blood_sprite` is its sprite and
 /// `blood_half_q4` the shooter's logic record.
 const DEBRIS_MODEL_SPRITE: u8 = 0x40;
+/// `Debris::blood_frame` of a gib-model piece: `blood_sprite` is its model
+/// type and `blood_half_q4` its body.
+const DEBRIS_MODEL_GIB: u8 = 0x20;
 
 /// Gib families (`Debris::blood_frame` of a `DEBRIS_GIB`).
 const GIBS_HUMAN: u8 = 0;

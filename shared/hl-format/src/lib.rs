@@ -502,12 +502,15 @@ pub mod logic {
     /// velocity), `speed` = gib life in ticks (m_flGibLife). A sprite
     /// shooter (SHOOTER_SPRITE) keeps its sprite in `maxs`: map-local sprite
     /// id, draw word (as a placed sprite's: RGB555 colour times renderamt,
-    /// rendermode << 16, renderfx << 24) and world half width.
+    /// rendermode << 16, renderfx << 24) and world half width. A model-gib
+    /// shooter (SHOOTER_MODEL) keeps its gib model type and body count there.
     pub const SHOOTER: u8 = 56;
     /// `arg1` bit of a SHOOTER whose shootmodel is models/can.mdl.
     pub const SHOOTER_CAN: u16 = 0x100;
     /// `arg1` bit of an env_shooter whose shootmodel is a sprite.
     pub const SHOOTER_SPRITE: u16 = 0x200;
+    /// `arg1` bit of an env_shooter whose shootmodel is a cooked gib model.
+    pub const SHOOTER_MODEL: u16 = 0x400;
     /// `arg1` bit of an env_shooter whose pieces make bounce sounds (shootsounds 0..4:
     /// a material CBreakable::MaterialSoundRandom has samples for).
     pub const SHOOTER_SOUND: u16 = 0x10;
@@ -600,6 +603,7 @@ pub mod logic {
     pub const LOGIC_SHOOTER: u8 = SHOOTER;
     pub const LOGIC_SHOOTER_CAN: u16 = SHOOTER_CAN;
     pub const LOGIC_SHOOTER_SPRITE: u16 = SHOOTER_SPRITE;
+    pub const LOGIC_SHOOTER_MODEL: u16 = SHOOTER_MODEL;
     pub const LOGIC_SHOOTER_SOUND: u16 = SHOOTER_SOUND;
     pub const LOGIC_TRIGGER_CAMERA: u8 = TRIGGER_CAMERA;
     pub const LOGIC_ENV_BLOOD: u8 = ENV_BLOOD;
