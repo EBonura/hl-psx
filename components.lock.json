@@ -3,8 +3,8 @@
   "components": {
     "sdk": {
       "repository": "EBonura/PSoXide",
-      "revision": "406a752e1c9c28da8e2bca3bedaea047a19ebe99",
-      "guest_tree": "1f36c4d63d191f62cbc2744c1547b3a14d26ff1c739726a8dfeadfebc7022a1f",
+      "revision": "b7ee9adee63519fbb011533c90c9a356d41203c5",
+      "guest_tree": "251ab7764093b5330cde4e98928bfc7c9cbf5a51ccf24b9ebacf4d3394b53b8f",
       "paths": [
         "sdk",
         "crates",
@@ -32,7 +32,7 @@
     },
     "emulator": {
       "repository": "EBonura/PSoXide-emulator",
-      "revision": "3ce0aa9c4aba4745a268e8a45e67a7bdb18217ae",
+      "revision": "3209eaa84ff38563bed91601623a200d2f5858e6",
       "paths": [
         "emu/crates/emulator-core",
         "emu/crates/frontend",
