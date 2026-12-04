@@ -12664,6 +12664,20 @@ unsafe fn logic_use_entity(
                 }
                 pi += 1;
             }
+            // Sprites of that name take the env_render's draw word (the cook
+            // keeps it in maxs[0]: a point record has no volume).
+            let mut si = 0usize;
+            while si < SPRITE_COUNT {
+                if rec.target != 0 && m.sprite_prop(si).2 == rec.target {
+                    let word = sprite::render_apply(
+                        sprite::render(m, si),
+                        rec.maxs[0] as u32,
+                        rec.spawnflags,
+                    );
+                    sprite::render_put(si as u16, word);
+                }
+                si += 1;
+            }
         }
         map::LOGIC_TRIGGER_ENDSECTION => {
             TRAINING_COMPLETE_REQUEST = true;
@@ -44076,7 +44090,7 @@ fn play(
                     let age = (sim_frame_no as u16).wrapping_sub(SPRITE_STARTED[i]) as usize;
                     // CSprite::Animate: pev->framerate frames a second (the
                     // render word keeps it in 2 fps steps); none holds frame 0.
-                    let fps2 = ((m.sprite_render(i) >> 19) & 31) as usize;
+                    let fps2 = ((sprite::render(&m, i) >> 19) & 31) as usize;
                     let mut sprite_frame = age * fps2 / 10;
                     if packed & map::SPRITE_ONCE != 0 && sprite_frame >= nframes {
                         sprite_set_visible(i, false, sim_frame_no as u16);
@@ -44089,7 +44103,7 @@ fn play(
                     } else {
                         half
                     };
-                    let (tint, scale) = sprite_tint(m.sprite_render(i), org, eye);
+                    let (tint, scale) = sprite_tint(sprite::render(&m, i), org, eye);
                     if tint == (0, 0, 0) {
                         continue;
                     }
