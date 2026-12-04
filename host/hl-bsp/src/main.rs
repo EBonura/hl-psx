@@ -5393,7 +5393,8 @@ fn breakable_gib_index(block: &str) -> Option<u8> {
 /// The gib models a map needs resident, as a bit per index: its breakables'
 /// shards, its env_shooters' pieces, and the gibs its monsters burst into
 /// (CBaseMonster::GibMonster: hgibs for humans, agibs for aliens; the
-/// gargantua and the apache throw metal plate).
+/// gargantua throws metal plate, the apache its green plate, as
+/// CApache::Precache names it).
 fn map_gib_models(s: &str) -> u32 {
     const HUMANS: [&str; 9] = [
         "monster_scientist",
@@ -5436,7 +5437,8 @@ fn map_gib_models(s: &str) -> u32 {
                 breakable_gib_index(block)
             }
             "env_shooter" => ent_value(block, "shootmodel").and_then(gib_model_index),
-            "monster_gargantua" | "monster_apache" => Some(hl_format::gib_model::METAL_PLATE),
+            "monster_gargantua" => Some(hl_format::gib_model::METAL_PLATE),
+            "monster_apache" => Some(hl_format::gib_model::METAL_PLATE_GREEN),
             c if HUMANS.contains(&c) => Some(hl_format::gib_model::HGIBS),
             c if ALIENS.contains(&c) => Some(hl_format::gib_model::AGIBS),
             _ => None,
@@ -22748,7 +22750,15 @@ mod tests {
         let vent = r#""classname" "func_breakable" "material" "2" "gibmodel" "Models/VentGibs.mdl""#;
         assert_eq!(breakable_gib_index(vent), Some(13));
         let books = r#""classname" "func_breakable" "gibmodel" "models/bookgibs.mdl""#;
-        assert_eq!(breakable_gib_index(books), None);
+        assert_eq!(breakable_gib_index(books), Some(18));
+        let barrel = r#""classname" "func_breakable" "gibmodel" "/models/mbarrel.mdl""#;
+        assert_eq!(breakable_gib_index(barrel), Some(16));
+        let chair = r#""classname" "func_breakable" "gibmodel" "models/chair.mdl""#;
+        assert_eq!(breakable_gib_index(chair), None);
+        let green = hl_format::gib_model::METAL_PLATE_GREEN;
+        assert_eq!(hl_format::gib_model::index_of("MetalPlateGibs_Green"), Some(green));
+        let apache = r#"{ "classname" "monster_apache" }"#;
+        assert_eq!(map_gib_models(apache), 1 << green);
         let map = r#"{ "classname" "monster_scientist" } { "classname" "monstermaker" "monstertype" "monster_headcrab" } { "classname" "func_pushable" "material" "1" }"#;
         let h = hl_format::gib_model::HGIBS;
         let a = hl_format::gib_model::AGIBS;

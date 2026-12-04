@@ -23,7 +23,7 @@ pub mod weapon_audio;
 /// spread over the non-empty ones when there are more.
 pub mod gib_model {
     pub const FIRST: u8 = 78;
-    pub const MODELS: [(&str, u8); 16] = [
+    pub const MODELS: [(&str, u8); 30] = [
         ("metalplategibs", 8),
         ("glassgibs", 7),
         ("computergibs", 8),
@@ -40,11 +40,26 @@ pub mod gib_model {
         ("ventgibs", 8),
         ("metalplategibs_dark", 8),
         ("office_gibs", 8),
+        ("mbarrel", 5),
+        ("med_crategibs", 8),
+        ("bookgibs", 8),
+        ("cactusgibs", 4),
+        ("metalgibs", 5),
+        ("garbagegibs", 8),
+        ("webgibs", 3),
+        ("catwalkgibs", 4),
+        ("concretegibs", 3),
+        ("wetfloorsign_gibs", 8),
+        ("metalplategibs_green", 8),
+        ("mechgibs", 5),
+        ("bonegibs", 5),
+        ("bleachbones", 5),
     ];
     pub const METAL_PLATE: u8 = 0;
     pub const GLASS: u8 = 1;
     pub const HGIBS: u8 = 9;
     pub const AGIBS: u8 = 10;
+    pub const METAL_PLATE_GREEN: u8 = 26;
 
     /// The index of a gib model by its file stem (any case).
     pub fn index_of(stem: &str) -> Option<u8> {

@@ -6,7 +6,7 @@
 //! retail behaviour (`parity.rs`). Gameplay code reads these tables directly;
 //! nothing here is a copy.
 
-pub const N_MODEL_TYPES: usize = 94;
+pub const N_MODEL_TYPES: usize = 108;
 
 pub const SCIENTIST_HEALTH: u8 = 20;
 pub const BARNEY_HEALTH: u8 = 35;
@@ -327,6 +327,20 @@ pub const MODEL_DEFS: [ModelDef; N_MODEL_TYPES] = [
     mdef(0, 8, 24, AI_IDLE), // 91 vent gibs
     mdef(0, 8, 24, AI_IDLE), // 92 dark metal plate gibs
     mdef(0, 8, 24, AI_IDLE), // 93 office gibs
+    mdef(0, 8, 24, AI_IDLE), // 94 exploding barrel gibs
+    mdef(0, 8, 24, AI_IDLE), // 95 medical crate gibs
+    mdef(0, 8, 24, AI_IDLE), // 96 book gibs
+    mdef(0, 8, 24, AI_IDLE), // 97 cactus gibs
+    mdef(0, 8, 24, AI_IDLE), // 98 metal gibs
+    mdef(0, 8, 24, AI_IDLE), // 99 garbage gibs
+    mdef(0, 8, 24, AI_IDLE), // 100 web gibs
+    mdef(0, 8, 24, AI_IDLE), // 101 catwalk gibs
+    mdef(0, 8, 24, AI_IDLE), // 102 concrete block gibs
+    mdef(0, 8, 24, AI_IDLE), // 103 wet floor sign gibs
+    mdef(0, 8, 24, AI_IDLE), // 104 green metal plate gibs
+    mdef(0, 8, 24, AI_IDLE), // 105 machine gibs
+    mdef(0, 8, 24, AI_IDLE), // 106 bone gibs
+    mdef(0, 8, 24, AI_IDLE), // 107 bleached bone gibs
 ];
 
 // (ammo pool, rounds) per ammo pickup type 40..=47.
