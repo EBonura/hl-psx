@@ -1,37 +1,32 @@
 //! GoldSrc chunk streaming uses the SDK's owner (`psx_goldsrc::chunk_stream`): blocking loads and
-//! the weapon-switch session. This facade supplies the game's render-arena lease and
+//! the weapon-switch session. This facade supplies the game's resident pack table and
 //! persistent viewmodel-entry capacity.
 pub use psx_goldsrc::chunk_stream::{ChunkLoad, StreamPump};
+
+/// Entries the resident WORLD.PAK table holds (`host/hl-build/pack_order.rs` has the twin).
+pub const RESIDENT_TABLE_ENTRIES: usize = 2304;
 
 #[cfg(target_arch = "mips")]
 mod target {
     use psx_goldsrc::chunk_stream::{CachedStreamer, PacketArena, CACHE_ENTRY_BYTES};
     struct Arena;
-    // The game serializes loading and rendering on the main thread. Rendering
-    // invalidates this overlay before reclaiming it; the arena keeps no packets
-    // across frames. The progress hook draws the loading strip and never
-    // reenters the chunk streamer.
+    /// The WORLD.PAK table, read once and kept: every level load starts with a lookup,
+    /// and re-reading the table there costs a seek to the pack head and one back to the
+    /// room's chunks. Nothing else uses this storage, so rendering never invalidates it.
+    static mut TABLE: [u32; super::RESIDENT_TABLE_ENTRIES * CACHE_ENTRY_BYTES / 4] =
+        [0; super::RESIDENT_TABLE_ENTRIES * CACHE_ENTRY_BYTES / 4];
+    // The progress hook draws the loading strip and never reenters the chunk streamer.
     unsafe impl PacketArena for Arena {
-        // The whole pack table when the arena holds it. A diagnostic build's smaller arena
-        // caches what fits; a pack with more chunks than that reads its table per lookup.
-        const CAPACITY: usize = {
-            let fits = core::mem::size_of::<crate::RenderPacketScratch>() / CACHE_ENTRY_BYTES;
-            if crate::room_budget::PACK_CACHE_ENTRIES < fits {
-                crate::room_budget::PACK_CACHE_ENTRIES
-            } else {
-                fits
-            }
-        };
+        // A pack with more chunks than this reads its table per lookup; the disc build
+        // refuses one.
+        const CAPACITY: usize = super::RESIDENT_TABLE_ENTRIES;
         #[inline(always)]
         unsafe fn storage() -> *mut u8 {
-            core::ptr::addr_of_mut!(crate::PRIMITIVE_PACKETS).cast()
+            core::ptr::addr_of_mut!(TABLE).cast()
         }
         #[inline(always)]
         unsafe fn invalidate_render_cache() {}
     }
-    const _: () = assert!(
-        core::mem::size_of::<crate::RenderPacketScratch>() >= Arena::CAPACITY * CACHE_ENTRY_BYTES
-    );
     type Owner = CachedStreamer<super::core::CoreReader, Arena, 32>;
     static mut OWNER: Owner = unsafe { Owner::new(super::core::CoreReader) };
     #[inline(always)]
@@ -202,6 +197,7 @@ pub mod core {
             true
         }
         unsafe fn start_read(&mut self, lba: u32) -> bool {
+            crate::loadmark::cd_start();
             let tail = (*core::ptr::addr_of_mut!(TAIL)).take();
             *core::ptr::addr_of_mut!(FROM_TAIL) = None;
             match tail {
@@ -236,6 +232,7 @@ pub mod core {
                 ATTACHED = false;
                 psx_core_client_detach();
             }
+            crate::loadmark::cd_stop();
         }
         unsafe fn find_entry(
             &mut self,

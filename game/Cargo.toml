@@ -37,6 +37,9 @@ affine-heatmap = ["performance-telemetry"]
 # key depths and source face in a RAM ring (game/src/order_trace.rs) for the
 # host-side `hlt wokv` join. Not for shipping discs.
 order-trace = []
+# Measurement builds: stamp each level-load phase with its CD, decompression and CPU time
+# (game/src/loadmark.rs) for a tick log to read. Not for shipping discs.
+load-marks = []
 # Diagnostic build: tint every world primitive by the emit mechanism that
 # produced it (patch quad / refined child / triangle record / loop face /
 # raw tri). Tints replace the lightmap colour only, so packets, ordering,
