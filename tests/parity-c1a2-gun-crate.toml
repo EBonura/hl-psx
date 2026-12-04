@@ -9,7 +9,7 @@ card_observe = true
 max_ticks = 30000
 [card_fixture]
 path = "tests/cards/c1a2-part2.mcd"
-sha256 = "d74a1d065dd22d28b6aaef97fdcb2949c9bd557a8dc979bbd7e09f87b1dbca18"
+sha256 = "75bf280eae5e23ea7cd04952d8c4955568c770b4984aaee9d0bd606764f66458"
 
 [[step]]
 label = "skip the studio splash and the startup movie, if the disc has them"
@@ -135,7 +135,7 @@ value=-497
 value_hi=-489
 [[step.assert]]
 kind="expr"
-expr="i16(LOGIC_PLAYER_HEALTH) == 50"
+expr="i16(LOGIC_PLAYER_HEALTH) == 100"
 
 [[step]]
 lstick = [128, 1]
@@ -197,7 +197,7 @@ value=0
 value_hi=65535
 [[step.assert]]
 kind="expr"
-expr="i16(LOGIC_PLAYER_HEALTH) >= 40"
+expr="i16(LOGIC_PLAYER_HEALTH) >= 90"
 [[step.assert]]
 kind="ram"
 sym="LOGIC_PLAYER_POS"

@@ -567,6 +567,8 @@ map c1a2 next x
   @checkpoint f3
   @assert sym=ENT_ACTIVE offset=61 size=1 op=eq value=0
   @level
+  # The crabs from the vent stay back out of crowbar reach: shoot them.
+  @weapon glock dir=next
   @kill near=400 kind=2 rounds=6 timeout=80
   @level
   @checkpoint kx1
@@ -699,6 +701,7 @@ map c1a2 next x
   15 duck
   @checkpoint sh10
   @assert sym=ENT_ACTIVE offset=72 size=1 op=eq value=1
+  @weapon crowbar
   @swing ent=72 duck=true timeout=60
   @checkpoint sh11
   @assert sym=ENT_ACTIVE offset=72 size=1 op=eq value=0

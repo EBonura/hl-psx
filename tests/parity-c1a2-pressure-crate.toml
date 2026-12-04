@@ -9,7 +9,7 @@ card_observe = true
 max_ticks = 30000
 [card_fixture]
 path = "tests/cards/c1a2-part1.mcd"
-sha256 = "890fa50b46c75f17686e55b56254921f9949953e8d322c50ee14849d48bcdee1"
+sha256 = "9133816a3555a8071705ac74715ab19ae841347053cdcd50e581503edd3e6665"
 
 [[step]]
 label = "skip the studio splash and the startup movie, if the disc has them"
@@ -1379,6 +1379,38 @@ sync = "poll"
 tape = "tests/parity/tapes-pressure/c1a2-06.pxtape"
 tape_rebase = true
 timeout = 1236
+
+[[step]]
+lstick = [128, 128]
+rstick = [214, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=2980 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=3070 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [74, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="le", value=3129 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=3070 }
+timeout = 3600
 
 [[step]]
 sync = "poll"
@@ -3017,6 +3049,38 @@ tape_rebase = true
 timeout = 1236
 
 [[step]]
+lstick = [128, 128]
+rstick = [214, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=2980 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=3070 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [74, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="le", value=3129 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=3070 }
+timeout = 3600
+
+[[step]]
 lstick = [128, 1]
 rstick = [128, 128]
 press = []
@@ -4608,6 +4672,38 @@ sync = "poll"
 tape = "tests/parity/tapes-pressure/c1a2-20.pxtape"
 tape_rebase = true
 timeout = 1236
+
+[[step]]
+lstick = [128, 128]
+rstick = [214, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=2980 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=3070 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [74, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="le", value=3129 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=3070 }
+timeout = 3600
 
 [[step]]
 lstick = [128, 1]
@@ -7253,6 +7349,38 @@ sync = "poll"
 tape = "tests/parity/tapes-pressure/c1a2-31.pxtape"
 tape_rebase = true
 timeout = 1236
+
+[[step]]
+lstick = [128, 128]
+rstick = [214, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=2980 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=3070 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [74, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="le", value=3129 }
+timeout = 3600
+
+[[step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=3070 }
+timeout = 3600
 
 [[step]]
 sync = "poll"

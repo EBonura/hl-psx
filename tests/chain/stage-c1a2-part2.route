@@ -1,4 +1,4 @@
-@journey name=hl-stage-c1a2-part2 title="Half-Life c1a2 stage, part 2: from the part 1 card, the ceiling panel, the corridor crabs, the crate stack, the ladder, the ledge above it, the hatch and the duct, ending hidden behind the broken vent cover with an @save" prologue=load card_fixture=tests/cards/c1a2-part1.mcd card_sha256=890fa50b46c75f17686e55b56254921f9949953e8d322c50ee14849d48bcdee1 sync=poll max_ticks=40000
+@journey name=hl-stage-c1a2-part2 title="Half-Life c1a2 stage, part 2: from the part 1 card, the ceiling panel, the corridor crabs, the crate stack, the ladder, the ledge above it, the hatch and the duct, ending hidden behind the broken vent cover with an @save" prologue=load card_fixture=tests/cards/c1a2-part1.mcd card_sha256=9133816a3555a8071705ac74715ab19ae841347053cdcd50e581503edd3e6665 sync=poll max_ticks=40000
 # Part 2 of c1a2 (card tests/cards/c1a2-part1.mcd). The panel *2 breaks under the crouched player (pressure) or the crowbar; three ceiling crabs wake
 # at x ~475 (shoot them from the south side, the crate *4 blocks the line from y -790); the big crate *4 is pushed west, the small crate *29 east, the stack is
 # climbed with two running jumps; ladder *93 is climbed holding forward (view level) to its top (up -317, head against the ceiling); JUMP OFF it (held jump
@@ -27,17 +27,22 @@ map c1a2 next x
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=0 value_hi=100
   @hold s-127 until y<=-880 timeout=40
   @fight near=300 kind=2 below=100 above=40 aimup=6 for=40 sleep=9 reload=11 reloadquiet=200
+  # The corridor crabs leap round the player, so the last shot can leave the view anywhere: face west again.
+  @face 3070 right
   @checkpoint aligned
   @probe
   @hold f127 until x<=520 timeout=80
   20
   @fight near=300 kind=2 below=100 above=40 aimup=6 for=60 sleep=9 reload=11 reloadquiet=200
+  @face 3070 right
   @hold f127 until x<=440 timeout=40
   20
   @fight near=300 kind=2 below=100 above=40 aimup=6 for=60 sleep=9 reload=11 reloadquiet=200
+  @face 3070 right
   @hold f127 until x<=380 timeout=40
   20
   @fight near=300 kind=2 below=100 above=40 aimup=6 for=100 sleep=9 reload=11 reloadquiet=200
+  @face 3070 right
   @checkpoint atbox
   @probe
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=0 value_hi=100

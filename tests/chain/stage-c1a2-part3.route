@@ -1,4 +1,4 @@
-@journey name=hl-stage-c1a2-part3 title="Half-Life c1a2 stage, part 3: from the part 2 card, the duct crab, the drop into the gun room, the south-west corner, the west corridor with its headcrabs, the stairs and the changelevel to c1a2a, ending with an @save at the real arrival" prologue=load card_fixture=tests/cards/c1a2-part2.mcd card_sha256=d74a1d065dd22d28b6aaef97fdcb2949c9bd557a8dc979bbd7e09f87b1dbca18 sync=poll max_ticks=40000
+@journey name=hl-stage-c1a2-part3 title="Half-Life c1a2 stage, part 3: from the part 2 card, the duct crab, the drop into the gun room, the south-west corner, the west corridor with its headcrabs, the stairs and the changelevel to c1a2a, ending with an @save at the real arrival" prologue=load card_fixture=tests/cards/c1a2-part2.mcd card_sha256=75bf280eae5e23ea7cd04952d8c4955568c770b4984aaee9d0bd606764f66458 sync=poll max_ticks=40000
 # Part 3 of c1a2 (card tests/cards/c1a2-part2.mcd, hidden in the duct at x -65, 50 health). Order: the crab that follows the player down the duct (ent 211) is shot from the duct
 # facing east (it arrives about 76 polls after the card, so the turn east starts at once; facing west it bites); turn back west, crouch to the mouth, drop out at x ~ -224
 # (the security gun deploys on first sight, its first shot is 41 polls later: the route is out of its sight, x < -350, well before that), south round crate *5 (x -304..-240,
@@ -18,7 +18,8 @@ map c1a2 next x
   @checkpoint crab-dead
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 45"
-  @face 3040 right
+  # Face a little north of west: the card leaves the player at y ~ -713, and a heading south of west runs into the duct wall at the mouth.
+  @face 3120 right
   @checkpoint facew
   @probe
   @hold f127 duck until x<=-109 timeout=40
@@ -39,8 +40,11 @@ map c1a2 next x
   @checkpoint w640
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 45"
+  # The crab met here can stop on top of the crate (76 above the player's origin), out of the crowbar's reach: the pistol takes it.
+  # The corridor guards after it swing the crowbar (the pistol's rounds stop in the corpses on the floor) and leave a crab on a crate (below=60).
+  # Back-to-back swings do half damage (CCrowbar::Swing), so a crab takes two, and a round has 200 polls.
+  @fight near=220 kind=2 below=100 above=40 aimup=6 for=120 sleep=3 reload=8 dry=true stance=0,0,200 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @weapon crowbar
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=120 sleep=3 stance=0,0,200 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @checkpoint fought
   @probe
   @align s60 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=-668 hi=-645 timeout=80
@@ -50,28 +54,28 @@ map c1a2 next x
   # crate *5 differently it stops behind the wall at (-475,-677), 231 units from the corridor, and a
   # round that engages it never ends. The corridor rounds engage within 220, as the first one does.
   @hold f127 until y>=-580 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @hold f127 until y>=-520 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @hold f127 until y>=-470 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @align s60 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=-630 hi=-600 timeout=80
   @checkpoint e612
   @probe
   @hold f127 until y>=-430 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @hold f127 until y>=-380 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @hold f127 until y>=-330 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @hold f127 until y>=-280 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @hold f127 until y>=-230 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @hold f127 until y>=-180 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @hold f127 until y>=-130 timeout=60
-  @fight near=220 kind=2 below=100 above=40 aimup=6 for=60 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @fight near=220 kind=2 below=60 above=40 aimup=6 for=200 sleep=3 stance=0,0,250 until="i32(LOGIC_PLAYER_POS[2]) != 0"
   @checkpoint n130
   @probe
   @hold f127 until y>=-95 timeout=60
