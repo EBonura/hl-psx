@@ -34808,7 +34808,7 @@ unsafe fn insert_model_depth_stream(first: *mut u32, end: *mut u32) {
 /// (kRenderFxNoDissipation), which keeps the full amount at any distance. The port does not
 /// test the glow's occlusion.
 fn sprite_tint(render: u32, org: [i32; 3], eye: [i32; 3]) -> ((u8, u8, u8), i32) {
-    let mode = (render >> 16) & 0xff;
+    let mode = (render >> 16) & 7;
     if mode == 0 {
         return ((255, 255, 255), 16);
     }
@@ -43119,7 +43119,10 @@ fn play(
                     let d = sprite::def(id);
                     let nframes = d.n_frames.max(1) as usize;
                     let age = (sim_frame_no as u16).wrapping_sub(SPRITE_STARTED[i]) as usize;
-                    let mut sprite_frame = age / 2; // GoldSrc sprites default to ~10 fps
+                    // CSprite::Animate: pev->framerate frames a second (the
+                    // render word keeps it in 2 fps steps); none holds frame 0.
+                    let fps2 = ((m.sprite_render(i) >> 19) & 31) as usize;
+                    let mut sprite_frame = age * fps2 / 10;
                     if packed & map::SPRITE_ONCE != 0 && sprite_frame >= nframes {
                         sprite_set_visible(i, false, sim_frame_no as u16);
                         continue;

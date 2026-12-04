@@ -5425,10 +5425,14 @@ fn intern_logic_name(names: &mut Vec<String>, name: &str) -> Result<u16, String>
 }
 
 /// A placed sprite's draw: `rendercolor` scaled by `renderamt` as RGB555 in bits 0..15
-/// (GoldSrc draws a sprite whose colour is 0 0 0 white), `rendermode` in 16..23 and
+/// (GoldSrc draws a sprite whose colour is 0 0 0 white), `rendermode` in 16..18,
+/// `framerate` in 19..23 (2 fps steps, up to 62; none is a still frame) and
 /// `renderfx` in 24..31.
 fn sprite_render_word(block: &str) -> u32 {
-    let mode = parse_f32_key(block, "rendermode", 0.0).clamp(0.0, 255.0) as u32;
+    let mode = parse_f32_key(block, "rendermode", 0.0).clamp(0.0, 7.0) as u32;
+    let fps2 = (parse_f32_key(block, "framerate", 0.0) / 2.0)
+        .round()
+        .clamp(0.0, 31.0) as u32;
     let fx = parse_f32_key(block, "renderfx", 0.0).clamp(0.0, 255.0) as u32;
     let amt = parse_f32_key(block, "renderamt", 255.0).clamp(0.0, 255.0);
     let mut color = ent_value(block, "rendercolor")
@@ -5438,7 +5442,7 @@ fn sprite_render_word(block: &str) -> u32 {
         color = [255.0; 3];
     }
     let c5 = |c: f32| ((c.clamp(0.0, 255.0) * amt / 255.0).round() as u32 >> 3) & 31;
-    c5(color[0]) | c5(color[1]) << 5 | c5(color[2]) << 10 | mode << 16 | fx << 24
+    c5(color[0]) | c5(color[1]) << 5 | c5(color[2]) << 10 | mode << 16 | fps2 << 19 | fx << 24
 }
 
 /// env_sprite / env_glow / cycler_sprite -> compact 16-byte SpriteRec payloads:
@@ -24620,6 +24624,15 @@ mod tests {
         assert_eq!(names, vec!["lamp".to_string(), "flash".to_string()]);
         assert_eq!(sprites[1].2, sprites[2].2, "same targetname shares id");
         assert_eq!(sprites[0].4 & 0x7fff, 0x7fff, "no rendercolor draws white");
+    }
+
+    #[test]
+    fn sprite_render_word_keeps_the_framerate_in_two_fps_steps() {
+        let w = |b: &str| (sprite_render_word(b) >> 19) & 31;
+        assert_eq!(w(r#""framerate" "10.0""#), 5);
+        assert_eq!(w(r#""framerate" "40""#), 20);
+        assert_eq!(w(r#""rendermode" "5""#), 0);
+        assert_eq!((sprite_render_word(r#""rendermode" "5" "framerate" "15""#) >> 16) & 7, 5);
     }
 
     #[test]
