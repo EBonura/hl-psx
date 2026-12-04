@@ -164,3 +164,42 @@ pub fn jaw_record(
         open: psx_anim_cook::quat_q12(&rc),
     })
 }
+
+/// The studio head controller (controller 0, IdleHeadTurn's yaw) as the game
+/// turns it after decoding the tracks: one line, `bone|mask|axis|sign|lo|hi`.
+/// `bone` is the head's track index, `mask` (hex) every track bone at or under
+/// it, `axis` the cooked local axis and `sign` the angle's sign in the cooked
+/// frame (HL axes become cooked [x, z, y], a reflection that flips it), and
+/// `lo..hi` the controller's range in degrees. Only an X controller (turned
+/// after the local rotation, as the jaw's) is recorded; no talker uses another.
+pub fn head_record(
+    head: &crate::MdlMouthController,
+    hma_bones: &[usize],
+    parents: &[i32],
+    path: &str,
+) -> Option<String> {
+    let bone = hma_bones.iter().position(|&b| b == head.bone)?;
+    if head.kind & 0x7fff != 0x0008 {
+        eprintln!("[hma1] {path}: head controller type {:#x} is not an X rotation; the head stays still", head.kind);
+        return None;
+    }
+    let under_head = |mut b: usize| loop {
+        if b == head.bone {
+            return true;
+        }
+        match usize::try_from(parents[b]) {
+            Ok(p) => b = p,
+            Err(_) => return false,
+        }
+    };
+    let mask = hma_bones
+        .iter()
+        .enumerate()
+        .filter(|&(_, &b)| under_head(b))
+        .fold(0u128, |m, (i, _)| m | 1u128 << i);
+    Some(format!(
+        "{bone}|{mask:x}|0|-1|{}|{}",
+        head.start.round() as i32,
+        head.end.round() as i32
+    ))
+}

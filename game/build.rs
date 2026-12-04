@@ -1453,6 +1453,35 @@ fn write_skill_tables(repo_root: &std::path::Path, out_dir: &std::path::Path) {
             "anim_events.txt has no event for actor type {t} clip {slot}"
         );
     }
+    // Head controllers (the cooker's `head_turn.txt`): (actor type, head track bone, mask of
+    // the track bones it carries, cooked axis, angle sign, range low and high in degrees).
+    let head_path = repo_root.join("data/modelpack/head_turn.txt");
+    println!("cargo:rerun-if-changed={}", head_path.display());
+    let head_text = fs::read_to_string(&head_path).unwrap_or_else(|_| {
+        panic!(
+            "{} is missing; run `cargo hl-build models`",
+            head_path.display()
+        )
+    });
+    let heads: Vec<(u8, u8, u128, u8, i8, i8, i8)> = head_text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let f: Vec<&str> = line.split('|').collect();
+            let [t, bone, mask, axis, sign, lo, hi] = f[..] else {
+                panic!("head_turn.txt line {line:?}");
+            };
+            (
+                t.parse().expect("head type"),
+                bone.parse().expect("head bone"),
+                u128::from_str_radix(mask, 16).expect("head mask"),
+                axis.parse().expect("head axis"),
+                sign.parse().expect("head sign"),
+                lo.parse().expect("head range"),
+                hi.parse().expect("head range"),
+            )
+        })
+        .collect();
     let generated = format!(
         "/// Spawn health per model type and difficulty; 0 keeps the model default.\n\
          pub const SKILL_HEALTH: [[u8; {MODEL_TYPES}]; 3] = {health:?};\n\
@@ -1463,11 +1492,14 @@ fn write_skill_tables(repo_root: &std::path::Path, out_dir: &std::path::Path) {
          /// (actor type, clip slot, tick, event) for each `anim_event::RULES` clip.\n\
          pub const ANIM_EVENTS: [(u8, u8, u8, u8); {}] = {events:?};\n\
          /// (actor type, clip slot, tick) of each clip's first body drop event.\n\
-         pub const BODYDROPS: [(u8, u8, u8); {}] = {bodydrops:?};\n",
+         pub const BODYDROPS: [(u8, u8, u8); {}] = {bodydrops:?};\n\
+         /// (actor type, head bone, bones it carries, axis, sign, range in degrees).\n\
+         pub const HEAD_TURN: [(u8, u8, u128, u8, i8, i8, i8); {}] = {heads:?};\n",
         skill::SK_RUNTIME,
         masks.len(),
         events.len(),
-        bodydrops.len()
+        bodydrops.len(),
+        heads.len()
     );
     fs::write(out_dir.join("skill_table.rs"), generated).expect("write generated skill tables");
 }

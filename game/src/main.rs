@@ -2959,6 +2959,101 @@ fn c_mix(a: &mut [i32; 3], b: &[i32; 3], v: i32, w: i32) {
     a[2] = (a[2] * v + b[2] * w) >> 4;
 }
 
+/// A talker's head controller, cooked from its model (`skill_table::HEAD_TURN`): the head's
+/// track bone, the track bones it carries, its local axis, the angle's sign in the cooked
+/// frame, and its range in degrees.
+type HeadTurn = (u8, u128, u8, i8, i8, i8);
+
+fn head_turn_of(ty: u8) -> Option<HeadTurn> {
+    let mut i = 0usize;
+    while i < skill_table::HEAD_TURN.len() {
+        let (t, bone, mask, axis, sign, lo, hi) = skill_table::HEAD_TURN[i];
+        if t == ty {
+            return Some((bone, mask, axis, sign, lo, hi));
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The head controller's range of actor type `ty` as yaw off the body (q12, 4096 a turn),
+/// in the port's yaw sense (the controller's degrees turn the other way).
+pub(crate) fn head_range_q12(ty: u8) -> Option<(i32, i32)> {
+    head_turn_of(ty).map(|h| (-(h.5 as i32) * 4096 / 360, -(h.4 as i32) * 4096 / 360))
+}
+
+/// Draw actor `pi`'s head turn (IdleHeadTurn's controller 0) into its pose. The pose is
+/// decoded into the pose scratch here unless the cross-fade already left one there; the
+/// head bone and every bone it carries then turn about the head's own controller axis,
+/// pivoting on the head, and `draw_model` projects that pose.
+#[link_section = ".psx_cold.headturn"]
+#[inline(never)]
+#[optimize(size)]
+unsafe fn head_turn_decode(md: &Model, ty: u8, yaw: i16, clip: usize, pos: u32, mouth: u8) {
+    let (Some(head), Some(tracks)) = (head_turn_of(ty), md.tracks()) else {
+        return;
+    };
+    let n = tracks.model.bone_count();
+    if n > POSE_SCRATCH_BONES || head.0 as usize >= n {
+        return;
+    }
+    if CROSSFADE_BONES == 0 {
+        let jaw = match tracks.jaw {
+            Some(j) => psx_asset::hma1::Jaw::open(j.bone, j.post, j.open, mouth),
+            None => psx_asset::hma1::Jaw::NONE,
+        };
+        let clips = md.clip_count().saturating_sub(1);
+        tracks.model.decode_with(clip.min(clips), pos, &jaw, pose_scratch());
+        CROSSFADE_BONES = n;
+    }
+    let bones = &mut pose_scratch()[..n];
+    let (bone, mask, axis, sign, _, _) = head;
+    // The controller's value is the port's yaw negated (`head_range_q12`).
+    let angle = ((-(yaw as i32) * sign as i32) & 0x0fff) as u16;
+    let (s, c) = (sincos::sin_q12(angle), sincos::cos_q12(angle));
+    let axis = axis as usize % 3;
+    let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut turn = [[0i32; 3]; 3];
+    turn[axis][axis] = 4096;
+    turn[a][a] = c;
+    turn[b][b] = c;
+    turn[a][b] = -s;
+    turn[b][a] = s;
+    // M = H * turn * H^T: the turn about the head's local axis, in model space.
+    let h = bones[bone as usize];
+    let mut ht = [[0i32; 3]; 3];
+    let mut m = [[0i32; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            ht[i][j] = (0..3).map(|k| h.r[i][k] as i32 * turn[k][j]).sum::<i32>() >> 12;
+        }
+    }
+    for i in 0..3 {
+        for j in 0..3 {
+            m[i][j] = (0..3).map(|k| ht[i][k] * h.r[j][k] as i32).sum::<i32>() >> 12;
+        }
+    }
+    let p = h.t;
+    let mut i = 0usize;
+    while i < n {
+        if mask >> i & 1 != 0 {
+            let x = &mut bones[i];
+            let r = x.r;
+            for row in 0..3 {
+                for col in 0..3 {
+                    let v = (0..3).map(|k| m[row][k] * r[k][col] as i32).sum::<i32>() >> 12;
+                    x.r[row][col] = v.clamp(-32768, 32767) as i16;
+                }
+            }
+            let d = [x.t[0] - p[0], x.t[1] - p[1], x.t[2] - p[2]];
+            for row in 0..3 {
+                x.t[row] = p[row] + ((0..3).map(|k| m[row][k] * d[k]).sum::<i32>() >> 12);
+            }
+        }
+        i += 1;
+    }
+}
+
 static mut WEAPON_CACHE_VERTS: usize = 0;
 static mut WEAPON_CACHE_SCALE: u16 = 0;
 /// The viewmodel light the cached sort records were shaded with (`vm_light_key`).
@@ -22304,11 +22399,9 @@ unsafe fn tick_props(
                 nprops,
             ),
             AI_TURRET => tick_shooter(m, pm, movers, pi, player_pos, health, armor, nprops, false),
-            AI_ALLY => {
-                sched::think(m, pm, movers, pi, player_pos, in_player_pvs, health, armor, nprops)
-            }
-            AI_FLEE => {
-                sched::think(m, pm, movers, pi, player_pos, in_player_pvs, health, armor, nprops)
+            AI_ALLY | AI_FLEE => {
+                sched::think(m, pm, movers, pi, player_pos, in_player_pvs, health, armor, nprops);
+                sched::head_tick(pi, player_pos);
             }
             _ => species::idle_think(m, movers, pi, ty, player_pos, in_player_pvs, health, armor),
         }
@@ -42891,6 +42984,10 @@ fn play(
                     crossfade_prepare(pi, sf, sfrac, sim_frame_no);
                     if CROSSFADE.2 != 0 {
                         crossfade_decode(md, sf, sfrac, mouth);
+                    }
+                    let head_yaw = sched::head_yaw(pi);
+                    if head_yaw != 0 {
+                        head_turn_decode(md, ty, head_yaw, sf, sfrac, mouth);
                     }
                 } else {
                     CROSSFADE = (0, 0, 0);

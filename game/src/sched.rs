@@ -88,6 +88,17 @@ const BA_SAID_MORTAL: u16 = 1 << 15;
 /// m_hTalkTarget: who a talker looks at while it talks (`PROP_TARGET_PLAYER`, an actor
 /// index, `PROP_TARGET_NONE`).
 static mut TALK_TARGET: [u8; LIVE_PROPS] = [PROP_TARGET_NONE; LIVE_PROPS];
+/// IdleHeadTurn's head controller: the yaw of the head off the body (q12, 4096 a turn)
+/// the talker's task asks for, and the yaw drawn, which follows it.
+static mut HEAD_WANT: [i16; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut HEAD_YAW: [i16; LIVE_PROPS] = [0; LIVE_PROPS];
+/// The body turns toward what the head looks at: the target left the head's range, and
+/// the body turns until the head is near its middle again.
+static mut HEAD_BODY: [bool; LIVE_PROPS] = [false; LIVE_PROPS];
+/// This think aimed the head (a task called `look_at`).
+static mut HEAD_AIMED: bool = false;
+/// The drawn head's turn per think (q12): its 60 degrees in a fifth of a second.
+const HEAD_STEP: i32 = 160;
 /// The map's index for the port's talk ids (tick_props sets it every tick).
 static mut MAP_INDEX: u16 = 0;
 
@@ -133,6 +144,9 @@ pub(crate) unsafe fn reset(pi: usize) {
     TALK[pi] = 0;
     TALK_TARGET[pi] = PROP_TARGET_NONE;
     SQUAD[pi] = SQUAD_UNFORMED;
+    HEAD_WANT[pi] = 0;
+    HEAD_YAW[pi] = 0;
+    HEAD_BODY[pi] = false;
     SLOT[pi] = 0;
 }
 
@@ -884,7 +898,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         }
         // ---- the talk monsters' tasks (CTalkMonster::StartTask) ----
         T_TLK_HEADRESET => {
-            // No head controller to reset (the body turned instead); the talk target goes.
+            // The head returns ahead (no task aims it) and the talk target goes.
             TALK_TARGET[pi] = PROP_TARGET_NONE;
             Step::Done
         }
@@ -1049,8 +1063,8 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
                 return Step::Failed;
             }
             let p = cx.player_pos;
-            // IdleHeadTurn: no head controller, the body turns (as the port's idle look did).
-            prop_face_point(pi, [p[0], p[1] + VIEW_HEIGHT, p[2]]);
+            // IdleHeadTurn: the head follows him; the body turns once he leaves its range.
+            look_at(pi, [p[0], p[1] + VIEW_HEIGHT, p[2]], true);
             if op == T_TLK_CLIENT_STARE
                 && (dist2_xz(p, PROP_POS[pi]) > TLK_STARE_DIST * TLK_STARE_DIST || !player_looks_at(pi))
             {
@@ -1063,11 +1077,11 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             }
         }
         T_TLK_EYECONTACT => {
-            // While it stands and talks, it looks at its talk target (IdleHeadTurn: the body
-            // turns, there is no head controller).
+            // While it stands and talks, it looks at its talk target (IdleHeadTurn; the body
+            // turns once the target leaves the head's range).
             match talk_target_pos(cx) {
                 Some(at) if PROP_STATE[pi] != PROP_STATE_MOVE && talking(pi) => {
-                    prop_face_point(pi, at);
+                    look_at(pi, at, true);
                     Step::Running
                 }
                 _ => Step::Done,
@@ -1245,9 +1259,13 @@ unsafe fn say(pi: usize, slot: u8, ticks: u16) {
 /// Where talker `cx.pi` looks while it talks: the player's eye, its talk target's head, or
 /// nowhere (no target, or one that is gone).
 unsafe fn talk_target_pos(cx: &Ctx) -> Option<[i32; 3]> {
-    match TALK_TARGET[cx.pi] {
+    talk_target_at(cx.pi, cx.player_pos)
+}
+
+unsafe fn talk_target_at(pi: usize, player_pos: [i32; 3]) -> Option<[i32; 3]> {
+    match TALK_TARGET[pi] {
         PROP_TARGET_PLAYER => {
-            let p = cx.player_pos;
+            let p = player_pos;
             Some([p[0], p[1] + VIEW_HEIGHT, p[2]])
         }
         t if (t as usize) < LIVE_PROPS && PROP_ACTIVE[t as usize] != 0 => {
@@ -1256,6 +1274,82 @@ unsafe fn talk_target_pos(cx: &Ctx) -> Option<[i32; 3]> {
         }
         _ => None,
     }
+}
+
+/// The signed q12 turn from yaw `from` to yaw `to`, the short way.
+#[inline(always)]
+fn yaw_delta(to: u16, from: u16) -> i32 {
+    let d = (to.wrapping_sub(from) & 0x0fff) as i32;
+    if d > 2048 {
+        d - 4096
+    } else {
+        d
+    }
+}
+
+/// IdleHeadTurn toward `at`: the head turns within its controller's range. With `body`,
+/// a target past that range turns the body as well, until the head is near its middle.
+/// A talker with no head controller turns its body.
+unsafe fn look_at(pi: usize, at: [i32; 3], body: bool) {
+    HEAD_AIMED = true;
+    let Some((lo, hi)) = head_range_q12(PROP_KIND[pi]) else {
+        if body {
+            prop_face_point(pi, at);
+        }
+        return;
+    };
+    let pos = PROP_POS[pi];
+    let (dx, dz) = (at[0] - pos[0], at[2] - pos[2]);
+    if dx == 0 && dz == 0 {
+        return;
+    }
+    let want = yaw_from_vec(dx, dz);
+    let mut d = yaw_delta(want, prop_yaw_value(PROP_YAW[pi]));
+    if body {
+        if d < lo || d > hi {
+            HEAD_BODY[pi] = true;
+        }
+        if HEAD_BODY[pi] {
+            prop_face_point(pi, at);
+            d = yaw_delta(want, prop_yaw_value(PROP_YAW[pi]));
+            HEAD_BODY[pi] = d.abs() > hi.min(-lo) / 4;
+        }
+    }
+    HEAD_WANT[pi] = d.clamp(lo, hi) as i16;
+}
+
+/// After talker `pi`'s think: a task that did not aim the head leaves it on the talk target
+/// while it talks (CTalkMonster::RunTask's default), else straight ahead; the drawn head
+/// then turns toward that.
+pub(crate) unsafe fn head_tick(pi: usize, player_pos: [i32; 3]) {
+    if pi >= LIVE_PROPS {
+        return;
+    }
+    if !HEAD_AIMED {
+        HEAD_WANT[pi] = 0;
+        HEAD_BODY[pi] = false;
+        if talking(pi) {
+            if let Some(at) = talk_target_at(pi, player_pos) {
+                look_at(pi, at, false);
+            }
+        }
+    }
+    HEAD_AIMED = false;
+    let (now, want) = (HEAD_YAW[pi] as i32, HEAD_WANT[pi] as i32);
+    HEAD_YAW[pi] = (now + (want - now).clamp(-HEAD_STEP, HEAD_STEP)) as i16;
+}
+
+/// The head turn to draw on actor `pi` (q12 off the body). A dead actor or one in a script
+/// holds its head straight.
+pub(crate) unsafe fn head_yaw(pi: usize) -> i16 {
+    if pi >= LIVE_PROPS {
+        return 0;
+    }
+    if PROP_HEALTH[pi] == 0 || PROP_SCRIPT_MODE[pi] != 0 {
+        HEAD_YAW[pi] = 0;
+        HEAD_WANT[pi] = 0;
+    }
+    HEAD_YAW[pi]
 }
 
 /// FindNearestFriend(TRUE): the player alive, within 500 units between the tops of the

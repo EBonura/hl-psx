@@ -18215,10 +18215,11 @@ fn cook_mdl(
         Vec::new()
     };
     let (numcontrollers, controllerindex) = (i(148).max(0) as usize, i(152) as usize);
-    let mouth_controller = if human_bodygroups {
+    // Controller 4 opens the mouth; controller 0 turns the head (IdleHeadTurn).
+    let controller = |index: i32| {
         (0..numcontrollers).find_map(|ci| {
             let co = controllerindex + ci * 24;
-            if i(co + 20) == 4 {
+            if i(co + 20) == index {
                 let bone = i(co);
                 (bone >= 0 && bone < numbones as i32).then_some(MdlMouthController {
                     bone: bone as usize,
@@ -18230,9 +18231,9 @@ fn cook_mdl(
                 None
             }
         })
-    } else {
-        None
     };
+    let mouth_controller = if human_bodygroups { controller(4) } else { None };
+    let head_controller = if human_bodygroups { controller(0) } else { None };
 
     // Textures: human models keep them in an external <base>T.mdl (numtextures==0).
     let ext = i(180) == 0;
@@ -19072,6 +19073,7 @@ fn cook_mdl(
     // HMA1: encode local tracks inside the byte budget of the palettes they
     // replace, then keep a single bind palette for code that has not moved
     // to HMA1 yet.
+    let mut head_turn: Option<String> = None;
     let hma = if hma_on && !hma_clips.is_empty() {
         let parents: Vec<i32> = bmeta.iter().map(|b| b.parent).collect();
         let mut verts = vec![Vec::new(); numbones];
@@ -19154,6 +19156,8 @@ fn cook_mdl(
         );
         let jaw =
             mouth_controller.and_then(|mouth| hma1_cook::jaw_record(&mouth, &enc.bones, path));
+        head_turn = head_controller
+            .and_then(|head| hma1_cook::head_record(&head, &enc.bones, &parents, path));
         frames.truncate(1);
         pose_bones.truncate(1);
         // The mouth opens as a local jaw rotation inside the tracks, so the
@@ -19501,6 +19505,18 @@ fn cook_mdl(
         }
         std::fs::write(audit_out, &hmd7_audit)
             .map_err(|e| format!("write {}: {}", audit_out, e))?;
+        // The head controller beside the audit: anim_<name>.csv gives head_<name>.txt.
+        if let Some(head_turn) = &head_turn {
+            let audit = Path::new(audit_out);
+            let name = audit
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_prefix("anim_"))
+                .unwrap_or("model");
+            let head_out = audit.with_file_name(format!("head_{name}.txt"));
+            std::fs::write(&head_out, format!("{head_turn}\n"))
+                .map_err(|e| format!("write {}: {}", head_out.display(), e))?;
+        }
     }
     let tex_kb = if let (Some(tex_out), Some(texture_chunk)) = (tex_out, texture_chunk.as_ref()) {
         std::fs::write(tex_out, texture_chunk).map_err(|e| format!("write {}: {}", tex_out, e))?;
