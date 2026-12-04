@@ -30,7 +30,31 @@ pub struct Variants {
 /// The death clip's base slot (main.rs PROP_CLIP_DEAD).
 const DEAD: u8 = 4;
 
-pub const TABLE: [Variants; 4] = [
+pub const TABLE: [Variants; 6] = [
+    // monster_scientist: diesimple (slot 4, ACT_DIESIMPLE); after his run (slot 9) dieforward
+    // (ACT_DIE_HEADSHOT, weight 1), dieforward1 (ACT_DIEFORWARD), diebackward, headshot
+    // (ACT_DIE_HEADSHOT, weight 20), gutshot. No limb flinches are cooked.
+    Variants {
+        kind: 0,
+        simple: &[(DEAD, 1)],
+        forward: &[(11, 1)],
+        backward: &[(12, 1)],
+        head: &[(10, 1), (13, 20)],
+        gut: &[(14, 1)],
+        limbs: [0; 4],
+    },
+    // monster_barney: slot 4 is `diesimple`, which carries ACT_DIE_HEADSHOT with dieviolent;
+    // after his draw and run (slots 5, 6) dieviolent, diegutshot, dieforward, diebackward
+    // and diecrump (ACT_DIESIMPLE, weight 2).
+    Variants {
+        kind: 1,
+        simple: &[(11, 2)],
+        forward: &[(9, 1)],
+        backward: &[(10, 1)],
+        head: &[(DEAD, 1), (7, 1)],
+        gut: &[(8, 1)],
+        limbs: [0; 4],
+    },
     // monster_zombie: diesimple (slot 4), diebackward, dieforward, dieheadshot,
     // dieheadshot2 (ACT_DIE_GUTSHOT), then the four limb flinches (attack2 is slot 5).
     Variants {
@@ -188,7 +212,29 @@ mod tests {
 
     #[test]
     fn slots_name_the_roster_clips() {
-        let expect: [(u8, &[(u8, &str)]); 4] = [
+        let expect: [(u8, &[(u8, &str)]); 6] = [
+            (
+                0,
+                &[
+                    (4, "31"),
+                    (10, "dieforward"),
+                    (11, "dieforward1"),
+                    (12, "diebackward"),
+                    (13, "headshot"),
+                    (14, "gutshot"),
+                ],
+            ),
+            (
+                1,
+                &[
+                    (4, "25"),
+                    (7, "dieviolent"),
+                    (8, "diegutshot"),
+                    (9, "dieforward"),
+                    (10, "diebackward"),
+                    (11, "diecrump"),
+                ],
+            ),
             (
                 5,
                 &[

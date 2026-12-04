@@ -1052,6 +1052,44 @@ const PROP_PREDISASTER_BIT: u16 = 0x2000; // cook flag: SF_MONSTER_PREDISASTER
                                           // Cook flag: hostile SF_MONSTER_PRISONER or passive monster_generic puppet.
                                           // Scripted work runs before the shared no-autonomous-AI runtime guard.
 const PROP_PRISONER_BIT: u16 = 0x1000;
+/// Cook flag, bit 11 of the type word (the kind is the low byte): a scientist or Barney with
+/// SF_MONSTER_PRISONER.
+const PROP_TALK_PRISONER_BIT: u16 = 0x0800;
+
+/// SF_MONSTER_PRISONER on a talk monster: CBaseMonster::Look sees nothing ("see no evil") and
+/// no Look sees it; its own schedules run on.
+#[inline]
+fn prop_talk_prisoner(m: &Map, pi: usize) -> bool {
+    pi < m.n_props && m.prop(pi).0 & PROP_TALK_PRISONER_BIT != 0
+}
+
+/// Cook flag, bit 10 of the type word: SF_MONSTER_WAIT_TILL_SEEN.
+const PROP_WAIT_TILL_SEEN_BIT: u16 = 0x0400;
+/// The actors still waiting to be seen (SF_MONSTER_WAIT_TILL_SEEN, cleared once seen).
+static mut WAIT_TILL_SEEN: [u32; LIVE_PROPS.div_ceil(32)] = [0; LIVE_PROPS.div_ceil(32)];
+
+/// CBaseMonster::Look with SF_MONSTER_WAIT_TILL_SEEN: the player is passed over until his own
+/// view cone (CBasePlayer m_flFieldOfView 0.5, flat) holds the monster; then the flag is gone
+/// for good.
+#[inline(never)]
+unsafe fn player_seen_by_waiter(pi: usize, player_pos: [i32; 3]) -> bool {
+    if pi >= LIVE_PROPS || WAIT_TILL_SEEN[pi >> 5] & (1 << (pi & 31)) == 0 {
+        return true;
+    }
+    let yaw = LOGIC_PLAYER_YAW & 0x0fff;
+    let p = PROP_POS[pi];
+    if !senses::within_cone(
+        2048,
+        sincos::sin_q12(yaw),
+        sincos::sin_q12((yaw + 1024) & 0x0fff),
+        p[0] - player_pos[0],
+        p[2] - player_pos[2],
+    ) {
+        return false;
+    }
+    WAIT_TILL_SEEN[pi >> 5] &= !(1 << (pi & 31));
+    true
+}
 const PROP_TYPE_MASK: u16 = 0x0FFF;
 const PROP_YAW_MASK: u16 = 0x0FFF;
 const PROP_BODY_SHIFT: u16 = 12;
@@ -16367,6 +16405,14 @@ fn actor_line_clear(m: &Map, movers: &[phys::Mover], from: [i32; 3], to: [i32; 3
     phys::line_clear_world(m, from, to) && phys::line_clear_movers(m, movers, from, to)
 }
 
+/// A monster's sight (CBaseEntity::FVisible: UTIL_TraceLine with ignore_monsters and
+/// ignore_glass): `actor_line_clear` with every brush entity whose rendermode is not
+/// kRenderNormal left out, so glass and other see-through brushes do not hide.
+#[inline]
+fn actor_sight_clear(m: &Map, movers: &[phys::Mover], from: [i32; 3], to: [i32; 3]) -> bool {
+    phys::line_clear_world(m, from, to) && phys::line_clear_movers_sight(m, movers, from, to)
+}
+
 /// Find the world floor surface Y directly under `pos` by point-tracing the BSP
 /// node tree (leaf 0 == solid, the same tree `camera_leaf` walks). GoldSrc's
 /// dmodel.headnode[0] is a render-node root, whereas hulls 1/3 are expanded
@@ -18408,7 +18454,7 @@ unsafe fn monster_sight_ai_triggers(
             pending = true;
             if state_ok && yaw_off < m.logic(li).speed as i32 {
                 let clear = *line_clear.get_or_insert_with(|| {
-                    actor_line_clear(
+                    actor_sight_clear(
                         m,
                         movers,
                         prop_target(PROP_KIND[pi], pos),
@@ -18710,7 +18756,7 @@ unsafe fn alert_friends(m: &Map, movers: &[phys::Mover], nprops: usize, vi: usiz
             prop_scientist_set_flag(fi, PROP_SCI_FOLLOWING, false);
             let p = PROP_POS[fi];
             if PROP_SCRIPT_MODE[fi] == 0
-                && actor_line_clear(m, movers, from, [p[0], p[1] + 40, p[2]])
+                && actor_sight_clear(m, movers, from, [p[0], p[1] + 40, p[2]])
             {
                 prop_scientist_set_flag(fi, PROP_SCI_PROVOKED, true);
                 #[cfg(feature = "interaction-probe")]
@@ -19007,13 +19053,16 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
         PROP_STATE[pi] = PROP_STATE_DEAD;
         PROP_DEATH_START[pi] = SIM_NOW; // play the death clip forward from now
-        PROP_POSE_VARIANT[pi] = pose_variants::death(
-            PROP_KIND[pi],
-            death_group,
-            attacker_side(pi, player_inflicted),
-            impact_rng().below(16),
-        )
-        .unwrap_or(0);
+        PROP_POSE_VARIANT[pi] = cooked_death(
+            pi,
+            pose_variants::death(
+                PROP_KIND[pi],
+                death_group,
+                attacker_side(pi, player_inflicted),
+                impact_rng().below(16),
+            )
+            .unwrap_or(0),
+        );
         // ShouldFadeOnDeath: a monstermaker's child (it has an owner) fades after its death clip.
         if pi < LIVE_PROPS && PROP_MAKER[pi] != 0 {
             PROP_FADING[pi] = 1 + death_clip_ticks(pi);
@@ -20108,7 +20157,7 @@ unsafe fn retained_actor_target(
     }
     let aim = target_aim_point(target, player_pos, nprops)?;
     let from = prop_eye(m, pi);
-    Some((target, actor_line_clear(m, movers, from, aim)))
+    Some((target, actor_sight_clear(m, movers, from, aim)))
 }
 
 /// CBaseMonster::StartMonster puts a named monster that no script owns into
@@ -20178,7 +20227,7 @@ unsafe fn pick_target(
             && senses::in_view_cone(kind, fx, fz, player_pos[0] - pos[0], player_pos[2] - pos[2])
         {
             let to = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
-            if actor_line_clear(m, movers, from, to) {
+            if actor_sight_clear(m, movers, from, to) && player_seen_by_waiter(pi, player_pos) {
                 best = PROP_TARGET_PLAYER;
                 best_rel = rel;
                 best_d2 = d2;
@@ -20192,6 +20241,7 @@ unsafe fn pick_target(
             if senses::is_enemy(rel)
                 && rel >= best_rel
                 && PROP_DORMANT[ti] & PROP_RUNTIME_PRISONER == 0
+                && !prop_talk_prisoner(m, ti)
             {
                 let d2 = dist2_xz(pos, PROP_POS[ti]);
                 if d2 < wake2
@@ -20205,7 +20255,7 @@ unsafe fn pick_target(
                     )
                 {
                     let to = prop_target(PROP_KIND[ti], PROP_POS[ti]);
-                    if actor_line_clear(m, movers, from, to) {
+                    if actor_sight_clear(m, movers, from, to) {
                         best = ti as u8;
                         best_rel = rel;
                         best_d2 = d2;
@@ -20239,11 +20289,14 @@ unsafe fn find_barney_target(
 ) -> u8 {
     let pos = PROP_POS[pi];
     let from = prop_target(PROP_TYPE_BARNEY, pos);
+    if prop_talk_prisoner(m, pi) {
+        return PROP_TARGET_NONE;
+    }
     if prop_scientist_flag(pi, PROP_SCI_PROVOKED) {
         // A provoked Barney hates the player above everything else.
         let eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
         if dist2_xz(pos, player_pos) < BARNEY_ATTACK_RANGE2
-            && actor_line_clear(m, movers, from, eye)
+            && actor_sight_clear(m, movers, from, eye)
         {
             return PROP_TARGET_PLAYER;
         }
@@ -20269,7 +20322,7 @@ unsafe fn find_barney_target(
             let d2 = dist2_xz(pos, PROP_POS[ti]);
             if d2 < best_d2 {
                 let to = prop_target(PROP_KIND[ti], PROP_POS[ti]);
-                if actor_line_clear(m, movers, from, to) {
+                if actor_sight_clear(m, movers, from, to) {
                     best = ti as u8;
                     best_d2 = d2;
                 }
@@ -20284,7 +20337,7 @@ unsafe fn find_barney_target(
             LOGIC_PLAYER_POS[1] + VIEW_HEIGHT,
             LOGIC_PLAYER_POS[2],
         ];
-        if actor_line_clear(m, movers, from, to) {
+        if actor_sight_clear(m, movers, from, to) {
             best = PROP_TARGET_PLAYER;
         }
     }
@@ -20292,6 +20345,9 @@ unsafe fn find_barney_target(
 }
 
 unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, nprops: usize) -> u8 {
+    if prop_talk_prisoner(m, pi) {
+        return PROP_TARGET_NONE;
+    }
     let pos = PROP_POS[pi];
     let from = prop_target(PROP_TYPE_SCIENTIST, pos);
     let mut best = PROP_TARGET_NONE;
@@ -20315,7 +20371,7 @@ unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, npro
             let d2 = dist2_xz(pos, PROP_POS[ti]);
             if d2 < best_d2 {
                 let to = prop_target(PROP_KIND[ti], PROP_POS[ti]);
-                if actor_line_clear(m, movers, from, to) {
+                if actor_sight_clear(m, movers, from, to) {
                     best = ti as u8;
                     best_d2 = d2;
                 }
@@ -20786,7 +20842,7 @@ unsafe fn tick_headcrab(
                 let from = prop_target(kind, pos);
                 if dist2_xz(pos, aim) <= reach2
                     && melee_target_vertical_reachable(kind, pos, target, player_pos, nprops)
-                    && actor_line_clear(m, sight_movers, from, aim)
+                    && actor_sight_clear(m, sight_movers, from, aim)
                 {
                     let damage = skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8);
                     #[cfg(feature = "interaction-probe")]
@@ -21034,7 +21090,7 @@ unsafe fn scientist_try_hello(
         return false;
     }
     let player_eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
-    if !actor_line_clear(
+    if !actor_sight_clear(
         m,
         sight_movers,
         prop_target(PROP_TYPE_SCIENTIST, pos),
@@ -21078,7 +21134,7 @@ unsafe fn scientist_talk_friend(m: &Map, sight_movers: &[phys::Mover], pi: usize
                 let dy = to[1] - from[1];
                 let dz = to[2] - from[2];
                 let d2 = dx * dx + dy * dy + dz * dz;
-                if d2 < nearest_d2 && actor_line_clear(m, sight_movers, from, to) {
+                if d2 < nearest_d2 && actor_sight_clear(m, sight_movers, from, to) {
                     nearest = Some(qi);
                     nearest_d2 = d2;
                 }
@@ -21186,7 +21242,7 @@ unsafe fn scientist_try_idle_speak(
         let player_top = [player_pos[0], player_pos[1] + 36, player_pos[2]];
         let actor_top = [pos[0], pos[1] + 72, pos[2]];
         if !scientist_logic::friend_in_talk_range(actor_top, player_top)
-            || !actor_line_clear(m, sight_movers, actor_top, player_top)
+            || !actor_sight_clear(m, sight_movers, actor_top, player_top)
         {
             return false;
         }
@@ -21306,14 +21362,24 @@ unsafe fn talk_move_away_begin(pi: usize) -> bool {
     true
 }
 
-/// One shot of Barney's pistol at `target`: the muzzle flash, the 9 mm round, the sound.
+/// One shot of Barney's pistol at `target` (aim point `aim`): the muzzle flash, the 9 mm
+/// round, the sound. CBarney::BarneyFirePistol: ShootAtEnemy, then FireBullets with
+/// VECTOR_CONE_2DEGREES over 1024 units. The round strikes the first thing on its line:
+/// the world (a hole, a ricochet, a hit on a brush entity), the player standing in the way,
+/// or the enemy's hitboxes (hit groups as the player's rounds); past the enemy's boxes it
+/// misses. DMG_BULLET | DMG_NEVERGIB is never exactly DMG_BULLET, so CZombie::TakeDamage's
+/// 30% bullet cut does not apply to it (nor to the player's rounds).
 #[inline(never)]
 #[optimize(size)]
+#[allow(clippy::too_many_arguments)]
 unsafe fn barney_fire(
     m: &Map,
+    movers: &[phys::Mover],
     pi: usize,
     target: u8,
+    aim: [i32; 3],
     nprops: usize,
+    player_pos: [i32; 3],
     health: &mut u16,
     armor: &mut u16,
 ) {
@@ -21335,17 +21401,65 @@ unsafe fn barney_fire(
         ],
         TRACER_FLASH,
     );
-    // CZombie::TakeDamage retains only 30% of DMG_BULLET. Barney's
-    // pistol is the first campaign-visible case (c1a1); without
-    // this the ally deletes its scripted opponent before Gordon
-    // reaches the room.
-    let damage = if (target as usize) < nprops && prop_is_zombie(PROP_KIND[target as usize]) {
-        ((skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE) as u16 * 3 + 5) / 10).max(1) as u8
-    } else {
-        skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE)
-    };
-    damage_target(target, damage, PROP_POS[pi], health, armor);
     sfx::play_world(sfx::BARNEY_ATTACK, PROP_POS[pi]);
+    let damage = skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE);
+    // The shot line: from the gun toward the aim point, out to 1024 units, turned by the
+    // cone. FireBullets' spread is (RANDOM_FLOAT(-0.5,0.5) + RANDOM_FLOAT(-0.5,0.5)) times
+    // 0.01745 on the right and up axes: at 1024 units up to 17.87 units either way.
+    let d = [aim[0] - gun[0], aim[1] - gun[1], aim[2] - gun[2]];
+    let len = isqrt_i32(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).max(1);
+    let lxz = isqrt_i32(d[0] * d[0] + d[2] * d[2]).max(1);
+    let h1 = ((SIM_NOW as u32) ^ (pi as u32) << 8).wrapping_mul(0x9E37_79B1);
+    let h2 = h1.wrapping_mul(0x85EB_CA6B) ^ (h1 >> 13);
+    let sx = (h1 & 0xfff) as i32 + ((h1 >> 12) & 0xfff) as i32 - 4096;
+    let sy = (h2 & 0xfff) as i32 + ((h2 >> 12) & 0xfff) as i32 - 4096;
+    let ox = mul_div_i32(sx, 1787, 409_600);
+    let oy = mul_div_i32(sy, 1787, 409_600);
+    let end = [
+        gun[0] + mul_div_i32(d[0], 1024, len) - mul_div_i32(d[2], ox, lxz),
+        gun[1] + mul_div_i32(d[1], 1024, len) + oy,
+        gun[2] + mul_div_i32(d[2], 1024, len) + mul_div_i32(d[0], ox, lxz),
+    ];
+    let world = phys::trace_line(m, movers, gun, end);
+    let mut best = world.map_or(4097, |h| h.frac);
+    let mut struck = PROP_TARGET_NONE;
+    let mut group = u8::MAX;
+    // The player in the line of fire (a hull of 32 wide, 72 tall).
+    if LOGIC_PLAYER_HEALTH != 0 {
+        let half = LOGIC_PLAYER_HALF_HEIGHT;
+        if let Some(f) = segment_box_frac(
+            gun,
+            end,
+            [player_pos[0] - 16, player_pos[1] - half, player_pos[2] - 16],
+            [player_pos[0] + 16, player_pos[1] + half, player_pos[2] + 16],
+        ) {
+            if f < best {
+                best = f;
+                struck = PROP_TARGET_PLAYER;
+            }
+        }
+    }
+    let ti = target as usize;
+    if ti < nprops && PROP_ACTIVE[ti] != 0 && PROP_HEALTH[ti] != 0 {
+        if let Some(f) = prop_studio_hit_fraction(m, ti, gun, end) {
+            if f < best {
+                struck = target;
+                group = STUDIO_HIT_BOX;
+            }
+        }
+    }
+    if struck == PROP_TARGET_PLAYER {
+        damage_target(struck, damage, PROP_POS[pi], health, armor);
+    } else if struck != PROP_TARGET_NONE {
+        damage_prop(ti, hit_group_damage(PROP_KIND[ti], group, damage, false), false);
+    } else if let Some(hit) = world {
+        // DecalGunshot and the ricochet; a brush entity takes the round.
+        put_impact_mark(m, &hit, IMPACT_KIND_WORLD, sprite::DECAL_SHOT, impact_rng().next_mixed());
+        sfx::play_world(sfx::RIC, hit.pos);
+        if hit.mover >= 0 {
+            damage_brush_ent(m, m.n_logic, m.n_ents, hit.mover as usize, damage, false, SIM_NOW);
+        }
+    }
 }
 
 /// Each following scientist's one-minute clock between shots (m_healTime).
@@ -21484,6 +21598,14 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         let dormant = ty & PROP_DORMANT_BIT != 0; // monstermaker stock
         let predisaster = ty & PROP_PREDISASTER_BIT != 0;
         let prisoner = ty & PROP_PRISONER_BIT != 0;
+        if pi < LIVE_PROPS {
+            let bit = 1u32 << (pi & 31);
+            if ty & PROP_WAIT_TILL_SEEN_BIT != 0 {
+                WAIT_TILL_SEEN[pi >> 5] |= bit;
+            } else {
+                WAIT_TILL_SEEN[pi >> 5] &= !bit;
+            }
+        }
         let kind = (ty & PROP_TYPE_MASK) as u8;
         let cooked_name = m.prop_name(pi);
         let incoming_only = cooked_name & map::PROP_NAME_INCOMING_ONLY != 0;
@@ -21736,8 +21858,18 @@ unsafe fn death_pose_room_check(m: &Map, movers: &[phys::Mover], pi: usize) {
         if phys::line_clear_world(m, from, to) && phys::line_clear_movers(m, movers, from, to) {
             v & !(pose_variants::ROOM_FORWARD | pose_variants::ROOM_BACKWARD)
         } else {
-            pose_variants::simple(PROP_KIND[pi], SIM_NOW as u32)
+            cooked_death(pi, pose_variants::simple(PROP_KIND[pi], SIM_NOW as u32))
         };
+}
+
+/// A death variant whose clip the map's model carries, else the slot-4 death.
+unsafe fn cooked_death(pi: usize, v: u8) -> u8 {
+    let slot = (v & pose_variants::SLOT) as usize;
+    if v & pose_variants::DEATH != 0 && actor_clip_ticks(pi, slot) == 0 {
+        PROP_CLIP_DEAD as u8 | pose_variants::DEATH
+    } else {
+        v
+    }
 }
 
 #[optimize(size)]
@@ -21873,7 +22005,11 @@ unsafe fn tick_props(
             || PROP_STATE[pi] == PROP_STATE_MOVE_AWAY_FACE
             || PROP_AI_TIMER[pi] > 0
             || prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
-        let ai_awake = in_player_pvs || behavior_awake;
+        // CBaseMonster::RunAI runs MaintainSchedule whether or not the player's PVS holds the
+        // monster; only Look, Listen and GetEnemy wait for it (sched::think). The schedule
+        // engine's kinds therefore think everywhere: an idle houndeye can fall asleep and a
+        // squad forms before the player arrives.
+        let ai_awake = in_player_pvs || behavior_awake || sched::runs(ty);
         // Floor probes are only reachable for actors that can move. The old
         // placement refreshed this O(brush-entities) shortlist for corpses,
         // pickups, cockroaches, passive models, and turrets too. Refresh a
@@ -39717,6 +39853,11 @@ fn play(
                         } else {
                             e.head0
                         };
+                        // Monster sight passes any brush whose rendermode is not normal
+                        // (cooked render class other than opaque, or hidden).
+                        if e.blend != visibility_logic::BRUSH_RENDER_OPAQUE {
+                            head0 |= phys::MOVER_SIGHT_GLASS;
+                        }
                         if e.kind == ENT_KIND_PENDULUM
                             || e.kind == 7
                             || e.kind == ENT_KIND_ROT_BUTTON

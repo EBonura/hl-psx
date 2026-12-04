@@ -579,6 +579,10 @@ pub struct Mover {
 }
 
 pub const MOVER_VISUAL_DISABLED: i32 = i32::MIN;
+/// Zero-RAM tag on `head0`: a brush entity whose rendermode is not kRenderNormal. Monster
+/// sight (FVisible: UTIL_TraceLine with ignore_glass) passes through it; collision and
+/// node traces do not.
+pub const MOVER_SIGHT_GLASS: i32 = 1 << 28;
 /// `Mover.rc` sentinel: `rs` then contains reflected pitch/yaw/roll q8 bytes.
 /// This preserves the RAM-hot Mover layout while allowing composite authored
 /// base transforms plus an animated rotation axis.
@@ -614,7 +618,7 @@ impl Mover {
     #[optimize(size)]
     #[inline]
     pub fn point_head(self) -> i32 {
-        self.head0 & !(MOVER_VISUAL_DISABLED | MOVER_ROT_AXIS_MASK)
+        self.head0 & !(MOVER_VISUAL_DISABLED | MOVER_SIGHT_GLASS | MOVER_ROT_AXIS_MASK)
     }
 
     #[optimize(size)]
@@ -967,6 +971,35 @@ pub fn point_in_movers(map: &Map, movers: &[Mover], p: [i32; 3]) -> bool {
             trace(map, mv.h1(), q1, q2).startsolid
         }
     })
+}
+
+#[optimize(size)]
+/// `line_clear_movers` for monster sight: brush entities tagged `MOVER_SIGHT_GLASS` (any
+/// rendermode but kRenderNormal) do not block it.
+#[inline(never)]
+pub fn line_clear_movers_sight(map: &Map, movers: &[Mover], p1: [i32; 3], p2: [i32; 3]) -> bool {
+    for mv in movers {
+        if mv.head0 & MOVER_SIGHT_GLASS != 0 {
+            continue;
+        }
+        let point_head = mv.point_head();
+        if point_head <= 0 && mv.h1() <= 0 {
+            continue;
+        }
+        if !mover_may_touch_segment(mv, p1, p2) {
+            continue;
+        }
+        let (q1, q2) = mover_local_segment(mv, p1, p2);
+        let clear = if point_head > 0 {
+            line_clear_visual_from(map, point_head, q1, q2)
+        } else {
+            trace_clear(map, mv.h1(), q1, q2)
+        };
+        if !clear {
+            return false;
+        }
+    }
+    true
 }
 
 #[optimize(size)]

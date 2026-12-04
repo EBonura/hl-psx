@@ -145,7 +145,7 @@ pub(crate) unsafe fn friend_shot(m: &Map, sight: &[phys::Mover], nprops: usize, 
         {
             let to = [PROP_POS[fi][0], PROP_POS[fi][1] + 72, PROP_POS[fi][2]];
             let d2 = dist2_3(from, to);
-            if d2 < best_d2 && actor_line_clear(m, sight, from, to) {
+            if d2 < best_d2 && actor_sight_clear(m, sight, from, to) {
                 best = fi;
                 best_d2 = d2;
             }
@@ -485,8 +485,12 @@ pub(crate) unsafe fn think(
     }
     let before = PROP_AI_TARGET[pi];
     let st = state(pi);
-    // Senses and conditions (Look, CheckEnemy, CheckAttacks).
-    let mut conds = match (h.sense)(&mut cx) {
+    // Senses and conditions (Look, CheckEnemy, CheckAttacks). RunAI looks only while the
+    // player's PVS holds the monster or it fights: an idle one outside with no enemy keeps
+    // its conditions and runs its schedule.
+    let blind = !in_pvs && st != ST_COMBAT && PROP_AI_TARGET[pi] == PROP_TARGET_NONE;
+    let sensed = if blind { None } else { (h.sense)(&mut cx) };
+    let mut conds = match sensed {
         Some((target, visible, aim)) => {
             cx.target = target;
             cx.visible = visible;
@@ -1206,7 +1210,9 @@ unsafe fn look_at_client(cx: &Ctx) {
     let pi = cx.pi;
     let p = cx.player_pos;
     let from = prop_target(PROP_KIND[pi], PROP_POS[pi]);
-    if actor_line_clear(cx.m, cx.sight, from, [p[0], p[1] + VIEW_HEIGHT, p[2]]) {
+    if actor_sight_clear(cx.m, cx.sight, from, [p[0], p[1] + VIEW_HEIGHT, p[2]])
+        && player_seen_by_waiter(pi, p)
+    {
         TALK[pi] |= TF_CLIENT_LOS;
     } else {
         TALK[pi] &= !TF_CLIENT_LOS;
@@ -1367,7 +1373,17 @@ unsafe fn barney_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     }
     PROP_STATE[pi] = PROP_STATE_ATTACK;
     PROP_AI_TIMER[pi] = BARNEY_ATTACK_TICKS;
-    barney_fire(cx.m, pi, target, cx.nprops, cx.health, cx.armor);
+    barney_fire(
+        cx.m,
+        cx.movers,
+        pi,
+        target,
+        cx.aim,
+        cx.nprops,
+        cx.player_pos,
+        cx.health,
+        cx.armor,
+    );
     Step::Running
 }
 
@@ -1499,7 +1515,7 @@ unsafe fn sci_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
             let pp = cx.player_pos;
             (
                 PROP_TARGET_PLAYER,
-                actor_line_clear(cx.m, cx.sight, eye, [pp[0], pp[1] + VIEW_HEIGHT, pp[2]]),
+                actor_sight_clear(cx.m, cx.sight, eye, [pp[0], pp[1] + VIEW_HEIGHT, pp[2]]),
             )
         } else {
             (PROP_AI_TARGET[pi], false)
@@ -1610,9 +1626,11 @@ unsafe fn sci_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
     table
 }
 
-/// The crouch, its idle and the crouchstand, and the scared run, after the five clips.
+/// The crouch, its idle and the crouchstand, and the scared run, after the five clips; the
+/// panic (ACT_EXCITED, slSciPanic) is the cooked attack slot.
 fn sci_clip(what: u8) -> u8 {
     (match what {
+        ACT_EXCITED => PROP_CLIP_ATTACK,
         ACT_CROUCH => SCI_CLIP_CROUCH,
         ACT_CROUCHIDLE => SCI_CLIP_CROUCH_IDLE,
         ACT_STAND => SCI_CLIP_STAND,
@@ -1935,7 +1953,24 @@ unsafe fn squid_attacks(cx: &mut Ctx) -> u32 {
         };
     }
     let running = PROP_STATE[pi] == PROP_STATE_MOVE;
-    if cx.d2 <= 784 * 784 && prop_attack_cooldown(pi) == 0 && !(running && cx.d2 >= 512 * 512) {
+    // CBullsquid::CheckRangeAttack1 also needs the enemy within 60 degrees of its facing
+    // (flDot >= 0.5, flat) and no more than 256 units above or below it.
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let (dx, dz) = (cx.aim[0] - cx.pos[0], cx.aim[2] - cx.pos[2]);
+    let flat = isqrt_i32(dx * dx + dz * dz).max(1);
+    let facing =
+        (sincos::sin_q12(yaw) * dx + sincos::sin_q12((yaw + 1024) & 0x0fff) * dz) / flat >= 2048;
+    let origin = if cx.target == PROP_TARGET_PLAYER {
+        cx.player_pos
+    } else {
+        PROP_POS[cx.target as usize]
+    };
+    if cx.d2 <= 784 * 784
+        && facing
+        && (origin[1] - cx.pos[1]).abs() <= 256
+        && prop_attack_cooldown(pi) == 0
+        && !(running && cx.d2 >= 512 * 512)
+    {
         prop_attack_cooldown_set(pi, if running { 100 } else { 10 });
         return C_CAN_RANGE_ATTACK1;
     }
@@ -2000,6 +2035,8 @@ const SLAVE_RANGE: i32 = 784;
 const SLAVE_CLAW: i32 = 70;
 /// The zap sequence (zapattack1), in ticks.
 const SLAVE_ZAP: u8 = 46;
+/// The zap sequence tick of ISLAVE_AE_ZAP_SHOOT (the beams, the shot sound).
+const SLAVE_ZAP_SHOOT: u8 = 33;
 
 unsafe fn slave_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, SLAVE_RANGE)
@@ -2049,10 +2086,10 @@ unsafe fn slave_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: b
 
 /// The zap (RANGE_ATTACK1): zapattack1 from its first pose, the charge cry at +2, the arm
 /// beams while it charges, the two beams and their sounds from +33 for the 7 ticks the
-/// sequence keeps them out, the damage at +34; the next zap 53 ticks on, or 69 at a target
-/// within 350 units (closed on first). The claw (MELEE_ATTACK1): the 30-tick attack1 loop,
-/// three claws at its events, for as long as the enemy stays within 70 units (the loop's
-/// count is the attack cooldown, as the port measured it).
+/// sequence keeps them out, the damage at +34; the next zap 0.5 to 4 s after the shot
+/// (m_flNextAttack). The claw (MELEE_ATTACK1): the 30-tick attack1 loop, three claws at its
+/// events, for as long as the enemy stays within 70 units (the loop's count is the attack
+/// cooldown, as the port measured it).
 #[optimize(size)]
 unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
@@ -2065,14 +2102,7 @@ unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
         if !started {
             PROP_STATE[pi] = PROP_STATE_ATTACK;
             PROP_AI_TIMER[pi] = SLAVE_ZAP;
-            prop_attack_cooldown_set(
-                pi,
-                if d2 < 350 * 350 {
-                    SLAVE_ZAP + 23
-                } else {
-                    SLAVE_ZAP + 7
-                },
-            );
+            prop_attack_cooldown_set(pi, SLAVE_ZAP);
             return Step::Running;
         }
         let casting = PROP_AI_TIMER[pi];
@@ -2084,6 +2114,10 @@ unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
         if casting == 1 {
             // The sequence is over: no claw pose on the tick before the next decision.
             PROP_STATE[pi] = PROP_STATE_MOVE;
+        }
+        if SLAVE_ZAP - casting + 1 == SLAVE_ZAP_SHOOT {
+            // ISLAVE_AE_ZAP_SHOOT: m_flNextAttack = RANDOM_FLOAT(0.5, 4.0) s on (10 to 80 ticks).
+            prop_attack_cooldown_set(pi, 10 + (hash(pi) % 71) as u8);
         }
         species::slave_zap_tick(cx.m, cx.movers, pi, SLAVE_ZAP - casting + 1, target, visible, aim, d2, cx.health, cx.armor);
         return if casting == 1 { Step::Done } else { Step::Running };
@@ -2135,8 +2169,41 @@ static HOUND_HOOKS: Hooks = Hooks {
     sound_mask: BASE_SOUNDS,
     of_type: hound_of_type,
     extra: no_extra,
-    ideal: base_ideal,
+    ideal: squad_ideal,
 };
+
+/// CSquadMonster::GetIdealState: idle or alert with a new enemy, the squad takes it
+/// (SquadMakeEnemy), then the base rules.
+unsafe fn squad_ideal(cx: &mut Ctx, st: u8, ideal: u8, conds: u32, has_enemy: bool, sound: u8) -> u8 {
+    if (st == ST_IDLE || st == ST_ALERT) && conds & C_NEW_ENEMY != 0 && in_squad(cx.pi) {
+        squad_make_enemy(cx);
+    }
+    base_ideal(cx, st, ideal, conds, has_enemy, sound)
+}
+
+/// CSquadMonster::SquadMakeEnemy: every member that is not fighting this enemy and does not
+/// see its own takes it (a NEW_ENEMY on its next think). The member's old enemy is not kept
+/// (no PushEnemy memory).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn squad_make_enemy(cx: &Ctx) {
+    let (pi, enemy) = (cx.pi, cx.target);
+    if enemy == PROP_TARGET_NONE {
+        return;
+    }
+    let mut q = 0usize;
+    while q < cx.nprops.min(LIVE_PROPS) {
+        if q != pi
+            && squad_mate(pi, q)
+            && PROP_AI_TARGET[q] != enemy
+            && !(PROP_AI_TARGET[q] != PROP_TARGET_NONE && prop_ai_target_visible(q))
+        {
+            PROP_AI_TARGET[q] = enemy;
+            prop_ai_set_target_visible(q, false);
+        }
+        q += 1;
+    }
+}
 
 /// The houndeye's eye is shut in its sleep (the skin `blink_skin` draws).
 pub(crate) unsafe fn hound_eye_shut(pi: usize) -> bool {
@@ -2281,8 +2348,8 @@ unsafe fn hound_attacks(cx: &mut Ctx) -> u32 {
 
 /// The chase: within reach of an enemy it sees (its rest running) it stands in madidle2 and
 /// growls at the clip's sound events (7, 17 and 34 of 46 frames at 37 fps, counted in the AI
-/// timer); on the run, the hunting cry five ticks in (CHoundeye::PrescheduleThink's WarnSound
-/// as the port measured it).
+/// timer); on the run, the hunting cry at random (CHoundeye::PrescheduleThink's WarnSound: one
+/// 10 Hz think in five while it runs in combat, one 20 Hz tick in ten here).
 unsafe fn hound_hold(cx: &Ctx) -> bool {
     let pi = cx.pi;
     if cx.visible && cx.d2 <= HOUND_REACH * HOUND_REACH {
@@ -2301,7 +2368,7 @@ unsafe fn hound_hold(cx: &Ctx) -> bool {
         1
     };
     PROP_AI_TIMER[pi] = run;
-    if run == 5 {
+    if HOUND_WAS == PROP_STATE_MOVE && state(pi) == ST_COMBAT && hash(pi) % 10 == 0 {
         species::cue(SP::HE_HUNT, PROP_POS[pi]);
     }
     false
