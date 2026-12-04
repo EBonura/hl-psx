@@ -3868,10 +3868,11 @@ unsafe fn emit_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMat
 /// line so the many inlined `emit_packet_of` sites only pay the test.
 #[inline(never)]
 unsafe fn flat_packet(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMaterial {
-    match &*core::ptr::addr_of!(FLAT_WHITE) {
-        Some(white) => blend_packet_of(white, FLAT_WHITE_TEX),
-        None => blend_packet_of(slot, tex),
-    }
+    let (slot, tex) = match &*core::ptr::addr_of!(FLAT_WHITE) {
+        Some(white) => (white, FLAT_WHITE_TEX),
+        None => (slot, tex),
+    };
+    blend_packet_of(slot, tex)
 }
 
 #[inline(always)]
@@ -30769,7 +30770,8 @@ const EMIT_BLEND_ADD_QUARTER: u8 = 3;
 /// `set_emit_face` for a face of a brush entity with render byte `byte`: its blend, and
 /// its colour when the engine draws it without light. A colour brush (class 3 unlit, the
 /// cook's flat class) is drawn untextured in `color` (0x00BBGGRR, the entity's `mv[1]`).
-#[inline]
+/// Once a face, out of line: inlined at each brush loop it only took executable RAM.
+#[inline(never)]
 unsafe fn set_emit_brush_face(m: &Map, face: usize, byte: u8, color: i32) {
     let (blend, mut tint) = brush_render(byte);
     BRUSH_FLAT = byte & 0xc3 == 0x43;
