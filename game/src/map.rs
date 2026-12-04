@@ -841,7 +841,7 @@ impl Map {
         };
 
         // The census-only world pipeline header is retired: the same header
-        // word now points at the L5X1 section, or is zero.
+        // word now points at the L5X2 section, or is zero.
         let l5_off = if cooked::supports_world_pipeline(magic) {
             let off = rd_u32(data, cooked::HEADER_WORLD_PIPELINE_OFFSET) as usize;
             if off != 0 && rd_u32(data, off) == u32::from_le_bytes(cooked::L5_SECTION_MAGIC) {
@@ -1507,9 +1507,9 @@ impl Map {
     }
 
     /// Brush entity decal `i`: `(entity-local position, entity, code, rest
-    /// PVS leaf)`.
+    /// PVS leaf, clip window)`.
     #[inline]
-    pub fn l5_mover_decal(&self, recs: usize, i: usize) -> ([i32; 3], usize, u16, usize) {
+    pub fn l5_mover_decal(&self, recs: usize, i: usize) -> ([i32; 3], usize, u16, usize, u32) {
         let o = recs + i * cooked::L5_MOVER_DECAL_BYTES;
         (
             [
@@ -1520,6 +1520,8 @@ impl Map {
             rd_u16_aligned(self.data, o + 6) as usize,
             rd_u16_aligned(self.data, o + 8),
             rd_u16_aligned(self.data, o + 10) as usize,
+            rd_u16_aligned(self.data, o + 12) as u32
+                | (rd_u16_aligned(self.data, o + 14) as u32) << 16,
         )
     }
 
@@ -1534,9 +1536,9 @@ impl Map {
         }
     }
 
-    /// Decal record `i`: `(position, PVS leaf, code)`.
+    /// Decal record `i`: `(position, PVS leaf, code, clip window)`.
     #[inline]
-    pub fn l5_decal(&self, recs: usize, i: usize) -> ([i32; 3], usize, u16) {
+    pub fn l5_decal(&self, recs: usize, i: usize) -> ([i32; 3], usize, u16, u32) {
         let o = recs + i * cooked::L5_DECAL_BYTES;
         (
             [
@@ -1546,6 +1548,8 @@ impl Map {
             ],
             rd_u16_aligned(self.data, o + 6) as usize,
             rd_u16_aligned(self.data, o + 8),
+            rd_u16_aligned(self.data, o + 10) as u32
+                | (rd_u16_aligned(self.data, o + 12) as u32) << 16,
         )
     }
 

@@ -79,6 +79,122 @@ pub fn shift_light(base: u32, delta: u32, gain: i32) -> u32 {
     out
 }
 
+/// A decal's clip window, packed in one u32: the rectangle of its square
+/// that is drawn, as signed bytes `[left, right, top, bottom]`, each an edge's
+/// position from the centre along the decal's right or down axis in 127ths of
+/// the half extent. GoldSrc clips every decal to the surface polygons it lies
+/// on (`R_DecalCreate`); the window is the rectangle of the square those
+/// polygons fill. The centre need not be inside it: an origin a little past
+/// its surface draws only the part of the decal that lies on it.
+pub const CLIP_FULL: u32 = 0x7f81_7f81;
+
+/// Pack a window given as edge positions in world units (`[left, right, top,
+/// bottom]`, from the centre) of a decal with half extents `half` (`[across,
+/// down]`), rounding inward so a clipped edge never overhangs.
+#[inline(always)]
+pub fn clip_word(edges: [i32; 4], half: [i32; 2]) -> u32 {
+    let mut w = 0u32;
+    let mut k = 0;
+    while k < 4 {
+        let h = half[k / 2].max(1);
+        let e = edges[k].clamp(-h, h) * 127;
+        // Left and top round up, right and bottom down: inward.
+        let q = if k & 1 == 0 {
+            -((-e).div_euclid(h))
+        } else {
+            e.div_euclid(h)
+        };
+        w |= (q as i8 as u8 as u32) << (8 * k);
+        k += 1;
+    }
+    w
+}
+
+/// The four edges of `clip_word`, in 127ths: `[left, right, top, bottom]`.
+#[inline(always)]
+pub fn clip_edges(w: u32) -> [i32; 4] {
+    [
+        w as i8 as i32,
+        (w >> 8) as i8 as i32,
+        (w >> 16) as i8 as i32,
+        (w >> 24) as i8 as i32,
+    ]
+}
+
+/// How far a surface continues from the start of a probe line: `on(d)` says
+/// whether the point `d` units along it still lies on the surface. Four
+/// coarse steps up to `half`, then two halvings of the step that left it.
+pub fn surface_reach(half: i32, mut on: impl FnMut(i32) -> bool) -> i32 {
+    let step = ((half + 3) / 4).max(1);
+    let mut good = 0;
+    loop {
+        let d = (good + step).min(half);
+        if d <= good {
+            return good;
+        }
+        if !on(d) {
+            let (mut lo, mut hi) = (good, d);
+            let mut k = 0;
+            while k < 2 {
+                let mid = (lo + hi) / 2;
+                if mid == lo {
+                    break;
+                }
+                if on(mid) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+                k += 1;
+            }
+            return lo;
+        }
+        good = d;
+    }
+}
+
+/// A view-space corner of a decal piece with its texel coordinate.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct ClipVert {
+    pub v: [i32; 3],
+    pub uv: [i32; 2],
+}
+
+/// Cut a convex polygon (`n` corners, in order) at the plane `z = near`,
+/// keeping the part at or beyond it, with the texel coordinates carried along
+/// the cut edges. Returns the corner count (0 when nothing is left); `out`
+/// holds up to `n + 1` corners.
+pub fn clip_near(inp: &[ClipVert], near: i32, out: &mut [ClipVert; 6]) -> usize {
+    let n = inp.len();
+    let mut k = 0usize;
+    let mut i = 0usize;
+    while i < n {
+        let a = inp[i];
+        let b = inp[(i + 1) % n];
+        let (ina, inb) = (a.v[2] >= near, b.v[2] >= near);
+        if ina && k < 6 {
+            out[k] = a;
+            k += 1;
+        }
+        if ina != inb && k < 6 {
+            // Q12 fraction of the way from a to b where z reaches near.
+            let t = ((near - a.v[2]) as i64 * 4096 / (b.v[2] - a.v[2]) as i64) as i32;
+            let lerp = |x: i32, y: i32| x + (((y - x) as i64 * t as i64) >> 12) as i32;
+            out[k] = ClipVert {
+                v: [lerp(a.v[0], b.v[0]), lerp(a.v[1], b.v[1]), near],
+                uv: [lerp(a.uv[0], b.uv[0]), lerp(a.uv[1], b.uv[1])],
+            };
+            k += 1;
+        }
+        i += 1;
+    }
+    if k < 3 {
+        0
+    } else {
+        k
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,5 +255,54 @@ mod tests {
         assert_eq!(shift_light(0x0000_00f0, 0x0000_0040, 256), 0xff);
         // Half a gain moves half the delta.
         assert_eq!(shift_light(base, delta, 128), 0x0060_7080);
+    }
+
+    #[test]
+    fn clip_words_round_inward_and_unpack() {
+        assert_eq!(clip_word([-48, 48, -48, 48], [48, 48]), CLIP_FULL);
+        assert_eq!(clip_edges(CLIP_FULL), [-127, 127, -127, 127]);
+        // 10 of 48 is 26.5 127ths: the right edge keeps 26, the left -26.
+        let w = clip_word([-10, 10, 0, 47], [48, 48]);
+        assert_eq!(clip_edges(w), [-26, 26, 0, 124]);
+        // A window off the centre, and clamping to the square.
+        assert_eq!(
+            clip_edges(clip_word([3, 99, -99, -2], [8, 8])),
+            [48, 127, -127, -32]
+        );
+    }
+
+    #[test]
+    fn surface_reach_finds_the_edge_within_a_sixteenth() {
+        for edge in [0, 1, 5, 11, 12, 13, 30, 47, 48, 60] {
+            let mut calls = 0;
+            let r = surface_reach(48, |d| {
+                calls += 1;
+                d <= edge
+            });
+            assert!(r <= edge.min(48), "edge {edge}: reach {r} overhangs");
+            assert!(edge.min(48) - r <= 3, "edge {edge}: reach {r} too short");
+            assert!(calls <= 6, "edge {edge}: {calls} probes");
+        }
+        assert_eq!(surface_reach(2, |_| true), 2);
+        assert_eq!(surface_reach(0, |_| true), 0);
+    }
+
+    #[test]
+    fn a_piece_crossing_the_near_plane_is_cut_not_dropped() {
+        let c = |x: i32, z: i32, u: i32| ClipVert {
+            v: [x, 0, z],
+            uv: [u, 0],
+        };
+        let quad = [c(0, 4, 0), c(10, 4, 10), c(10, 24, 10), c(0, 24, 0)];
+        let mut out = [ClipVert::default(); 6];
+        assert_eq!(clip_near(&quad, 2, &mut out), 4, "wholly beyond: unchanged");
+        assert_eq!(&out[..4], &quad);
+        let tilted = [c(0, 0, 0), c(20, 20, 20), c(20, 40, 20), c(0, 20, 0)];
+        let k = clip_near(&tilted, 10, &mut out);
+        assert_eq!(k, 5);
+        assert!(out[..k].iter().all(|p| p.v[2] >= 10));
+        // The cut on the first edge lands half way, texel and all.
+        assert!(out[..k].contains(&c(10, 10, 10)));
+        assert_eq!(clip_near(&quad, 30, &mut out), 0, "wholly in front: gone");
     }
 }

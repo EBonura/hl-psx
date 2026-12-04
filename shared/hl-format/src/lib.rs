@@ -138,19 +138,22 @@ pub mod map {
     /// u16 n_decals, u8 n_defs, u8 atlas texture slot, u16 light-style offset
     /// (0 = none), u16 n_mover_decals, decals (even-aligned), mover decals,
     /// definitions, light styles.
-    pub const L5_SECTION_MAGIC: [u8; 4] = *b"L5X1";
+    pub const L5_SECTION_MAGIC: [u8; 4] = *b"L5X2";
     pub const L5_SECTION_HEADER: usize = 12;
     /// u8 u, v, w, h (atlas cell), u8 half width, half height (world units),
     /// u8 r, g, b (vertex tint).
     pub const L5_DEF_BYTES: usize = 9;
     /// i16 pos[3], u16 PVS leaf, u16 code: definition (bits 0..4), right
     /// direction (5..9) and down direction (10..14), each one of the 26 cube
-    /// neighbours (ternary x + 3 y + 9 z, 13 unused) the texture's u and v axes run.
-    pub const L5_DECAL_BYTES: usize = 10;
+    /// neighbours (ternary x + 3 y + 9 z, 13 unused) the texture's u and v axes run;
+    /// u32 clip window: the drawn rectangle of the decal's square, signed bytes
+    /// left, right, top, bottom, each an edge's position from the centre in
+    /// 127ths of the half extent (game decal_light.rs `clip_word`).
+    pub const L5_DECAL_BYTES: usize = 14;
     /// A decal on a brush entity: i16 pos[3] in the entity's own frame, u16
     /// brush entity index, u16 code (as above, directions in that frame), u16
-    /// PVS leaf at the entity's rest pose.
-    pub const L5_MOVER_DECAL_BYTES: usize = 12;
+    /// PVS leaf at the entity's rest pose, u32 clip window (as above).
+    pub const L5_MOVER_DECAL_BYTES: usize = 16;
     pub const WORLD_PIPELINE_MAGIC: u32 = u32::from_le_bytes(*b"WRP1");
     pub const WORLD_PIPELINE_VERSION: u16 = 9;
     pub const WORLD_PIPELINE_HEADER_SIZE: usize = 48;

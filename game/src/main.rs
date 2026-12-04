@@ -23321,22 +23321,29 @@ unsafe fn put_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8, family: usize, 
     let leaf = camera_leaf(m, pos);
     let pos = [pos[0] as i16, pos[1] as i16, pos[2] as i16];
     let i = IMPACT_MARK_CURSOR % MAX_IMPACT_MARKS;
-    MARK_HOSTS[i] = find_mark_hosts(
+    let half = sprite::decal_rec(decal)[3] as i32;
+    let pos32 = [pos[0] as i32, pos[1] as i32, pos[2] as i32];
+    MARK_HOSTS[i] = find_mark_hosts(m, leaf, pos32, hit.normal, half);
+    let normal = [
+        (hit.normal[0] >> 5).clamp(-127, 127) as i8,
+        (hit.normal[1] >> 5).clamp(-127, 127) as i8,
+        (hit.normal[2] >> 5).clamp(-127, 127) as i8,
+    ];
+    MARK_CLIP[i] = mark_clip(
         m,
-        leaf,
-        [pos[0] as i32, pos[1] as i32, pos[2] as i32],
-        hit.normal,
-        sprite::decal_rec(decal)[3] as i32,
+        pos32,
+        [
+            (normal[0] as i32) << 5,
+            (normal[1] as i32) << 5,
+            (normal[2] as i32) << 5,
+        ],
+        half,
     );
     IMPACT_MARKS[i] = ImpactMark {
         pos,
         ttl: IMPACT_MARK_TICKS,
         kind,
-        normal: [
-            (hit.normal[0] >> 5).clamp(-127, 127) as i8,
-            (hit.normal[1] >> 5).clamp(-127, 127) as i8,
-            (hit.normal[2] >> 5).clamp(-127, 127) as i8,
-        ],
+        normal,
         decal,
         leaf: if valid_pvs_leaf(m, leaf) {
             leaf as u16
@@ -23346,6 +23353,77 @@ unsafe fn put_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8, family: usize, 
     };
     IMPACT_MARK_CURSOR = (IMPACT_MARK_CURSOR + 1) % MAX_IMPACT_MARKS;
     IMPACT_MARKS_LIVE = true;
+}
+
+/// Each impact mark's clip window (`decal_light::clip_word`).
+static mut MARK_CLIP: [u32; MAX_IMPACT_MARKS] = [decal_light::CLIP_FULL; MAX_IMPACT_MARKS];
+
+/// The part of a mark's square its surface fills: R_DecalCreate clips a decal
+/// to the polygons it lies on, so a mark at a ledge, a panel edge or a pillar
+/// corner stops at the edge instead of hanging in the air. Probed once, when
+/// the mark is made: a short trace through the surface at points along the
+/// mark's axes says where the same plane still lies under it (same facing,
+/// within 1.5 units of the plane). First the reach along the two axes through
+/// the centre, then, for a mark wider than 16 units, along two more lines
+/// each way inside that cross; each edge takes the shortest reach.
+#[inline(never)]
+#[cold]
+#[optimize(size)]
+unsafe fn mark_clip(m: &Map, pos: [i32; 3], n: [i32; 3], half: i32) -> u32 {
+    if half <= 1 {
+        return decal_light::CLIP_FULL;
+    }
+    let movers = &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)];
+    let (up, across) = decal_axes(n);
+    // `pos` sits 2 units off the surface: trace from 4 above it to 4 below.
+    let on = |s: i32, t: i32| -> bool {
+        let mut a = [0i32; 3];
+        let mut b = [0i32; 3];
+        let mut k = 0;
+        while k < 3 {
+            let q = pos[k] + ((across[k] * s - up[k] * t) >> 12);
+            a[k] = q + ((n[k] * 2) >> 12);
+            b[k] = q - ((n[k] * 6) >> 12);
+            k += 1;
+        }
+        match phys::trace_line(m, movers, a, b) {
+            Some(h) => {
+                let facing = (h.normal[0] * n[0] + h.normal[1] * n[1] + h.normal[2] * n[2]) >> 12;
+                facing > 3900 && (1280..=2816).contains(&h.frac)
+            }
+            None => false,
+        }
+    };
+    // [left, right, up, down] as (s, t) unit steps.
+    const DIRS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+    let mut reach = [0i32; 4];
+    let mut k = 0;
+    while k < 4 {
+        let (ds, dt) = DIRS[k];
+        reach[k] = decal_light::surface_reach(half, |d| on(ds * d, dt * d));
+        k += 1;
+    }
+    if half > 8 {
+        let cross = reach;
+        let mut k = 0;
+        while k < 4 {
+            let (ds, dt) = DIRS[k];
+            // The other axis' reaches, 7/10 of the way out.
+            let side = if ds != 0 { 2 } else { 0 };
+            let mut j = 0;
+            while j < 2 {
+                let o = cross[side + j] * 7 / 10 * if j == 0 { -1 } else { 1 };
+                if o != 0 {
+                    let (os, ot) = if ds != 0 { (0, o) } else { (o, 0) };
+                    let r = decal_light::surface_reach(half, |d| on(os + ds * d, ot + dt * d));
+                    reach[k] = reach[k].min(r);
+                }
+                j += 1;
+            }
+            k += 1;
+        }
+    }
+    decal_light::clip_word([-reach[0], reach[1], -reach[2], reach[3]], [half, half])
 }
 
 /// Up to four small world faces under each impact mark (see `find_mark_hosts`).
@@ -23634,7 +23712,9 @@ fn decal_axes(n: [i32; 3]) -> ([i32; 3], [i32; 3]) {
 /// little in front of its centre so it stays ahead of that patch. Marks and
 /// painted decals hide outside the view's PVS; a bounding-sphere frustum test
 /// runs before any division. A corner the screen edge cuts off still draws;
-/// only the near plane (or a quad wholly off screen) rejects.
+/// the near plane cuts a piece rather than dropping it. Each decal stops where
+/// its surface does (its clip window: `mark_clip` for marks, the cook for
+/// painted decals).
 ///
 /// A `{` decal's alpha became three texel classes in the cook: clear, half
 /// (average blend: half the lit wall shows through) and full.
@@ -23677,11 +23757,12 @@ unsafe fn queue_impact_marks(
     };
     let mut i = first;
     while i < last {
-        let (pos, right, down, half, cell, rgb, packet);
+        let (pos, right, down, half, cell, rgb, packet, clip);
         let mut host_key = OT_LEN;
         if i < MAX_IMPACT_MARKS {
             let mark = IMPACT_MARKS[i];
             let hosts = MARK_HOSTS[i];
+            clip = MARK_CLIP[i];
             i += 1;
             if mark.ttl == 0
                 || (have_pvs && mark.leaf != 0 && !pvs_leaf_visible(m, mark.leaf as usize))
@@ -23711,12 +23792,12 @@ unsafe fn queue_impact_marks(
         } else {
             let k = i - MAX_IMPACT_MARKS;
             i += 1;
-            let (p, leaf, code, ent) = if k < n_painted {
-                let (p, leaf, code) = m.l5_decal(recs, k);
-                (p, leaf, code, usize::MAX)
+            let (p, leaf, code, ent, c) = if k < n_painted {
+                let (p, leaf, code, c) = m.l5_decal(recs, k);
+                (p, leaf, code, usize::MAX, c)
             } else {
-                let (p, ent, code, leaf) = m.l5_mover_decal(mover_recs, k - n_painted);
-                (p, leaf, code, ent)
+                let (p, ent, code, leaf, c) = m.l5_mover_decal(mover_recs, k - n_painted);
+                (p, leaf, code, ent, c)
             };
             if have_pvs && leaf != 0 && !pvs_leaf_visible(m, leaf) {
                 continue;
@@ -23737,6 +23818,14 @@ unsafe fn queue_impact_marks(
             cell = [def[0], def[1], def[2], def[3]];
             rgb = def[6] as u32 | ((def[7] as u32) << 8) | ((def[8] as u32) << 16);
             packet = &painted_packet;
+            clip = c;
+        }
+        // The clip window: edges [left, right, top, bottom] in 127ths of
+        // the half extents; an empty one draws nothing.
+        let [x0, x1, y0, y1] = decal_light::clip_edges(clip);
+        let (xw, yw) = (x1 - x0, y1 - y0);
+        if xw <= 0 || yw <= 0 {
+            continue;
         }
         // Everything is linear: move the centre and the two half-axes into
         // view space once, then add them per corner.
@@ -23761,40 +23850,60 @@ unsafe fn queue_impact_marks(
         // faces three buckets nearer still), paint over it face by face; worse
         // far away and at grazing angles, where a large decal spans many
         // buckets. So a decal draws as pieces of at most 24 units, each keyed
-        // on its nearest corner. Pieces also leave the near plane one by one.
-        let n = ((r + 11) / 12).clamp(1, 4);
+        // on its nearest corner. A piece the near plane crosses is cut there
+        // (its texels carried along the cut), not dropped.
+        let reach = (xw * half[0]).max(yw * half[1]) / 254;
+        let n = ((reach + 11) / 12).clamp(1, 4);
         let span = [cell[2] as i32 - 1, cell[3] as i32 - 1];
         let mut piece = 0;
         'piece: while piece < n * n {
             let (gi, gj) = (piece % n, piece / n);
             piece += 1;
-            let mut screen = [(0i16, 0i16); 4];
-            let mut uvs = [0u16; 4];
-            let mut nearest = i32::MAX;
+            let mut quad = [decal_light::ClipVert::default(); 4];
             let mut k = 0usize;
             while k < 4 {
-                let (ci, cj) = (gi + (k & 1) as i32, gj + ((k >> 1) & 1) as i32);
-                let (a, b) = (2 * ci - n, 2 * cj - n);
+                // Corners in order round the piece: (0,0) (1,0) (1,1) (0,1).
+                let ci = gi + ((k ^ (k >> 1)) & 1) as i32;
+                let cj = gj + ((k >> 1) & 1) as i32;
+                let a = x0 + xw * ci / n;
+                let b = y0 + yw * cj / n;
                 let mut v = centre;
                 let mut axis = 0;
                 while axis < 3 {
-                    v[axis] += (ax[0][axis] * a + ax[1][axis] * b) / n;
+                    v[axis] += (ax[0][axis] * a + ax[1][axis] * b) / 127;
                     axis += 1;
                 }
-                if v[2] < near || v[2] > far {
+                if v[2] > far {
                     continue 'piece;
                 }
-                let sx = 160 + v[0] * h_proj / v[2];
-                let sy = 120 + v[1] * h_proj / v[2];
+                quad[k] = decal_light::ClipVert {
+                    v,
+                    uv: [
+                        cell[0] as i32 + span[0] * (a + 127) / 254,
+                        cell[1] as i32 + span[1] * (b + 127) / 254,
+                    ],
+                };
+                k += 1;
+            }
+            let mut cut = [decal_light::ClipVert::default(); 6];
+            let corners = decal_light::clip_near(&quad, near, &mut cut);
+            if corners == 0 {
+                continue;
+            }
+            let mut screen = [(0i16, 0i16); 6];
+            let mut uvs = [0u16; 6];
+            let mut nearest = i32::MAX;
+            let mut k = 0usize;
+            while k < corners {
+                let c = cut[k];
+                let sx = 160 + c.v[0] * h_proj / c.v[2];
+                let sy = 120 + c.v[1] * h_proj / c.v[2];
                 if sx < -1000 || sx > 1320 || sy < -1000 || sy > 1240 {
                     continue 'piece;
                 }
                 screen[k] = (sx as i16, sy as i16);
-                uvs[k] = uv_word((
-                    cell[0] + (span[0] * ci / n) as u8,
-                    cell[1] + (span[1] * cj / n) as u8,
-                ));
-                nearest = nearest.min(v[2]);
+                uvs[k] = uv_word((c.uv[0] as u8, c.uv[1] as u8));
+                nearest = nearest.min(c.v[2]);
                 k += 1;
             }
             // Detail faces (small loop faces, brush entity panels) draw
@@ -23804,9 +23913,9 @@ unsafe fn queue_impact_marks(
             // toward the camera can key nearer than any corner of the piece.
             let own = ((nearest.max(4) >> OT_SHIFT) + KEY_BIAS_LOOP - 1).max(1) as usize;
             let otz = clamp_otz(own.min(host_key.saturating_sub(2)));
-            let mut t = 0usize;
-            while t < 2 {
-                let (x, y, z) = if t == 0 { (0, 1, 2) } else { (1, 3, 2) };
+            let mut t = 1usize;
+            while t + 1 < corners {
+                let (x, y, z) = (0, t, t + 1);
                 t += 1;
                 let prim = TriTexturedGouraud {
                     tag: 0,

@@ -6,10 +6,11 @@
 //! every surface within `DECAL_DISTANCE` (4 units) of the origin and projects
 //! the decal onto it along the surface's texture axes, clipped to the polygon.
 //! The port draws each as one flat quad on the dominant host surface instead,
-//! slid inward so it stays inside the polygon's texture-space bounds, in the
-//! world order queue the runtime already uses for bullet and blood marks.
+//! centred where the engine centres it and cut to the rectangle around that
+//! centre the host surface (its coplanar faces together) fills, in the world
+//! order queue the runtime already uses for bullet and blood marks.
 //!
-//! Output: the "L5X1" section (written where the retired census-only world
+//! Output: the "L5X2" section (written where the retired census-only world
 //! pipeline header used to sit, see `HEADER_WORLD_PIPELINE_OFFSET`) and one
 //! extra 128x128 4 bit texture appended to the room's texture chunk, holding
 //! every distinct decal this map paints.
@@ -25,6 +26,8 @@ pub const SECTION_HEADER: usize = cooked::L5_SECTION_HEADER;
 pub const DEF_BYTES: usize = cooked::L5_DEF_BYTES;
 pub const DECAL_BYTES: usize = cooked::L5_DECAL_BYTES;
 pub const MOVER_BYTES: usize = cooked::L5_MOVER_DECAL_BYTES;
+/// The clip word of an uncut decal (`clip_word` of the whole square).
+pub const CLIP_FULL: u32 = 0x7f81_7f81;
 /// Brush entity kinds (`EntRec.kind` low byte) the runtime moves a decal
 /// with: static, door, visual, button (translated by the entity offset) and
 /// axial brush, pendulum and rotating button (rotated about the pivot).
@@ -64,6 +67,8 @@ pub struct Rec {
     pub leaf: u16,
     /// Definition (bits 0..4), right direction (5..9), down direction (10..14).
     pub code: u16,
+    /// Clip window (`clip_word`).
+    pub clip: u32,
 }
 
 #[derive(Default)]
@@ -77,6 +82,10 @@ pub struct Stats {
     pub mover_dropped: usize,
     pub overflow_defs: usize,
     pub dropped_budget: usize,
+    /// Cut short on at least one side where the host surface ends.
+    pub clipped: usize,
+    /// Centre past the host surface's edge: only the part on it draws.
+    pub off_centre: usize,
 }
 
 /// A decal on a brush entity, in the entity's own frame.
@@ -89,6 +98,8 @@ pub struct MoverRec {
     pub code: u16,
     /// PVS leaf at the entity's rest pose (0 = no test).
     pub leaf: u16,
+    /// Clip window (`clip_word`).
+    pub clip: u32,
 }
 
 pub struct DecalCook {
@@ -427,24 +438,9 @@ fn find_host(l: &Lumps, o: V3, models: &[HostModel]) -> Option<(Host, usize)> {
     let mut best: Option<(f64, bool, Host, usize)> = None;
     for (mi, model) in models.iter().enumerate() {
         for f in model.faces.clone() {
-            let fo = f * SZ_FACE;
-            let ti = u16le(l.faces, fo + 10).unwrap_or(0) as usize;
-            let flags = i32le(l.texinfo, ti * SZ_TEXINFO + 36).unwrap_or(0);
-            let name = tex_name_of(l, ti);
-            // TEX_SPECIAL covers sky and liquids; tool textures are never drawn.
-            if flags & 1 != 0
-                || is_tool_texture(&name)
-                || name.starts_with('!')
-                || name.starts_with('*')
-            {
-                continue;
-            }
-            let Some(mut poly) = face_poly(l, f) else {
+            let Some(poly) = decal_face(l, f, model.offset) else {
                 continue;
             };
-            for p in &mut poly.pts {
-                *p = add(*p, model.offset);
-            }
             let d0 = dot(poly.n, poly.pts[0]);
             let dist = dot(poly.n, o) - d0;
             if dist.abs() > HOST_DISTANCE + 0.5 {
@@ -476,6 +472,24 @@ fn find_host(l: &Lumps, o: V3, models: &[HostModel]) -> Option<(Host, usize)> {
         }
     }
     best.map(|(_, _, h, mi)| (h, mi))
+}
+
+/// Face `f` of a model at `offset` as a polygon a decal may lie on: none for
+/// sky, liquids and tool textures, which are never drawn.
+fn decal_face(l: &Lumps, f: usize, offset: V3) -> Option<Poly> {
+    let fo = f * SZ_FACE;
+    let ti = u16le(l.faces, fo + 10).unwrap_or(0) as usize;
+    let flags = i32le(l.texinfo, ti * SZ_TEXINFO + 36).unwrap_or(0);
+    let name = tex_name_of(l, ti);
+    // TEX_SPECIAL covers sky and liquids.
+    if flags & 1 != 0 || is_tool_texture(&name) || name.starts_with('!') || name.starts_with('*') {
+        return None;
+    }
+    let mut poly = face_poly(l, f)?;
+    for p in &mut poly.pts {
+        *p = add(*p, offset);
+    }
+    Some(poly)
 }
 
 /// Every brush model with faces, in model order: the world first, then each
@@ -530,27 +544,93 @@ fn host_models(ents: &str, g: &Geometry) -> Vec<HostModel> {
     out
 }
 
-/// Texture-space bounds of the polygon about the projected origin, along the
-/// decal's own right/down axes.
-fn polygon_extent(poly: &Poly, p: V3, r: V3, d: V3) -> ([f64; 2], [f64; 2]) {
-    let (mut ru, mut rv) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
-    for &q in &poly.pts {
-        let rel = sub(q, p);
-        let (u, v) = (dot(rel, r), dot(rel, d));
-        ru = [ru[0].min(u), ru[1].max(u)];
-        rv = [rv[0].min(v), rv[1].max(v)];
-    }
-    (ru, rv)
+/// The faces of `model` in the host polygon's plane, facing the same way: the
+/// surface a decal on `host` may cover (the engine stamps it on every surface
+/// it reaches, each clipped to its own polygon).
+fn coplanar_faces(l: &Lumps, model: &HostModel, host: &Poly) -> Vec<Poly> {
+    let d0 = dot(host.n, host.pts[0]);
+    model
+        .faces
+        .clone()
+        .filter_map(|f| decal_face(l, f, model.offset))
+        .filter(|p| dot(p.n, host.n) > 0.999 && (dot(p.n, p.pts[0]) - d0).abs() < 0.5)
+        .collect()
 }
 
-/// Slide an interval of half-width `h` around 0 so it lies inside `[lo, hi]`
-/// when it can; otherwise centre it.
-fn fit_interval(lo: f64, hi: f64, h: f64) -> f64 {
-    if hi - lo <= 2.0 * h {
-        return (lo + hi) / 2.0;
+/// Whether the in-plane point `p` lies on one of `polys`.
+fn on_surface(polys: &[Poly], p: V3) -> bool {
+    polys.iter().any(|q| plane_point_outside(q, p) < 0.05)
+}
+
+/// The rectangle of the decal's square (centre `c` in the plane, axes `r`
+/// and `d`, half extents `half`) that `polys` fill, as edge positions `[left,
+/// right, top, bottom]` from the centre. It grows side by side in half-unit
+/// steps from a seed, while each new edge lies wholly on the surface: the
+/// centre, or when the origin sits a little past its polygon (it may, by up
+/// to `HOST_SLACK`), the point of the square on the surface nearest it; the
+/// bool says the seed moved. None when no part of the square is on it.
+fn clip_window(polys: &[Poly], c: V3, r: V3, d: V3, half: [f64; 2]) -> Option<([f64; 4], bool)> {
+    let at = |s: f64, t: f64| add(add(c, scale3(r, s)), scale3(d, t));
+    let mut seed = (0.0, 0.0);
+    let moved = !on_surface(polys, c);
+    if moved {
+        let (nx, ny) = (half[0].floor() as i32, half[1].floor() as i32);
+        let mut best: Option<(i32, (f64, f64))> = None;
+        for j in -ny..=ny {
+            for i in -nx..=nx {
+                let d2 = i * i + j * j;
+                if best.is_none_or(|b| d2 < b.0) && on_surface(polys, at(i as f64, j as f64)) {
+                    best = Some((d2, (i as f64, j as f64)));
+                }
+            }
+        }
+        seed = best?.1;
     }
-    let c = 0.0f64;
-    c.clamp(lo + h, hi - h)
+    let lim = [half[0], half[0], half[1], half[1]];
+    let mut e = [seed.0, seed.0, seed.1, seed.1];
+    // Left and top grow negative, right and bottom positive.
+    let sign = [-1.0, 1.0, -1.0, 1.0];
+    loop {
+        let mut grew = false;
+        for k in 0..4 {
+            if e[k] * sign[k] >= lim[k] {
+                continue;
+            }
+            let x = (e[k] + 0.5 * sign[k]).clamp(-lim[k], lim[k]);
+            let (a0, a1) = if k < 2 { (e[2], e[3]) } else { (e[0], e[1]) };
+            let n = ((a1 - a0).ceil() as usize).max(1);
+            let edge_on = (0..=n).all(|i| {
+                let o = a0 + (a1 - a0) * i as f64 / n as f64;
+                let (s, t) = if k < 2 { (x, o) } else { (o, x) };
+                on_surface(polys, at(s, t))
+            });
+            if edge_on {
+                e[k] = x;
+                grew = true;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    Some((e, moved))
+}
+
+/// The runtime's clip word (game/src/decal_light.rs `clip_word`): each edge
+/// in 127ths of its half extent, rounded inward, one signed byte per edge.
+fn clip_word(edges: [f64; 4], half: [f64; 2]) -> u32 {
+    let mut w = 0u32;
+    for (k, &e) in edges.iter().enumerate() {
+        let h = half[k / 2].max(1e-6);
+        let q = (e / h * 127.0).clamp(-127.0, 127.0);
+        let q = if k % 2 == 0 {
+            (q - 1e-6).ceil()
+        } else {
+            (q + 1e-6).floor()
+        };
+        w |= (q as i8 as u8 as u32) << (8 * k);
+    }
+    w
 }
 
 /// The lightmap level of face `f` at the HL-space point `p`: 1.0 is the
@@ -603,7 +683,7 @@ fn surface_level(g: &Geometry, poly: &Poly, f: usize, p: V3) -> f64 {
 /// staging window minus the cooked room (plus the unused model pool), so every
 /// byte a tight room grows is a byte the weapon cache loses.
 pub struct RoomBudget {
-    /// Largest the L5X1 section may be, header included.
+    /// Largest the L5X2 section may be, header included.
     pub section: usize,
     /// Whether the room carries switchable/animated lightstyle planes. They
     /// cost about a hundred bytes per lit face; a tight room bakes its lights
@@ -784,17 +864,21 @@ pub fn cook_decals(
             host.poly.t_axis,
             scale3(host.poly.n, dot(host.poly.t_axis, host.poly.n)),
         )));
-        let (r, d) = (s_dir, t_dir);
-        // Fit the quad inside the polygon's bounds along (r, d), in HL space.
-        let (r_hl, d_hl) = (to_world3(r), to_world3(d)); // swap is its own inverse
-        let (ru, rv) = polygon_extent(&host.poly, proj, r_hl, d_hl);
+        // Clip to the host surface along the axes the runtime draws (the
+        // cooked directions), in HL space.
+        let snap = |v: V3| to_world3(decode_dir(encode_dir(v))); // swap is its own inverse
+        let (r_hl, d_hl) = (snap(s_dir), snap(t_dir));
         let [hw, hh] = half[def];
-        let (hwf, hhf) = (hw as f64 * scale as f64, hh as f64 * scale as f64);
-        let (du, dv) = (
-            fit_interval(ru[0], ru[1], hwf),
-            fit_interval(rv[0], rv[1], hhf),
-        );
-        let centre = add(add(proj, scale3(r_hl, du)), scale3(d_hl, dv));
+        let halves = [hw as f64 * scale as f64, hh as f64 * scale as f64];
+        let polys = coplanar_faces(&lumps, model, &host.poly);
+        let Some((edges, moved)) = clip_window(&polys, proj, r_hl, d_hl, halves) else {
+            stats.no_host += 1;
+            continue;
+        };
+        let clip = clip_word(edges, halves);
+        stats.clipped += (clip != CLIP_FULL) as usize;
+        stats.off_centre += moved as usize;
+        let centre = proj;
         let lifted = add(centre, scale3(host.poly.n, LIFT));
         let leaf = valid_leaf(&lumps, head0, lifted, host.poly.n, g.n_visleaves);
         let w = to_world3(lifted);
@@ -822,8 +906,8 @@ pub fn cook_decals(
                 }
             }
             eprintln!(
-                "L5_DUMP {} {:.0} {:.0} {:.0} {:.2} {:.2} {:.2} leaf {} code {:#06x} cam {:.0} {:.0} {:.0}",
-                p.name, p.origin[0], p.origin[1], p.origin[2], host.poly.n[0], host.poly.n[1], host.poly.n[2], leaf, code, cam[0], cam[1], cam[2]
+                "L5_DUMP {} {:.0} {:.0} {:.0} {:.2} {:.2} {:.2} leaf {} code {:#06x} clip {:#06x} cam {:.0} {:.0} {:.0}",
+                p.name, p.origin[0], p.origin[1], p.origin[2], host.poly.n[0], host.poly.n[1], host.poly.n[2], leaf, code, clip, cam[0], cam[1], cam[2]
             );
         }
         let from_spawn = spawn_hl
@@ -833,7 +917,15 @@ pub fn cook_decals(
             })
             .unwrap_or(0.0);
         match mover_ent {
-            None => recs.push((from_spawn, Rec { pos, leaf, code })),
+            None => recs.push((
+                from_spawn,
+                Rec {
+                    pos,
+                    leaf,
+                    code,
+                    clip,
+                },
+            )),
             Some(ent) => {
                 // Entity-local: the BSP stores an origin-brush entity's
                 // vertices about its origin key, which the runtime adds back.
@@ -844,6 +936,7 @@ pub fn cook_decals(
                     ent,
                     code,
                     leaf,
+                    clip,
                 });
             }
         }
@@ -983,6 +1076,7 @@ pub fn write_section(decals: Option<&DecalCook>, atlas_tex: u8, styles: &[u8]) -
             }
             o.extend_from_slice(&r.leaf.to_le_bytes());
             o.extend_from_slice(&r.code.to_le_bytes());
+            o.extend_from_slice(&r.clip.to_le_bytes());
         }
         for r in &d.movers {
             for c in r.pos {
@@ -991,6 +1085,7 @@ pub fn write_section(decals: Option<&DecalCook>, atlas_tex: u8, styles: &[u8]) -
             o.extend_from_slice(&r.ent.to_le_bytes());
             o.extend_from_slice(&r.code.to_le_bytes());
             o.extend_from_slice(&r.leaf.to_le_bytes());
+            o.extend_from_slice(&r.clip.to_le_bytes());
         }
         for (def, half) in d.defs.iter().zip(&d.half) {
             o.push(def.cell.0 as u8);
@@ -1082,11 +1177,81 @@ mod tests {
         assert!(cells.iter().any(|&(w, _)| w < 96));
     }
 
+    fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> Poly {
+        // A floor (normal +z) from (x0, y0) to (x1, y1), wound so the
+        // outside test reads it as the engine's faces read.
+        Poly {
+            pts: vec![[x0, y0, 0.0], [x0, y1, 0.0], [x1, y1, 0.0], [x1, y0, 0.0]],
+            n: [0.0, 0.0, 1.0],
+            s_axis: [1.0, 0.0, 0.0],
+            t_axis: [0.0, -1.0, 0.0],
+        }
+    }
+
     #[test]
-    fn interval_slides_inside_the_polygon() {
-        assert_eq!(fit_interval(-100.0, 100.0, 10.0), 0.0);
-        assert_eq!(fit_interval(-3.0, 100.0, 10.0), 7.0);
-        assert_eq!(fit_interval(-100.0, 4.0, 10.0), -6.0);
-        assert_eq!(fit_interval(-4.0, 6.0, 10.0), 1.0);
+    fn a_big_decal_on_a_small_panel_stops_at_its_edges() {
+        let panel = [square(-10.0, -20.0, 30.0, 20.0)];
+        assert!(on_surface(&panel, [0.0, 0.0, 0.0]));
+        assert!(!on_surface(&panel, [31.0, 0.0, 0.0]));
+        let (e, moved) = clip_window(
+            &panel,
+            [0.0; 3],
+            [1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [48.0, 48.0],
+        )
+        .unwrap();
+        assert!(!moved);
+        assert_eq!(e, [-10.0, 30.0, -20.0, 20.0]);
+        // 10 / 48 * 127 = 26.5 (in to 26), 30 -> 79.4 (79), 20 -> 52.9 (52).
+        let w = clip_word(e, [48.0, 48.0]);
+        assert_eq!(
+            w,
+            (-26i8 as u8 as u32) | 79 << 8 | (-52i8 as u8 as u32) << 16 | 52 << 24
+        );
+        assert_eq!(
+            clip_word([-48.0, 48.0, -48.0, 48.0], [48.0, 48.0]),
+            CLIP_FULL
+        );
+    }
+
+    #[test]
+    fn coplanar_neighbours_count_as_one_surface() {
+        let floor = [
+            square(-100.0, -10.0, 0.0, 10.0),
+            square(0.0, -10.0, 100.0, 10.0),
+        ];
+        let (e, _) = clip_window(
+            &floor,
+            [0.0; 3],
+            [1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [16.0, 16.0],
+        )
+        .unwrap();
+        assert_eq!(e, [-16.0, 16.0, -10.0, 10.0]);
+    }
+
+    #[test]
+    fn an_origin_past_the_polygon_keeps_its_place_and_draws_the_part_on_it() {
+        let panel = [square(0.0, 0.0, 20.0, 20.0)];
+        let (e, moved) = clip_window(
+            &panel,
+            [-3.0, 10.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [8.0, 8.0],
+        )
+        .unwrap();
+        assert!(moved);
+        assert_eq!(e, [3.0, 8.0, -8.0, 8.0]);
+        assert!(clip_window(
+            &panel,
+            [-30.0, 10.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [8.0, 8.0]
+        )
+        .is_none());
     }
 }

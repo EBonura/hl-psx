@@ -14470,7 +14470,7 @@ fn cook_pass(
         None => None,
     };
     // Lane L5: the map's static infodecals, with one extra atlas texture at
-    // the end of the list (no face names it; the L5X1 section does).
+    // the end of the list (no face names it; the L5X2 section does).
     let l5_decals = {
         let ents_text = entity_text(bsp.lump(LUMP_ENTITIES));
         let n_visleaves =
@@ -14526,13 +14526,15 @@ fn cook_pass(
         ) {
             Some((cook, atlas)) => {
                 eprintln!(
-                    "  static decals: {} placed ({} no host surface, {} on brush entities, {} on brush entities without a decal transform, {} unknown texture, {} budget-dropped), {} textures, {} B resident",
+                    "  static decals: {} placed ({} no host surface, {} on brush entities, {} on brush entities without a decal transform, {} unknown texture, {} budget-dropped, {} clipped to their surface, {} centred past its edge), {} textures, {} B resident",
                     cook.stats.placed,
                     cook.stats.no_host,
                     cook.stats.on_movers,
                     cook.stats.mover_dropped,
                     cook.stats.unknown_texture,
                     cook.stats.dropped_budget,
+                    cook.stats.clipped,
+                    cook.stats.off_centre,
                     cook.defs.len(),
                     cook.bytes()
                 );
