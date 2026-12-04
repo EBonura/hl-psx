@@ -5362,14 +5362,90 @@ fn load_sprites_manifest() -> std::collections::HashMap<(u16, String), (u16, u16
 /// gives each gib a random submodel of all the model's bodies; a model with
 /// more than eight keeps eight spread over them (`gib_submodels`).
 fn shooter_gib_type(stem: &str) -> Option<(u16, u8)> {
-    match stem.to_ascii_lowercase().as_str() {
-        "metalplategibs" => Some((78, 8)),
-        "glassgibs" => Some((79, 7)),
-        "computergibs" => Some((80, 8)),
-        "woodgibs" => Some((81, 3)),
-        "concrete_gibs" => Some((82, 8)),
-        _ => None,
+    let i = hl_format::gib_model::index_of(stem)?;
+    Some((
+        (hl_format::gib_model::FIRST + i) as u16,
+        hl_format::gib_model::MODELS[i as usize].1,
+    ))
+}
+
+/// The gib model index of a model path ("models/x.mdl", any case or slashes).
+fn gib_model_index(path: &str) -> Option<u8> {
+    let path = path.trim().replace('\\', "/");
+    let file = path.rsplit('/').next()?;
+    let stem = file.get(..file.len().checked_sub(4)?)?;
+    file[file.len() - 4..]
+        .eq_ignore_ascii_case(".mdl")
+        .then(|| hl_format::gib_model::index_of(stem))
+        .flatten()
+}
+
+/// A breakable's shard model as a gib model index: its `gibmodel`, else
+/// CBreakable::Precache's model for its material. None for a model that is not
+/// cooked (its shards stay material chunks).
+fn breakable_gib_index(block: &str) -> Option<u8> {
+    match ent_value(block, "gibmodel").filter(|v| !v.trim().is_empty()) {
+        Some(path) => gib_model_index(path),
+        None => gib_model_index(default_gib_model(breakable_material(block))?),
     }
+}
+
+/// The gib models a map needs resident, as a bit per index: its breakables'
+/// shards, its env_shooters' pieces, and the gibs its monsters burst into
+/// (CBaseMonster::GibMonster: hgibs for humans, agibs for aliens; the
+/// gargantua and the apache throw metal plate).
+fn map_gib_models(s: &str) -> u32 {
+    const HUMANS: [&str; 9] = [
+        "monster_scientist",
+        "monster_sitting_scientist",
+        "monster_scientist_dead",
+        "monster_barney",
+        "monster_barney_dead",
+        "monster_human_grunt",
+        "monster_hgrunt_dead",
+        "monster_human_assassin",
+        "monster_hevsuit_dead",
+    ];
+    const ALIENS: [&str; 12] = [
+        "monster_headcrab",
+        "monster_babycrab",
+        "monster_zombie",
+        "monster_houndeye",
+        "monster_bullsquid",
+        "monster_alien_slave",
+        "monster_alien_grunt",
+        "monster_alien_controller",
+        "monster_bigmomma",
+        "monster_bullchicken",
+        "monster_ichthyosaur",
+        "monster_barnacle",
+    ];
+    let mut need = 0u32;
+    for block in s.split('{') {
+        let Some(cls) = ent_value(block, "classname") else {
+            continue;
+        };
+        let cls = if cls == "monstermaker" {
+            ent_value(block, "monstertype").unwrap_or("")
+        } else {
+            cls
+        };
+        let gib = match cls {
+            "func_breakable" => breakable_gib_index(block),
+            "func_pushable" if parse_spawnflags(block) & SF_PUSH_BREAKABLE != 0 => {
+                breakable_gib_index(block)
+            }
+            "env_shooter" => ent_value(block, "shootmodel").and_then(gib_model_index),
+            "monster_gargantua" | "monster_apache" => Some(hl_format::gib_model::METAL_PLATE),
+            c if HUMANS.contains(&c) => Some(hl_format::gib_model::HGIBS),
+            c if ALIENS.contains(&c) => Some(hl_format::gib_model::AGIBS),
+            _ => None,
+        };
+        if let Some(i) = gib {
+            need |= 1 << i;
+        }
+    }
+    need
 }
 
 /// The gib model type and body count of an env_shooter's shootmodel.
@@ -9711,6 +9787,9 @@ fn collect_logic_entities_with_lightstyles(
         if cls == "func_friction" {
             record_flags |= LOGIC_GRAVITY_FRICTION;
         }
+        if kind == LOGIC_FUNC_BREAKABLE {
+            record_flags = breakable_gib_index(block).map_or(0, |i| i + 1);
+        }
         if kind == LOGIC_TRIGGER_HURT {
             const DMG_RADIATION: u32 = 1 << 18;
             let damage_type = ent_value(block, "damagetype")
@@ -11922,7 +12001,6 @@ fn collect_props_trimmed(
         .map(|block| maker_stock_count(block, stock_cap))
         .sum();
     let mut snark_seen = 0usize;
-    let mut gib_types_seen = 0u32;
     let map_uses_scripted_sitter = s.split('{').any(|candidate| {
         ent_value(candidate, "classname") == Some("monster_scientist")
             && ent_value(candidate, "targetname")
@@ -12081,15 +12159,6 @@ fn collect_props_trimmed(
             // One dormant can per dispenser, reused only after collection.
             // GoldSrc blocks Use while that owner's can is still waiting.
             "env_beverage" => 75u16 | 0x4000,
-            // One dormant prop per gib model a map's shooters throw: it keeps
-            // the model resident (stream_map_models loads by prop roster).
-            "env_shooter" => match shooter_gib(block) {
-                Some((ty, _)) if gib_types_seen & (1 << (ty - 78)) == 0 => {
-                    gib_types_seen |= 1 << (ty - 78);
-                    ty | 0x4000
-                }
-                _ => continue,
-            },
             "item_longjump" => 49u16,
             "monster_tentacle" => TENTACLE_TYPE,
             "monster_human_assassin" => 51u16,
@@ -16106,6 +16175,17 @@ fn cook_pass(
         &mut logic.names,
         &mut trigger_links,
     );
+    // One dormant prop per gib model the map needs: it keeps the model
+    // resident (stream_map_models loads by prop roster). Gib models stream
+    // last, after every actor and pickup, and a full pool drops them first.
+    let gibs = map_gib_models(&String::from_utf8_lossy(bsp.lump(LUMP_ENTITIES)));
+    for i in 0..hl_format::gib_model::MODELS.len() as u16 {
+        // Never past the live-prop cap: a gib model left out keeps its
+        // pieces material chunks.
+        if gibs & (1 << i) != 0 && props.len() < MAX_RUNTIME_LIVE_PROPS {
+            props.push(((hl_format::gib_model::FIRST as u16 + i) | 0x4000, [0; 3], 0, 0, 0, 0));
+        }
+    }
     logic.ents.extend(collect_grunt_equipment(
         bsp.lump(LUMP_ENTITIES),
         scale,
@@ -22659,6 +22739,22 @@ mod tests {
         assert_eq!(carry, [739, 2048, 739, 284, 2048]);
         assert!(props.iter().all(|p| p.0 == TENTACLE_TYPE));
         assert!(!prop_type_crosses_transition(TENTACLE_TYPE));
+    }
+
+    #[test]
+    fn breakables_and_monsters_name_the_gib_models_their_map_keeps() {
+        let glass = r#""classname" "func_breakable" "material" "0""#;
+        assert_eq!(breakable_gib_index(glass), Some(hl_format::gib_model::GLASS));
+        let vent = r#""classname" "func_breakable" "material" "2" "gibmodel" "Models/VentGibs.mdl""#;
+        assert_eq!(breakable_gib_index(vent), Some(13));
+        let books = r#""classname" "func_breakable" "gibmodel" "models/bookgibs.mdl""#;
+        assert_eq!(breakable_gib_index(books), None);
+        let map = r#"{ "classname" "monster_scientist" } { "classname" "monstermaker" "monstertype" "monster_headcrab" } { "classname" "func_pushable" "material" "1" }"#;
+        let h = hl_format::gib_model::HGIBS;
+        let a = hl_format::gib_model::AGIBS;
+        assert_eq!(map_gib_models(map), 1 << h | 1 << a);
+        let crate_map = r#"{ "classname" "func_pushable" "material" "1" "spawnflags" "128" }"#;
+        assert_eq!(map_gib_models(crate_map), 1 << 3);
     }
 
     #[test]

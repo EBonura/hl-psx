@@ -209,6 +209,7 @@ use psx_spu;
 
 use combat_defs::*;
 use hl_format::map as cooked;
+use hl_format::gib_model;
 use hl_format::skill::Sk;
 use hl_format::setpiece_audio;
 use map::{Map, SKY_TEX_NONE};
@@ -18656,7 +18657,9 @@ unsafe fn gib_prop(pi: usize) {
     } else {
         GIBS_HUMAN
     };
-    spawn_gibs(PROP_POS[pi], 8, family);
+    // CBaseMonster::GibMonster: a head and four random gibs for a human, four
+    // for an alien.
+    spawn_gibs(PROP_POS[pi], if family == GIBS_HUMAN { 5 } else { 4 }, family);
 }
 
 /// Each body's health for CBaseMonster::DeadTakeDamage (half the monster's, BecomeDead);
@@ -26980,6 +26983,10 @@ unsafe fn spawn_breakable_shards(rec: map::LogicEnt, live_center: [i32; 3]) {
             DEBRIS_SHARD | (slot << DEBRIS_COLOR_SHIFT) | (DEBRIS_BREAK_BASE + material),
             ttl,
         );
+        // TE_BREAKMODEL: each shard a random body of the breakable's gib model.
+        if rec.flags != 0 {
+            debris_set_gib_model(rec.flags - 1, None);
+        }
         shard += 1;
     }
 }
@@ -27005,9 +27012,8 @@ unsafe fn logic_shoot(m: &Map, li: usize, now: u16) {
         DEBRIS[slot].blood_frame = DEBRIS_MODEL_CAN;
     } else if rec.arg1 & map::LOGIC_SHOOTER_MODEL != 0 {
         // CEnvShooter::CreateGib: a random body of the gib model.
-        DEBRIS[slot].blood_frame = DEBRIS_MODEL_GIB;
-        DEBRIS[slot].blood_sprite = rec.maxs[0] as u8;
-        DEBRIS[slot].blood_half_q4 = impact_rng().below(rec.maxs[1].clamp(1, 8) as u32) as i16;
+        let gib = (rec.maxs[0] as u8).wrapping_sub(gib_model::FIRST);
+        debris_set_gib_model(gib, None);
     } else if rec.arg1 & map::LOGIC_SHOOTER_SPRITE != 0 {
         // The sprite and its draw stay on the shooter's record.
         DEBRIS[slot].blood_frame = DEBRIS_MODEL_SPRITE;
@@ -27289,16 +27295,40 @@ unsafe fn draw_sprite_debris(
 /// The resident model and body a soda can (env_shooter with models/can.mdl)
 /// or gib-model piece draws from, if any.
 unsafe fn debris_model(d: Debris) -> Option<(usize, u8)> {
-    if d.kind & DEBRIS_SHARD != 0 || !matches!(d.kind & DEBRIS_KIND_MASK, 3..=12) {
+    let k = d.kind & DEBRIS_KIND_MASK;
+    if d.blood_frame == DEBRIS_MODEL_GIB
+        && (d.kind & DEBRIS_SHARD != 0 || k == DEBRIS_GIB || (3..=12).contains(&k))
+        && (d.blood_sprite as usize) < N_MODEL_TYPES
+    {
+        return proj_fx::resident(d.blood_sprite).map(|s| (s, d.blood_half_q4 as u8 & 7));
+    }
+    if d.kind & DEBRIS_SHARD != 0 || !(3..=12).contains(&k) || d.blood_frame != DEBRIS_MODEL_CAN {
         return None;
     }
-    match d.blood_frame {
-        DEBRIS_MODEL_CAN => proj_fx::resident(PROP_TYPE_SODACAN).map(|s| (s, 0)),
-        DEBRIS_MODEL_GIB if (d.blood_sprite as usize) < N_MODEL_TYPES => {
-            proj_fx::resident(d.blood_sprite).map(|s| (s, d.blood_half_q4 as u8 & 7))
-        }
-        _ => None,
+    proj_fx::resident(PROP_TYPE_SODACAN).map(|s| (s, 0))
+}
+
+/// Make the newest debris piece gib model `gib` (an index into
+/// `gib_model::MODELS`) with a random body, or `body` when given, as
+/// CGib::SpawnRandomGibs, CEnvShooter::CreateGib and the client's
+/// TE_BREAKMODEL pick one. A model the map does not keep resident leaves the
+/// piece a material chunk.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn debris_set_gib_model(gib: u8, body: Option<u8>) {
+    let Some(&(_, bodies)) = gib_model::MODELS.get(gib as usize) else {
+        return;
+    };
+    let ty = gib_model::FIRST + gib;
+    if proj_fx::resident(ty).is_none() {
+        return;
     }
+    let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
+    let b = body.unwrap_or_else(|| impact_rng().below(bodies.max(1) as u32) as u8);
+    DEBRIS[slot].blood_frame = DEBRIS_MODEL_GIB;
+    DEBRIS[slot].blood_sprite = ty;
+    // Body in the low byte; the room light (0 = not yet taken) in the high one.
+    DEBRIS[slot].blood_half_q4 = b as i16 & 7;
 }
 
 /// Draw the soda cans an env_shooter threw from the map's resident can model
@@ -27308,6 +27338,7 @@ unsafe fn debris_model(d: Debris) -> Option<(usize, u8)> {
 #[inline(never)]
 #[optimize(size)]
 unsafe fn draw_can_debris(
+    m: &Map,
     packets: &mut ModelPacketWriter<'_>,
     eye: [i32; 3],
     rot: &Mat3I16,
@@ -27337,6 +27368,24 @@ unsafe fn draw_can_debris(
         if !(-24..=2000).contains(&vz) {
             continue;
         }
+        // Lit like a prop: the room light of the leaf it is in, taken again
+        // every 16 ticks (staggered) while it flies.
+        let mut light = (d.blood_half_q4 as u16 >> 8) as u8;
+        if d.blood_frame == DEBRIS_MODEL_GIB
+            && (light == 0 || (d.kind & DEBRIS_REST == 0 && (SIM_NOW as usize + i) & 15 == 0))
+        {
+            light = leaf_room_light(m, camera_leaf(m, p)).max(1);
+            DEBRIS[i - 1].blood_half_q4 = (body as u16 | (light as u16) << 8) as i16;
+        }
+        if light == 0 {
+            light = MODEL_SHADE;
+        }
+        // TE_BREAKMODEL draws glass shards kRenderTransTexture at 128.
+        let blend = if d.blood_frame == DEBRIS_MODEL_GIB && d.blood_sprite == gib_model::FIRST + 1 {
+            BlendMode::Average
+        } else {
+            BlendMode::Opaque
+        };
         // CGibShooter::ShootThink spins each gib 100..300 degrees a second.
         let seed = (i as u32).wrapping_mul(613);
         let (yaw, tilt) = if d.kind & DEBRIS_REST != 0 {
@@ -27369,8 +27418,8 @@ unsafe fn draw_can_debris(
             0,
             0,
             0,
-            BlendMode::Opaque,
-            MODEL_SHADE,
+            blend,
+            light,
             eye,
             rot,
             np,
@@ -27562,6 +27611,17 @@ unsafe fn spawn_gibs(pos: [i32; 3], n: u8, family: u8) {
         spawn_debris([pos[0], pos[1] + 20, pos[2]], [vx, vy, vz], DEBRIS_GIB, 160);
         let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
         DEBRIS[slot].blood_frame = family;
+        // hgibs body 0 is the skull (CGib::SpawnHeadGib, the first piece);
+        // SpawnRandomGibs gives a human the other bodies, an alien any.
+        match family {
+            GIBS_ALIEN => debris_set_gib_model(gib_model::AGIBS, None),
+            GIBS_METAL => debris_set_gib_model(gib_model::METAL_PLATE, None),
+            _ => {
+                let rest = gib_model::MODELS[gib_model::HGIBS as usize].1.max(2) as u32 - 1;
+                let body = if k == 0 { 0 } else { 1 + impact_rng().below(rest) as u8 };
+                debris_set_gib_model(gib_model::HGIBS, Some(body));
+            }
+        }
         k += 1;
     }
 }
@@ -43020,7 +43080,7 @@ fn play(
                 proj_fx::draw_bodies(&mut model_packets, eye, &rot, base_t, sim_frame_no, &mut np),
             );
             model_projected_vertices = model_projected_vertices
-                .saturating_add(draw_can_debris(&mut model_packets, eye, &rot, base_t, &mut np));
+                .saturating_add(draw_can_debris(&m, &mut model_packets, eye, &rot, base_t, &mut np));
             if DBG_MODEL_SHOWCASE {
                 let mut k = 0i32;
                 for slot in 0..MAX_LOADED_MODELS {

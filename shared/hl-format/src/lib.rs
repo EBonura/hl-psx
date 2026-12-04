@@ -17,6 +17,44 @@ pub mod skill;
 pub mod snapshot;
 pub mod weapon_audio;
 
+/// Gib models: break shards (CBreakable, TE_BREAKMODEL), monster gibs
+/// (CGib) and env_shooter pieces. Each cooks as model type `FIRST` + its index
+/// with its submodels as bodies, at most eight (the body mask is a byte),
+/// spread over the non-empty ones when there are more.
+pub mod gib_model {
+    pub const FIRST: u8 = 78;
+    pub const MODELS: [(&str, u8); 16] = [
+        ("metalplategibs", 8),
+        ("glassgibs", 7),
+        ("computergibs", 8),
+        ("woodgibs", 3),
+        ("concrete_gibs", 8),
+        ("fleshgibs", 4),
+        ("cindergibs", 8),
+        ("ceilinggibs", 4),
+        ("rockgibs", 3),
+        ("hgibs", 8),
+        ("agibs", 4),
+        ("mil_crategibs", 8),
+        ("tech_crategibs", 8),
+        ("ventgibs", 8),
+        ("metalplategibs_dark", 8),
+        ("office_gibs", 8),
+    ];
+    pub const METAL_PLATE: u8 = 0;
+    pub const GLASS: u8 = 1;
+    pub const HGIBS: u8 = 9;
+    pub const AGIBS: u8 = 10;
+
+    /// The index of a gib model by its file stem (any case).
+    pub fn index_of(stem: &str) -> Option<u8> {
+        MODELS
+            .iter()
+            .position(|(name, _)| name.eq_ignore_ascii_case(stem))
+            .map(|i| i as u8)
+    }
+}
+
 pub mod map {
     pub const SCIENTIST_CORPSE_POSES: [&str; 7] = [
         "lying_on_back",
@@ -340,6 +378,8 @@ pub mod logic {
     pub const ITEM_BATTERY: u8 = 13;
     pub const TRIGGER_HURT: u8 = 14;
     pub const FUNC_TRACKTRAIN: u8 = 15;
+    /// func_breakable (and a breakable func_pushable): `flags` = its shard
+    /// model as a `gib_model` index + 1, 0 when that model is not cooked.
     pub const FUNC_BREAKABLE: u8 = 16;
     pub const TRIGGER_TELEPORT: u8 = 17;
     pub const TRIGGER_PUSH: u8 = 18;
