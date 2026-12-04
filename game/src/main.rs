@@ -5118,13 +5118,14 @@ unsafe fn stream_map_models(
     let mut slot_idx = 0usize;
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let ncarry = logic_state::carry_record_count(carry_count).min(CARRY_CAPACITY);
-    // Three passes by importance: combat monsters, then pickups/items, then
+    // Passes by importance: combat monsters, then pickups/items, then
     // decorative render-only types (AI_IDLE: bosses, flyers, statues). A heavy
     // roster drops a statue -- never a fighting enemy, and pickups outrank
     // scenery (an invisible medkit still collects, but shouldn't happen).
     // The player's own tripmines and snarks need their models wherever the
     // player can hold the weapon: every map from the one it first turns up in
     // (the chapter and arrival loadouts hand out exactly those).
+    // Gib models come after all of them.
     let mut weapon_types = [0u8; WEAPON_MODEL_TYPES.len()];
     let mut weapon_n = 0usize;
     for (wty, w) in WEAPON_MODEL_TYPES {
@@ -5157,7 +5158,7 @@ unsafe fn stream_map_models(
                 pi = 0;
                 continue;
             }
-            if pass < 3 {
+            if pass < 4 {
                 pass += 1;
                 source = 0;
                 rank = 0;
@@ -5185,6 +5186,8 @@ unsafe fn stream_map_models(
         }
         let want_pass = match model_def(ty as u8).ai {
             _ if source == 2 => 3,
+            // Gib models last of all: a full pool leaves their pieces chunks.
+            _ if ty >= gib_model::FIRST as usize => 4,
             AI_IDLE => 2,
             AI_ITEM => 1,
             _ => 0,

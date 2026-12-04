@@ -785,7 +785,10 @@ fn parse_map_actors(path: &Path) -> Result<Vec<Actor>> {
 pub(crate) fn ai_pass(ty: u8) -> usize {
     if (3..=4).contains(&ty) || (26..=49).contains(&ty) || matches!(ty, 75 | 76) {
         1
-    } else if matches!(ty, 12..=18 | 23..=25 | 50 | 52 | 53 | 78..=93) {
+    } else if (78..=93).contains(&ty) {
+        // Gib models stream after everything, the player's own models included.
+        4
+    } else if matches!(ty, 12..=18 | 23..=25 | 50 | 52 | 53) {
         2
     } else {
         0
@@ -905,8 +908,10 @@ fn simulate(
         )
     });
     let carry_count = carry_count.min(actors.len());
-    // The optional models (the player's own mines and snarks) come last of all.
-    for pass in 0..4 {
+    // The optional models (the player's own mines and snarks) come last of
+    // all but the gib models, which a full pool may leave out.
+    let mut gib_drops = Vec::new();
+    for pass in 0..5 {
         for source in 0..2 {
             let source_actors = if source == 0 {
                 &actors[..carry_count]
@@ -1000,6 +1005,11 @@ fn simulate(
                     None
                 };
                 if let Some(reason) = reason {
+                    if (78..=93).contains(&ty) {
+                        // Its pieces stay material chunks on this map.
+                        gib_drops.push(format!("T{ty}:{reason}"));
+                        continue;
+                    }
                     // Optional or not, a model that does not fit is a failure: the player
                     // holds the mine and the snark on every room that has them, and a
                     // room that cannot keep their models would draw solids instead.
@@ -1019,6 +1029,9 @@ fn simulate(
     }
     if !drops.is_empty() {
         return Err(format!("{label}: invisible model drop(s): {}", drops.join(", ")).into());
+    }
+    if !gib_drops.is_empty() {
+        println!("{label}: gib models left out (chunks instead): {}", gib_drops.join(", "));
     }
     Ok(AuditRow {
         label: label.to_string(),
