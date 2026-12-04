@@ -1508,7 +1508,16 @@ fn compile(o: &Opts) -> Result<(), String> {
             ids.insert(m.to_string(), v.trim().parse::<i64>().map_err(|e| e.to_string())?);
         }
     }
+    // Tapes are keyed per visit: a map's first visit keeps `map-NN`, a later visit is `map.V-NN`
+    // (V counted from 2), so two visits of one map never write the same file.
+    let mut visits: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for block in &route.blocks {
+        let visit = {
+            let v = visits.entry(block.map.as_str()).or_insert(0);
+            *v += 1;
+            *v
+        };
+        let tape_key = if visit == 1 { block.map.clone() } else { format!("{}.{visit}", block.map) };
         let _ = writeln!(t, "\n# ---- {} -> {} ----", block.map, block.next);
         let id = match block.id {
             Some(id) => id,
@@ -1537,7 +1546,7 @@ fn compile(o: &Opts) -> Result<(), String> {
             if pending.is_empty() {
                 return Ok(());
             }
-            let file = format!("{}/{}-{:02}.pxtape", o.tape_dir, block.map, *piece);
+            let file = format!("{}/{}-{:02}.pxtape", o.tape_dir, tape_key, *piece);
             compensate(pending);
             write_tape(&o.repo.join(&file), pending)?;
             let _ = writeln!(t, "\n[[step]]\nlabel = \"{} controller tape {}\"\n{}tape = {file:?}\ntape_rebase = true\ntimeout = {}", block.map, *piece, sync.line(), pending.len() as u64 * 4 + 1200);
