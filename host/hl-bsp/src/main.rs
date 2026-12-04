@@ -1231,6 +1231,64 @@ fn read_palette(l: &[u8], mo: usize, w: usize, h: usize) -> Option<[(u8, u8, u8)
     Some(p)
 }
 
+/// The underwater fog of a map, packed for the worldspawn record as
+/// `r | g << 8 | b << 16 | density << 24`, or 0 for a map without water.
+/// GoldSrc's GL renderer fogs the view under water with the colour and density
+/// the water texture carries in its palette: entry 3 is the colour and entry 4's
+/// red the density, for every `!` texture and every texture named `water...`
+/// (Xash3D FWGS Image_LoadMIP, R_CheckFog; GL_EXP fog of density
+/// `d * 0.000025` per unit). The engine takes the texture of the water surface
+/// nearest the eye; the cook keeps one per map, the liquid texture on the most
+/// world and brush faces.
+fn water_fog(tl: &[u8], faces: &[u8], texinfo: &[u8], wads: &WadIndex) -> u32 {
+    let n_texs = i32le(tl, 0).filter(|&n| n >= 0).unwrap_or(0) as usize;
+    let liquid = |name: &str| {
+        name.starts_with('!') || name.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("water"))
+    };
+    let mut uses = vec![0u32; n_texs];
+    for f in 0..faces.len() / SZ_FACE {
+        let Some(ti) = u16le(faces, f * SZ_FACE + 10) else {
+            continue;
+        };
+        let Some(tex) = i32le(texinfo, ti as usize * SZ_TEXINFO + 32) else {
+            continue;
+        };
+        if let Some(n) = uses.get_mut(tex.max(0) as usize) {
+            *n += 1;
+        }
+    }
+    let mut best: Option<(u32, usize)> = None;
+    for (i, &n) in uses.iter().enumerate() {
+        let Some(d) = i32le(tl, 4 + i * 4).filter(|&d| d >= 0) else {
+            continue;
+        };
+        if n > 0 && liquid(&miptex_name(tl, d as usize)) && best.is_none_or(|(b, _)| n > b) {
+            best = Some((n, d as usize));
+        }
+    }
+    let Some((_, mo)) = best else {
+        return 0;
+    };
+    let name = miptex_name(tl, mo);
+    let (src, src_mo) = if u32le(tl, mo + 24).unwrap_or(0) != 0 {
+        (tl, mo)
+    } else {
+        match wads.miptex(&name) {
+            Some(m) => (m, 0),
+            None => return 0,
+        }
+    };
+    let (Some(w), Some(h)) = (u32le(src, src_mo + 16), u32le(src, src_mo + 20)) else {
+        return 0;
+    };
+    let Some(pal) = read_palette(src, src_mo, w as usize, h as usize) else {
+        return 0;
+    };
+    let (r, g, b) = pal[3];
+    let density = pal[4].0;
+    r as u32 | (g as u32) << 8 | (b as u32) << 16 | (density as u32) << 24
+}
+
 /// Cook one embedded miptex. Returns the cooked texture + its original
 /// (width, height) so UVs (in original texels) can scale to the cooked size.
 fn cook_miptex(l: &[u8], mo: usize, wads: &WadIndex) -> (CookedTex, (u32, u32)) {
@@ -7578,19 +7636,28 @@ fn collect_entities(
         if cls.starts_with("trigger")
             || (cls == "func_tracktrain" && submodel == main_tram_submodel)
             || cls == "func_monsterclip"
-            || cls == "func_friction"
             || cls == "func_mortar_field"
             || cls == "env_bubbles"
         {
             // Invisible/non-world-solid volumes. The selected player tram has
             // its own rotated render/collision path; other func_tracktrains are
             // retained here and driven through the generic train pool.
-            // GoldSrc spawns func_friction as SOLID_TRIGGER and both
-            // func_mortar_field and env_bubbles as non-solid, invisible
-            // controller volumes; none may fall through to the static-solid
-            // brush path. Their BSP model bounds remain available to a
-            // dedicated logic/effect collector without retaining a
-            // render/collision EntRec (as func_monsterclip already does).
+            // GoldSrc spawns func_mortar_field and env_bubbles as non-solid,
+            // invisible controller volumes; neither may fall through to the
+            // static-solid brush path. Their BSP model bounds remain
+            // available to a dedicated logic/effect collector without
+            // retaining a render/collision EntRec (as func_monsterclip
+            // already does). func_friction is different: CFrictionModifier
+            // is SOLID_TRIGGER but never sets EF_NODRAW, so it is drawn
+            // (c1a1's pipe room oil film, rendermode 2 at 60) and cooks
+            // below as a non-solid static brush like func_illusionary.
+            continue;
+        }
+        // A func_friction its render keys make invisible (c1a1c's shaft *93,
+        // rendermode 2 at 0) would only cook a hidden brush: leave it out so
+        // the map's brush entity list, and every save keyed to it, stays as
+        // it was.
+        if cls == "func_friction" && brush_render_class(block) & 0x80 != 0 {
             continue;
         }
         let origin_hl = ent_value(block, "origin")
@@ -8048,10 +8115,12 @@ fn collect_entities(
                     // remains zero while mv[2] carries the complete fixed Euler.
                     7
                 } else if cls == "func_illusionary"
+                    || cls == "func_friction"
                     || (cls == "func_conveyor" && parse_spawnflags(block) & 2 != 0)
                 {
                     // SF_CONVEYOR_NOTSOLID belts are SOLID_NOT (Xen's light
-                    // columns).
+                    // columns); func_friction is SOLID_TRIGGER, drawn but
+                    // never in the player's way.
                     2
                 } else {
                     0
@@ -15161,6 +15230,12 @@ fn cook_pass(
         &transition_types,
         &dynamic_lightstyles,
     )?;
+    // The worldspawn record has no bounds of its own; its mins[0] carries the
+    // map's underwater fog (water_fog) for the runtime.
+    let fog = water_fog(tl, faces, texinfo, &wads);
+    if let Some(world) = logic.ents.iter_mut().find(|e| e.kind == LOGIC_MAP_FLAGS) {
+        world.mins[0] = fog as i32;
+    }
     let tram_head_raw = if tram_model > 0 {
         model_headnode(models, tram_model as usize, 1).unwrap_or(0)
     } else {
@@ -24350,7 +24425,7 @@ mod tests {
     }
 
     #[test]
-    fn controller_volumes_do_not_cook_as_render_or_solid_entities() {
+    fn controller_volumes_do_not_cook_as_render_or_solid_entities_but_friction_draws() {
         let ents = br#"
         {
         "classname" "func_wall"
@@ -24378,10 +24453,13 @@ mod tests {
         let models = vec![0u8; 5 * SZ_MODEL];
         let cooked = collect_entities(ents, &models, &[], &[], 1.0, 0);
 
-        assert_eq!(cooked.len(), 1, "only the visible func_wall is emitted");
+        // func_friction is SOLID_TRIGGER without EF_NODRAW (CFrictionModifier::Spawn):
+        // drawn, never solid, so it cooks as a non-solid static brush (kind 2).
+        assert_eq!(cooked.len(), 2, "the func_wall and the drawn func_friction");
         assert_eq!(cooked[0].submodel, 1);
         assert_eq!(cooked[0].kind & 0xff, 0, "control remains a solid brush");
-        assert!(cooked.iter().all(|ent| ent.submodel != 2));
+        assert_eq!(cooked[1].submodel, 2);
+        assert_eq!(cooked[1].kind & 0xff, 2, "func_friction draws but never blocks");
         assert!(cooked.iter().all(|ent| ent.submodel != 3));
         assert!(cooked.iter().all(|ent| ent.submodel != 4));
     }

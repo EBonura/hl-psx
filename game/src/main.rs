@@ -312,10 +312,10 @@ static mut CORE_SFX_PROFILE: [u16; sfx::CORE_TABLE_MAPS] = [0; sfx::CORE_TABLE_M
 // the OT's prepend semantics can reverse their intended near/far relationship.
 // Keep the same shift for world and models so an actor also sorts correctly
 // against nearby BSP geometry. The GPU submit DMA walks the whole chain every
-// frame, so keep only the slots the chosen far plane actually needs. 640
-// covers FAR_VIEW_WIDE (2400)>>2 plus the backdrop bias without reducing depth
-// precision; on every other map the far half of the chain stays empty.
-const OT_LEN: usize = 640;
+// frame, so keep only the slots the chosen far plane actually needs. 1100
+// covers FAR_VIEW (4096)>>2 plus the backdrop bias without reducing depth
+// precision.
+const OT_LEN: usize = 1100;
 const OT_SHIFT: u32 = ordering::OT_SHIFT;
 const HUD_OT_LEN: usize = 1;
 const FX_OT_LEN: usize = 1;
@@ -790,36 +790,24 @@ const PLAYER_TOUCH_HEIGHT: i32 = 56;
 // touches test spans that far below and above it.
 const PLAYER_HULL_HALF_HEIGHT: i32 = 36;
 const PLAYER_DUCK_HALF_HEIGHT: i32 = 18;
-// Distance cull on world face centers (sphere_visible). HL maps are enclosed, so
-// every spawn sightline terminates (corner/door/dark) well within 2000 units; the
-// conservative PVS still flags far geometry as potentially visible and the renderer
-// processes it for no visible pixel. Culling past 2000 reclaims that: ~30%
-// room_surface_draw at the c0a0 spawn, pixel-identical to the old 16000 across
-// c0a0/c1a0/c1a1/c1a2/c1a3/c1a4 spawns. The depth fog below dissolves the cut
-// edge, so this can sit closer than the old 2000/1400 for fps on open maps.
-// VISUAL/FPS KNOB: the original GoldSrc default was 4096 and map-authored
-// MaxRange values reach 12000, which the PS1 cannot afford. 1200 is a measured
-// compromise: 20% farther than the prior performance cutoff while remaining
-// below the old 1400 path that cost heavily on c2a5. Sky is fog-exempt.
-const FAR_VIEW: i32 = 1200;
-// Distance fog. World geometry fades to black between FOG_START and FAR_VIEW so
-// the far-cull edge dissolves instead of popping -- which lets FAR_VIEW sit much
-// closer than the old 2000 (distant geometry is a large share of the per-frame
-// triangle work; pulling the cull in is the biggest fps lever on open maps).
-// Sky/backdrop faces are exempt so the horizon stays. Reciprocal is compile-time
-// (no runtime divide). Raise FOG_START toward FAR_VIEW for a lighter haze (more
-// visible cull), lower it for more fps. Kept at two thirds of FAR_VIEW.
-const FOG_START: i32 = 800;
+// Distance cull on world face centers (sphere_visible): the original's view
+// distance. CWorld::Spawn sets sv_zmax from the worldspawn MaxRange key, else
+// 4096, and none of the first segment's UC maps sets MaxRange. GoldSrc draws no
+// distance fog. The port used to cull at 1200 and fade world vertices to black
+// from 800 to hide the cut, which turned every long UC sightline (c1a1b
+// corridors, the c1a1c canal halls) black past 800 units (12-01 frames against
+// the reference renderer at the same poses). Visual fidelity first: the cull
+// sits at 4096 and the fade is gone; the frame cost belongs to the fit phase.
+const FAR_VIEW: i32 = 4096;
+// The vertex fade toward black (fog_rgb_word_no_flash) is kept as machinery but
+// starts one unit before FAR_VIEW, so it never shows.
+const FOG_START: i32 = FAR_VIEW - 1;
 const FOG_INV: i32 = (256i32 << 12) / (FAR_VIEW - FOG_START); // compile-time
 const _: () = assert!(OT_LEN > (FAR_VIEW_WIDE as usize >> OT_SHIFT));
-// The tram ride's canyon (c0a0b) is seen through tunnel openings well past
-// FAR_VIEW, and with FAR_VIEW the openings showed only sky over black. That
-// map alone draws and fogs to FAR_VIEW_WIDE, and only while the sky windows
-// are drawing, since the canyon is only visible where the sky is: -6.5% on
-// c0a0b and -4.1% over the tram ride, measured, against -11% for the wide
-// view on every c0a0b frame and -14.5% for the whole ride.
-const FAR_VIEW_WIDE: i32 = 2400;
-const FOG_START_WIDE: i32 = 1600;
+// The tram ride's canyon (c0a0b) used a wider plane than FAR_VIEW while the sky
+// windows drew; with FAR_VIEW at the original distance both planes are the same.
+const FAR_VIEW_WIDE: i32 = FAR_VIEW;
+const FOG_START_WIDE: i32 = FOG_START;
 const FOG_INV_WIDE: i32 = (256i32 << 12) / (FAR_VIEW_WIDE - FOG_START_WIDE);
 static mut FAR_NOW: i32 = FAR_VIEW;
 static mut FOG_START_NOW: i32 = FOG_START;
@@ -843,6 +831,10 @@ fn set_far(wide: bool) {
             FAR_NOW = FAR_VIEW;
             FOG_START_NOW = FOG_START;
             FOG_INV_NOW = FOG_INV;
+        }
+        // Under water the vertex fog turns into the water fog (water_fog_rgb_word).
+        if PLAYER_EYE_UNDER && WATER_FOG_ON {
+            FOG_START_NOW = -1;
         }
     }
 }
@@ -8607,7 +8599,12 @@ unsafe fn mover_blocked(m: &Map, ei: usize, victim: usize) {
         if dmg != 0 {
             damage_prop(victim, dmg.min(255) as u8, false);
         }
-    } else {
+    } else if dmg != 0 {
+        // The mover is the inflictor of a DMG_CRUSH hit: the pain compass
+        // points at its Center() (CBasePlayer::UpdateClientData) and the suit
+        // picks the fracture report.
+        note_damage_direction(breakable_center(ei));
+        hev::set_kind(hev::Kind::Crush);
         PENDING_PLAYER_DAMAGE = PENDING_PLAYER_DAMAGE.saturating_add(dmg);
     }
     if rec.kind != map::LOGIC_FUNC_DOOR {
@@ -12916,29 +12913,29 @@ unsafe fn draw_screen_fx(m: &Map, suit_equipped: bool) {
     if PLAYER_EYE_UNDER {
         use psx_gpu::material::BlendMode;
 
-        // GoldSrc distorts the view while submerged. The PS1 port cannot
-        // resample the completed framebuffer cheaply, so use its native
-        // subtractive blend to remove red and a little green: the result is an
-        // unmistakable cool-water grade over the actual scene for two prims.
-        // A slow two-level pulse keeps it alive without touching geometry or
-        // adding a per-vertex cost.
-        let pulse = ((SIM_NOW >> 3) & 1) as u8 * 3;
-        let red = 18 + pulse;
-        let green = 5 + pulse / 2;
-        fx_tri_flat_blended(
-            [(0, 0), (320, 0), (0, 240)],
-            red,
-            green,
-            0,
-            BlendMode::Subtract,
-        );
-        fx_tri_flat_blended(
-            [(320, 0), (320, 240), (0, 240)],
-            red,
-            green,
-            0,
-            BlendMode::Subtract,
-        );
+        // Under water the world takes the water texture's fog per vertex
+        // (water_fog_rgb_word) and the view wobbles (underwater_warp). A map
+        // whose water carries no fog keeps the old cool grade: a subtractive
+        // blend that removes red and a little green, with a slow pulse.
+        if !WATER_FOG_ON {
+            let pulse = ((SIM_NOW >> 3) & 1) as u8 * 3;
+            let red = 18 + pulse;
+            let green = 5 + pulse / 2;
+            fx_tri_flat_blended(
+                [(0, 0), (320, 0), (0, 240)],
+                red,
+                green,
+                0,
+                BlendMode::Subtract,
+            );
+            fx_tri_flat_blended(
+                [(320, 0), (320, 240), (0, 240)],
+                red,
+                green,
+                0,
+                BlendMode::Subtract,
+            );
+        }
 
         // The HEV owns the readout, so a suitless swimmer still drowns but has
         // no instrument panel. Air is the same 12-second counter consumed by
@@ -15110,6 +15107,8 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                 };
                 CHAPTER_TITLE_ID = rec.arg0;
                 CHAPTER_TITLE_HOLD = rec.speed;
+                // The cook packs the map's underwater fog into mins[0] (water_fog).
+                water_fog_load(rec.mins[0] as u32);
                 // gametitle bit: flash the big HALF-LIFE card at level start (c0a0).
                 if rec.arg1 & 2 != 0 {
                     GAMETITLE_TICKS = 130; // ~6.5 s
@@ -30403,6 +30402,9 @@ fn fog_rgb_word_no_flash(rgb: u32, sz: i32) -> u32 {
     if sz <= start {
         return rgb;
     }
+    if start < 0 {
+        return water_fog_rgb_word(rgb, sz);
+    }
     if sz >= far {
         return 0;
     }
@@ -30414,6 +30416,87 @@ fn fog_rgb_word_no_flash(rgb: u32, sz: i32) -> u32 {
     let rb = ((rgb & 0x00ff_00ff).wrapping_mul(f) >> 8) & 0x00ff_00ff;
     let g = ((rgb & 0x0000_ff00).wrapping_mul(f) >> 8) & 0x0000_ff00;
     rb | g
+}
+
+/// Underwater fog of one world vertex colour: GL_EXP fog toward the map's water
+/// colour (`water_fog_load`), `c * v + fog * (1 - v)` with the visibility `v`
+/// read from the per-128-unit table and blended between its steps. The fog
+/// colour stands in for the fogged pixel through the vertex colour, so a fully
+/// fogged surface is its texture times the fog colour, not the flat colour.
+#[inline(never)]
+fn water_fog_rgb_word(rgb: u32, sz: i32) -> u32 {
+    let z = sz.max(0) as u32;
+    let i = ((z >> 7) as usize).min(WATER_VIS_STEPS - 1);
+    let (v0, v1, fog) = unsafe {
+        (
+            WATER_VIS[i] as u32,
+            WATER_VIS[(i + 1).min(WATER_VIS_STEPS - 1)] as u32,
+            WATER_FOG_RGB,
+        )
+    };
+    let v = if v1 < v0 {
+        v0 - (((v0 - v1) * (z & 127)) >> 7)
+    } else {
+        v0
+    };
+    let k = 256 - v;
+    // R and B in independent 16-bit lanes: 255 * v + 255 * k = 255 * 256 fits.
+    let rb = (((rgb & 0x00ff_00ff) * v + (fog & 0x00ff_00ff) * k) >> 8) & 0x00ff_00ff;
+    let g = (((rgb & 0x0000_ff00) * v + (fog & 0x0000_ff00) * k) >> 8) & 0x0000_ff00;
+    rb | g
+}
+
+/// Visibility steps of 128 units over the 4096-unit view.
+const WATER_VIS_STEPS: usize = 33;
+/// The map's water fog colour as a packed vertex colour (0 = no water fog).
+static mut WATER_FOG_RGB: u32 = 0;
+/// `exp(-density * z)` at `z = 128 * i`, 256 = clear.
+static mut WATER_VIS: [u16; WATER_VIS_STEPS] = [256; WATER_VIS_STEPS];
+/// Whether the loaded map has a water fog at all.
+static mut WATER_FOG_ON: bool = false;
+
+/// Load the map's underwater fog from the worldspawn record (`water_fog` in
+/// the cook: colour from the water texture's palette entry 3, density from
+/// entry 4's red, GL_EXP at `density * 0.000025` per unit as Xash3D FWGS
+/// R_CheckFog sets it). The visibility table is built once here with integer
+/// maths: `q = exp(-a)`, `a = density * 0.0032` (128 units), by its series.
+fn water_fog_load(packed: u32) {
+    let density = packed >> 24;
+    unsafe {
+        WATER_FOG_ON = packed & 0x00ff_ffff != 0 || density != 0;
+        WATER_FOG_RGB = packed & 0x00ff_ffff;
+    }
+    // a in Q16 (0.0032 * 65536 = 209.7); a <= 53,550, so a * a fits a u32.
+    let a = density * 210;
+    let a2 = (a * a) >> 16;
+    let a3 = (a2 * a) >> 16;
+    let a4 = (a3 * a) >> 16;
+    let q = (65536 + a2 / 2 + a4 / 24).saturating_sub(a + a3 / 6);
+    let mut v: u32 = 65536;
+    let mut i = 0;
+    while i < WATER_VIS_STEPS {
+        unsafe { WATER_VIS[i] = (v >> 8) as u16 };
+        v = (v * (q >> 4)) >> 12;
+        i += 1;
+    }
+}
+
+/// The underwater view wobble: the view's x and y scale swing against each
+/// other by 3% on a 4.2 s cycle (Xash3D FWGS V_ApplyRefUnderwater: the field of
+/// view's tangents times 0.97 + 0.03 sin(1.5 t) across and 1.03 - 0.03 sin(1.5 t)
+/// down), standing in for the software renderer's screen warp (sw_waterwarp),
+/// which the PS1 cannot resample.
+fn underwater_warp(rot: &mut Mat3I16) {
+    // 1.5 rad/s at 20 ticks/s: 4096 / (2 pi / 1.5 * 20) = 48.9 per tick.
+    let s = sincos::sin_q12((unsafe { SIM_NOW } as u32).wrapping_mul(49) as u16);
+    let fx = 3973 + ((123 * s) >> 12);
+    let fy = 4219 - ((123 * s) >> 12);
+    let mut j = 0;
+    while j < 3 {
+        rot.m[0][j] = (rot.m[0][j] as i32 * 4096 / fx) as i16;
+        rot.m[1][j] = (rot.m[1][j] as i32 * 4096 / fy) as i16;
+        j += 1;
+    }
 }
 
 /// PS1-cheap vertex analogue of GoldSrc's hit-centred flashlight light. The
@@ -41364,7 +41447,11 @@ fn play(
         let projection_h = if zoom_aim { CROSSBOW_PROJ_H } else { H_PROJ };
         scene::set_projection_plane(projection_h);
         unsafe { render::set_projection_h(projection_h as i32) };
-        let rot = view_rotation_roll(view_yaw, view_pitch, view_roll);
+        let mut rot = view_rotation_roll(view_yaw, view_pitch, view_roll);
+        if unsafe { PLAYER_EYE_UNDER } {
+            underwater_warp(&mut rot);
+        }
+        let rot = rot;
         scene::load_rotation(&rot);
         let base_t = [
             -dot12(rot.m[0], eye),
