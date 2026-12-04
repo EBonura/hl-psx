@@ -30775,7 +30775,8 @@ const fn flat_tint(rgb: u32) -> u32 {
     let mut i = 0;
     while i < 3 {
         let c = (rgb >> (8 * i)) & 0xff;
-        out |= ((c + 1) / 2).max(1) << (8 * i);
+        let half = (c + 1) / 2;
+        out |= (if half == 0 { 1 } else { half }) << (8 * i);
         i += 1;
     }
     out
