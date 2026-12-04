@@ -23953,7 +23953,10 @@ mod tests {
         models[SZ_MODEL + 40..SZ_MODEL + 44].copy_from_slice(&456i32.to_le_bytes());
         let cooked = collect_entities(ents, &models, &[], &[], 1.0, 0);
         assert_eq!(cooked.len(), 2);
-        assert_eq!(cooked[0].kind, 7 | (1 << 8));
+        assert_eq!(
+            cooked[0].kind,
+            7 | (1 | BRUSH_RENDER_UNLIT | (175 >> 4) << 2) << 8
+        );
         assert_eq!(cooked[0].origin, [1892, 129, 264]);
         assert_eq!(cooked[0].mv, [1820, 1, 0x00e000]);
         assert_eq!((cooked[0].head, cooked[0].head0), (0, 0));
