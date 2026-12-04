@@ -48,6 +48,28 @@ pub const fn bright_curve(v: u8, mix: i16) -> u8 {
     (x + (((target - x) * weight) >> 8)) as u8
 }
 
+/// The smallest channel value the curve at `mix` takes to `y` or above: the light a
+/// world word (already through the curve) stood for before it. A studio model takes
+/// its light from those words and the curve again at its draw, so it reads them back
+/// through this first. Eight steps of a binary search; the curve never decreases.
+#[optimize(size)]
+#[inline(never)]
+pub const fn unbright_curve(y: u8, mix: i16) -> u8 {
+    if mix == 0 {
+        return y;
+    }
+    let (mut lo, mut hi) = (0u32, 255u32);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if bright_curve(mid as u8, mix) < y {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo as u8
+}
+
 /// The viewmodel's per-triangle shades (`vm_normal_shade` in main.rs): every
 /// value it returns lies in `VM_SHADE_MIN..=VM_SHADE_MAX`.
 pub const VM_SHADE_MIN: u8 = 64;
@@ -132,5 +154,27 @@ mod tests {
             vm_shade_table(BRIGHTNESS_MIX[DEFAULT_BRIGHTNESS as usize])
         );
         assert!(BRIGHTNESS_MIX.len() == BRIGHTNESS_LEVELS as usize);
+    }
+
+    #[test]
+    fn unbright_undoes_the_curve_at_every_level() {
+        for mix in BRIGHTNESS_MIX {
+            for v in 0..=255u8 {
+                let y = bright_curve_any(v, mix);
+                let back = unbright_curve(y, mix);
+                // Integer square roots leave the bright curves a step flat or one back in
+                // places: what comes back lands within one of the light it stood for.
+                let again = bright_curve_any(back, mix);
+                assert!(again.abs_diff(y) <= 1, "mix {mix} v {v} back {back}");
+            }
+        }
+    }
+
+    fn bright_curve_any(v: u8, mix: i16) -> u8 {
+        if mix == 0 {
+            v
+        } else {
+            bright_curve(v, mix)
+        }
     }
 }

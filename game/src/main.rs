@@ -36503,7 +36503,9 @@ fn vm_light_key() -> u32 {
 /// surface under it (`R_LightPoint` samples the floor's lightmap): the mean vertex light
 /// of the floor faces marked in the leaf, or of all its faces when none faces up, as a
 /// grey in the world's texture-modulation scale (128 draws a texture as it is). It reads
-/// the same words the world draws with, so switched light styles reach models too.
+/// the same words the world draws with, so switched light styles reach models too; they
+/// carry the options' brightness curve, which the model draw applies again, so the mean
+/// is taken back through `settings::unbright` first.
 #[inline(never)]
 #[optimize(size)]
 fn leaf_room_light(m: &Map, leaf: i32) -> u8 {
@@ -36537,7 +36539,8 @@ fn leaf_room_light(m: &Map, leaf: i32) -> u8 {
     if n == 0 {
         return MODEL_SHADE;
     }
-    (sum / n).clamp(MODEL_LIGHT_MIN, MODEL_LIGHT_MAX) as u8
+    (settings::unbright((sum / n).min(255) as u8) as u32).clamp(MODEL_LIGHT_MIN, MODEL_LIGHT_MAX)
+        as u8
 }
 
 /// A face normal (i8 per axis) as 5:5:5 signed thirty-seconds in one halfword.
@@ -36649,7 +36652,7 @@ unsafe fn lit_face_word(n: u16) -> u32 {
 /// `pos` (traced from 8 units above to 2048 below through the static world), read from
 /// that face's vertex light at the point: the triangle under it, its corners' light mixed
 /// by barycentric weight (the same words the world draws with, so switched light styles
-/// reach models too). With it the direction the light comes from (`dlight::light_dir` of
+/// reach models too, read back through `settings::unbright` as `leaf_room_light` does). With it the direction the light comes from (`dlight::light_dir` of
 /// that triangle's light gradient, R_StudioDynamicLight's four side samples). None when
 /// the trace finds nothing or no face of the leaf above the hit holds the point.
 #[inline(never)]
@@ -36695,7 +36698,8 @@ fn face_light_at(m: &Map, f: usize, p: [i32; 2]) -> Option<(u8, [i16; 3])> {
     };
     let tri = |a: ([i32; 2], i32), b: ([i32; 2], i32), c: ([i32; 2], i32)| {
         let (light, gx, gz, det) = dlight::tri_light(p, [a.0, b.0, c.0], [a.1, b.1, c.1])?;
-        let light = (light as u32).clamp(MODEL_LIGHT_MIN, MODEL_LIGHT_MAX) as u8;
+        let light = settings::unbright(light.clamp(0, 255) as u8) as u32;
+        let light = light.clamp(MODEL_LIGHT_MIN, MODEL_LIGHT_MAX) as u8;
         Some((light, dlight::light_dir(gx, gz, det, psx_math::int32::isqrt_i32)))
     };
     if m.face_is_patch(f) {
