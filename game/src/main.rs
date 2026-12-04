@@ -9346,13 +9346,21 @@ fn carry_actor_capable(kind: u8) -> bool {
         && !matches!(
             kind,
             PROP_TYPE_ITEM_SUIT
-                | PROP_TYPE_ITEM_BATTERY
-                | PROP_TYPE_WEAPONBOX
-                // Ammo payload carry is not implemented by the actor mailbox.
+                | PROP_TYPE_WEAPONBOX // CWeaponBox: FCAP_DONT_SAVE
                 | 16 // Gargantua: FCAP_DONT_SAVE
-                | PROP_TYPE_WEAPON_FIRST..=PROP_TYPE_LONGJUMP | 50 // Tentacle: !FCAP_ACROSS_TRANSITION
+                | 50 // Tentacle: !FCAP_ACROSS_TRANSITION
         )
 }
+
+/// Pickups keep CBaseEntity's FCAP_ACROSS_TRANSITION: a battery, weapon, ammo box, medkit
+/// or long jump module near the landmark moves to the next map like a monster does.
+fn carry_item_kind(kind: u8) -> bool {
+    kind == PROP_TYPE_ITEM_BATTERY || (PROP_TYPE_WEAPON_FIRST..=PROP_TYPE_LONGJUMP).contains(&kind)
+}
+
+/// The mailbox id of a carried pickup. A pickup has no name to overlay a destination copy
+/// with, so it always arrives as a new entity.
+const CARRY_ID_ITEM: u16 = CARRY_ID_NONE - 1;
 
 /// GoldSrc collision bounds mapped from HL (x,y,z-up) to runtime (x,y-up,z).
 /// This is deliberately independent of render radii: BigMomma and sentries
@@ -9650,7 +9658,16 @@ unsafe fn snapshot_transition_actors(m: &Map, nlogic: usize, landmark: LandmarkN
         // maker name only to find its dormant slot, and GoldSrc does not copy
         // that targetname onto the spawned monster. The old fallback therefore
         // leaked generated monsters (and named corpses) into the next map.
-        let carry_id = PROP_LOGIC_LINK[pi];
+        // A pickup with outputs (a logic link) would fire them into the wrong map: it stays.
+        let carry_id = if carry_item_kind(kind) {
+            if PROP_LOGIC_LINK[pi] == u16::MAX {
+                CARRY_ID_ITEM
+            } else {
+                0
+            }
+        } else {
+            PROP_LOGIC_LINK[pi]
+        };
         if PROP_ACTIVE[pi] == 0
             || PROP_DORMANT[pi] != 0
             || carry_id == 0
@@ -10124,9 +10141,12 @@ unsafe fn restore_transition_actors(
             continue;
         }
 
+        let item = carry_item_kind(kind);
         let global = carry_id & CARRY_GLOBAL_BIT != 0;
         let mut pi = usize::MAX;
-        if global {
+        if item {
+            // Always a new entity, see CARRY_ID_ITEM.
+        } else if global {
             let mut existing = 0usize;
             while existing < PROP_COUNT {
                 if PROP_LOGIC_LINK[existing] == carry_id {
@@ -10177,7 +10197,9 @@ unsafe fn restore_transition_actors(
         } else {
             0
         };
-        PROP_STATE[pi] = if health == 0 {
+        PROP_STATE[pi] = if item {
+            state
+        } else if health == 0 {
             PROP_STATE_DEAD
         } else {
             state.min(PROP_STATE_ATTACK)
@@ -10198,7 +10220,7 @@ unsafe fn restore_transition_actors(
         PROP_POSE_VARIANT[pi] = 0;
         PROP_FADING[pi] = 0;
         species::SQUID_MEAL[pi] = squid_meal::Meal::NONE;
-        PROP_DEATH_START[pi] = if health == 0 {
+        PROP_DEATH_START[pi] = if health == 0 && !item {
             0u16.wrapping_sub(300)
         } else {
             0
@@ -10209,8 +10231,10 @@ unsafe fn restore_transition_actors(
             | if provoked { PROP_SCI_PROVOKED } else { 0 }
             | if predisaster { PROP_SCI_PREDISASTER } else { 0 }
             | if hello_said { PROP_SCI_HELLO_SAID } else { 0 };
-        PROP_LOGIC_LINK[pi] = carry_id;
-        PROP_NAME[pi] = if overlay {
+        PROP_LOGIC_LINK[pi] = if item { u16::MAX } else { carry_id };
+        PROP_NAME[pi] = if item {
+            0
+        } else if overlay {
             old_name
         } else {
             carry_name_id(m, carry_id)
