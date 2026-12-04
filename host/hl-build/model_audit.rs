@@ -785,7 +785,10 @@ fn parse_map_actors(path: &Path) -> Result<Vec<Actor>> {
 pub(crate) fn ai_pass(ty: u8) -> usize {
     if (3..=4).contains(&ty) || (26..=49).contains(&ty) || matches!(ty, 75 | 76) {
         1
-    } else if matches!(ty, 12..=18 | 23..=25 | 50 | 52 | 53) {
+    } else if matches!(
+        ty,
+        12..=15 | 17 | 18 | 23..=25 | 50 | 52 | 53 | 56 | 57 | 60..=74 | 77
+    ) {
         2
     } else {
         0
@@ -2456,5 +2459,36 @@ mod tests {
         assert_eq!(ai_pass(30), 1);
         assert_eq!(ai_pass(17), 2);
         assert_eq!(ai_pass(54), 0);
+    }
+
+    /// The game streams AI_IDLE types in its third pass and AI_ITEM types in its second
+    /// (`stream_map_models`); every row of its model table must agree with `ai_pass`.
+    #[test]
+    fn ai_pass_matches_every_row_of_the_game_model_table() {
+        let source = include_str!("../../game/src/combat_defs.rs");
+        let table = source
+            .split("pub const MODEL_DEFS")
+            .nth(1)
+            .and_then(|rest| rest.split("\n];").next())
+            .expect("MODEL_DEFS table");
+        let mut rows = 0;
+        for line in table.lines().filter(|l| l.contains("mdef")) {
+            let ty: u8 = line
+                .rsplit("//")
+                .next()
+                .and_then(|c| c.split_whitespace().next())
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("row without its type number: {line}"));
+            let pass = if line.contains("AI_IDLE") {
+                2
+            } else if line.contains("AI_ITEM") {
+                1
+            } else {
+                0
+            };
+            assert_eq!(ai_pass(ty), pass, "type {ty}: {line}");
+            rows += 1;
+        }
+        assert_eq!(rows, N_MODEL_TYPES);
     }
 }
