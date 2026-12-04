@@ -1655,6 +1655,8 @@ fn cook_models(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
     let roster_source = repository.join("host/hl-content/model-roster.txt");
     let roster = model_pack.join("roster.txt");
     fs::copy(&roster_source, &roster)?;
+    // Each talker's head controller (hl-bsp writes head_npc_<type>.txt beside its audit).
+    let mut head_turn = String::new();
     for raw in fs::read_to_string(&roster_source)?.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -1676,6 +1678,11 @@ fn cook_models(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
                 .arg(model_pack.join(format!("anim_npc_{model_type}.csv"))),
             &format!("cook model T{model_type} {model}"),
         )?;
+        let head = model_pack.join(format!("head_npc_{model_type}.txt"));
+        if let Ok(line) = fs::read_to_string(&head) {
+            head_turn.push_str(&format!("{model_type}|{line}"));
+            fs::remove_file(&head)?;
+        }
         // Human bodygroups retain every head/weapon variant in one geometry
         // stream. Keep those and the large construction loader split like
         // G-Man so the runtime can overwrite the dead triangle tail with the
@@ -1784,6 +1791,7 @@ fn cook_models(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
             )?;
         }
     }
+    fs::write(model_pack.join("head_turn.txt"), head_turn)?;
     audit_viewmodels(&model_pack)?;
     let clips = model_pack.join("clips.txt");
     run_content(

@@ -125,8 +125,8 @@ monster_alien_controller|die|sp:CON_DIE|game:"SP::CON_DIE"|
 
 # ---- monster_scientist / monster_barney: voices stream per map ----
 monster_scientist|declinefollowing|none|-|
-monster_scientist|scream|none|-|SC_SCREAM sentence
-monster_scientist|starttask|none|-|SC_HEAL / SC_FEAR sentences
+monster_scientist|scream|sp:SCI_SCREAM|game:"SP::SCI_SCREAM"|SC_SCREAM sentence while it may speak
+monster_scientist|starttask|sp:SC_HEAL,sp:SC_PLFEAR,sp:SCI_FEAR,sp:SC_STOP|game:"SP::SC_HEAL";game:"SP::SC_PLFEAR";game:"SP::SC_STOP"|SC_HEAL, SC_FEAR / SC_PLFEAR and SC_STOP sentences, post-disaster maps only
 monster_scientist|talkinit|na:registers the sentence groups, makes no sound|-|
 monster_scientist|pain|sp:SCI_PAIN|game:"SP::SCI_PAIN"|one of five pain cries
 monster_scientist|mdl:walk|sp:NPC_STEP1,sp:NPC_STEP3|game:"SP::NPC_STEP1"|every 8 ticks while moving (the walk events)
@@ -141,7 +141,7 @@ monster_barney|talkinit|na:registers the sentence groups, makes no sound|-|
 monster_barney|takedamage|none|-|BA_MAD sentence
 monster_barney|pain|core:ba_pain|game:"sfx::BA_PAIN"|
 monster_barney|die|core:ba_die|game:"sfx::BA_DIE"|
-monster_barney|getschedule|none|-|BA_KILL sentence
+monster_barney|getschedule|sp:BA_KILL,sp:BA_HELLO,sp:BA_IDLE,sp:BA_WOUND,sp:BA_MORTAL|game:"SP::BA_KILL";game:"SP::BA_HELLO";game:"SP::BA_WOUND"|BA_KILL, hello, idle and wound sentences, post-disaster maps only
 monster_barney|declinefollowing|none|-|BA_POK sentence
 monster_barney|mdl:walk|sp:NPC_STEP1,sp:NPC_STEP3|game:"SP::NPC_STEP1"|every 10 ticks while moving
 monster_barney|mdl:run|none|-|the port animates the walk sequence at every speed

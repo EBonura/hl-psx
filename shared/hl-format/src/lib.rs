@@ -862,7 +862,26 @@ pub mod setpiece_audio {
     // A glock or MP5 casing landing (TE_BOUNCE_SHELL: the client plays pl_shell1..3 on
     // its first hard bounce and one in four after; the port banks the first sample).
     pub const SHELL: u8 = 124;
-    pub const COUNT: usize = 125;
+    // The talk monsters' own lines (CTalkMonster::PlaySentence), the first line of each
+    // group: Barney's greeting (FIdleHello), the stare reply (FIdleStare), "stop
+    // shooting" (TASK_TLK_STOPSHOOTING), the kill remark (CBarney::GetSchedule), the
+    // idle remark (FIdleSpeak), the wound lines (GetScheduleOfType's idle stand) and the
+    // refusal to follow (TASK_CANT_FOLLOW); the scientist's fear of the player
+    // (TASK_SAY_FEAR), the heal line (TASK_SAY_HEAL) and the refusal to follow. A map
+    // brings them in when it places a talker that is not pre-disaster (`@barney_post`,
+    // `@scientist_post`): a pre-disaster talker never fights, follows or heals.
+    pub const BA_HELLO: u8 = 125;
+    pub const BA_STARE: u8 = 126;
+    pub const BA_SCARED: u8 = 127;
+    pub const BA_KILL: u8 = 128;
+    pub const BA_IDLE: u8 = 129;
+    pub const BA_WOUND: u8 = 130;
+    pub const BA_MORTAL: u8 = 131;
+    pub const BA_STOP: u8 = 132;
+    pub const SC_PLFEAR: u8 = 133;
+    pub const SC_HEAL: u8 = 134;
+    pub const SC_STOP: u8 = 135;
+    pub const COUNT: usize = 136;
 
     /// Indexed by slot; within a tier, earlier slots are kept first.
     pub const SOUNDS: [Sound; COUNT] = [
@@ -1039,6 +1058,17 @@ pub mod setpiece_audio {
         sc("@break_flesh", "debris/flesh6.wav", 3),
         sc("@break_flesh", "debris/flesh7.wav", 3),
         sc("@player", "player/pl_shell1.wav", 3),
+        sc("@barney_post", "barney/hellonicesuit.wav", 3),
+        sc("@barney_post", "barney/yup.wav", 3),
+        sc("@barney_post", "barney/donthurtem.wav", 3),
+        sc("@barney_post", "barney/ba_gotone.wav", 3),
+        sc("@barney_post", "barney/whatisthat.wav", 3),
+        sc("@barney_post", "barney/imhit.wav", 3),
+        sc("@barney_post", "barney/imdead.wav", 3),
+        sc("@barney_post", "barney/stop1.wav", 3),
+        sc("@scientist_post", "scientist/whatyoudoing.wav", 3),
+        sc("@scientist_post", "scientist/heal1.wav", 3),
+        sc("@scientist_post", "scientist/stop1.wav", 3),
     ];
 }
 

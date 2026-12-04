@@ -167,6 +167,10 @@ pub const T_RUN_PATH_SCARED: u8 = 53;
 pub const T_MOVE_TO_TARGET_RANGE_SCARED: u8 = 54;
 /// Wait `arg` tenths of a second facing the enemy.
 pub const T_WAIT_FACE_ENEMY: u8 = 55;
+/// FIdleHello: greet the player the first time he is in view and in sight.
+pub const T_TLK_HELLO: u8 = 56;
+/// TASK_TLK_RESPOND: wait for the question to end, then answer it (IdleRespond).
+pub const T_TLK_RESPOND: u8 = 57;
 /// Opcodes from here on are the species' attacks, run by its task hook.
 pub const T_SPECIES: u8 = 0x40;
 pub const T_RANGE_ATTACK1: u8 = 0x40;
@@ -309,6 +313,12 @@ pub const S_HOUND_COMBAT_FAIL_PVS: u8 = 58;
 pub const S_HOUND_COMBAT_FAIL_NO_PVS: u8 = 59;
 /// The houndeye's cover (the port's slide: OPEN.md), no SDK table.
 pub const S_HOUND_COVER: u8 = 60;
+/// slIdleHello: four tries at the greeting, each with eye contact and half a second.
+pub const S_IDLE_HELLO: u8 = 61;
+/// slIdleSpeak: a question or remark, then eye contact.
+pub const S_IDLE_SPEAK: u8 = 62;
+/// slIdleResponse: stop, listen to the question with eye contact, answer, and face the asker.
+pub const S_IDLE_RESPONSE: u8 = 63;
 
 const IDLE_BREAK: u32 = C_NEW_ENEMY
     | C_SEE_FEAR
@@ -334,7 +344,7 @@ const WATCH_BREAK: u32 = C_NEW_ENEMY
 const TALK_SOUNDS: u8 = SND_COMBAT | SND_DANGER | SND_MEAT | SND_CARCASS | SND_GARBAGE;
 const TALK_BREAK: u32 = C_NEW_ENEMY | C_CLIENT_PUSH | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE;
 
-pub static SCHEDULES: [Schedule; 61] = [
+pub static SCHEDULES: [Schedule; 64] = [
     // slFail
     Schedule {
         tasks: &[
@@ -990,6 +1000,59 @@ pub static SCHEDULES: [Schedule; 61] = [
     Schedule {
         tasks: &[[T_STOP_MOVING, 0], [T_HOUND_SLIDE, 0], [T_REMEMBER, MEM_INCOVER]],
         interrupts: C_NEW_ENEMY,
+        sounds: 0,
+    },
+    // slIdleHello
+    Schedule {
+        tasks: &[
+            [T_SET_ACTIVITY, ACT_SIGNAL3],
+            [T_TLK_HELLO, 0],
+            [T_TLK_EYECONTACT, 0],
+            [T_WAIT, 5],
+            [T_TLK_HELLO, 0],
+            [T_TLK_EYECONTACT, 0],
+            [T_WAIT, 5],
+            [T_TLK_HELLO, 0],
+            [T_TLK_EYECONTACT, 0],
+            [T_WAIT, 5],
+            [T_TLK_HELLO, 0],
+            [T_TLK_EYECONTACT, 0],
+            [T_WAIT, 5],
+        ],
+        interrupts: C_NEW_ENEMY
+            | C_CLIENT_PUSH
+            | C_LIGHT_DAMAGE
+            | C_HEAVY_DAMAGE
+            | C_HEAR_SOUND
+            | C_PROVOKED,
+        sounds: SND_COMBAT,
+    },
+    // slIdleSpeak
+    Schedule {
+        tasks: &[
+            [T_TLK_SPEAK, 0],
+            [T_TLK_IDEALYAW, 0],
+            [T_FACE_IDEAL, 0],
+            [T_SET_ACTIVITY, ACT_SIGNAL3],
+            [T_TLK_EYECONTACT, 0],
+            [T_WAIT_RANDOM, 5],
+        ],
+        interrupts: TALK_BREAK,
+        sounds: 0,
+    },
+    // slIdleResponse
+    Schedule {
+        tasks: &[
+            [T_SET_ACTIVITY, ACT_IDLE],
+            [T_WAIT, 5],
+            [T_TLK_EYECONTACT, 0],
+            [T_TLK_RESPOND, 0],
+            [T_TLK_IDEALYAW, 0],
+            [T_FACE_IDEAL, 0],
+            [T_SET_ACTIVITY, ACT_SIGNAL3],
+            [T_TLK_EYECONTACT, 0],
+        ],
+        interrupts: C_NEW_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE,
         sounds: 0,
     },
 ];
