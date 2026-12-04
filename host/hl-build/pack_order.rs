@@ -234,7 +234,13 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
         if contents.ids.contains(&VIEWMODEL_FIRST) {
             cluster.tail.push(room_alias(room, VIEWMODEL_FIRST));
         }
-        let placed: BTreeSet<u8> = placed.into_iter().collect();
+        // Gib models stream last and a full pool leaves their pieces chunks: they are read
+        // from their shared chunks, not copied into the cluster (the copies would overflow
+        // the resident pack table).
+        let placed: BTreeSet<u8> = placed
+            .into_iter()
+            .filter(|&ty| ty < hl_format::gib_model::FIRST)
+            .collect();
         let mut types: Vec<u8> = placed.iter().copied().collect();
         types.sort_by_key(|&ty| rank(ty));
         // Types that may arrive with the player and the room does not place: their shared
@@ -247,7 +253,7 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
             .into_iter()
             .flatten()
             .copied()
-            .filter(|ty| !placed.contains(ty))
+            .filter(|ty| !placed.contains(ty) && *ty < hl_format::gib_model::FIRST)
             .collect();
         arrivals.sort_by_key(|&ty| rank(ty));
         let models = |ty: u8, into: &mut Vec<u32>| {
