@@ -3654,6 +3654,8 @@ unsafe fn light_tick(m: &Map, sim_frame_no: u32) {
 unsafe fn reset_emit_policy() {
     EMIT_POLICY = EmitPolicy::OPAQUE;
     Map::reset_dynamic_face();
+    BRUSH_TINT = 0;
+    WORLD_SHADE_ON = WORLD_SHADE_BASE;
 }
 
 // Refined UV-grid children use their own centroid depth. Only a cook-tagged
@@ -3860,10 +3862,10 @@ unsafe fn emit_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMat
     }
     let key = tex as u32 | ((blend as u32) << 16);
     if BLEND_PACKET_KEY != key {
-        let mode = if blend == 2 {
-            psx_gpu::material::BlendMode::Add
-        } else {
-            psx_gpu::material::BlendMode::Average
+        let mode = match blend {
+            2 => psx_gpu::material::BlendMode::Add,
+            EMIT_BLEND_ADD_QUARTER => psx_gpu::material::BlendMode::AddQuarter,
+            _ => psx_gpu::material::BlendMode::Average,
         };
         BLEND_PACKET =
             TexturedGouraudPacketMaterial::from_texture(slot.material.with_blend_mode(mode));
@@ -30685,6 +30687,11 @@ unsafe fn shade_world_rgb(rgb: &mut [u32], projected: &[Projected]) {
     debug_assert_eq!(rgb.len(), projected.len());
     let mut i = 0;
     while i < rgb.len() {
+        if BRUSH_TINT != 0 {
+            rgb[i] = BRUSH_TINT;
+            i += 1;
+            continue;
+        }
         if FLASHLIGHT_ON {
             rgb[i] = flashlight_rgb_word(rgb[i], projected[i]);
         }
@@ -30704,8 +30711,50 @@ static mut DLIGHT_RGB: [u32; dlight::SLOTS] = [0; dlight::SLOTS];
 static mut DLIGHT_VIEW_N: usize = 0;
 /// 65536 over the projection plane distance: takes a projected vertex back to view space.
 static mut DLIGHT_INV_H: i32 = 65536 / H_PROJ as i32;
-/// World vertices take a light of their own this frame (the flashlight or a dynamic light).
+/// World vertices take a light of their own this frame (the flashlight or a dynamic light),
+/// or the brush being drawn takes no light (`BRUSH_TINT`).
 static mut WORLD_SHADE_ON: bool = false;
+/// WORLD_SHADE_ON for the frame's lights alone, what `reset_emit_policy` returns it to.
+static mut WORLD_SHADE_BASE: bool = false;
+/// The vertex colour of a brush GoldSrc draws without its lightmap (`brush_render`), or 0
+/// for a lit one: every vertex of its faces takes it in place of light.
+static mut BRUSH_TINT: u32 = 0;
+
+/// The brush render byte (bit 7 hidden, bits 0..1 the class, bit 6 drawn without light
+/// with `renderamt / 16` in bits 2..5) as the PS1 packet blend for its faces and the
+/// vertex colour that stands for the engine's blend amount (0: lit). Texture and colour
+/// modes blend `amt F + (1 - amt) B`: below a quarter that is B + F/4 at four times the
+/// amount, to three quarters the average at twice it, above that opaque. The additive
+/// mode is B + F at the amount, exact.
+fn brush_render(byte: u8) -> (u8, u32) {
+    let class = byte & 3;
+    if byte & 0x40 == 0 || byte & 0x80 != 0 {
+        return (visibility_logic::brush_packet_blend(class), 0);
+    }
+    let amt = (((byte >> 2) & 15) as u32) << 4 | 8;
+    let (blend, c) = match class {
+        visibility_logic::BRUSH_RENDER_ADDITIVE => {
+            (visibility_logic::BRUSH_RENDER_ADDITIVE, amt / 2)
+        }
+        _ if amt < 64 => (EMIT_BLEND_ADD_QUARTER, amt * 2),
+        _ if amt < 192 => (visibility_logic::BRUSH_RENDER_AVERAGE, amt),
+        _ => (visibility_logic::BRUSH_RENDER_OPAQUE, 128),
+    };
+    (blend, c | c << 8 | c << 16)
+}
+
+/// The fourth packet blend, B + F/4: only a faint blended brush uses it (`brush_render`).
+const EMIT_BLEND_ADD_QUARTER: u8 = 3;
+
+/// `set_emit_face` for a face of a brush entity with render byte `byte`: its blend, and
+/// its colour when the engine draws it without light.
+#[inline]
+unsafe fn set_emit_brush_face(m: &Map, face: usize, byte: u8) {
+    let (blend, tint) = brush_render(byte);
+    set_emit_face(m, face, blend);
+    BRUSH_TINT = tint;
+    WORLD_SHADE_ON = WORLD_SHADE_BASE || tint != 0;
+}
 
 /// Put this frame's dynamic lights in view space for `dlight_rgb_word` (a light wholly
 /// behind the eye is left out) and decide whether world vertices are shaded.
@@ -30732,7 +30781,9 @@ unsafe fn prepare_dlights(eye: [i32; 3], rot: &Mat3I16) {
     }
     DLIGHT_VIEW_N = n;
     DLIGHT_INV_H = 65536 / render::projection_h().max(1);
-    WORLD_SHADE_ON = FLASHLIGHT_ON || n != 0;
+    WORLD_SHADE_BASE = FLASHLIGHT_ON || n != 0;
+    WORLD_SHADE_ON = WORLD_SHADE_BASE;
+    BRUSH_TINT = 0;
 }
 
 /// One world vertex lit by the dynamic lights (R_AddDynamicLights): each light within
@@ -33259,7 +33310,7 @@ unsafe fn emit_platrot_entity(
             }
         }
         let (first, cnt) = m.face_tris(f);
-        set_emit_face(m, f, visibility_logic::brush_packet_blend(e.blend));
+        set_emit_brush_face(m, f, e.blend);
         emit_submodel_face(packets, m, f, first, cnt, submodel_token, np);
     }
     reset_emit_policy();
@@ -42539,7 +42590,7 @@ fn play(
                         let (ff, nf) = m.submodel(e.submodel);
                         reset_emit_policy();
                         for f in ff..ff + nf {
-                            set_emit_face(&m, f, visibility_logic::brush_packet_blend(e.blend));
+                            set_emit_brush_face(&m, f, e.blend);
                             let (first, cnt) = m.face_tris(f);
                             emit_submodel_face(
                                 &mut packets,
@@ -42616,7 +42667,7 @@ fn play(
                             }
                             let (first, cnt) = m.face_tris(f);
                             // Glass/glow entities blend; liquid faces also sway.
-                            set_emit_face(&m, f, visibility_logic::brush_packet_blend(e.blend));
+                            set_emit_brush_face(&m, f, e.blend);
                             if m.face_is_loop(f) {
                                 emit_world_face_loop(
                                     &mut packets,
@@ -42668,7 +42719,7 @@ fn play(
                     WATER_VOID_ON = e.kind == 6;
                     WATER_VOID_OFF = off;
                     for f in ff..ff + nf {
-                        set_emit_face(&m, f, visibility_logic::brush_packet_blend(e.blend));
+                        set_emit_brush_face(&m, f, e.blend);
                         let (first, cnt) = m.face_tris(f);
                         let (fnrm, fd) = m.face_plane_cooked(f);
                         // A water brush's side and bottom faces sit inside the

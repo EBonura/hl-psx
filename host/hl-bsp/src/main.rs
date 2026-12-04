@@ -7575,7 +7575,7 @@ fn pipeline_static_submodels(ents: &[u8], n_models: usize) -> Vec<bool> {
         }
         let rendermode = parse_f32_key(block, "rendermode", 0.0) as i32;
         let renderamt = brush_render_amount(block, rendermode);
-        let blended = matches!(rendermode, 2 | 3 if renderamt < 250) || rendermode == 5;
+        let blended = matches!(rendermode, 1..=3 if renderamt < 250) || rendermode == 5;
         let origin = ent_value(block, "origin")
             .and_then(parse_vec3)
             .unwrap_or([0.0; 3]);
@@ -7601,15 +7601,23 @@ fn brush_render_amount(block: &str, rendermode: i32) -> i32 {
     parse_f32_key(block, "renderamt", absent) as i32
 }
 
+/// Brush render byte, bit 7: hidden. Bits 0..1: the class (0 opaque, 1 blended,
+/// 2 additive, 3 alpha-tested). Bit 6: drawn without its light (GoldSrc's
+/// R_HasLightmap: colour, texture, glow and additive brushes take none), with the amount
+/// in bits 2..5 (`renderamt / 16`) for the runtime to pick the PS1 blend and colour.
+/// rendermode 1 (a flat `rendercolor`) is drawn as a blended texture.
+const BRUSH_RENDER_UNLIT: u16 = 0x40;
+
 fn brush_render_class(block: &str) -> u16 {
     let mode = parse_f32_key(block, "rendermode", 0.0) as i32;
     let amount = brush_render_amount(block, mode);
     if mode != 0 && amount <= 0 {
         return 0x80;
     }
+    let unlit = BRUSH_RENDER_UNLIT | ((amount.clamp(0, 255) as u16 >> 4) << 2);
     match mode {
-        2 | 3 if amount < 250 => 1,
-        5 => 2,
+        1..=3 if amount < 250 => 1 | unlit,
+        5 => 2 | unlit,
         4 => 3,
         _ => 0,
     }
@@ -21275,11 +21283,15 @@ mod tests {
         );
         assert_eq!(
             brush_render_class(r#""rendermode" "2" "renderamt" "120""#),
-            1
+            1 | BRUSH_RENDER_UNLIT | (120 >> 4) << 2
+        );
+        assert_eq!(
+            brush_render_class(r#""rendermode" "1" "renderamt" "130""#),
+            1 | BRUSH_RENDER_UNLIT | (130 >> 4) << 2
         );
         assert_eq!(
             brush_render_class(r#""rendermode" "5" "renderamt" "200""#),
-            2
+            2 | BRUSH_RENDER_UNLIT | (200 >> 4) << 2
         );
         assert_eq!(
             brush_render_class(r#""rendermode" "4" "renderamt" "255""#),
@@ -23509,7 +23521,7 @@ mod tests {
         assert_eq!(cooked.len(), 1);
         let water = &cooked[0];
         assert_eq!(water.kind & 0xff, 6);
-        assert_eq!(water.kind >> 8, 1, "rendermode 2 remains translucent");
+        assert_eq!(water.kind >> 8 & 3, 1, "rendermode 2 remains translucent");
         assert_eq!(water.mv, [16, 8, 32]);
         assert_eq!((water.head, water.head0), (0, 0), "water is non-solid");
     }
