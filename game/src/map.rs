@@ -281,6 +281,33 @@ pub struct Node {
     pub c1: i32,
 }
 
+/// Where a map placed its props: `Map::prop_table`.
+#[derive(Clone, Copy)]
+pub struct PropTable {
+    data: &'static [u8],
+    off: usize,
+    pub n: usize,
+}
+
+impl PropTable {
+    pub const EMPTY: PropTable = PropTable {
+        data: &[],
+        off: 0,
+        n: 0,
+    };
+
+    /// Prop `i`'s placed origin (before it settles on the floor).
+    #[inline]
+    pub fn origin(&self, i: usize) -> [i32; 3] {
+        let o = self.off + i * PROP_SZ;
+        [
+            rd_i32(self.data, o + 4),
+            rd_i32(self.data, o + 8),
+            rd_i32(self.data, o + 12),
+        ]
+    }
+}
+
 pub struct Map {
     data: &'static [u8],
     pub n_tris: usize,
@@ -1046,6 +1073,17 @@ impl Map {
             rd_i32(self.data, o + 16),
             rd_i16(self.data, o + 2),
         )
+    }
+
+    /// The placed props' table, readable without the `Map` (a save point can
+    /// be taken from the pause menu, which has no map in hand).
+    #[inline(always)]
+    pub fn prop_table(&self) -> PropTable {
+        PropTable {
+            data: self.data,
+            off: self.props_off,
+            n: self.n_props,
+        }
     }
 
     /// Immutable packed orientation for point prop/item `i`.

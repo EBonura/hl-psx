@@ -6655,6 +6655,39 @@ unsafe fn logic_fire_global_autos(m: &Map, nlogic: usize) {
     }
 }
 
+/// CAutoTrigger::Precache runs again when a level is restored (a save
+/// loaded, a level walked back into), so every trigger_auto still there
+/// thinks once more, 0.1 s on: the ones without SF_AUTO_FIREONCE, which
+/// never remove themselves (a FIREONCE one that has fired is gone). `globals`
+/// picks the autos with a globalstate, run once a loaded save's globals are
+/// in place, otherwise the ones without.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn logic_refire_autos(m: &Map, nlogic: usize, now: u16, globals: bool) {
+    const SF_AUTO_FIREONCE: u16 = 1;
+    let mut li = 0usize;
+    while li < nlogic {
+        if LOGIC_KIND[li] == map::LOGIC_TRIGGER_AUTO {
+            let rec = m.logic(li);
+            let armed = if globals {
+                rec.arg1 != 0 && global_is_on(rec.arg1)
+            } else {
+                rec.arg1 == 0
+            };
+            if rec.spawnflags & SF_AUTO_FIREONCE == 0 && armed {
+                logic_enqueue_event(
+                    now.wrapping_add(rec.delay_ticks.max(1)),
+                    rec.target,
+                    rec.killtarget,
+                    rec.use_type,
+                    li as u16,
+                );
+            }
+        }
+        li += 1;
+    }
+}
+
 unsafe fn global_is_on(hash: u16) -> bool {
     if hash == 0 {
         return false;
@@ -38751,29 +38784,48 @@ unsafe fn init_room_logic(
     landmark: Option<[i32; 3]>,
     launch: &RoomLaunch,
 ) {
-    mapsnap::arrive(launch.room_id, m.snapshot_id());
+    mapsnap::arrive(m, launch.room_id, m.snapshot_id());
+    sprite::render_clear();
     init_logic_state(m, nlogic, nents, 0);
-    if mapsnap::pending(launch.room_id).is_some() {
-        // A save point or a map walked back into: its world as it stood, under
-        // whatever crossed the transition.
-        mapsnap::apply_world(nlogic, nents);
+    let restored = mapsnap::pending(launch.room_id).is_some();
+    if restored {
+        // A save point or a map walked back into: its world and monsters as
+        // they stood, under whatever crossed the transition.
+        mapsnap::apply_world(m, nlogic, nents);
+        logic_refire_autos(m, nlogic, mapsnap::tick(), false);
     }
     // Cache every multisource's initial master state before any auto script
     // can consult it. Refresh never fires outputs.
     logic_check_multisources(m, nlogic, nents, 0);
     init_trains(m, nlogic, nents);
+    if restored {
+        mapsnap::apply_trains(m);
+    }
     restore_transition_trains(m, nlogic, landmark, launch.carry_count);
     restore_transition_doors(m, nlogic, landmark);
     restore_transition_pushables(m, nlogic, landmark);
     logic_schedule_changelevel_post_target(m, launch.ride_seat, 0);
     // Untargeted scripted_sequences run at spawn in GoldSrc. A targeted script
     // with m_iszIdle also starts CineThink: it possesses/moves its actor now,
-    // then remains primed until the sequence targetname is fired.
+    // then remains primed until the sequence targetname is fired. In a
+    // restored map a sequence that has played is gone (CineCleanup removes a
+    // non-repeatable one) and one caught playing starts again.
     let mut li = 0usize;
     while li < nlogic {
         let rec = m.logic(li);
-        if rec.kind == map::LOGIC_SCRIPTED {
-            if rec.targetname == 0 {
+        if rec.kind == map::LOGIC_SCRIPTED && LOGIC_STATE[li] != LOGIC_STATE_REMOVED {
+            if restored && mapsnap::script_restart(li) {
+                logic_use_entity(
+                    m,
+                    nlogic,
+                    nents,
+                    li,
+                    map::USE_TOGGLE,
+                    mapsnap::tick(),
+                    0,
+                    logic_state::CALLER_NONE,
+                );
+            } else if rec.targetname == 0 {
                 let idle_only = scientist_logic::script_untargeted_idle_holds(
                     rec.flags & map::LOGIC_SCRIPTED_HAS_IDLE != 0,
                     rec.flags & map::LOGIC_SCRIPTED_HAS_PLAY != 0,
@@ -39572,9 +39624,6 @@ fn play(
         // not the listener position retained from the previous room.
         sfx::set_ear(player.pos);
         init_room_logic(&m, nlogic, nents, landmark_found, &launch);
-        if mapsnap::pending(launch.room_id).is_some() {
-            mapsnap::apply_props(&m, nlogic);
-        }
         #[cfg(feature = "debug-regression-viewpoints")]
         if launch.pitch == i16::MIN
             || launch.pitch == DEBUG_SAVED_VIEW_PITCH_SENTINEL
@@ -39776,8 +39825,11 @@ fn play(
         }
         mapsnap::remove_dead(&m, nlogic, nents);
         if !progress_restored {
-            // A restored map has long since fired its triggers.
             logic_fire_global_autos(&m, nlogic);
+        } else {
+            // A restored map has long since fired its triggers, but the
+            // repeating autos think again.
+            logic_refire_autos(&m, nlogic, sim_frame_no as u16, true);
         }
     }
     let mut use_cooldown: u8 = 0;
