@@ -1065,6 +1065,14 @@ fn prop_talk_prisoner(m: &Map, pi: usize) -> bool {
 
 /// Cook flag, bit 10 of the type word: SF_MONSTER_WAIT_TILL_SEEN.
 const PROP_WAIT_TILL_SEEN_BIT: u16 = 0x0400;
+/// Cook flag, bit 9 of the type word: a scientist or Barney with SF_MONSTER_GAG.
+const PROP_TALK_GAG_BIT: u16 = 0x0200;
+
+/// SF_MONSTER_GAG on a placed talk monster: CTalkMonster::FOkToSpeak always refuses.
+#[inline]
+pub(crate) fn prop_talk_gag(m: &Map, pi: usize) -> bool {
+    pi < m.n_props && m.prop(pi).0 & PROP_TALK_GAG_BIT != 0
+}
 /// The actors still waiting to be seen (SF_MONSTER_WAIT_TILL_SEEN, cleared once seen).
 static mut WAIT_TILL_SEEN: [u32; LIVE_PROPS.div_ceil(32)] = [0; LIVE_PROPS.div_ceil(32)];
 
@@ -4114,10 +4122,11 @@ pub(crate) unsafe fn talker_lock_clear() {
 }
 
 /// CTalkMonster::FOkToSpeak for talker `pi` outside its think (CanPlaySentence(FALSE) of a
-/// scripted_sentence): alive, nobody else talking, the player alive and in its PVS, no
-/// enemy in sight.
+/// scripted_sentence): alive, not gagged, nobody else talking, the player alive and in its
+/// PVS, no enemy in sight.
 unsafe fn talker_ok_to_speak(m: &Map, pi: usize) -> bool {
     PROP_HEALTH[pi] != 0
+        && !prop_talk_gag(m, pi)
         && talk_wait_ready(SIM_NOW)
         && LOGIC_PLAYER_HEALTH != 0
         && (PROP_LEAF[pi] <= 0 || pvs_leaf_visible(m, PROP_LEAF[pi] as usize))
@@ -21208,6 +21217,7 @@ unsafe fn scientist_try_hello(
         || prop_scientist_flag(pi, PROP_SCI_PROVOKED)
         || prop_scientist_flag(pi, PROP_SCI_FOLLOWING)
         || (!scripted_moving && prop_script_busy(pi))
+        || prop_talk_gag(m, pi)
         || !talk_wait_ready(SIM_NOW)
     {
         return false;
@@ -21368,6 +21378,7 @@ unsafe fn scientist_try_idle_speak(
                 || PROP_STATE[pi] != PROP_STATE_IDLE
                 || prop_script_busy(pi)))
         || !time_reached(SIM_NOW, PROP_DEATH_START[pi])
+        || prop_talk_gag(m, pi)
         || !talk_wait_ready(SIM_NOW)
     {
         return false;

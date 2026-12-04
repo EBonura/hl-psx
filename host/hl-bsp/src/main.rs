@@ -5207,6 +5207,8 @@ const PROP_NAME_INCOMING_ONLY: u16 = 0x8000;
 const TALK_PRISONER: u16 = 0x0800;
 /// Type-word bit 10: SF_MONSTER_WAIT_TILL_SEEN (game main.rs PROP_WAIT_TILL_SEEN_BIT).
 const WAIT_TILL_SEEN: u16 = 0x0400;
+/// Type-word bit 9: a talk monster with SF_MONSTER_GAG (game main.rs PROP_TALK_GAG_BIT).
+const TALK_GAG: u16 = 0x0200;
 
 /// Stable actor identity stored in PropRec's former padding word. Ordinary
 /// targetnames and globalnames share the same folded hash, with bit 15 keeping
@@ -12291,7 +12293,14 @@ fn collect_props_trimmed(
             } else {
                 0
             };
-        let type_word = ty | talk_prisoner | wait_till_seen;
+        // SF_MONSTER_GAG (2): CTalkMonster::FOkToSpeak refuses every optional line.
+        let talk_gag =
+            if matches!(cls, "monster_scientist" | "monster_barney") && spawnflags & 2 != 0 {
+                TALK_GAG
+            } else {
+                0
+            };
+        let type_word = ty | talk_prisoner | wait_till_seen | talk_gag;
         out.push((type_word, origin, orientation, leaf, name_id, carry_id));
         if ty & DEAD == 0 && cls.starts_with("monster_") {
             if let Some((condition, target)) = monster_trigger_condition(block) {

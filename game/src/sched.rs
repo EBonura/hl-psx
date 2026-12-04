@@ -1345,9 +1345,10 @@ unsafe fn barney_spoke(pi: usize) {
     }
 }
 
-/// FOkToSpeak: nobody else talking, the player alive and in its PVS, no enemy in sight.
+/// FOkToSpeak: not gagged, nobody else talking, the player alive and in its PVS, no enemy in sight.
 unsafe fn ok_to_speak(cx: &Ctx) -> bool {
     talk_wait_ready(SIM_NOW)
+        && !crate::prop_talk_gag(cx.m, cx.pi)
         && cx.in_pvs
         && LOGIC_PLAYER_HEALTH != 0
         && !(cx.target != PROP_TARGET_NONE && cx.visible)
