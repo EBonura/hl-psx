@@ -5373,7 +5373,7 @@ unsafe fn stream_map_models(
         let want_pass = match model_def(ty as u8).ai {
             _ if source == 2 => 3,
             // Gib models last of all: a full pool leaves their pieces chunks.
-            _ if ty >= gib_model::FIRST as usize => 4,
+            _ if gib_model::contains(ty as u8) => 4,
             AI_IDLE => 2,
             AI_ITEM => 1,
             _ => 0,
@@ -24011,7 +24011,7 @@ fn prop_blood_kind(ty: u8) -> u8 {
         }
         // leech, G-Man, turrets, apache, Hazard Course hologram, tripmine,
         // osprey, gibs and scenery props
-        13 | 15 | 20..=23 | 56 | 57 | 61..=75 | 77 => IMPACT_KIND_NONE,
+        13 | 15 | 20..=23 | 56 | 57 | 61..=75 | 77 | 108 | 109 => IMPACT_KIND_NONE,
         _ => IMPACT_KIND_BLOOD,
     }
 }

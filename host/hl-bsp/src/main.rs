@@ -12633,6 +12633,10 @@ fn monster_generic_type(block: &str) -> Option<u16> {
         "pipe_bubbles.mdl" => Some(72),
         // c1a4i's rocket engine cycler.
         "rengine.mdl" => Some(77),
+        // Cyclers of monster models: c0a0b's parked Apache (the flying one
+        // is type 23) and c1a0e's protozoa.
+        "apache.mdl" => Some(108),
+        "protozoa.mdl" => Some(109),
         _ => None,
     }
 }

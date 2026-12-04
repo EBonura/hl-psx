@@ -1030,7 +1030,7 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
 }
 
 /// Model type count, mirrored by game/src/main.rs N_MODEL_TYPES.
-const MODEL_TYPES: usize = 108;
+const MODEL_TYPES: usize = 110;
 
 struct ModelBudget {
     model_words: usize,

@@ -127,7 +127,7 @@ fn room_staging_words(rooms: &Path) -> Result<usize> {
 const MAX_LOADED_MODELS: usize = 26;
 const POOL_FACE_RUN_CAP: usize = 192;
 const POOL_TEX_SLOTS: usize = 176;
-const N_MODEL_TYPES: usize = 108;
+const N_MODEL_TYPES: usize = 110;
 const MODEL_GEOM_CHUNK_BASE: usize = 1300;
 const MODEL_TEX_CHUNK_BASE: usize = 1100;
 const MODEL_CARRY_CHUNK_BASE: usize = 1500;
@@ -790,7 +790,7 @@ pub(crate) fn ai_pass(ty: u8) -> usize {
         4
     } else if matches!(
         ty,
-        12..=15 | 17 | 18 | 23..=25 | 50 | 52 | 53 | 56 | 57 | 60..=74 | 77
+        12..=15 | 17 | 18 | 23..=25 | 50 | 52 | 53 | 56 | 57 | 60..=74 | 77 | 108 | 109
     ) {
         2
     } else {
@@ -2406,7 +2406,7 @@ mod tests {
         let defs = include_str!("../../game/src/combat_defs.rs");
         let build = include_str!("../../game/build.rs");
         assert!(
-            defs.contains("pub const N_MODEL_TYPES: usize = 108;"),
+            defs.contains("pub const N_MODEL_TYPES: usize = 110;"),
             "runtime drift: N_MODEL_TYPES"
         );
         for declaration in [
@@ -2496,7 +2496,7 @@ mod tests {
                 .and_then(|c| c.split_whitespace().next())
                 .and_then(|n| n.parse().ok())
                 .unwrap_or_else(|| panic!("row without its type number: {line}"));
-            let pass = if ty >= hl_format::gib_model::FIRST {
+            let pass = if hl_format::gib_model::contains(ty) {
                 4
             } else if line.contains("AI_IDLE") {
                 2
