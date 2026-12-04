@@ -29,6 +29,8 @@ pub mod combat_defs;
 pub mod glow_blur;
 #[path = "../../../game/src/decal_light.rs"]
 pub mod decal_light;
+#[path = "../../../game/src/dlight.rs"]
+pub mod dlight;
 pub use combat_defs::{N_AMMO, N_WEAPONS};
 #[path = "../../../game/src/air_navigation.rs"]
 pub mod air_navigation;

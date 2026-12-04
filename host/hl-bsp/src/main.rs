@@ -7576,8 +7576,7 @@ fn pipeline_static_submodels(ents: &[u8], n_models: usize) -> Vec<bool> {
             continue;
         }
         let rendermode = parse_f32_key(block, "rendermode", 0.0) as i32;
-        let renderamt = brush_render_amount(block, rendermode);
-        let blended = matches!(rendermode, 2 | 3 if renderamt < 250) || rendermode == 5;
+        let blended = matches!(rendermode, 1..=3 | 5);
         let origin = ent_value(block, "origin")
             .and_then(parse_vec3)
             .unwrap_or([0.0; 3]);
@@ -7603,15 +7602,41 @@ fn brush_render_amount(block: &str, rendermode: i32) -> i32 {
     parse_f32_key(block, "renderamt", absent) as i32
 }
 
+/// Brush render byte, bit 7: hidden. Bits 0..1: the class (0 opaque, 1 blended,
+/// 2 additive, 3 alpha-tested). Bit 6: drawn without its light (GoldSrc's
+/// R_HasLightmap: colour, texture, glow and additive brushes take none), with the amount
+/// in bits 2..5 (`renderamt / 16`) for the runtime to pick the PS1 blend and colour.
+/// Colour, texture and glow brushes take no light at any amount; from 250 up they are
+/// opaque. Class 3 with bit 6 (never an alpha-tested brush, which keeps its light) is a
+/// colour brush drawn flat in `rendercolor` ([`BRUSH_RENDER_FLAT`]).
+const BRUSH_RENDER_UNLIT: u16 = 0x40;
+/// The render class of a rendermode 1 brush drawn flat in its colour: a static brush
+/// carries `rendercolor` in `mv[1]` (0x00BBGGRR), which no static brush uses otherwise.
+const BRUSH_RENDER_FLAT: u16 = 3;
+
+/// `rendercolor` as 0x00BBGGRR, black when the key is absent (the engine's default).
+fn brush_render_color(block: &str) -> i32 {
+    let mut rgb = 0;
+    if let Some(v) = ent_value(block, "rendercolor") {
+        for (i, c) in v.split_whitespace().take(3).enumerate() {
+            let c = c.parse::<f32>().unwrap_or(0.0).clamp(0.0, 255.0) as i32;
+            rgb |= c << (8 * i);
+        }
+    }
+    rgb
+}
+
 fn brush_render_class(block: &str) -> u16 {
     let mode = parse_f32_key(block, "rendermode", 0.0) as i32;
     let amount = brush_render_amount(block, mode);
     if mode != 0 && amount <= 0 {
         return 0x80;
     }
+    let unlit = BRUSH_RENDER_UNLIT | ((amount.clamp(0, 255) as u16 >> 4) << 2);
     match mode {
-        2 | 3 if amount < 250 => 1,
-        5 => 2,
+        1..=3 if amount < 250 => 1 | unlit,
+        1..=3 => unlit,
+        5 => 2 | unlit,
         4 => 3,
         _ => 0,
     }
@@ -8114,6 +8139,17 @@ fn collect_entities(
             // nowhere and must never push him.
             let passable_train =
                 matches!(cls, "func_train" | "func_tracktrain") && parse_spawnflags(block) & 8 != 0;
+            // kRenderTransColor: a static brush is drawn flat in its colour. One that moves
+            // (a train) keeps its texture, blended: its mv is not free.
+            let flat_color = (retained_angles == 0
+                && !matches!(cls, "func_train" | "func_tracktrain" | "func_guntarget")
+                && blend & 0x80 == 0
+                && parse_f32_key(block, "rendermode", 0.0) as i32 == 1)
+                .then(|| brush_render_color(block));
+            let blend = match flat_color {
+                Some(_) => (blend & !3) | BRUSH_RENDER_FLAT,
+                None => blend,
+            };
             out.push(EntRec {
                 submodel: submodel as u16,
                 kind: (if retained_angles != 0 {
@@ -8132,7 +8168,7 @@ fn collect_entities(
                     0
                 }) | (blend << 8),
                 origin,
-                mv: [0, 0, retained_angles],
+                mv: [0, flat_color.unwrap_or(0), retained_angles],
                 center,
                 r2,
                 head: if passable_train { 0 } else { head },
@@ -21304,17 +21340,26 @@ mod tests {
         assert_eq!(brush_render_class(r#""classname" "func_wall""#), 0);
         assert_eq!(brush_render_class(r#""rendermode" "0""#), 0);
         // An authored amount is kept as before.
+        // Texture and glow stay unlit when opaque (gl_rsurf gives them no lightmap).
         assert_eq!(
             brush_render_class(r#""rendermode" "2" "renderamt" "255""#),
-            0
+            BRUSH_RENDER_UNLIT | (255 >> 4) << 2
+        );
+        assert_eq!(
+            brush_render_class(r#""rendermode" "3" "renderamt" "250""#),
+            BRUSH_RENDER_UNLIT | (250 >> 4) << 2
         );
         assert_eq!(
             brush_render_class(r#""rendermode" "2" "renderamt" "120""#),
-            1
+            1 | BRUSH_RENDER_UNLIT | (120 >> 4) << 2
+        );
+        assert_eq!(
+            brush_render_class(r#""rendermode" "1" "renderamt" "130""#),
+            1 | BRUSH_RENDER_UNLIT | (130 >> 4) << 2
         );
         assert_eq!(
             brush_render_class(r#""rendermode" "5" "renderamt" "200""#),
-            2
+            2 | BRUSH_RENDER_UNLIT | (200 >> 4) << 2
         );
         assert_eq!(
             brush_render_class(r#""rendermode" "4" "renderamt" "255""#),
@@ -21326,6 +21371,31 @@ mod tests {
         { "classname" "func_illusionary" "model" "*2" }
         "#;
         assert_eq!(pipeline_static_submodels(ents, 3), [false, false, true]);
+        let opaque_texture =
+            br#"{ "classname" "func_wall" "model" "*1" "rendermode" "2" "renderamt" "255" }"#;
+        assert_eq!(pipeline_static_submodels(opaque_texture, 2), [false, false]);
+    }
+
+    #[test]
+    fn colour_brush_is_flat_in_its_rendercolor() {
+        // c1a2's func_breakable *12: rendermode 1 at 130 in 30 30 140.
+        let ents = br#"
+        { "classname" "func_breakable" "model" "*1" "rendermode" "1" "renderamt" "130"
+          "rendercolor" "30 30 140" }
+        { "classname" "func_train" "model" "*2" "rendermode" "1" "renderamt" "130"
+          "rendercolor" "30 30 140" "target" "p1" }
+        "#;
+        let models = vec![0u8; 3 * SZ_MODEL];
+        let cooked = collect_entities(ents, &models, &[], &[], 1.0, 0);
+        let wall = cooked.iter().find(|e| e.submodel == 1).unwrap();
+        assert_eq!(
+            wall.kind >> 8,
+            BRUSH_RENDER_FLAT | BRUSH_RENDER_UNLIT | (130 >> 4) << 2
+        );
+        assert_eq!(wall.mv, [0, 30 | 30 << 8 | 140 << 16, 0]);
+        // A train's mv is its own: it keeps the blended texture.
+        let train = cooked.iter().find(|e| e.submodel == 2).unwrap();
+        assert_eq!(train.kind >> 8, 1 | BRUSH_RENDER_UNLIT | (130 >> 4) << 2);
     }
 
     #[test]
@@ -23544,7 +23614,7 @@ mod tests {
         assert_eq!(cooked.len(), 1);
         let water = &cooked[0];
         assert_eq!(water.kind & 0xff, 6);
-        assert_eq!(water.kind >> 8, 1, "rendermode 2 remains translucent");
+        assert_eq!(water.kind >> 8 & 3, 1, "rendermode 2 remains translucent");
         assert_eq!(water.mv, [16, 8, 32]);
         assert_eq!((water.head, water.head0), (0, 0), "water is non-solid");
     }
@@ -23976,7 +24046,10 @@ mod tests {
         models[SZ_MODEL + 40..SZ_MODEL + 44].copy_from_slice(&456i32.to_le_bytes());
         let cooked = collect_entities(ents, &models, &[], &[], 1.0, 0);
         assert_eq!(cooked.len(), 2);
-        assert_eq!(cooked[0].kind, 7 | (1 << 8));
+        assert_eq!(
+            cooked[0].kind,
+            7 | (1 | BRUSH_RENDER_UNLIT | (175 >> 4) << 2) << 8
+        );
         assert_eq!(cooked[0].origin, [1892, 129, 264]);
         assert_eq!(cooked[0].mv, [1820, 1, 0x00e000]);
         assert_eq!((cooked[0].head, cooked[0].head0), (0, 0));

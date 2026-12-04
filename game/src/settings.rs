@@ -79,6 +79,12 @@ pub fn bright(v: u8) -> u8 {
     bright_curve(v, mix)
 }
 
+/// [`bright`] undone: the channel value the current curve takes to `v`
+/// (`brightness::unbright_curve`).
+pub fn unbright(v: u8) -> u8 {
+    crate::brightness::unbright_curve(v, unsafe { BRIGHT_MIX })
+}
+
 #[optimize(size)]
 /// Out-of-line [`bright`], for the palette expansion. Inlining the gate at all
 /// six call sites there costs several hundred bytes of image -- and image bytes

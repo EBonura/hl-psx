@@ -15,7 +15,7 @@
 use psx_gpu::material::{BlendMode, TextureMaterial};
 use psx_gpu::ot::OrderingTable;
 use crate::{max_reserve_for, Arsenal, AMMO_ARGREN, AMMO_NONE, WEAPON_DEFS};
-use psx_gpu::prim::{RectFlat, Sprite};
+use psx_gpu::prim::{QuadTextured, RectFlat, Sprite};
 use psx_hw::gpu::packet;
 use psx_vram::{upload_bytes, Clut, TextureDepth, TexturePage, VramRect};
 
@@ -32,10 +32,17 @@ const HUD_RIGHT_W: usize = 96;
 const HUD_RIGHT_H: usize = 112;
 const HUD_LEFT_BYTES: usize = HUD_LEFT_W * HUD_LEFT_H / 2;
 const HUD_RIGHT_BYTES: usize = HUD_RIGHT_W * HUD_RIGHT_H / 2;
-pub(crate) const HUD_BLOB_BYTES: usize = HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES;
+/// The shock and heat damage icons, 32x32 each side by side, after the page's two blocks:
+/// the page has no room left for them, so they take a window of the texture atlas.
+const HUD_EXTRA_W: u16 = 64;
+const HUD_EXTRA_H: u16 = 32;
+const HUD_EXTRA_BYTES: usize = HUD_EXTRA_W as usize * HUD_EXTRA_H as usize / 2;
+pub(crate) const HUD_BLOB_BYTES: usize =
+    HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES + HUD_EXTRA_BYTES;
 
 /// The native HUD's busiest possible frame is MP5 + secondary ammo + selection
-/// strip + item history + active flashlight + three damage icons. Each packet explicitly restores
+/// strip + item history + active flashlight + three damage icons (the shock and heat icons
+/// are quads of their own, see [`draw_damage_icons`]). Each packet explicitly restores
 /// TextureWindow::NONE: world materials can leave a window active before the
 /// HUD OT is submitted.
 pub const DRAW_CAP: usize = 47;
@@ -121,7 +128,7 @@ const TRAIN_H: u8 = 16;
 // Damage-type icons (CHudHealth::DrawDamage): 32x32, radiation, drowning, acid along v=208.
 const DMG_V: u8 = 208;
 const DMG_SIZE: u8 = 32;
-const DMG_SLOTS: usize = 3;
+const DMG_SLOTS: usize = 5;
 /// DMG_IMAGE_LIFE: an icon stays two seconds (40 ticks at 20 Hz) from its last hit.
 const DMG_LIFE: u16 = 40;
 
@@ -167,7 +174,8 @@ pub fn upload(blob: &[u8]) {
                 (HUD_RIGHT_W / 4) as u16,
                 HUD_RIGHT_H as u16,
             ),
-            &blob[HUD_HEADER_BYTES + HUD_LEFT_BYTES..HUD_BLOB_BYTES],
+            &blob[HUD_HEADER_BYTES + HUD_LEFT_BYTES
+                ..HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES],
         );
         upload_bytes(
             VramRect::new(HUD_AMBER_CLUT_X, HUD_CLUT_Y, 16, 1),
@@ -177,6 +185,41 @@ pub fn upload(blob: &[u8]) {
             VramRect::new(HUD_WHITE_CLUT_X, HUD_CLUT_Y, 16, 1),
             &blob[36..68],
         );
+        let extra = &blob[HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES..HUD_BLOB_BYTES];
+        set_extra(crate::vram::upload_4bit(
+            HUD_EXTRA_W,
+            HUD_EXTRA_H,
+            &blob[4..36],
+            extra,
+        ));
+    }
+}
+
+/// The atlas window of the shock and heat icons ([`upload`]): its slot, their additive
+/// amber material and the window's page-local origin. None when the atlas had no room.
+static mut EXTRA: Option<(crate::vram::TexSlot, TextureMaterial, [u8; 2])> = None;
+
+fn set_extra(slot: Option<crate::vram::TexSlot>) {
+    let extra = slot.map(|slot| {
+        let mat = TextureMaterial::blended(
+            slot.material.clut_word(),
+            slot.material.texture_page_word(),
+            (128, 128, 128),
+            BlendMode::Add,
+        );
+        (slot, mat, crate::vram::window_origin(&slot))
+    });
+    // SAFETY: map load only, on the main thread.
+    unsafe { EXTRA = extra };
+}
+
+/// A load that keeps the HUD in VRAM: allocate the icons' atlas window again, first, the
+/// way [`upload`] did (`vram::reserve_again`). False when it no longer lands where it was.
+pub fn reserve_extra() -> bool {
+    // SAFETY: map load only, on the main thread.
+    match unsafe { EXTRA } {
+        Some((slot, _, _)) => crate::vram::reserve_again(&slot, HUD_EXTRA_W, HUD_EXTRA_H),
+        None => false,
     }
 }
 
@@ -826,6 +869,9 @@ fn damage_cell(kind: crate::hev::Kind) -> Option<u8> {
         crate::hev::Kind::Radiation => Some(0),
         crate::hev::Kind::Drown => Some(1),
         crate::hev::Kind::Acid => Some(2),
+        // The atlas strip ([`EXTRA`]): shock, then heat.
+        crate::hev::Kind::Shock => Some(3),
+        crate::hev::Kind::Burn => Some(4),
         _ => None,
     }
 }
@@ -873,6 +919,7 @@ unsafe fn draw_damage_icons<const N: usize>(
     prims: &mut [Sprite; DRAW_CAP],
     count: &mut usize,
 ) {
+    let mut extra = 0usize;
     // CHudHealth::DrawDamage: the active icons flash in the health colour from the lower left,
     // the newest lowest, and leave at the dark end of a flash once their time is up.
     {
@@ -891,22 +938,66 @@ unsafe fn draw_damage_icons<const N: usize>(
                 continue;
             }
             let rank = unsafe { DMG_COUNT } - 1 - i;
-            sprite(
-                alpha_mat(amber, a as u8),
-                ot,
-                prims,
-                count,
-                160 + cell * DMG_SIZE,
-                DMG_V,
-                DMG_SIZE,
-                DMG_SIZE,
-                DMG_SIZE as i16 / 8,
-                240 - 2 * DMG_SIZE as i16 - rank as i16 * DMG_SIZE as i16,
-            );
+            let y = 240 - 2 * DMG_SIZE as i16 - rank as i16 * DMG_SIZE as i16;
+            if cell < 3 {
+                sprite(
+                    alpha_mat(amber, a as u8),
+                    ot,
+                    prims,
+                    count,
+                    160 + cell * DMG_SIZE,
+                    DMG_V,
+                    DMG_SIZE,
+                    DMG_SIZE,
+                    DMG_SIZE as i16 / 8,
+                    y,
+                );
+            } else if let Some((_, mat, [u, v])) = unsafe { EXTRA } {
+                if extra < EXTRA_QUADS_CAP {
+                    let u = u + (cell - 3) * DMG_SIZE;
+                    let (x, s) = (DMG_SIZE as i16 / 8, DMG_SIZE as i16);
+                    let (u1, v1) = (u.saturating_add(DMG_SIZE), v.saturating_add(DMG_SIZE));
+                    unsafe {
+                        EXTRA_QUADS[extra] = QuadTextured::with_material(
+                            [(x, y), (x + s, y), (x, y + s), (x + s, y + s)],
+                            [(u, v), (u1, v), (u, v1), (u1, v1)],
+                            alpha_mat(mat, a as u8),
+                        )
+                    };
+                    extra += 1;
+                }
+            }
             i += 1;
         }
     }
+    // The atlas icons are quads: a sprite has no page of its own and draws from the one the
+    // HUD set. A quad's page stays set after it, so the HUD's draw mode is linked to be drawn
+    // right after them, ahead of every HUD sprite queued before (insertion prepends).
+    if extra > 0 {
+        unsafe {
+            let env = &mut *core::ptr::addr_of_mut!(EXTRA_ENV);
+            env.draw_mode = amber.draw_mode_word();
+            env.tex_window = amber.texture_window_word();
+            ot.resume_frame()
+                .add_raw(0, core::ptr::from_mut(env).cast(), GpuEnv::WORDS);
+            let quads = &mut *core::ptr::addr_of_mut!(EXTRA_QUADS);
+            for quad in quads.iter_mut().take(extra) {
+                ot.resume_frame()
+                    .add_raw(0, core::ptr::from_mut(quad).cast(), QuadTextured::WORDS);
+            }
+        }
+    }
 }
+
+/// The shock and heat icons' quads and the HUD draw mode restored after them
+/// ([`draw_damage_icons`]): linked into the HUD table, so live until its walk ends.
+const EXTRA_QUADS_CAP: usize = 2;
+static mut EXTRA_QUADS: [QuadTextured; EXTRA_QUADS_CAP] = [QuadTextured::with_material(
+    [(0, 0); 4],
+    [(0, 0); 4],
+    TextureMaterial::blended(0, 0, (0, 0, 0), BlendMode::Add),
+); EXTRA_QUADS_CAP];
+static mut EXTRA_ENV: GpuEnv = GpuEnv::new();
 
 // ---- pickup history (CHudAmmoHistory) ----
 const HIST_SLOTS: usize = 4;
@@ -1057,7 +1148,7 @@ mod tests {
         assert_eq!(DRAW_CAP, 44);
         // Gameplay text owns u=160..255 only for v=0..127.
         assert!(WEAPON_RIGHT_V >= 128);
-        assert_eq!(HUD_BLOB_BYTES, 23_108);
+        assert_eq!(HUD_BLOB_BYTES, 24_132);
     }
 
     #[test]

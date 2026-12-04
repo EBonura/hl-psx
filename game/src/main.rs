@@ -35,6 +35,7 @@ mod brightness;
 mod cdstream;
 mod combat_defs;
 mod decal_light;
+mod dlight;
 mod door_transition;
 mod glow_blur;
 mod overlay;
@@ -858,6 +859,10 @@ static mut PROP_LIGHT: [u8; LIVE_PROPS] = [MODEL_SHADE; LIVE_PROPS];
 static mut PROP_LIGHT_LEAF: [i16; LIVE_PROPS] = [-1; LIVE_PROPS];
 /// The viewmodel's room light: the leaf under the eye, refreshed with the actors'.
 static mut VM_LIGHT: u8 = MODEL_SHADE;
+/// The viewmodel's light before the dynamic lights, and the direction it comes from (world,
+/// toward the light, Q12), both from `light_point` under the eye.
+static mut VM_LIGHT_BASE: u8 = MODEL_SHADE;
+static mut VM_LIGHT_DIR: [i16; 3] = [0, 4096, 0];
 /// World up in view space (the view rotation's up column, Q12), for the viewmodel's
 /// directional shade (`vm_normal_shade`); set with VM_LIGHT each frame.
 static mut VM_UP: [i16; 3] = [0, -4096, 0];
@@ -3752,6 +3757,9 @@ unsafe fn light_tick(m: &Map, sim_frame_no: u32) {
 unsafe fn reset_emit_policy() {
     EMIT_POLICY = EmitPolicy::OPAQUE;
     Map::reset_dynamic_face();
+    BRUSH_TINT = 0;
+    BRUSH_FLAT = false;
+    WORLD_SHADE_ON = WORLD_SHADE_BASE;
 }
 
 // Refined UV-grid children use their own centroid depth. Only a cook-tagged
@@ -3952,16 +3960,36 @@ static mut BLEND_PACKET_KEY: u32 = u32::MAX; // tex id | blend class << 16
 
 #[inline(always)]
 unsafe fn emit_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMaterial {
+    if BRUSH_FLAT {
+        return flat_packet(slot, tex);
+    }
+    blend_packet_of(slot, tex)
+}
+
+/// A colour brush draws its faces from the white texture in its colour
+/// (`set_emit_brush_face`): the slot's texture window keeps every UV inside it. Out of
+/// line so the many inlined `emit_packet_of` sites only pay the test.
+#[inline(never)]
+unsafe fn flat_packet(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMaterial {
+    let (slot, tex) = match &*core::ptr::addr_of!(FLAT_WHITE) {
+        Some(white) => (white, FLAT_WHITE_TEX),
+        None => (slot, tex),
+    };
+    blend_packet_of(slot, tex)
+}
+
+#[inline(always)]
+unsafe fn blend_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMaterial {
     let blend = EMIT_POLICY.blend();
     if blend == 0 {
         return slot.packet;
     }
     let key = tex as u32 | ((blend as u32) << 16);
     if BLEND_PACKET_KEY != key {
-        let mode = if blend == 2 {
-            psx_gpu::material::BlendMode::Add
-        } else {
-            psx_gpu::material::BlendMode::Average
+        let mode = match blend {
+            2 => psx_gpu::material::BlendMode::Add,
+            EMIT_BLEND_ADD_QUARTER => psx_gpu::material::BlendMode::AddQuarter,
+            _ => psx_gpu::material::BlendMode::Average,
         };
         BLEND_PACKET =
             TexturedGouraudPacketMaterial::from_texture(slot.material.with_blend_mode(mode));
@@ -15120,6 +15148,8 @@ unsafe fn prop_mouth_open(pi: usize, now: u16, map_index: u16) -> u8 {
 #[optimize(size)]
 unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
     ROOM_LISTENER = env_sound::Listener::NEW;
+    // A new map starts with no dynamic light.
+    DLIGHTS = dlight::DLights::new();
     sfx::apply_room(0);
     TITLE_TEXT_ID = 0;
     TITLE_T = 0;
@@ -21659,6 +21689,7 @@ unsafe fn barney_fire(
         ],
         TRACER_FLASH,
     );
+    muzzle_flash_light(dlight::key_prop(pi), PROP_POS[pi], 16, fwd);
     sfx::play_world(sfx::BARNEY_ATTACK, PROP_POS[pi]);
     let damage = skill_scaled_damage(PROP_TYPE_BARNEY, BARNEY_DAMAGE);
     // The shot line: from the gun toward the aim point, out to 1024 units, turned by the
@@ -25761,6 +25792,7 @@ unsafe fn explode_inner(m: &Map, pos: [i32; 3], damage: u8, radius: i32, player_
         None => scorch_below(m, pos, (damage as i32 * 3 - 72).max(0) / 5 + 40),
     }
     queue_explosion_fx(pos, (radius / 3).clamp(20, 255) as u8);
+    explosion_lights(pos);
     explosion_sparks(pos);
     // CGrenade::Smoke, 0.3 s after the fireball.
     proj_fx::smoke(pos, explosion_smoke_half(damage as u16), 6);
@@ -29274,7 +29306,7 @@ unsafe fn emit_projected(
         [pa.sz as i32, pb.sz as i32, pc.sz as i32],
         slot.backdrop,
     );
-    if FLASHLIGHT_ON && !slot.backdrop {
+    if WORLD_SHADE_ON && !slot.backdrop {
         shade_world_rgb(&mut rgb, &p);
     }
 
@@ -29571,7 +29603,7 @@ unsafe fn emit_soft_quad_split(
         fog_rgb_word_no_flash(corners[order[2]].rgb, p[2].sz as i32),
         fog_rgb_word_no_flash(corners[order[3]].rgb, p[3].sz as i32),
     ];
-    if FLASHLIGHT_ON {
+    if WORLD_SHADE_ON {
         shade_world_rgb(&mut words, &p);
     }
     if fixed_grid {
@@ -30419,7 +30451,7 @@ unsafe fn try_emit_quad_ctx(
             fog_rgb_word_no_flash(rgb_d, pd.sz as i32),
         ]
     };
-    if FLASHLIGHT_ON && !slot.backdrop {
+    if WORLD_SHADE_ON && !slot.backdrop {
         let p = [pb, pa, pc, pd];
         shade_world_rgb(&mut qrgb, &p);
     }
@@ -30932,9 +30964,218 @@ unsafe fn shade_world_rgb(rgb: &mut [u32], projected: &[Projected]) {
     debug_assert_eq!(rgb.len(), projected.len());
     let mut i = 0;
     while i < rgb.len() {
-        rgb[i] = flashlight_rgb_word(rgb[i], projected[i]);
+        if BRUSH_TINT != 0 {
+            rgb[i] = BRUSH_TINT;
+            i += 1;
+            continue;
+        }
+        if FLASHLIGHT_ON {
+            rgb[i] = flashlight_rgb_word(rgb[i], projected[i]);
+        }
+        if DLIGHT_VIEW_N != 0 {
+            rgb[i] = dlight_rgb_word(rgb[i], &projected[i]);
+        }
         i += 1;
     }
+}
+
+/// The engine's dynamic lights (muzzle flashes, explosions, TE_DLIGHT), alive this tick.
+static mut DLIGHTS: dlight::DLights = dlight::DLights::new();
+/// This frame's lights in view space (`prepare_dlights`): x, y, z and radius in units.
+static mut DLIGHT_VIEW: [[i32; 4]; dlight::SLOTS] = [[0; 4]; dlight::SLOTS];
+/// Their colours, 0x00BBGGRR.
+static mut DLIGHT_RGB: [u32; dlight::SLOTS] = [0; dlight::SLOTS];
+static mut DLIGHT_VIEW_N: usize = 0;
+/// 65536 over the projection plane distance: takes a projected vertex back to view space.
+static mut DLIGHT_INV_H: i32 = 65536 / H_PROJ as i32;
+/// World vertices take a light of their own this frame (the flashlight or a dynamic light),
+/// or the brush being drawn takes no light (`BRUSH_TINT`).
+static mut WORLD_SHADE_ON: bool = false;
+/// WORLD_SHADE_ON for the frame's lights alone, what `reset_emit_policy` returns it to.
+static mut WORLD_SHADE_BASE: bool = false;
+/// The vertex colour of a brush GoldSrc draws without its lightmap (`brush_render`), or 0
+/// for a lit one: every vertex of its faces takes it in place of light.
+static mut BRUSH_TINT: u32 = 0;
+
+/// The brush render byte (bit 7 hidden, bits 0..1 the class, bit 6 drawn without light
+/// with `renderamt / 16` in bits 2..5) as the PS1 packet blend for its faces and the
+/// vertex colour that stands for the engine's blend amount (0: lit). Texture and colour
+/// modes blend `amt F + (1 - amt) B`: below a quarter that is B + F/4 at four times the
+/// amount, to three quarters the average at twice it, above that opaque. The additive
+/// mode is B + F at the amount, exact.
+fn brush_render(byte: u8) -> (u8, u32) {
+    let class = byte & 3;
+    if byte & 0x40 == 0 || byte & 0x80 != 0 {
+        return (visibility_logic::brush_packet_blend(class), 0);
+    }
+    let amt = (((byte >> 2) & 15) as u32) << 4 | 8;
+    let (blend, c) = match class {
+        visibility_logic::BRUSH_RENDER_ADDITIVE => {
+            (visibility_logic::BRUSH_RENDER_ADDITIVE, amt / 2)
+        }
+        _ if amt < 64 => (EMIT_BLEND_ADD_QUARTER, amt * 2),
+        _ if amt < 192 => (visibility_logic::BRUSH_RENDER_AVERAGE, amt),
+        _ => (visibility_logic::BRUSH_RENDER_OPAQUE, 128),
+    };
+    (blend, c | c << 8 | c << 16)
+}
+
+/// The fourth packet blend, B + F/4: only a faint blended brush uses it (`brush_render`).
+const EMIT_BLEND_ADD_QUARTER: u8 = 3;
+
+/// `set_emit_face` for a face of a brush entity with render byte `byte`: its blend, and
+/// its colour when the engine draws it without light. A colour brush (class 3 unlit, the
+/// cook's flat class) is drawn untextured in `color` (0x00BBGGRR, the entity's `mv[1]`).
+/// Once a face, out of line: inlined at each brush loop it only took executable RAM.
+#[inline(never)]
+unsafe fn set_emit_brush_face(m: &Map, face: usize, byte: u8, color: i32) {
+    let (blend, mut tint) = brush_render(byte);
+    BRUSH_FLAT = byte & 0xc3 == 0x43;
+    if BRUSH_FLAT {
+        tint = flat_tint(color as u32);
+    }
+    set_emit_face(m, face, blend);
+    BRUSH_TINT = tint;
+    WORLD_SHADE_ON = WORLD_SHADE_BASE || tint != 0;
+}
+
+/// A colour brush's vertex colour: the texel is white, so half the colour on the PS1's
+/// 128-is-one scale, each channel at least 1 so black still reads as unlit.
+const fn flat_tint(rgb: u32) -> u32 {
+    let mut out = 0;
+    let mut i = 0;
+    while i < 3 {
+        let c = (rgb >> (8 * i)) & 0xff;
+        let half = (c + 1) / 2;
+        out |= (if half == 0 { 1 } else { half }) << (8 * i);
+        i += 1;
+    }
+    out
+}
+
+/// The faces being emitted belong to a colour brush (`set_emit_brush_face`).
+static mut BRUSH_FLAT: bool = false;
+/// An 8x8 all-white atlas texture the colour brushes draw from (`upload_flat_white`).
+static mut FLAT_WHITE: Option<TexSlot> = None;
+/// The blend packet cache key of the white texture: no map texture has this index.
+const FLAT_WHITE_TEX: usize = 0xffff;
+
+/// Upload the colour brushes' white texture into the atlas, right after the HUD's icons
+/// (the order a resident load allocates them again in, `reserve_flat_white`).
+unsafe fn upload_flat_white() {
+    const WHITE: [u8; 32] = [0xff; 32];
+    FLAT_WHITE = vram::upload_4bit(8, 8, &WHITE, &[0; 32]);
+}
+
+/// A resident load: the white texture's window allocated again where it was.
+unsafe fn reserve_flat_white() -> bool {
+    match &*core::ptr::addr_of!(FLAT_WHITE) {
+        Some(slot) => vram::reserve_again(slot, 8, 8),
+        None => false,
+    }
+}
+
+/// Put this frame's dynamic lights in view space for `dlight_rgb_word` (a light wholly
+/// behind the eye is left out) and decide whether world vertices are shaded.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn prepare_dlights(eye: [i32; 3], rot: &Mat3I16) {
+    let mut n = 0;
+    let mut i = 0;
+    while i < dlight::SLOTS {
+        let d = DLIGHTS.l[i];
+        i += 1;
+        if d.ticks == 0 || d.radius16 <= 0 {
+            continue;
+        }
+        let r = d.radius();
+        let rel = [d.pos[0] - eye[0], d.pos[1] - eye[1], d.pos[2] - eye[2]];
+        let z = dot12(rot.m[2], rel);
+        if z + r <= NEAR as i32 {
+            continue;
+        }
+        DLIGHT_VIEW[n] = [dot12(rot.m[0], rel), dot12(rot.m[1], rel), z, r];
+        DLIGHT_RGB[n] = dlight::pack(d.color);
+        n += 1;
+    }
+    DLIGHT_VIEW_N = n;
+    DLIGHT_INV_H = 65536 / render::projection_h().max(1);
+    WORLD_SHADE_BASE = FLASHLIGHT_ON || n != 0;
+    WORLD_SHADE_ON = WORLD_SHADE_BASE;
+    BRUSH_TINT = 0;
+    BRUSH_FLAT = false;
+}
+
+/// One world vertex lit by the dynamic lights (R_AddDynamicLights): each light within
+/// reach adds `(radius - dist) * colour / 256` to the vertex colour, as the engine adds it
+/// to the lightmap beside the baked samples. The vertex is taken back to view space from
+/// its projection (x = (sx - ofx) z / h), so the test costs a compare per light until a
+/// vertex is within a light's depth band.
+#[inline(never)]
+unsafe fn dlight_rgb_word(rgb: u32, p: &Projected) -> u32 {
+    let z = p.sz as i32;
+    let mut add = [0u32; 3];
+    let mut lit = false;
+    let mut i = 0;
+    while i < DLIGHT_VIEW_N {
+        let [lx, ly, lz, r] = DLIGHT_VIEW[i];
+        let c = DLIGHT_RGB[i];
+        i += 1;
+        let dz = z - lz;
+        if dz >= r || -dz >= r {
+            continue;
+        }
+        let x = ((((p.sx as i32 - render::OFX) * z) >> 4) * DLIGHT_INV_H) >> 12;
+        let y = ((((p.sy as i32 - render::OFY) * z) >> 4) * DLIGHT_INV_H) >> 12;
+        let a = dlight::falloff(r, [x - lx, y - ly, dz]) as u32;
+        if a == 0 {
+            continue;
+        }
+        add[0] += (a * (c & 0xff)) >> 8;
+        add[1] += (a * (c >> 8 & 0xff)) >> 8;
+        add[2] += (a * (c >> 16 & 0xff)) >> 8;
+        lit = true;
+    }
+    if lit {
+        dlight::add_rgb(rgb, add)
+    } else {
+        rgb
+    }
+}
+
+/// EF_MUZZLEFLASH's light: 18 units ahead of the shooter and `up` above `origin`, radius
+/// 200 to 231, 0.1 s, white. These are the values the engine gives an entity's muzzle flash
+/// (its client entity linking, inherited from Quake's; the engine source is not in the
+/// SDK). The radius jitter comes from the tick, so no game random stream is drawn.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn muzzle_flash_light(key: u8, origin: [i32; 3], up: i32, fwd: [i32; 2]) {
+    let pos = [
+        origin[0] + ((fwd[0] * 18) >> 12),
+        origin[1] + up,
+        origin[2] + ((fwd[1] * 18) >> 12),
+    ];
+    let jitter = ((SIM_NOW as u32 ^ key as u32).wrapping_mul(0x9E37_79B1) >> 27) as i32;
+    DLIGHTS.spawn(key, pos, 200 + jitter, [255, 255, 255], 100, 0);
+}
+
+/// TE_EXPLOSION's two lights (the client's temporary entity handler): a 350-unit flash
+/// (250, 250, 150) for 0.01 s decaying 800 units/s, and a 150-unit red glow (255, 190, 40)
+/// for 1 s decaying 200 units/s.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn explosion_lights(pos: [i32; 3]) {
+    DLIGHTS.spawn(dlight::KEY_NONE, pos, 350, [250, 250, 150], 10, 800);
+    DLIGHTS.spawn(dlight::KEY_NONE, pos, 150, [255, 190, 40], 1000, 200);
+}
+
+/// The vortigaunt's hand glow, CISlave::HandleAnimEvent's ISLAVE_AE_ZAP_POWERUP: TE_DLIGHT
+/// at its origin, radius 120, (255, 180, 96), 2 s at framerate 1, no decay. One light per
+/// vortigaunt: each power-up renews it (the original adds a light per event).
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn slave_glow_light(pi: usize, pos: [i32; 3]) {
+    DLIGHTS.spawn(dlight::key_prop(pi), pos, 120, [255, 180, 96], 2000, 0);
 }
 
 /// Fade a triangle's packed vertex colors toward black by per-vertex depth.
@@ -32463,7 +32704,7 @@ unsafe fn emit_proj_fast(
             [pa.sz as i32, pb.sz as i32, pc.sz as i32],
             slot.backdrop,
         );
-        if FLASHLIGHT_ON && !slot.backdrop {
+        if WORLD_SHADE_ON && !slot.backdrop {
             let p = [pa, pb, pc];
             shade_world_rgb(&mut rgb, &p);
         }
@@ -32889,7 +33130,7 @@ unsafe fn emit_proj_fast_tri(
             [pa.sz as i32, pb.sz as i32, pc.sz as i32],
             slot.backdrop,
         );
-        if FLASHLIGHT_ON && !slot.backdrop {
+        if WORLD_SHADE_ON && !slot.backdrop {
             let p = [pa, pb, pc];
             shade_world_rgb(&mut rgb, &p);
         }
@@ -33090,7 +33331,7 @@ unsafe fn emit_actor_occluding_face(
         [p[0].sz as i32, p[1].sz as i32, p[2].sz as i32],
         false,
     );
-    if FLASHLIGHT_ON {
+    if WORLD_SHADE_ON {
         shade_world_rgb(&mut rgb, &p);
     }
     let vertex = |i: usize| {
@@ -33389,7 +33630,7 @@ unsafe fn emit_platrot_entity(
             }
         }
         let (first, cnt) = m.face_tris(f);
-        set_emit_face(m, f, visibility_logic::brush_packet_blend(e.blend));
+        set_emit_brush_face(m, f, e.blend, e.mv[1]);
         emit_submodel_face(packets, m, f, first, cnt, submodel_token, np);
     }
     reset_emit_policy();
@@ -33666,7 +33907,7 @@ unsafe fn try_emit_native_residue(
         [p[0].sz as i32, p[1].sz as i32, p[2].sz as i32],
         false,
     );
-    if FLASHLIGHT_ON {
+    if WORLD_SHADE_ON {
         shade_world_rgb(&mut rgb, &p);
     }
     let vertex = |i: usize| {
@@ -33965,7 +34206,7 @@ unsafe fn emit_depth_split_quad(
         words[k] = fog_rgb_word_no_flash(corners[order[k]].rgb, p[k].sz as i32);
         k += 1;
     }
-    if FLASHLIGHT_ON {
+    if WORLD_SHADE_ON {
         shade_world_rgb(&mut words, &p);
     }
     let mut q = [AffineVertex {
@@ -36633,7 +36874,9 @@ fn vm_light_key() -> u32 {
 /// surface under it (`R_LightPoint` samples the floor's lightmap): the mean vertex light
 /// of the floor faces marked in the leaf, or of all its faces when none faces up, as a
 /// grey in the world's texture-modulation scale (128 draws a texture as it is). It reads
-/// the same words the world draws with, so switched light styles reach models too.
+/// the same words the world draws with, so switched light styles reach models too; they
+/// carry the options' brightness curve, which the model draw applies again, so the mean
+/// is taken back through `settings::unbright` first.
 #[inline(never)]
 #[optimize(size)]
 fn leaf_room_light(m: &Map, leaf: i32) -> u8 {
@@ -36667,7 +36910,8 @@ fn leaf_room_light(m: &Map, leaf: i32) -> u8 {
     if n == 0 {
         return MODEL_SHADE;
     }
-    (sum / n).clamp(MODEL_LIGHT_MIN, MODEL_LIGHT_MAX) as u8
+    (settings::unbright((sum / n).min(255) as u8) as u32).clamp(MODEL_LIGHT_MIN, MODEL_LIGHT_MAX)
+        as u8
 }
 
 /// A face normal (i8 per axis) as 5:5:5 signed thirty-seconds in one halfword.
@@ -36698,8 +36942,9 @@ unsafe fn bake_face_normals(md: &Model, out: *mut u16, faces: usize, visible_bod
     any
 }
 
-/// The studio light rig for one model (R_StudioLighting): the light comes from straight
-/// above, so a face's shade follows the up component of its normal in world space, `c`.
+/// The studio light rig for one model (R_StudioLighting): the light comes from
+/// MODEL_LIGHT_DIR (straight above unless the floor's light gradient tilts it), so a
+/// face's shade follows the component of its normal toward the light, `c`.
 /// Lit side (c >= 0.5 in the original, here c = 1) takes the room light, the far side
 /// half of it: illum = ambient + shade x lambert, ambient and shade each half the room
 /// light (that split is this port's choice; the engine's split is not in the SDK).
@@ -36711,7 +36956,15 @@ unsafe fn bake_face_normals(md: &Model, out: *mut u16, faces: usize, visible_bod
 #[inline(never)]
 #[optimize(size)]
 fn load_model_light_rig(model_rot: &Mat3I16) {
-    let up = model_rot.m[1];
+    // The light's direction (MODEL_LIGHT_DIR, toward the light in world space; straight
+    // up unless `light_point` tilted it) in model space: the rows of the model's rotation
+    // weighted by its components.
+    let t = unsafe { MODEL_LIGHT_DIR };
+    let r = &model_rot.m;
+    let up: [i16; 3] = core::array::from_fn(|k| {
+        ((t[0] as i32 * r[0][k] as i32 + t[1] as i32 * r[1][k] as i32 + t[2] as i32 * r[2][k] as i32)
+            >> 12) as i16
+    });
     scene::load_light_matrix(&Mat3I16 {
         m: [up, [-up[0], -up[1], -up[2]], [0; 3]],
     });
@@ -36766,20 +37019,136 @@ unsafe fn lit_face_word(n: u16) -> u32 {
     }
 }
 
-/// Actor `pi`'s room light (`leaf_room_light` of the leaf it stands in), kept per actor
-/// and taken again when it changes leaf or every 16 ticks (staggered), for lights that
-/// are switched or animated.
-#[inline]
-unsafe fn prop_room_light(m: &Map, pi: usize, leaf: i32) -> u8 {
-    if pi >= LIVE_PROPS {
-        return leaf_room_light(m, leaf);
+/// R_LightPoint for a studio model: the light of the first world surface straight below
+/// `pos` (traced from 8 units above to 2048 below through the static world), read from
+/// that face's vertex light at the point: the triangle under it, its corners' light mixed
+/// by barycentric weight (the same words the world draws with, so switched light styles
+/// reach models too, read back through `settings::unbright` as `leaf_room_light` does). With it the direction the light comes from (`dlight::light_dir` of
+/// that triangle's light gradient, R_StudioDynamicLight's four side samples). None when
+/// the trace finds nothing or no face of the leaf above the hit holds the point.
+#[inline(never)]
+#[optimize(size)]
+fn light_point(m: &Map, pos: [i32; 3]) -> Option<(u8, [i16; 3])> {
+    let start = [pos[0], pos[1] + 8, pos[2]];
+    let end = [pos[0], pos[1] - 2048, pos[2]];
+    let hit = phys::trace_line(m, &[], start, end)?;
+    if hit.normal[1] <= 0 {
+        return None;
     }
-    if PROP_LIGHT_LEAF[pi] as i32 != leaf || (SIM_NOW.wrapping_add(pi as u16)) & 15 == 0 {
-        PROP_LIGHT[pi] = leaf_room_light(m, leaf);
-        PROP_LIGHT_LEAF[pi] = leaf as i16;
+    let leaf = camera_leaf(m, [hit.pos[0], hit.pos[1] + 1, hit.pos[2]]);
+    if leaf <= 0 || leaf as usize > m.n_visleaves {
+        return None;
     }
-    PROP_LIGHT[pi]
+    let (_, first, count) = m.leaf(leaf as usize);
+    let p = [pos[0], pos[2]];
+    let mut j = first;
+    while j < first + count {
+        let f = m.mark(j);
+        j += 1;
+        let (n, d) = m.face_plane(f);
+        if n[1] <= 0 || (dot_plane(n, hit.pos) - d).abs() > 6 {
+            continue;
+        }
+        if let Some(found) = face_light_at(m, f, p) {
+            return Some(found);
+        }
+    }
+    None
 }
+
+/// The light of face `f` at the point `p` (x, z) and its direction (`light_point`), from
+/// whichever of its triangles holds the point: raw triangles, a loop face's fan, or a
+/// patch face's four-corner records (both splits of each quad are tried).
+#[inline(never)]
+#[optimize(size)]
+fn face_light_at(m: &Map, f: usize, p: [i32; 2]) -> Option<(u8, [i16; 3])> {
+    let (first, count) = m.face_tris(f);
+    let corner = |idx: u16, rgb: u32| {
+        let v = m.vert(idx as usize);
+        ([v.x as i32, v.z as i32], dlight::luma(rgb) as i32)
+    };
+    let tri = |a: ([i32; 2], i32), b: ([i32; 2], i32), c: ([i32; 2], i32)| {
+        let (light, gx, gz, det) = dlight::tri_light(p, [a.0, b.0, c.0], [a.1, b.1, c.1])?;
+        let light = settings::unbright(light.clamp(0, 255) as u8) as u32;
+        let light = light.clamp(MODEL_LIGHT_MIN, MODEL_LIGHT_MAX) as u8;
+        Some((light, dlight::light_dir(gx, gz, det, psx_math::int32::isqrt_i32)))
+    };
+    if m.face_is_patch(f) {
+        let mut r = 0;
+        while r < count {
+            let (q, _, _) = m.patch_corners_meta(first, r);
+            r += 1;
+            let c = q.map(|v| corner(v.idx, v.rgb));
+            let found = tri(c[0], c[1], c[2])
+                .or_else(|| tri(c[1], c[3], c[2]))
+                .or_else(|| tri(c[0], c[1], c[3]))
+                .or_else(|| tri(c[0], c[3], c[2]));
+            if found.is_some() {
+                return found;
+            }
+        }
+    } else if m.face_is_loop(f) {
+        if count < 3 {
+            return None;
+        }
+        let v0 = m.loop_vert(first);
+        let c0 = corner(v0.idx, v0.rgb);
+        let mut k = 1;
+        while k + 1 < count {
+            let (vb, vc) = (m.loop_vert(first + k), m.loop_vert(first + k + 1));
+            k += 1;
+            if let Some(found) = tri(c0, corner(vb.idx, vb.rgb), corner(vc.idx, vc.rgb)) {
+                return Some(found);
+            }
+        }
+    } else {
+        let mut t = first;
+        while t < first + count {
+            let rt = m.render_tri(t, [0; 3]);
+            t += 1;
+            let c = [0, 1, 2].map(|k| corner(rt.idx[k], rt.rgb[k]));
+            if let Some(found) = tri(c[0], c[1], c[2]) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// Each actor's light direction (toward the light, world, Q12 over 32: `light_point`).
+static mut PROP_LIGHT_DIR: [[i8; 3]; LIVE_PROPS] = [[0, 127, 0]; LIVE_PROPS];
+/// Where (x, z) each actor's light was last taken.
+static mut PROP_LIGHT_AT: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
+/// The light direction the next `draw_model` lights with (toward the light, world, Q12).
+static mut MODEL_LIGHT_DIR: [i16; 3] = [0, 4096, 0];
+
+/// Actor `pi`'s light (`light_point` under its origin, else `leaf_room_light` of the
+/// leaf it stands in with the light from straight above) and its direction, kept per actor
+/// and taken again when it changes leaf, moves 16 units, or every 16 ticks (staggered),
+/// for lights that are switched or animated. The dynamic lights (`DLIGHTS`) add to it
+/// every draw: the model path adds `radius - dist` to its ambient and shade terms.
+#[inline]
+unsafe fn prop_room_light(m: &Map, pi: usize, leaf: i32) -> (u8, [i16; 3]) {
+    if pi >= LIVE_PROPS {
+        return (leaf_room_light(m, leaf), [0, 4096, 0]);
+    }
+    let pos = PROP_POS[pi];
+    let at = PROP_LIGHT_AT[pi];
+    let moved = (pos[0] - at[0] as i32).abs() > 16 || (pos[2] - at[1] as i32).abs() > 16;
+    if PROP_LIGHT_LEAF[pi] as i32 != leaf || moved || (SIM_NOW.wrapping_add(pi as u16)) & 15 == 0
+    {
+        let (light, dir) = light_point(m, pos).unwrap_or((leaf_room_light(m, leaf), [0, 4096, 0]));
+        PROP_LIGHT[pi] = light;
+        PROP_LIGHT_DIR[pi] = dir.map(|c| (c as i32 >> 5).clamp(-127, 127) as i8);
+        PROP_LIGHT_LEAF[pi] = leaf as i16;
+        PROP_LIGHT_AT[pi] = [pos[0] as i16, pos[2] as i16];
+    }
+    let light = (PROP_LIGHT[pi] as u32 + DLIGHTS.model_add(pos)).min(MODEL_LIGHT_LIT_MAX) as u8;
+    (light, PROP_LIGHT_DIR[pi].map(|c| (c as i16) << 5))
+}
+
+/// The brightest a dynamic light takes a studio model (above the room light's ceiling).
+const MODEL_LIGHT_LIT_MAX: u32 = 240;
 
 /// The viewmodel's normal shade scaled by the room light at the eye (`VM_LIGHT`), the
 /// way GoldSrc lights the viewmodel at the player's position; MODEL_SHADE is the room
@@ -37459,8 +37828,8 @@ fn load_streamed_chunk(chunk_id: u32, dst: &mut [u32]) -> Option<cdstream::Chunk
 }
 
 /// A load's map-independent textures, ahead of the room's (see `play`): the HUD sheet
-/// (a fixed page outside the allocator), the explosion and weapon sprites and the decal
-/// sheet. When they are still in VRAM from the previous load their windows are only
+/// (a fixed page outside the allocator, but for its shock and heat icons, which take the
+/// first atlas window), the explosion and weapon sprites and the decal sheet. When they are still in VRAM from the previous load their windows are only
 /// allocated again; otherwise the three chunks are read and uploaded. Out of line: it
 /// runs once a load, and inside `play` it only took executable RAM.
 #[inline(never)]
@@ -37471,7 +37840,7 @@ unsafe fn load_shared_textures(
     stream_sectors: &mut u32,
 ) -> hud::Materials {
     vram::begin_map();
-    if LOAD_RESIDENT && sprite::reserve_resident() {
+    if LOAD_RESIDENT && hud::reserve_extra() && reserve_flat_white() && sprite::reserve_resident() {
         return hud::materials();
     }
     vram::begin_map();
@@ -37485,6 +37854,7 @@ unsafe fn load_shared_textures(
     let n = read(hud::HUD_CHUNK_ID);
     LOAD_RESIDENT = n >= hud::HUD_BLOB_BYTES;
     hud::upload(streamed_map_bytes(n.max(68)));
+    upload_flat_white();
     // Explosion (s_explod.spr) and the weapon effects' sprites: blasts happen on any map.
     let en = read(sprite::EXPL_CHUNK_ID);
     if en >= 20 {
@@ -39353,6 +39723,9 @@ fn play(
             // R2 fires at the Glock cadence; the actual hit-test runs after
             // movement/movers update so it uses the current camera and doors.
             recoil = (recoil - 3).max(0);
+            // The dynamic lights age before this tick can start new ones.
+            unsafe { DLIGHTS.tick() };
+            let recoil_before = recoil;
             if let Some(reload_anim) = weapon.tick() {
                 viewmodel_anim = reload_anim;
                 viewmodel_anim_start = sim_frame_no;
@@ -41541,6 +41914,14 @@ fn play(
                     zoom_aim = false; // CCrossbow::Reload exits zoom first
                 }
             }
+            // A gun that fired this tick set EF_MUZZLEFLASH on the player: its light.
+            if recoil > recoil_before
+                && MUZZLE_FLASH_WEAPONS[weapon.current]
+                && unsafe { MOUNTED_TANK } < 0
+            {
+                let f = unsafe { aim_rotation(yaw, pitch) }.m[2];
+                unsafe { muzzle_flash_light(dlight::KEY_PLAYER, eye, -12, [f[0] as i32, f[2] as i32]) };
+            }
             // Empty-magazine primary and secondary paths can both start a
             // reload internally while returning `false`. Detect the transition
             // only after both attacks so neither path misses its viewmodel.
@@ -41921,6 +42302,7 @@ fn play(
             hud_ot().clear();
             fx_ot().clear();
             update_flashlight_reach(&m, eye, &rot);
+            prepare_dlights(eye, &rot);
             XHAIR = EMPTY_XHAIR; // DEBUG: reset crosshair-tri pick for this frame
                                  // Disc streaming borrows this arena for its WORLD.PAK table while
                                  // no GPU packets exist. From here onward the table is invalid and
@@ -42529,7 +42911,7 @@ fn play(
                         let (ff, nf) = m.submodel(e.submodel);
                         reset_emit_policy();
                         for f in ff..ff + nf {
-                            set_emit_face(&m, f, visibility_logic::brush_packet_blend(e.blend));
+                            set_emit_brush_face(&m, f, e.blend, e.mv[1]);
                             let (first, cnt) = m.face_tris(f);
                             emit_submodel_face(
                                 &mut packets,
@@ -42606,7 +42988,7 @@ fn play(
                             }
                             let (first, cnt) = m.face_tris(f);
                             // Glass/glow entities blend; liquid faces also sway.
-                            set_emit_face(&m, f, visibility_logic::brush_packet_blend(e.blend));
+                            set_emit_brush_face(&m, f, e.blend, e.mv[1]);
                             if m.face_is_loop(f) {
                                 emit_world_face_loop(
                                     &mut packets,
@@ -42658,7 +43040,7 @@ fn play(
                     WATER_VOID_ON = e.kind == 6;
                     WATER_VOID_OFF = off;
                     for f in ff..ff + nf {
-                        set_emit_face(&m, f, visibility_logic::brush_packet_blend(e.blend));
+                        set_emit_brush_face(&m, f, e.blend, e.mv[1]);
                         let (first, cnt) = m.face_tris(f);
                         let (fnrm, fd) = m.face_plane_cooked(f);
                         // A water brush's side and bottom faces sit inside the
@@ -42998,6 +43380,7 @@ fn play(
                 } else {
                     CROSSFADE = (0, 0, 0);
                 }
+                let mut light_dir = [0, 4096, 0];
                 let base_shade = if ty == PROP_TYPE_ITEM_SUIT || ty == PROP_TYPE_ITEM_BATTERY {
                     128
                 } else if ty == PROP_TYPE_HOLO {
@@ -43005,7 +43388,9 @@ fn play(
                 } else if pi < LIVE_PROPS && PROP_HIT_FLASH[pi] > 0 {
                     MODEL_HIT_SHADE
                 } else {
-                    prop_room_light(&m, pi, prop_leaf)
+                    let (light, dir) = prop_room_light(&m, pi, prop_leaf);
+                    light_dir = dir;
+                    light
                 };
                 let shade = flashlight_model_shade(
                     base_shade,
@@ -43020,6 +43405,7 @@ fn play(
                     CROSSFADE_BONES = 0;
                     continue;
                 };
+                MODEL_LIGHT_DIR = light_dir;
                 model_projected_vertices = model_projected_vertices.saturating_add(draw_model(
                     &mut model_packets,
                     md,
@@ -43050,6 +43436,7 @@ fn play(
                 ));
                 CROSSFADE = (0, 0, 0);
                 CROSSFADE_BONES = 0;
+                MODEL_LIGHT_DIR = [0, 4096, 0];
                 // HMD8 projection leaves the final bone affine resident. The
                 // next actor's GTE sphere test needs the world camera again.
                 scene::load_rotation(&rot);
@@ -43130,11 +43517,20 @@ fn play(
             );
             telemetry::stage_end(telemetry::stage::TEXTURED_MODEL_JOINTS);
             sort_probe_class(SORT_CLASS_SPRITE);
-            // The viewmodel's room light: the eye's leaf, every eight ticks.
+            // The viewmodel's light: the light point under the eye (else the eye's leaf) every
+            // eight ticks, the dynamic lights every frame; its direction in view space.
             if SIM_NOW & 7 == 0 {
-                VM_LIGHT = leaf_room_light(&m, VIS_ROW_LEAF);
+                let (light, dir) = light_point(&m, eye)
+                    .unwrap_or((leaf_room_light(&m, VIS_ROW_LEAF), [0, 4096, 0]));
+                VM_LIGHT_BASE = light;
+                VM_LIGHT_DIR = dir;
             }
-            VM_UP = [rot.m[0][1], rot.m[1][1], rot.m[2][1]];
+            VM_LIGHT = (VM_LIGHT_BASE as u32 + DLIGHTS.model_add(eye)).min(MODEL_LIGHT_LIT_MAX) as u8;
+            VM_UP = [
+                dot12(rot.m[0], VM_LIGHT_DIR.map(|c| c as i32)) as i16,
+                dot12(rot.m[1], VM_LIGHT_DIR.map(|c| c as i32)) as i16,
+                dot12(rot.m[2], VM_LIGHT_DIR.map(|c| c as i32)) as i16,
+            ];
             // ---- Sprite billboards (env_sprite / env_glow) ----
             // Independent compact records keep dense effects from consuming actor
             // slots. Drawn as camera-facing additive quads and PVS-culled by leaf.
