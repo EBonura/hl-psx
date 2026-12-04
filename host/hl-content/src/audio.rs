@@ -2194,6 +2194,16 @@ fn breakable_sound_classes(entity: &HashMap<String, String>) -> Vec<&'static str
 
 /// Set-piece sounds (hl_format::setpiece_audio) whose class this map places
 /// directly or through a monstermaker, as (slot, bank key).
+/// The pseudo-class whose set-piece lines a talker of `class` plays once the disaster has
+/// happened (hl_format::setpiece_audio BA_* and SC_*).
+fn talker_post_class(class: &str) -> Option<&'static str> {
+    match class.to_ascii_lowercase().as_str() {
+        "monster_barney" => Some("@barney_post"),
+        "monster_scientist" => Some("@scientist_post"),
+        _ => None,
+    }
+}
+
 fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
     let mut classes = step_classes(map)?;
     // The player's own cues (the fall cry) belong to every map.
@@ -2210,6 +2220,15 @@ fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
         if entity.get("classname").map(String::as_str) == Some("monstermaker") {
             if let Some(kind) = entity.get("monstertype") {
                 classes.insert(kind.to_ascii_lowercase());
+                if let Some(post) = talker_post_class(kind) {
+                    classes.insert(post.to_string());
+                }
+            }
+        }
+        // A talker that is not pre-disaster (SF_MONSTER_PREDISASTER) brings its own lines.
+        if let Some(post) = entity.get("classname").and_then(|c| talker_post_class(c)) {
+            if spawnflags(&entity) & 256 == 0 {
+                classes.insert(post.to_string());
             }
         }
         // A tentacle's taps are the sample its `sound` keyvalue names (CTentacle:
@@ -3476,6 +3495,16 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 let from = cue.ladder.iter().position(|&r| r <= cap).unwrap_or(0);
                 cue.ladder.drain(..from);
                 cue.bytes.drain(..from);
+                // A talker's line is speech: like a late sentence, never banked under
+                // SPEAKER_RATE_FLOOR.
+                if (hl_format::setpiece_audio::BA_HELLO as usize..hl_format::setpiece_audio::COUNT)
+                    .contains(slot)
+                {
+                    while cue.ladder.len() > 1 && *cue.ladder.last().unwrap() < SPEAKER_RATE_FLOOR {
+                        cue.ladder.pop();
+                        cue.bytes.pop();
+                    }
+                }
                 cue_keys.push(entry.key.clone());
             }
             planned.push(cue);

@@ -77,8 +77,17 @@ const SQUAD_UNFORMED: u8 = 0xfe;
 static mut SLOT: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 const SLOT_HOUND_ATTACK: u8 = 7;
 const SLOT_SPLIT: u8 = 1 << 3;
-/// m_fearTime: the tick the scientist last saw its enemy or cowered.
+/// m_fearTime: the tick the scientist last saw its enemy or cowered. Barney keeps his talk
+/// memory here instead (`BA_*`): m_nSpeak and the wound lines said.
 static mut FEAR_TIME: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+/// Barney's m_nSpeak (the lines he has made) in `FEAR_TIME`.
+const BA_SPEAK: u16 = 0x0fff;
+/// bit_saidWoundLight and bit_saidWoundHeavy.
+const BA_SAID_WOUND: u16 = 1 << 14;
+const BA_SAID_MORTAL: u16 = 1 << 15;
+/// m_hTalkTarget: who a talker looks at while it talks (`PROP_TARGET_PLAYER`, an actor
+/// index, `PROP_TARGET_NONE`).
+static mut TALK_TARGET: [u8; LIVE_PROPS] = [PROP_TARGET_NONE; LIVE_PROPS];
 /// The map's index for the port's talk ids (tick_props sets it every tick).
 static mut MAP_INDEX: u16 = 0;
 
@@ -122,8 +131,23 @@ pub(crate) unsafe fn reset(pi: usize) {
     FLINCH_GUARD[pi] = 0;
     SHOW[pi] = NO_CLIP;
     TALK[pi] = 0;
+    TALK_TARGET[pi] = PROP_TARGET_NONE;
     SQUAD[pi] = SQUAD_UNFORMED;
     SLOT[pi] = 0;
+}
+
+/// A new actor in this slot (map load, a monstermaker, a carried actor): `reset`, and
+/// Barney's talk memory is forgotten (a script's start keeps it, as m_bitsSaid does).
+pub(crate) unsafe fn spawned(pi: usize) {
+    reset(pi);
+    FEAR_TIME[pi] = 0;
+}
+
+/// m_hTalkTarget of talker `pi` (`PROP_TARGET_PLAYER`, an actor, `PROP_TARGET_NONE`).
+pub(crate) unsafe fn set_talk_target(pi: usize, target: u8) {
+    if pi < LIVE_PROPS {
+        TALK_TARGET[pi] = target;
+    }
 }
 
 /// CTalkMonster::TakeDamage: the player hurt talk monster `vi`; its nearest friend
@@ -132,6 +156,18 @@ pub(crate) unsafe fn reset(pi: usize) {
 #[inline(never)]
 #[optimize(size)]
 pub(crate) unsafe fn friend_shot(m: &Map, sight: &[phys::Mover], nprops: usize, vi: usize) {
+    let best = nearest_friend(m, sight, nprops, vi);
+    if best != usize::MAX && runs(PROP_KIND[best]) {
+        change(best, S_IDLE_STOP_SHOOTING);
+    }
+}
+
+/// FindNearestFriend(FALSE) from actor `vi`: the nearest living talk monster not in a
+/// script, within 500 units between the tops of their hulls and in clear sight
+/// (`usize::MAX` for none).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn nearest_friend(m: &Map, sight: &[phys::Mover], nprops: usize, vi: usize) -> usize {
     let from = [PROP_POS[vi][0], PROP_POS[vi][1] + 72, PROP_POS[vi][2]];
     let mut best = usize::MAX;
     let mut best_d2 = scientist_logic::TALK_RANGE_MIN * scientist_logic::TALK_RANGE_MIN;
@@ -152,9 +188,7 @@ pub(crate) unsafe fn friend_shot(m: &Map, sight: &[phys::Mover], nprops: usize, 
         }
         fi += 1;
     }
-    if best != usize::MAX && runs(PROP_KIND[best]) {
-        change(best, S_IDLE_STOP_SHOOTING);
-    }
+    best
 }
 
 /// ClearSchedule: the next think chooses a new schedule.
@@ -223,6 +257,8 @@ pub(crate) struct Ctx<'a> {
     pub yaw_before: u16,
     /// This think's `HURT`.
     pub hurt: u8,
+    /// The enemy before this think's senses (`PROP_TARGET_NONE` for none).
+    pub before: u8,
 }
 
 /// A species on the engine: its tables, senses, attack checks and attack tasks.
@@ -465,6 +501,7 @@ pub(crate) unsafe fn think(
         d2: 0,
         yaw_before: PROP_YAW[pi],
         hurt: HURT[pi],
+        before: PROP_AI_TARGET[pi],
     };
     HURT[pi] = 0;
     if FLINCH_GUARD[pi] != 0 {
@@ -846,21 +883,40 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             Step::Running
         }
         // ---- the talk monsters' tasks (CTalkMonster::StartTask) ----
-        T_TLK_HEADRESET | T_TLK_STOPSHOOTING => {
-            // No head controller to reset; the "stop shooting" line has no cooked voice
-            // (OPEN.md), so the schedule passes as the SDK's does once the line is queued.
+        T_TLK_HEADRESET => {
+            // No head controller to reset (the body turned instead); the talk target goes.
+            TALK_TARGET[pi] = PROP_TARGET_NONE;
+            Step::Done
+        }
+        T_TLK_STOPSHOOTING => {
+            // PlaySentence(TLK_NOSHOOT, 2.8 to 3.2 s), whether or not it may speak.
+            say(pi, line(pi, SP::BA_SCARED, NO_LINE), 56 + (hash(pi) % 9) as u16);
             Step::Done
         }
         T_TLK_STARE => {
-            // FIdleStare: while it may speak, the stare line and its 5 to 7.5 s of talking
-            // (the line itself is not cooked: OPEN.md).
+            // FIdleStare: while it may speak, the stare line and its 5 to 7.5 s, then the
+            // player as the talk target when he is in talk range.
             if ok_to_speak(cx) {
-                TALK[pi] |= TF_TALKING;
-                TALK_UNTIL[pi] = SIM_NOW.wrapping_add(100 + (hash(pi) % 51) as u16);
+                say(pi, line(pi, SP::BA_STARE, NO_LINE), 100 + (hash(pi) % 51) as u16);
+                TALK_TARGET[pi] = if player_in_talk_range(cx) {
+                    PROP_TARGET_PLAYER
+                } else {
+                    PROP_TARGET_NONE
+                };
             }
             Step::Done
         }
-        T_TLK_SPEAK => Step::Done,
+        T_TLK_HELLO => {
+            idle_hello(cx);
+            Step::Done
+        }
+        T_TLK_SPEAK => {
+            // The scientist's question and remark are `sci_talk`'s.
+            if PROP_KIND[pi] == PROP_TYPE_BARNEY {
+                barney_idle_speak(cx);
+            }
+            Step::Done
+        }
         T_TLK_LOOK_AT_CLIENT | T_TLK_CLIENT_STARE | T_FACE_PLAYER => {
             if op == T_FACE_PLAYER && PROP_STATE[pi] != PROP_STATE_MOVE_AWAY_FACE {
                 // The move away's face (a move away that failed has not begun it).
@@ -872,10 +928,13 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         }
         T_TLK_EYECONTACT | T_WALK_PATH_FOR_UNITS => Step::Running,
         T_TLK_IDEALYAW => {
-            // Turn to within 45 degrees of the talk target (the player), at once: the port's
-            // actors reach their ideal yaw in the same think.
+            // Turn to within 45 degrees of the talk target, at once: the port's actors reach
+            // their ideal yaw in the same think. No talk target, no turn.
+            let Some(at) = talk_target_pos(cx) else {
+                return Step::Done;
+            };
             let pos = PROP_POS[pi];
-            let to = yaw_from_vec(cx.player_pos[0] - pos[0], cx.player_pos[2] - pos[2]) as i32;
+            let to = yaw_from_vec(at[0] - pos[0], at[2] - pos[2]) as i32;
             let yaw = prop_yaw_value(PROP_YAW[pi]) as i32;
             let mut d = (to - yaw) & 0x0fff;
             if d >= 2048 {
@@ -896,8 +955,9 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             Step::Done
         }
         T_CANT_FOLLOW => {
-            // StopFollowing(FALSE); the "can't follow" line (SC_STOP) is not cooked.
+            // StopFollowing(FALSE) and PlaySentence(TLK_STOP, 2 to 2.5 s).
             prop_scientist_set_flag(pi, PROP_SCI_FOLLOWING, false);
+            say(pi, line(pi, SP::BA_STOP, SP::SC_STOP), 40 + (hash(pi) % 11) as u16);
             Step::Done
         }
         T_PLAY_SEQUENCE_FACE_TARGET | T_HEAL => {
@@ -908,8 +968,10 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             Step::Running
         }
         T_SAY_HEAL => {
-            // Talk(2) and SC_HEAL (not cooked: silent).
-            talk_for(pi, 40);
+            // Talk(2), the leader as the talk target and PlaySentence(SC_HEAL, 2 s), whether
+            // or not it may speak.
+            TALK_TARGET[pi] = PROP_TARGET_PLAYER;
+            say(pi, SP::SC_HEAL, 40);
             Step::Done
         }
         T_SCREAM => {
@@ -923,11 +985,18 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             Step::Done
         }
         T_SAY_FEAR => {
-            // While it may speak, Talk(2) and SC_FEAR / SC_PLFEAR (not cooked). The task is held
-            // for the port's measured fear (slFear's stop, turn and line before the run,
-            // FEAR_TICKS) where the SDK's FACE_ENEMY turns at the yaw speed.
+            // While it may speak, the enemy as the talk target and PlaySentence(SC_PLFEAR at
+            // the player, else SC_FEAR, 5 s). The task is held for the port's measured fear
+            // (slFear's stop, turn and line before the run, FEAR_TICKS) where the SDK's
+            // FACE_ENEMY turns at the yaw speed.
             if ok_to_speak(cx) {
-                talk_for(pi, 40);
+                TALK_TARGET[pi] = cx.target;
+                let slot = if cx.target == PROP_TARGET_PLAYER {
+                    SP::SC_PLFEAR
+                } else {
+                    SP::SCI_FEAR
+                };
+                say(pi, slot, 100);
             }
             WAIT_UNTIL[pi] = SIM_NOW.wrapping_add(scientist_logic::FEAR_TICKS);
             PROP_STATE[pi] = PROP_STATE_IDLE;
@@ -994,12 +1063,14 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             }
         }
         T_TLK_EYECONTACT => {
-            if PROP_STATE[pi] != PROP_STATE_MOVE && talking(pi) {
-                let p = cx.player_pos;
-                prop_face_point(pi, [p[0], p[1] + VIEW_HEIGHT, p[2]]);
-                Step::Running
-            } else {
-                Step::Done
+            // While it stands and talks, it looks at its talk target (IdleHeadTurn: the body
+            // turns, there is no head controller).
+            match talk_target_pos(cx) {
+                Some(at) if PROP_STATE[pi] != PROP_STATE_MOVE && talking(pi) => {
+                    prop_face_point(pi, at);
+                    Step::Running
+                }
+                _ => Step::Done,
             }
         }
         T_MOVE_TO_TARGET_RANGE => follow_step(cx, arg),
@@ -1139,6 +1210,140 @@ unsafe fn played(pi: usize, op: u8, arg: u8) {
 
 /// TLK_STARE_DIST: closer than this and looking at it, the player is staring.
 const TLK_STARE_DIST: i32 = 128;
+
+/// A sentence group the map bank does not hold: the line is silent, its timing holds.
+const NO_LINE: u8 = u8::MAX;
+
+/// The talker's line for a CTalkMonster group: Barney's slot or the scientist's.
+unsafe fn line(pi: usize, barney: u8, scientist: u8) -> u8 {
+    if PROP_KIND[pi] == PROP_TYPE_BARNEY {
+        barney
+    } else {
+        scientist
+    }
+}
+
+/// CTalkMonster::PlaySentence: Talk(`ticks`), the talk lock for the line plus two seconds,
+/// the group's first line from the map bank (`slot`, silent when the bank lacks it or for
+/// `NO_LINE`) and bit_saidHelloPlayer.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn say(pi: usize, slot: u8, ticks: u16) {
+    talk_for(pi, ticks);
+    let id = if slot == NO_LINE {
+        u8::MAX
+    } else {
+        setpiece_sfx::id(slot)
+    };
+    crate::talker_line_lock(pi, ticks, id);
+    if id != u8::MAX {
+        sfx::play_map_world(id, PROP_POS[pi]);
+    }
+    prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
+}
+
+/// Where talker `cx.pi` looks while it talks: the player's eye, its talk target's head, or
+/// nowhere (no target, or one that is gone).
+unsafe fn talk_target_pos(cx: &Ctx) -> Option<[i32; 3]> {
+    match TALK_TARGET[cx.pi] {
+        PROP_TARGET_PLAYER => {
+            let p = cx.player_pos;
+            Some([p[0], p[1] + VIEW_HEIGHT, p[2]])
+        }
+        t if (t as usize) < LIVE_PROPS && PROP_ACTIVE[t as usize] != 0 => {
+            let p = PROP_POS[t as usize];
+            Some([p[0], p[1] + 64, p[2]])
+        }
+        _ => None,
+    }
+}
+
+/// FindNearestFriend(TRUE): the player alive, within 500 units between the tops of the
+/// hulls and in clear sight.
+unsafe fn player_in_talk_range(cx: &Ctx) -> bool {
+    let (pos, p) = (PROP_POS[cx.pi], cx.player_pos);
+    let (top, player_top) = ([pos[0], pos[1] + 72, pos[2]], [p[0], p[1] + 36, p[2]]);
+    LOGIC_PLAYER_HEALTH != 0
+        && scientist_logic::friend_in_talk_range(top, player_top)
+        && actor_sight_clear(cx.m, cx.sight, top, player_top)
+}
+
+/// FIdleHello for Barney (the scientist's greeting is `sci_talk`'s): while he may speak
+/// and has not greeted, the player in talk range, in his view cone and in sight is greeted
+/// (BA_HELLO, 3 to 3.5 s). A pre-disaster Barney has no greeting group (TLK_PHELLO is
+/// NULL): he stays silent but counts as having greeted.
+#[optimize(size)]
+unsafe fn idle_hello(cx: &mut Ctx) {
+    let pi = cx.pi;
+    if PROP_KIND[pi] != PROP_TYPE_BARNEY
+        || !ok_to_speak(cx)
+        || prop_scientist_flag(pi, PROP_SCI_HELLO_SAID)
+        || !player_in_talk_range(cx)
+    {
+        return;
+    }
+    let (pos, p) = (PROP_POS[pi], cx.player_pos);
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    if !senses::in_view_cone(
+        PROP_KIND[pi],
+        sincos::sin_q12(yaw),
+        sincos::sin_q12((yaw + 1024) & 0x0fff),
+        p[0] - pos[0],
+        p[2] - pos[2],
+    ) {
+        return;
+    }
+    TALK_TARGET[pi] = PROP_TARGET_PLAYER;
+    if !prop_scientist_flag(pi, PROP_SCI_PREDISASTER) {
+        say(pi, SP::BA_HELLO, 60 + (hash(pi) % 11) as u16);
+    }
+    prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
+}
+
+/// FIdleSpeak for Barney (TASK_TLK_SPEAK): while he may speak, a question to a friend near
+/// and standing (three times in four; BA_QUESTION is not banked, so silent, and the
+/// friend's answer is not modelled: it only listens as long), else one time in two a
+/// remark to the player in talk range (BA_IDLE; none before the disaster); else he says
+/// nothing, keeps quiet for 3 s and opens the talk lock. The lines take 2.8 to 3.2 s (4.8
+/// to 5.2 s before the disaster). The player-hurt lines of a follower (BA_CUREA..C) are
+/// not modelled.
+#[optimize(size)]
+unsafe fn barney_idle_speak(cx: &mut Ctx) {
+    let pi = cx.pi;
+    if !ok_to_speak(cx) {
+        return;
+    }
+    let r = hash(pi);
+    let pre = prop_scientist_flag(pi, PROP_SCI_PREDISASTER);
+    let ticks = (if pre { 96 } else { 56 }) + ((r >> 4) % 9) as u16;
+    let friend = nearest_friend(cx.m, cx.sight, cx.nprops, pi);
+    if friend != usize::MAX && PROP_STATE[friend] != PROP_STATE_MOVE && r % 100 < 75 {
+        TALK_TARGET[pi] = friend as u8;
+        say(pi, NO_LINE, ticks);
+        // SetAnswerQuestion: the friend looks at him and talks as long.
+        TALK_TARGET[friend] = pi as u8;
+        talk_for(friend, ticks);
+        barney_spoke(pi);
+        return;
+    }
+    if (r >> 8) & 1 != 0 && player_in_talk_range(cx) {
+        TALK_TARGET[pi] = PROP_TARGET_PLAYER;
+        if !pre {
+            say(pi, SP::BA_IDLE, ticks);
+        }
+        barney_spoke(pi);
+        return;
+    }
+    talk_for(pi, 60);
+    crate::talker_lock_clear();
+}
+
+/// m_nSpeak++.
+unsafe fn barney_spoke(pi: usize) {
+    if FEAR_TIME[pi] & BA_SPEAK != BA_SPEAK {
+        FEAR_TIME[pi] += 1;
+    }
+}
 
 /// FOkToSpeak: nobody else talking, the player alive and in its PVS, no enemy in sight.
 unsafe fn ok_to_speak(cx: &Ctx) -> bool {
@@ -1317,16 +1522,40 @@ unsafe fn barney_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: 
         following: prop_scientist_flag(pi, PROP_SCI_FOLLOWING),
         has_enemy: cx.target != PROP_TARGET_NONE,
     };
+    // CBarney::GetSchedule: an enemy he was fighting has died and he may speak (4 s).
+    let b = cx.before as usize;
+    if conds & C_ENEMY_DEAD != 0 && b < LIVE_PROPS && PROP_HEALTH[b] == 0 && ok_to_speak(cx) {
+        say(pi, SP::BA_KILL, 80);
+    }
     barney_schedule(st, conds, mem, ahead, v)
 }
 
-/// CBarney::GetScheduleOfType: the talk monster's idle stand (no hello, wound or idle line
-/// for Barney: none is cooked, OPEN.md) and the leader's face; else the fixed tables.
+/// CBarney::GetScheduleOfType: the talk monster's idle stand (CTalkMonster's: the greeting
+/// until he has greeted, the wound lines once each at three quarters and half health, the
+/// idle remark while he may speak one time in 2 m_nSpeak + 1, then the watch, stare and
+/// eye contact) and the leader's face; else the fixed tables.
 unsafe fn barney_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
     let pi = cx.pi;
     let r = hash(pi);
     match ty {
         SCHED_IDLE_STAND => {
+            if !prop_scientist_flag(pi, PROP_SCI_HELLO_SAID) {
+                return S_IDLE_HELLO;
+            }
+            let (hp, max) = (PROP_HEALTH[pi] as u32, model_def(PROP_KIND[pi]).health as u32);
+            let mem = FEAR_TIME[pi];
+            if mem & BA_SAID_WOUND == 0 && hp * 4 <= max * 3 {
+                say(pi, SP::BA_WOUND, 56 + ((r >> 2) % 9) as u16);
+                FEAR_TIME[pi] |= BA_SAID_WOUND;
+                return S_IDLE_BA_STAND;
+            } else if mem & BA_SAID_MORTAL == 0 && hp * 2 <= max {
+                say(pi, SP::BA_MORTAL, 56 + ((r >> 2) % 9) as u16);
+                FEAR_TIME[pi] |= BA_SAID_MORTAL;
+                return S_IDLE_BA_STAND;
+            }
+            if ok_to_speak(cx) && (r >> 6) % (2 * (mem & BA_SPEAK) as u32 + 1) == 0 {
+                return S_IDLE_SPEAK;
+            }
             let stared = dist2_xz(cx.player_pos, PROP_POS[pi]) < TLK_STARE_DIST * TLK_STARE_DIST
                 && player_looks_at(pi);
             talk_idle_stand(
@@ -1393,13 +1622,13 @@ unsafe fn talk_for(pi: usize, ticks: u16) {
     TALK_UNTIL[pi] = SIM_NOW.wrapping_add(ticks);
 }
 
-/// CScientist::Scream: while it may speak and is not already talking, the scream and
-/// Talk(10).
+/// CScientist::Scream: while it may speak, the enemy as the talk target and
+/// PlaySentence(SC_SCREAM, 3 to 6 s) (its Talk(10) is overwritten by the line's).
 unsafe fn scream(cx: &Ctx) {
     let pi = cx.pi;
-    if ok_to_speak(cx) && !talking(pi) {
-        setpiece_sfx::play(SP::SCI_SCREAM, PROP_POS[pi]);
-        talk_for(pi, 200);
+    if ok_to_speak(cx) {
+        TALK_TARGET[pi] = cx.target;
+        say(pi, SP::SCI_SCREAM, 60 + (hash(pi) % 61) as u16);
     }
 }
 

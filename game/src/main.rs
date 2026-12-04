@@ -4061,6 +4061,11 @@ static mut PROP_AI_TARGET: [u8; MAX_PROPS] = [PROP_TARGET_NONE; MAX_PROPS];
 const TALKING_PROP_NONE: u8 = 0xff;
 /// `sentence_speaker`: the named speaker is dead and nobody else qualifies.
 const SENTENCE_SPEAKER_DEAD: u8 = 0xfe;
+/// `sentence_speaker`: candidates exist, none may speak now (AcceptableSpeaker).
+const SENTENCE_SPEAKER_REFUSED: u8 = 0xfc;
+/// scripted_sentence spawnflags: only a follower of the player speaks; speak even when busy.
+const SF_SENTENCE_FOLLOWERS: u16 = 2;
+const SF_SENTENCE_INTERRUPT: u16 = 4;
 /// A sentence-group speaker holds talk (CSpeaker sets g_talkWaitTime); no prop.
 const TALKING_PROP_SPEAKER: u8 = 0xfd;
 /// Talk may start this long after the last line ends.
@@ -4073,6 +4078,51 @@ static mut MAP_TALK_IDS: [u8; 6] = [u8::MAX; 6];
 const _: () = assert!(room_budget::TALK_VOICES.len() == menu::MAPS.len());
 const TALKING_VOICE_ID_MASK: u8 = 0x3f;
 const TALKING_VOICE_AUTONOMOUS: u8 = 0x80;
+/// The talker's own line from the map bank (a set-piece slot, sched::say): the mouth
+/// follows the sample until `TALKING_CUE_END`.
+const TALKING_VOICE_CUE: u8 = 0x40;
+static mut TALKING_CUE_END: u16 = 0;
+
+/// CTalkMonster::PlaySentence's shared side for a talker's own line of `ticks`: the talk
+/// lock (g_talkWaitTime, the line's end plus two seconds: `talk_wait_ready`) and the mouth
+/// while bank sample `bank_id` plays (`u8::MAX`: a line the bank does not hold, silent). A
+/// line another talker is still speaking keeps the lock: the dialogue channel's line is
+/// never cut short by it.
+pub(crate) unsafe fn talker_line_lock(pi: usize, ticks: u16, bank_id: u8) {
+    if TALKING_PROP != TALKING_PROP_NONE
+        && TALKING_PROP as usize != pi
+        && !time_reached(SIM_NOW, TALKING_UNTIL)
+    {
+        return;
+    }
+    TALKING_PROP = pi as u8;
+    TALKING_VOICE = TALKING_VOICE_CUE | TALKING_VOICE_AUTONOMOUS;
+    TALKING_UNTIL = SIM_NOW.wrapping_add(ticks.max(1));
+    TALKING_CUE_END = SIM_NOW.wrapping_add(if bank_id == u8::MAX {
+        0
+    } else {
+        sfx::voice_ticks(bank_id)
+    });
+}
+
+/// FIdleSpeak's "didn't speak" (g_talkWaitTime = 0): the lock opens, unless a line is
+/// still playing.
+pub(crate) unsafe fn talker_lock_clear() {
+    if TALKING_PROP != TALKING_PROP_NONE && time_reached(SIM_NOW, TALKING_UNTIL) {
+        TALKING_PROP = TALKING_PROP_NONE;
+    }
+}
+
+/// CTalkMonster::FOkToSpeak for talker `pi` outside its think (CanPlaySentence(FALSE) of a
+/// scripted_sentence): alive, nobody else talking, the player alive and in its PVS, no
+/// enemy in sight.
+unsafe fn talker_ok_to_speak(m: &Map, pi: usize) -> bool {
+    PROP_HEALTH[pi] != 0
+        && talk_wait_ready(SIM_NOW)
+        && LOGIC_PLAYER_HEALTH != 0
+        && (PROP_LEAF[pi] <= 0 || pvs_leaf_visible(m, PROP_LEAF[pi] as usize))
+        && !(PROP_AI_TARGET[pi] != PROP_TARGET_NONE && prop_ai_target_visible(pi))
+}
 // A 20 Hz speech envelope for the one streamed dialogue channel. Geometry and
 // controller range are source-exact; this small deterministic envelope avoids
 // retaining decoded PCM in main RAM after the sample is uploaded to SPU RAM.
@@ -9957,7 +10007,7 @@ unsafe fn restore_transition_actors(
         PROP_ATTACK_COOLDOWN[pi] = 0;
         PROP_MOVE_COOLDOWN[pi] = 0;
         PROP_AI_TIMER[pi] = 0;
-        sched::reset(pi);
+        sched::spawned(pi);
         PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
         PROP_HEALTH[pi] = health;
         if kind == 8 {
@@ -12219,6 +12269,20 @@ unsafe fn logic_use_entity(
             if LOGIC_STATE[li] != LOGIC_STATE_BOTTOM {
                 return;
             }
+            let speaker = sentence_speaker(m, rec);
+            if speaker == SENTENCE_SPEAKER_REFUSED {
+                // FindThink found no acceptable speaker: it asks again m_flRepeat plus half a
+                // second later (the WAITING expiry uses the sentence again).
+                let refire = if rec.aux_count != 0 {
+                    m.logic_aux(rec.first_aux).delay_ticks
+                } else {
+                    0
+                };
+                LOGIC_STATE[li] = LOGIC_STATE_WAITING;
+                LOGIC_COUNTER[li] = 1;
+                LOGIC_NEXT[li] = now.wrapping_add(refire.saturating_add(10));
+                return;
+            }
             // Disable re-entry before firing outputs, just as FindThink does.
             if let Some(next) = logic_state::sentence_rearm(now, rec.speed, rec.spawnflags & 1 != 0)
             {
@@ -12230,8 +12294,7 @@ unsafe fn logic_use_entity(
             // Emit from the selected actor (not the sentence marker) and keep
             // that actor's source mouth controller active for the sample's
             // exact cooked duration.
-            let speaker = sentence_speaker(m, rec);
-            // CScriptedSentence::AcceptableSpeaker needs CanPlaySentence, which is IsAlive:
+            // CScriptedSentence::AcceptableSpeaker needs CanPlaySentence, at least IsAlive:
             // when the named speaker is dead nobody speaks (the sentence keeps waiting).
             if speaker == SENTENCE_SPEAKER_DEAD {
                 LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
@@ -12258,6 +12321,10 @@ unsafe fn logic_use_entity(
                 if prop_is_human(PROP_KIND[speaker as usize]) {
                     prop_scientist_set_flag(speaker as usize, PROP_SCI_HELLO_SAID, true);
                 }
+            }
+            if speaker != TALKING_PROP_NONE && sched::runs(PROP_KIND[speaker as usize]) {
+                // CTalkMonster::PlayScriptedSentence: the listener becomes the talk target.
+                sched::set_talk_target(speaker as usize, sentence_listener(m, rec));
             }
             logic_sub_use_targets(m, nlogic, nents, li, rec, now, map::USE_TOGGLE, depth + 1);
         }
@@ -12665,7 +12732,7 @@ unsafe fn maker_make(
     (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
     PROP_ACTIVE[pi] = 1;
     PROP_MAKER[pi] = tag;
-    sched::reset(pi);
+    sched::spawned(pi);
     // The maker targetname is only an allocation-free link to its dormant
     // stock. GoldSrc copies `netname`, not the maker's own targetname, onto
     // a spawned child.
@@ -13721,6 +13788,19 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
                     LOGIC_STATE[li] = LOGIC_STATE_WAITING;
                     LOGIC_NEXT[li] = now.wrapping_add(maker_delay(rec));
                     maker_make(m, nlogic, nents, li, rec, now, 0);
+                } else if LOGIC_KIND[li] == map::LOGIC_SENTENCE && LOGIC_COUNTER[li] != 0 {
+                    // FindThink again after a refused speaker.
+                    LOGIC_COUNTER[li] = 0;
+                    logic_use_entity(
+                        m,
+                        nlogic,
+                        nents,
+                        li,
+                        map::USE_TOGGLE,
+                        now,
+                        0,
+                        logic_state::CALLER_NONE,
+                    );
                 } else if LOGIC_KIND[li] == map::LOGIC_SCRIPTED {
                     logic_use_entity(
                         m,
@@ -14033,6 +14113,10 @@ unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
     TALKING_VOICE = voice;
     TALKING_UNTIL = now.wrapping_add(duration.max(1));
     prop_client_push_set(pi, false);
+    // FollowerUse's lines talk to the player (m_hTalkTarget = m_hTargetEnt).
+    if sched::runs(PROP_KIND[pi]) {
+        sched::set_talk_target(pi, PROP_TARGET_PLAYER);
+    }
     #[cfg(feature = "reference-trace")]
     reference_trace::talk(
         now,
@@ -14778,11 +14862,16 @@ unsafe fn logic_find_matching_prop(kind: u8, arg0: u16, origin: [i32; 3]) -> u8 
 }
 
 /// Resolve scripted_sentence's speaker exactly by targetname when possible,
-/// then by the authored classname/radius search used by GoldSrc.
+/// then by the authored classname/radius search used by GoldSrc. Each candidate
+/// must be an acceptable speaker (CScriptedSentence::AcceptableSpeaker): with
+/// SF_SENTENCE_FOLLOWERS one that follows the player, and without
+/// SF_SENTENCE_INTERRUPT a talker free to speak (CTalkMonster::CanPlaySentence is
+/// FOkToSpeak). Candidates that exist but all refuse give `SENTENCE_SPEAKER_REFUSED`.
 #[optimize(size)]
 unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let mut dead_named = false;
+    let mut refused = false;
     if rec.arg1 != 0 {
         let mut pi = 0usize;
         while pi < nprops {
@@ -14791,9 +14880,13 @@ unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
                 && PROP_NAME[pi] == rec.arg1
             {
                 if PROP_HEALTH[pi] != 0 {
-                    return pi as u8;
+                    if sentence_accepts(m, rec, pi) {
+                        return pi as u8;
+                    }
+                    refused = true;
+                } else {
+                    dead_named = true;
                 }
-                dead_named = true;
             }
             pi += 1;
         }
@@ -14829,17 +14922,62 @@ unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
                 );
                 let d2 = Wide::mul(dx, dx).mul_add(dy, dy).mul_add(dz, dz);
                 if d2 <= radius2 && d2 < best_d2 {
-                    best = pi as u8;
-                    best_d2 = d2;
+                    if sentence_accepts(m, rec, pi) {
+                        best = pi as u8;
+                        best_d2 = d2;
+                    } else {
+                        refused = true;
+                    }
                 }
             }
         }
         pi += 1;
     }
+    if best == TALKING_PROP_NONE && refused {
+        return SENTENCE_SPEAKER_REFUSED;
+    }
     if best == TALKING_PROP_NONE && dead_named {
         return SENTENCE_SPEAKER_DEAD;
     }
     best
+}
+
+/// CScriptedSentence::AcceptableSpeaker for live candidate `pi` (a non-talker, the
+/// hologram, is always allowed to speak).
+#[optimize(size)]
+unsafe fn sentence_accepts(m: &Map, rec: map::LogicEnt, pi: usize) -> bool {
+    if !prop_is_human(PROP_KIND[pi]) {
+        return true;
+    }
+    if rec.spawnflags & SF_SENTENCE_FOLLOWERS != 0 && !prop_scientist_flag(pi, PROP_SCI_FOLLOWING) {
+        return false;
+    }
+    rec.spawnflags & SF_SENTENCE_INTERRUPT != 0 || talker_ok_to_speak(m, pi)
+}
+
+/// The sentence's listener (m_iszListener) as a talk target: the player, the named
+/// actor, or none (`PROP_TARGET_NONE`).
+#[optimize(size)]
+unsafe fn sentence_listener(m: &Map, rec: map::LogicEnt) -> u8 {
+    if rec.aux_count == 0 {
+        return PROP_TARGET_NONE;
+    }
+    let name = m.logic_aux(rec.first_aux).target;
+    if name == 0 {
+        return PROP_TARGET_NONE;
+    }
+    if m.logic_name(name).eq_ignore_ascii_case("player") {
+        return PROP_TARGET_PLAYER;
+    }
+    let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
+    let mut pi = 0usize;
+    while pi < nprops {
+        if PROP_ACTIVE[pi] != 0 && PROP_NAME[pi] == name {
+            return pi as u8;
+        }
+        pi += 1;
+    }
+    PROP_TARGET_NONE
 }
 
 #[inline(always)]
@@ -14848,7 +14986,11 @@ unsafe fn prop_mouth_open(pi: usize, now: u16, map_index: u16) -> u8 {
         return 0;
     }
     let voice = TALKING_VOICE & TALKING_VOICE_ID_MASK;
-    if TALKING_VOICE & TALKING_VOICE_AUTONOMOUS != 0 {
+    if TALKING_VOICE & TALKING_VOICE_CUE != 0 {
+        if time_reached(now, TALKING_CUE_END) {
+            return 0;
+        }
+    } else if TALKING_VOICE & TALKING_VOICE_AUTONOMOUS != 0 {
         // Gold's speech lock is the authored 3.0..3.5 s even when the WAV is
         // shorter. The mouth controller follows the actual sample, while
         // Touch continues to honour the full per-actor lock.
@@ -21105,6 +21247,7 @@ unsafe fn scientist_try_hello(
     TALKING_PROP = pi as u8;
     TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
     TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
+    sched::set_talk_target(pi, PROP_TARGET_PLAYER);
     prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
     prop_client_push_set(pi, false);
     #[cfg(feature = "reference-trace")]
@@ -21267,7 +21410,10 @@ unsafe fn scientist_try_idle_speak(
     PROP_DEATH_START[pi] = SIM_NOW.wrapping_add(1_200);
     prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
     prop_client_push_set(pi, false);
+    sched::set_talk_target(pi, friend.map_or(PROP_TARGET_PLAYER, |f| f as u8));
     if let Some(friend) = friend {
+        // SetAnswerQuestion: the friend answers its asker.
+        sched::set_talk_target(friend, pi as u8);
         PROP_DORMANT[friend] |= PROP_RUNTIME_TALK_RESPONSE;
         PROP_DEATH_START[friend] = TALKING_UNTIL;
     }
@@ -21546,7 +21692,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         PROP_ATTACK_COOLDOWN[i] = 0;
         PROP_MOVE_COOLDOWN[i] = 0;
         PROP_AI_TIMER[i] = 0;
-        sched::reset(i);
+        sched::spawned(i);
         PROP_AI_TARGET[i] = PROP_TARGET_NONE;
         PROP_HEALTH[i] = 0;
         PROP_HIT_FLASH[i] = 0;

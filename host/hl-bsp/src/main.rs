@@ -9758,6 +9758,16 @@ fn collect_logic_entities_with_lightstyles(
                 }
             }
         }
+        if kind == LOGIC_SENTENCE {
+            // CScriptedSentence's listener (the speaker's talk target, name id 0 for none)
+            // and m_flRepeat: FindThink asks a refused speaker again that long plus half
+            // a second later.
+            aux.push(LogicAuxRec {
+                target: names.id(ent_value(block, "listener")),
+                delay_ticks: seconds_to_ticks_u16(parse_f32_key(block, "refire", 0.0)),
+            });
+            aux_count = 1;
+        }
         if kind == LOGIC_TRIGGER_CHANGELEVEL {
             // CHANGE_LEVEL stores this post-load output in the engine's
             // transition list, not as the changelevel entity's ordinary
