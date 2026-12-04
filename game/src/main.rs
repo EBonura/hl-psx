@@ -26984,9 +26984,14 @@ unsafe fn logic_shoot(m: &Map, li: usize, now: u16) {
     }
     let life = rec.speed.clamp(1, (u8::MAX - SHARD_FADE_TICKS) as u16) as u8;
     spawn_debris(rec.origin, vel, rec.arg1 as u8, life + SHARD_FADE_TICKS);
+    let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
     if rec.arg1 & map::LOGIC_SHOOTER_CAN != 0 {
-        let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
         DEBRIS[slot].blood_frame = DEBRIS_MODEL_CAN;
+    } else if rec.arg1 & map::LOGIC_SHOOTER_SPRITE != 0 {
+        // The sprite and its draw stay on the shooter's record.
+        DEBRIS[slot].blood_frame = DEBRIS_MODEL_SPRITE;
+        DEBRIS[slot].blood_sprite = rec.maxs[0] as u8;
+        DEBRIS[slot].blood_half_q4 = li as i16;
     }
     LOGIC_COUNTER[li] -= 1;
     if LOGIC_COUNTER[li] > 0 {
@@ -27162,6 +27167,9 @@ unsafe fn queue_shards(
         if debris_is_can(d) && proj_fx::resident(PROP_TYPE_SODACAN).is_some() {
             continue; // drawn from the can model (`draw_can_debris`)
         }
+        if debris_is_sprite(d) {
+            continue; // drawn as a billboard (`draw_sprite_debris`)
+        }
         if d.ttl < SHARD_FADE_TICKS
             && (((i as u32) + SIM_NOW as u32) & 7) >= d.ttl as u32 * 8 / SHARD_FADE_TICKS as u32
         {
@@ -27186,6 +27194,74 @@ unsafe fn queue_shards(
         };
         let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
         proj_fx::chunk(packets, ot, p, half, spin, rgb, glass, rot, base_t);
+    }
+}
+
+/// A sprite gib of an env_shooter whose shootmodel is a sprite.
+fn debris_is_sprite(d: Debris) -> bool {
+    d.kind & DEBRIS_SHARD == 0
+        && matches!(d.kind & DEBRIS_KIND_MASK, 3..=12)
+        && d.blood_frame == DEBRIS_MODEL_SPRITE
+}
+
+/// Draw an env_shooter's sprite gibs (CEnvShooter::CreateGib with a sprite
+/// shootmodel: flare3, hotglow, glow01) as billboards of the shooter's sprite,
+/// size and render mode, as a placed sprite with its keys draws. A gib
+/// sprite does not animate (the gib never advances its frame). The last 40
+/// ticks fade it out, as CGib::StartFadeOut lowers renderamt.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn draw_sprite_debris(
+    m: &Map,
+    packets: &mut PrimitivePacketArena<'_>,
+    np: &mut usize,
+    eye: [i32; 3],
+    rot: &Mat3I16,
+    base_t: [i32; 3],
+) {
+    let mut i = 0;
+    while i < MAX_DEBRIS {
+        let d = DEBRIS[i];
+        i += 1;
+        if d.ttl == 0 || !debris_is_sprite(d) {
+            continue;
+        }
+        let li = d.blood_half_q4 as usize;
+        let id = d.blood_sprite as usize;
+        if li >= m.n_logic || id >= sprite::n_sprites() {
+            continue;
+        }
+        let rec = m.logic(li);
+        let def = sprite::def(id);
+        let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
+        let (mut tint, scale) = sprite_tint(rec.maxs[1] as u32, p, eye);
+        if d.ttl < SHARD_FADE_TICKS {
+            let k = d.ttl as u32;
+            let f = |c: u8| (c as u32 * k / SHARD_FADE_TICKS as u32) as u8;
+            tint = (f(tint.0), f(tint.1), f(tint.2));
+        }
+        if tint == (0, 0, 0) {
+            continue;
+        }
+        let half = rec.maxs[2];
+        let hh = if def.base_w > 0 {
+            half * def.base_h as i32 / def.base_w as i32
+        } else {
+            half
+        };
+        emit_billboard_rgb(
+            packets,
+            np,
+            p,
+            half * scale / 16,
+            hh * scale / 16,
+            sprite::slot_for(id, 0),
+            def.crush_w,
+            def.crush_h,
+            rot,
+            base_t,
+            tint,
+        );
     }
 }
 
@@ -27433,6 +27509,9 @@ unsafe fn eject_casing(eye: [i32; 3], rot: &Mat3I16) {
 
 /// `Debris::blood_frame` of a shooter piece drawn as the soda can model.
 const DEBRIS_MODEL_CAN: u8 = 0x80;
+/// `Debris::blood_frame` of a sprite gib: `blood_sprite` is its sprite and
+/// `blood_half_q4` the shooter's logic record.
+const DEBRIS_MODEL_SPRITE: u8 = 0x40;
 
 /// Gib families (`Debris::blood_frame` of a `DEBRIS_GIB`).
 const GIBS_HUMAN: u8 = 0;
@@ -43040,6 +43119,7 @@ fn play(
             }
             // Animated explosion fireballs (weapon blasts + env_explosion), same
             // additive-billboard path as the placed sprites above.
+            draw_sprite_debris(&m, &mut packets, &mut np, eye, &rot, base_t);
             render_explosions(&mut packets, &mut np, &rot, base_t);
             render_blood_fx(&mut packets, &mut np, &rot, base_t);
             env_bubbles_fx::render(&mut packets, &mut np, &rot, base_t);

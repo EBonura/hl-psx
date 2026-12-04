@@ -5353,6 +5353,27 @@ fn load_sprites_manifest() -> std::collections::HashMap<(u16, String), (u16, u16
     out
 }
 
+/// An env_shooter whose shootmodel is a sprite this map keeps resident:
+/// `(map-local sprite id, draw word, world half width)`. CEnvShooter::CreateGib
+/// hands each gib the shooter's rendermode, renderamt, rendercolor, renderfx
+/// and scale, so a gib draws as a placed sprite with those keys would.
+fn shooter_sprite(block: &str, map_index: u16, scale: f32) -> Option<(i32, u32, i32)> {
+    if ent_value(block, "classname") != Some("env_shooter") {
+        return None;
+    }
+    let model = ent_value(block, "shootmodel")?;
+    let base = model.rsplit(['/', '\\']).next()?.trim().to_ascii_lowercase();
+    if !base.ends_with(".spr") {
+        return None;
+    }
+    let &(lid, bw, _) = load_sprites_manifest().get(&(map_index, base))?;
+    // A sprite drawn at scale 0 is drawn at 1.
+    let s = parse_f32_key(block, "scale", 1.0);
+    let s = if s > 0.0 { s } else { 1.0 };
+    let half = (bw as f32 * 0.5 * s * scale).round().max(1.0) as i32;
+    Some((lid as i32, sprite_render_word(block), half))
+}
+
 /// Intern a placed sprite's targetname into the shared logic-name table. Sprite
 /// records are written before the table itself, so appending here preserves all
 /// already-assigned logic ids and makes STARTON sprites targetable too.
@@ -8943,6 +8964,11 @@ fn collect_logic_entities_with_lightstyles(
         }
 
         let (origin, mut mins, mut maxs) = entity_bounds_world(block, models, scale);
+        if kind == LOGIC_SHOOTER {
+            if let Some((id, word, half)) = shooter_sprite(block, map_index, scale) {
+                maxs = [id, word as i32, half];
+            }
+        }
         if kind == LOGIC_WEAPONBOX {
             let low = to_world([-16.0, -16.0, 0.0], scale);
             let high = to_world([16.0, 16.0, 16.0], scale);
@@ -9436,9 +9462,11 @@ fn collect_logic_entities_with_lightstyles(
                         ent_value(block, "shootsounds").map(str::trim),
                         Some("0" | "1" | "2" | "3" | "4")
                     );
+                let sprite = shooter_sprite(block, map_index, scale).is_some();
                 material
                     | if can { LOGIC_SHOOTER_CAN } else { 0 }
                     | if sounds { LOGIC_SHOOTER_SOUND } else { 0 }
+                    | if sprite { LOGIC_SHOOTER_SPRITE } else { 0 }
             }
             LOGIC_ENV_FUNNEL => load_sprites_manifest()
                 .get(&(map_index, "flare6.spr".to_string()))
