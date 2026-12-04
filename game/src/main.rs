@@ -19026,8 +19026,8 @@ unsafe fn corpse_takes_hits(pi: usize) -> bool {
         && prop_can_gib(pi)
 }
 
-/// A club or sonic hit on body `pi`, as CBaseMonster::DeadTakeDamage takes DMG_CLUB or
-/// DMG_SONIC (both in DMG_GIB_CORPSE): a hit at least the body's health bursts it, a weaker one takes a tenth
+/// A club, sonic or blast hit on body `pi`, as CBaseMonster::DeadTakeDamage takes DMG_CLUB,
+/// DMG_SONIC or DMG_BLAST (all in DMG_GIB_CORPSE): a hit at least the body's health bursts it, a weaker one takes a tenth
 /// of its damage from it. A placed corpse (monster_scientist_dead and its kin) starts at 4.
 #[inline(never)]
 #[optimize(size)]
@@ -19481,29 +19481,13 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
             MON_PAIN_COOLDOWN = 10;
         }
     }
-    // Player damage aggros the victim AND wakes same-species squadmates nearby
-    // (HL squad alert): back-shot grunts return fire, packs turn together.
-    // Monster-vs-monster damage must preserve its established enemy; Barney's
-    // c1a1 shots used to retarget the zombie from Barney to Gordon here.
-    let kind = PROP_KIND[pi];
-    let ai = model_def(kind).ai;
+    // Player damage gives the victim the player (the engine's think then knows only the
+    // damage unless it sees him: sched::hurt). No one else is told: TakeDamage gives no enemy
+    // to anyone, and a squad shares one only through SquadMakeEnemy. Monster-vs-monster
+    // damage keeps the established enemy (c1a1's zombie stays on Barney).
+    let ai = model_def(PROP_KIND[pi]).ai;
     if player_inflicted && PROP_HEALTH[pi] > 0 && matches!(ai, AI_MELEE | AI_RANGED | AI_TURRET) {
         PROP_AI_TARGET[pi] = PROP_TARGET_PLAYER;
-        let pos = PROP_POS[pi];
-        let n = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
-        let mut qi = 0usize;
-        while qi < n {
-            if qi != pi
-                && PROP_ACTIVE[qi] != 0
-                && PROP_HEALTH[qi] > 0
-                && PROP_KIND[qi] == kind
-                && PROP_AI_TARGET[qi] == PROP_TARGET_NONE
-                && dist2_3(PROP_POS[qi], pos) < SQUAD_ALERT_RADIUS2
-            {
-                PROP_AI_TARGET[qi] = PROP_TARGET_PLAYER;
-            }
-            qi += 1;
-        }
     }
     // A fight anywhere nearby also spooks seated scientists: mark them alarmed
     // (AI_TARGET != NONE) so tick_props stands them up and switches to flee AI.
@@ -24892,7 +24876,7 @@ unsafe fn fire_hitscan(
             logic_state::club_damage_for(ty, club_damage, hit_group_damage(ty, best_box, damage, club_damage));
         let corpse = PROP_HEALTH[best] == 0;
         if !corpse {
-            damage_prop(best, damage, true);
+            multi_damage_add(best, damage);
         } else if club_damage {
             corpse_club(best, damage);
         }
@@ -24928,6 +24912,70 @@ unsafe fn fire_hitscan(
     }
 }
 
+/// The noise of a crowbar swing by what `fire_hitscan` reported it struck (CCrowbar::Swing's
+/// m_iWeaponVolume): an actor index, `usize::MAX` for the world or a brush, `None` for a miss.
+#[inline(never)]
+unsafe fn crowbar_noise(eye: [i32; 3], struck: Option<usize>) {
+    let strike = match struck {
+        None => senses::CrowbarStrike::Nothing,
+        Some(pi)
+            if pi < LIVE_PROPS
+                && !matches!(
+                    senses::class_of(PROP_KIND[pi]),
+                    senses::CLASS_NONE | senses::CLASS_MACHINE
+                ) =>
+        {
+            if PROP_HEALTH[pi] == 0 {
+                senses::CrowbarStrike::Dead
+            } else {
+                senses::CrowbarStrike::Alive
+            }
+        }
+        Some(_) => senses::CrowbarStrike::Wall,
+    };
+    let volume = senses::crowbar_volume(strike);
+    if volume != 0 {
+        make_noise(eye, volume);
+        (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
+    }
+}
+
+/// AddMultiDamage: while one shot's pellets fly (FireBulletsPlayer's ClearMultiDamage to
+/// ApplyMultiDamage), the damage each pellet deals the same actor is summed and taken as one
+/// hit; a pellet on another actor first applies what was gathered. `MULTI_PI` is 255 when
+/// nothing is gathered; `MULTI_ON` is false outside a pellet shot (a hit applies at once).
+static mut MULTI_ON: bool = false;
+static mut MULTI_PI: u8 = 255;
+static mut MULTI_DMG: u16 = 0;
+/// The hit group of the last pellet into `MULTI_PI` (m_LastHitGroup).
+static mut MULTI_GROUP: u8 = 0;
+
+#[inline(never)]
+unsafe fn multi_damage_add(pi: usize, dmg: u8) {
+    if !MULTI_ON {
+        damage_prop(pi, dmg, true);
+        return;
+    }
+    if MULTI_PI as usize != pi {
+        multi_damage_apply();
+        MULTI_PI = pi as u8;
+    }
+    MULTI_DMG = MULTI_DMG.saturating_add(dmg as u16);
+    MULTI_GROUP = NEXT_HIT_GROUP;
+    NEXT_HIT_GROUP = 0;
+}
+
+/// ApplyMultiDamage: the gathered damage as one TakeDamage.
+#[inline(never)]
+unsafe fn multi_damage_apply() {
+    if MULTI_PI != 255 {
+        NEXT_HIT_GROUP = MULTI_GROUP;
+        damage_prop(MULTI_PI as usize, MULTI_DMG.min(u8::MAX as u16) as u8, true);
+    }
+    MULTI_PI = 255;
+    MULTI_DMG = 0;
+}
+
 /// Run a weapon's fire archetype for one shot already paid for by try_fire.
 /// Returns true when a hitscan connected with an enemy (drives the crowbar
 /// hit-vs-miss sound).
@@ -24944,12 +24992,14 @@ unsafe fn fire_weapon(
 ) -> bool {
     // The shot is heard: loud guns carry further (`m_iWeaponVolume`). The
     // weapon is the table row `d` points at.
-    let volume = senses::weapon_volume(
-        (d as *const WeaponDef as usize - WEAPON_DEFS.as_ptr() as usize)
-            / core::mem::size_of::<WeaponDef>(),
-    );
-    make_noise(eye, volume);
-    (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
+    if d.fire != FIRE_MELEE {
+        let volume = senses::weapon_volume(
+            (d as *const WeaponDef as usize - WEAPON_DEFS.as_ptr() as usize)
+                / core::mem::size_of::<WeaponDef>(),
+        );
+        make_noise(eye, volume);
+        (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
+    }
     // Random screen-space aim jitter of magnitude +-mag px. `inacc` grows with
     // player speed / being airborne (HL cone-of-fire); the shotgun adds its own
     // scatter so the pellet pattern isn't a fixed rosette.
@@ -24966,25 +25016,29 @@ unsafe fn fire_weapon(
         }
     };
     match d.fire {
-        FIRE_MELEE => fire_hitscan(
-            m,
-            movers,
-            eye,
-            rot,
-            base_t,
-            damage,
-            true,
-            d.range,
-            MELEE_AIM_PIX,
-            MELEE_AIM_PIX,
-            0,
-            0,
-        )
-        .is_some(),
+        FIRE_MELEE => {
+            let struck = fire_hitscan(
+                m,
+                movers,
+                eye,
+                rot,
+                base_t,
+                damage,
+                true,
+                d.range,
+                MELEE_AIM_PIX,
+                MELEE_AIM_PIX,
+                0,
+                0,
+            );
+            crowbar_noise(eye, struck);
+            struck.is_some()
+        }
         FIRE_SPREAD => {
             let n = d.pellets.max(1);
             let mut i = 0u8;
             let mut hit = false;
+            MULTI_ON = true;
             while i < n {
                 // Every pellet draws its own point in the cone (FireBulletsPlayer).
                 let (cx, cy) = (jit(d.spread), jit(d.spread));
@@ -25005,6 +25059,8 @@ unsafe fn fire_weapon(
                 .is_some();
                 i += 1;
             }
+            MULTI_ON = false;
+            multi_damage_apply();
             hit
         }
         FIRE_PROJ => {
@@ -26168,16 +26224,15 @@ unsafe fn radius_damage(m: &Map, pos: [i32; 3], damage: u8, radius: i32, player_
             if d2 < r2 && blast_sees(m, blast_src, blast_wet, PROP_POS[pi], t) {
                 let dmg = logic_state::radius_damage_at_distance(damage, radius, isqrt_i32(d2));
                 if corpse {
+                    // DeadTakeDamage: DMG_BLAST is in DMG_GIB_CORPSE, so the body bursts only
+                    // when the damage left at this distance reaches its health.
                     if dmg > 0 && prop_can_gib(pi) {
-                        gib_prop(pi);
+                        corpse_club(pi, dmg);
                     }
                     pi += 1;
                     continue;
                 }
                 damage_prop(pi, dmg, player_inflicted);
-                if player_inflicted {
-                    PROP_AI_TARGET[pi] = PROP_TARGET_PLAYER;
-                }
             }
         }
         pi += 1;
@@ -40357,13 +40412,15 @@ fn play(
             let grenade_released = weapon.current == W_GRENADE && !fire_held && fire_was_held;
             fire_was_held = fire_held;
             let grenade_cook_age = sim_frame_no.wrapping_sub(grenade_cook_start);
-            let grenade_throw =
-                grenade_cooking && (grenade_released || grenade_cook_age >= GRENADE_FUSE_TICKS);
+            // CHandGrenade::WeaponIdle throws only once the button is up; the fuse left
+            // (3 s from the pin pull, floored) goes with it, so a grenade held past its
+            // fuse blows as it leaves the hand.
+            let grenade_throw = grenade_cooking && grenade_released;
             let grenade_throw_life =
                 GRENADE_FUSE_TICKS.saturating_sub(grenade_cook_age).max(1) as u8;
             // Every other weapon follows GoldSrc's held ItemPostFrame cadence;
             // the hand grenade pays ammo and spawns only when the pin-pulled
-            // throw is released (or its three-second fuse expires).
+            // throw is released.
             let mut want_fire = if weapon.current == W_GRENADE {
                 grenade_throw
             } else {
@@ -42152,7 +42209,7 @@ fn play(
                         ];
                         let d = wdef_of(W_CROWBAR);
                         CROWBAR_HIT_VOLUME_DEN = 1;
-                        let hit = fire_hitscan(
+                        let struck = fire_hitscan(
                             &m,
                             movers,
                             eye,
@@ -42165,12 +42222,9 @@ fn play(
                             MELEE_AIM_PIX,
                             0,
                             0,
-                        )
-                        .is_some();
-                        if hit {
-                            let volume = senses::weapon_volume(W_CROWBAR);
-                            make_noise(eye, volume);
-                            (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
+                        );
+                        crowbar_noise(eye, struck);
+                        if struck.is_some() {
                             viewmodel_anim = crowbar_hit_anim();
                             viewmodel_anim_start = sim_frame_no;
                             weapon.cooldown = CROWBAR_HIT_COOLDOWN_TICKS;

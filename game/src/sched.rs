@@ -99,6 +99,10 @@ static mut HEAD_BODY: [bool; LIVE_PROPS] = [false; LIVE_PROPS];
 static mut HEAD_AIMED: bool = false;
 /// The drawn head's turn per think (q12): its 60 degrees in a fifth of a second.
 const HEAD_STEP: i32 = 160;
+/// m_checkAttackTime: the tick the line of fire is traced again (`shot_line_reaches`), and
+/// m_lastAttackCheck, what the last trace found.
+static mut SHOT_AT: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut SHOT_OK: [bool; LIVE_PROPS] = [false; LIVE_PROPS];
 /// The map's index for the port's talk ids (tick_props sets it every tick).
 static mut MAP_INDEX: u16 = 0;
 
@@ -148,6 +152,8 @@ pub(crate) unsafe fn reset(pi: usize) {
     HEAD_YAW[pi] = 0;
     HEAD_BODY[pi] = false;
     SLOT[pi] = 0;
+    SHOT_AT[pi] = SIM_NOW;
+    SHOT_OK[pi] = false;
 }
 
 /// A new actor in this slot (map load, a monstermaker, a carried actor): `reset`, and
@@ -283,6 +289,79 @@ pub(crate) struct Ctx<'a> {
     pub before: u8,
 }
 
+/// CBaseMonster::CheckAttacks' flDot: the cosine (q12) between the monster's facing and the
+/// flat line to its enemy.
+#[inline(never)]
+unsafe fn enemy_dot(cx: &Ctx) -> i32 {
+    let yaw = prop_yaw_value(PROP_YAW[cx.pi]);
+    let (dx, dz) = (cx.aim[0] - cx.pos[0], cx.aim[2] - cx.pos[2]);
+    let flat = isqrt_i32(dx * dx + dz * dz).max(1);
+    (sincos::sin_q12(yaw) * dx + sincos::sin_q12((yaw + 1024) & 0x0fff) * dz) / flat
+}
+
+/// FL_ONGROUND of the enemy (CBaseMonster::CheckMeleeAttack1's test).
+unsafe fn enemy_on_ground(target: u8) -> bool {
+    if target == PROP_TARGET_PLAYER {
+        PLAYER_ON_GROUND
+    } else {
+        (target as usize) < LIVE_PROPS && PROP_DORMANT[target as usize] & PROP_RUNTIME_AIRBORNE == 0
+    }
+}
+
+/// CBaseMonster::CheckMeleeAttack1: within 64 units, facing within cosine 0.7, the enemy on the
+/// ground.
+unsafe fn base_melee1(cx: &Ctx) -> bool {
+    cx.d2 <= 64 * 64 && enemy_dot(cx) >= 2867 && enemy_on_ground(cx.target)
+}
+
+/// The line of fire from `from` to the enemy, as UTIL_TraceLine with dont_ignore_monsters
+/// sees it: true when it meets nothing, or the enemy first. The world, the brush entities
+/// (glass included), the player and every living actor's box stop it. Traced again at most
+/// every 1.5 s, the answer kept between (CBarney::CheckRangeAttack1's m_checkAttackTime).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn shot_line_reaches(cx: &Ctx, from: [i32; 3]) -> bool {
+    let pi = cx.pi;
+    if !time_reached(SIM_NOW, SHOT_AT[pi]) {
+        return SHOT_OK[pi];
+    }
+    SHOT_AT[pi] = SIM_NOW.wrapping_add(30);
+    let to = cx.aim;
+    let mut clear = phys::trace_line(cx.m, cx.movers, from, to).is_none();
+    if clear && cx.target != PROP_TARGET_PLAYER && LOGIC_PLAYER_HEALTH != 0 {
+        let (p, half) = (cx.player_pos, LOGIC_PLAYER_HALF_HEIGHT);
+        clear = segment_box_frac(
+            from,
+            to,
+            [p[0] - 16, p[1] - half, p[2] - 16],
+            [p[0] + 16, p[1] + half, p[2] + 16],
+        )
+        .is_none();
+    }
+    let mut q = 0usize;
+    while clear && q < cx.nprops.min(LIVE_PROPS) {
+        if q != pi
+            && q != cx.target as usize
+            && PROP_ACTIVE[q] != 0
+            && PROP_HEALTH[q] != 0
+            && prop_start_health(PROP_KIND[q]) != 0
+        {
+            let (r, hh) = prop_hit_extent(PROP_KIND[q]);
+            let o = PROP_POS[q];
+            clear = segment_box_frac(
+                from,
+                to,
+                [o[0] - r, o[1], o[2] - r],
+                [o[0] + r, o[1] + 2 * hh, o[2] + r],
+            )
+            .is_none();
+        }
+        q += 1;
+    }
+    SHOT_OK[pi] = clear;
+    clear
+}
+
 /// A species on the engine: its tables, senses, attack checks and attack tasks.
 struct Hooks {
     sp: &'static Species,
@@ -396,7 +475,7 @@ static HEADCRAB_HOOKS: Hooks = Hooks {
 
 static SLAVE_HOOKS: Hooks = Hooks {
     sp: &SLAVE,
-    pre: no_pre,
+    pre: squad_pre,
     sense: slave_sense,
     attacks: slave_attacks,
     task: slave_task,
@@ -411,7 +490,8 @@ static SLAVE_HOOKS: Hooks = Hooks {
     sound_mask: BASE_SOUNDS | senses::SND_DANGER,
     of_type: base_of_type,
     extra: no_extra,
-    ideal: base_ideal,
+    // CISlave is a CSquadMonster: in a squad, a new enemy is the squad's.
+    ideal: squad_ideal,
 };
 
 static SQUID_HOOKS: Hooks = Hooks {
@@ -1616,9 +1696,14 @@ unsafe fn barney_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     Some((target, visible, aim))
 }
 
-/// CBarney::CheckRangeAttack1: an enemy in sight within 1,024 units (the senses face him).
+/// CBarney::CheckRangeAttack1: an enemy in sight within 1,024 units, facing it within cosine
+/// 0.5, and the line from his gun (55 up) reaching it past everyone else.
 unsafe fn barney_attacks(cx: &mut Ctx) -> u32 {
-    if cx.d2 <= BARNEY_ATTACK_RANGE2 {
+    let p = cx.pos;
+    if cx.d2 <= BARNEY_ATTACK_RANGE2
+        && enemy_dot(cx) >= 2048
+        && shot_line_reaches(cx, [p[0], p[1] + 55, p[2]])
+    {
         C_CAN_RANGE_ATTACK1
     } else {
         0
@@ -2006,9 +2091,9 @@ unsafe fn zombie_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, 700)
 }
 
-/// CBaseMonster::CheckMeleeAttack1: within 64 units of the seen enemy.
+/// CZombie keeps CBaseMonster::CheckMeleeAttack1.
 unsafe fn zombie_attacks(cx: &mut Ctx) -> u32 {
-    if cx.d2 <= 64 * 64 {
+    if base_melee1(cx) {
         C_CAN_MELEE_ATTACK1
     } else {
         0
@@ -2126,11 +2211,7 @@ unsafe fn crab_attacks(cx: &mut Ctx) -> u32 {
     } else {
         HEADCRAB_LEAP_RANGE2
     };
-    let yaw = prop_yaw_value(PROP_YAW[pi]);
-    let (dx, dz) = (cx.aim[0] - cx.pos[0], cx.aim[2] - cx.pos[2]);
-    let flat = isqrt_i32(dx * dx + dz * dz).max(1);
-    let facing =
-        (sincos::sin_q12(yaw) * dx + sincos::sin_q12((yaw + 1024) & 0x0fff) * dz) / flat >= 2662;
+    let facing = enemy_dot(cx) >= 2662;
     if cx.d2 <= reach2 && prop_attack_cooldown(pi) == 0 && facing {
         C_CAN_RANGE_ATTACK1
     } else {
@@ -2296,11 +2377,7 @@ unsafe fn squid_attacks(cx: &mut Ctx) -> u32 {
     let running = PROP_STATE[pi] == PROP_STATE_MOVE;
     // CBullsquid::CheckRangeAttack1 also needs the enemy within 60 degrees of its facing
     // (flDot >= 0.5, flat) and no more than 256 units above or below it.
-    let yaw = prop_yaw_value(PROP_YAW[pi]);
-    let (dx, dz) = (cx.aim[0] - cx.pos[0], cx.aim[2] - cx.pos[2]);
-    let flat = isqrt_i32(dx * dx + dz * dz).max(1);
-    let facing =
-        (sincos::sin_q12(yaw) * dx + sincos::sin_q12((yaw + 1024) & 0x0fff) * dz) / flat >= 2048;
+    let facing = enemy_dot(cx) >= 2048;
     let origin = if cx.target == PROP_TARGET_PLAYER {
         cx.player_pos
     } else {
@@ -2580,28 +2657,58 @@ unsafe fn hound_pack(cx: &Ctx) -> i32 {
     n.clamp(1, 4)
 }
 
-/// CSquadMonster::StartMonster's SquadRecruit(1024, 4): every houndeye within 1,024 units,
-/// alive, out of a script and of any squad, that a line from it reaches past the world, up to
-/// four more; a squad of one is none.
+/// CSquadMonster::StartMonster, on a squad monster's first think: one that can lead
+/// (bits_CAP_SQUAD) and is in no squad yet recruits one; the others wait to be recruited.
+unsafe fn squad_start(cx: &Ctx) {
+    let pi = cx.pi;
+    if SQUAD[pi] != SQUAD_UNFORMED {
+        return;
+    }
+    SQUAD[pi] = SQUAD_NONE;
+    if senses::squad_leads(PROP_KIND[pi]) {
+        squad_recruit(cx);
+    }
+}
+
+/// The squad monsters' first-think hook: `squad_start` and nothing else.
+unsafe fn squad_pre(cx: &mut Ctx) -> bool {
+    squad_start(cx);
+    false
+}
+
+/// Where a squad monster looks from for SquadRecruit (origin + view_ofs): the houndeye 16
+/// up, the others at their target height.
+fn squad_eye(kind: u8) -> i32 {
+    if kind == PROP_TYPE_HOUNDEYE {
+        16
+    } else {
+        model_def(kind).target_h
+    }
+}
+
+/// SquadRecruit(1024, 4): every squad monster `senses::squad_recruits` accepts within 1,024
+/// units, alive, out of a script and of any squad, that a line from the leader's eye to the
+/// same height over it reaches past the world, up to four more; a squad of one is none.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn hound_recruit(cx: &Ctx) {
+unsafe fn squad_recruit(cx: &Ctx) {
     let pi = cx.pi;
-    SQUAD[pi] = SQUAD_NONE;
+    let kind = PROP_KIND[pi];
+    let h = squad_eye(kind);
     let p = PROP_POS[pi];
-    let eye = [p[0], p[1] + 16, p[2]];
+    let eye = [p[0], p[1] + h, p[2]];
     let mut n = 1;
     let mut q = 0usize;
     while q < cx.nprops.min(LIVE_PROPS) && n < 5 {
         let r = PROP_POS[q];
         if q != pi
-            && PROP_KIND[q] == PROP_TYPE_HOUNDEYE
+            && senses::squad_recruits(kind, PROP_KIND[q])
             && PROP_ACTIVE[q] != 0
             && PROP_HEALTH[q] != 0
             && PROP_SCRIPT_MODE[q] == 0
             && !in_squad(q)
             && dist2_3(r, p) <= 1024 * 1024
-            && blast_line_clear(cx.m, eye, [r[0], r[1] + 16, r[2]])
+            && blast_line_clear(cx.m, eye, [r[0], r[1] + h, r[2]])
         {
             SQUAD[q] = pi as u8;
             n += 1;
@@ -2652,9 +2759,7 @@ unsafe fn hound_occupy_slot(cx: &Ctx) -> bool {
 unsafe fn hound_pre(cx: &mut Ctx) -> bool {
     let pi = cx.pi;
     HOUND_WAS = PROP_STATE[pi];
-    if SQUAD[pi] == SQUAD_UNFORMED {
-        hound_recruit(cx);
-    }
+    squad_start(cx);
     let t = TASK[pi];
     if t >> TASK_STATUS_SHIFT == TS_RUNNING
         && SCHEDULES[SCHED[pi] as usize].tasks[(t & TASK_INDEX) as usize][0] == T_HOUND_THREAT_DISPLAY
