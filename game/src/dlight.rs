@@ -344,7 +344,14 @@ mod tests {
         assert_eq!(t.l[0].pos[0], 5);
         let mut i = 0;
         while i < SLOTS {
-            t.spawn(KEY_NONE, [i as i32; 3], 100, [255; 3], 1000 + i as u32 * 100, 0);
+            t.spawn(
+                KEY_NONE,
+                [i as i32; 3],
+                100,
+                [255; 3],
+                1000 + i as u32 * 100,
+                0,
+            );
             i += 1;
         }
         assert_eq!(t.l.iter().filter(|d| d.ticks != 0).count(), SLOTS);
