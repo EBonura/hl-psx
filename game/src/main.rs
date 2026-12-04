@@ -19724,6 +19724,9 @@ static mut SWIM_CLOCK: u8 = 0;
 /// The water level of the last tick off a ladder (PM_PlayWaterSounds' oldwaterlevel).
 static mut PREV_WATER_LEVEL: u8 = 0;
 
+/// The world surface of the last footstep read from a leaf face.
+static mut STEP_LAST_MATERIAL: u8 = map::MATERIAL_CONCRETE;
+
 /// The step family under the player (PM_UpdateStepSound): knees in water wade,
 /// feet in water slosh, otherwise the texture straight below
 /// (PM_CatagorizeTextureType), on the brush entity he stands on if any.
@@ -19759,7 +19762,15 @@ unsafe fn player_step_family(
             None => map::MATERIAL_CONCRETE,
         }
     } else {
-        m.world_impact_material(feet, up, camera_leaf(m, [feet[0], feet[1] + 2, feet[2]]))
+        // Off the visible leaves (a crawlspace over a false ceiling) no leaf face holds the
+        // feet; the step keeps the last surface read instead of scanning every world face.
+        match m.leaf_impact_material(feet, up, camera_leaf(m, [feet[0], feet[1] + 2, feet[2]])) {
+            Some(found) => {
+                STEP_LAST_MATERIAL = found;
+                found
+            }
+            None => STEP_LAST_MATERIAL,
+        }
     };
     player_rules::material_step(material)
 }
@@ -41505,8 +41516,7 @@ fn play(
                     || footfall
                 {
                     // A player standing still sounds no step, so the surface is
-                    // not read: off the visible leaves (a crawlspace over a false
-                    // ceiling) the lookup scans every world face.
+                    // not read.
                     player_step_family(
                         &m,
                         nents,

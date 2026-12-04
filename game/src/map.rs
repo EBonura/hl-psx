@@ -2214,6 +2214,23 @@ impl Map {
     /// visible leaf, reducing the cold crowbar lookup from every map face to
     /// that leaf's compact marksurface list.
     pub fn world_impact_material(&self, pos: [i32; 3], normal_q12: [i32; 3], leaf: i32) -> u8 {
+        if let Some(found) = self.leaf_impact_material(pos, normal_q12, leaf) {
+            return found;
+        }
+        let (first, count) = self.submodel(0);
+        self.impact_material_faces(pos, normal_q12, first, count)
+            .map_or(MATERIAL_CONCRETE, |(_, material)| material)
+    }
+
+    /// The material of the nearest of `leaf`'s own faces under an impact, or None when the
+    /// leaf is outside the visible set or none of its faces holds the point: the bounded part
+    /// of [`Self::world_impact_material`], without its every-face fallback.
+    pub fn leaf_impact_material(
+        &self,
+        pos: [i32; 3],
+        normal_q12: [i32; 3],
+        leaf: i32,
+    ) -> Option<u8> {
         if leaf >= 0 {
             let (_, mark_first, mark_count) = self.leaf(leaf as usize);
             let mut best: Option<(i32, u8)> = None;
@@ -2228,12 +2245,10 @@ impl Map {
                 i += 1;
             }
             if let Some((_, found)) = best {
-                return found;
+                return Some(found);
             }
         }
-        let (first, count) = self.submodel(0);
-        self.impact_material_faces(pos, normal_q12, first, count)
-            .map_or(MATERIAL_CONCRETE, |(_, material)| material)
+        None
     }
 
     /// Material at an entity-local brush impact (caller applies the mover's
