@@ -1415,7 +1415,9 @@ const NAV_VERTICAL_MAX: i32 = 160;
 const NAV_FLEE_RANGE2: i32 = 1200 * 1200;
 const MAX_IMPACT_MARKS: usize = 24;
 const MAX_IMPACT_PARTICLES: usize = 64;
-const IMPACT_MARK_TICKS: u8 = 180;
+/// Kind flag of a mark a gib left (CGib::BounceGibTouch): a full pool gives
+/// up the oldest of these before any bullet, scorch or other blood mark.
+const IMPACT_MARK_GIB: u8 = 0x80;
 const IMPACT_KIND_WORLD: u8 = 0;
 /// BLOOD_COLOR_RED: humans, and the barnacle.
 const IMPACT_KIND_BLOOD: u8 = 1;
@@ -4309,7 +4311,6 @@ static mut SPRITE_VISIBLE: [u32; SPRITE_STATE_WORDS] = [0; SPRITE_STATE_WORDS];
 static mut SPRITE_REMOVED: [u32; SPRITE_STATE_WORDS] = [0; SPRITE_STATE_WORDS];
 static mut SPRITE_STARTED: [u16; MAX_SPRITE_INSTANCES] = [0; MAX_SPRITE_INSTANCES];
 static mut IMPACT_MARKS: [ImpactMark; MAX_IMPACT_MARKS] = [EMPTY_IMPACT_MARK; MAX_IMPACT_MARKS];
-static mut IMPACT_MARK_CURSOR: usize = 0;
 static mut CLIP_CV: [render::CVert; 4] = [render::EMPTY_CV; 4]; // near-clip scratch (reused)
 static mut CLIP_SV: [render::SVert; 8] = [render::EMPTY_SV; 8]; // guard-clip scratch (reused)
 
@@ -23243,7 +23244,6 @@ unsafe fn clear_combat_fx() {
         IMPACT_MARKS[i] = EMPTY_IMPACT_MARK;
         i += 1;
     }
-    IMPACT_MARK_CURSOR = 0;
     IMPACT_MARKS_LIVE = false;
     let mut t = 0usize;
     while t < MAX_TRACERS {
@@ -23285,7 +23285,7 @@ unsafe fn decay_combat_fx(m: &Map) {
 #[optimize(size)]
 unsafe fn spawn_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8) {
     // The SDK's random pick within the decal family for this hit.
-    let family = match kind {
+    let family = match kind & !IMPACT_MARK_GIB {
         IMPACT_KIND_BLOOD => sprite::DECAL_BLOOD,
         IMPACT_KIND_YBLOOD => sprite::DECAL_YBLOOD,
         _ => sprite::DECAL_SHOT,
@@ -23326,7 +23326,7 @@ unsafe fn put_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8, family: usize, 
     ];
     let leaf = camera_leaf(m, pos);
     let pos = [pos[0] as i16, pos[1] as i16, pos[2] as i16];
-    let i = IMPACT_MARK_CURSOR % MAX_IMPACT_MARKS;
+    let i = impact_mark_slot(kind & IMPACT_MARK_GIB != 0);
     let half = sprite::decal_rec(decal)[3] as i32;
     let pos32 = [pos[0] as i32, pos[1] as i32, pos[2] as i32];
     MARK_HOSTS[i] = find_mark_hosts(m, leaf, pos32, hit.normal, half);
@@ -23347,7 +23347,7 @@ unsafe fn put_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8, family: usize, 
     );
     IMPACT_MARKS[i] = ImpactMark {
         pos,
-        ttl: IMPACT_MARK_TICKS,
+        ttl: 1,
         kind,
         normal,
         decal,
@@ -23357,8 +23357,46 @@ unsafe fn put_impact_mark(m: &Map, hit: &phys::RayHit, kind: u8, family: usize, 
             0
         },
     };
-    IMPACT_MARK_CURSOR = (IMPACT_MARK_CURSOR + 1) % MAX_IMPACT_MARKS;
     IMPACT_MARKS_LIVE = true;
+}
+
+/// The pool slot a new mark takes, ageing every live mark by one (a mark's
+/// `ttl` is its age, 1 for the newest, held at 255; 0 is a free slot). A free
+/// slot first; then, for a gib's blood, the oldest gib blood mark; else the
+/// oldest mark of any kind.
+#[inline(never)]
+#[cold]
+#[optimize(size)]
+unsafe fn impact_mark_slot(gib: bool) -> usize {
+    let (mut free, mut oldest, mut oldest_gib) = (usize::MAX, 0usize, usize::MAX);
+    let mut i = 0usize;
+    while i < MAX_IMPACT_MARKS {
+        let mk = IMPACT_MARKS[i];
+        if mk.ttl == 0 {
+            if free == usize::MAX {
+                free = i;
+            }
+        } else {
+            let age = mk.ttl.saturating_add(1);
+            IMPACT_MARKS[i].ttl = age;
+            if age >= IMPACT_MARKS[oldest].ttl {
+                oldest = i;
+            }
+            if mk.kind & IMPACT_MARK_GIB != 0
+                && (oldest_gib == usize::MAX || age >= IMPACT_MARKS[oldest_gib].ttl)
+            {
+                oldest_gib = i;
+            }
+        }
+        i += 1;
+    }
+    if free != usize::MAX {
+        free
+    } else if gib && oldest_gib != usize::MAX {
+        oldest_gib
+    } else {
+        oldest
+    }
 }
 
 /// Each impact mark's clip window (`decal_light::clip_word`).
@@ -23776,7 +23814,7 @@ unsafe fn queue_impact_marks(
                 continue;
             }
             host_key = mark_host_key(m, hosts, rot, base_t);
-            let tint = match mark.kind {
+            let tint = match mark.kind & !IMPACT_MARK_GIB {
                 IMPACT_KIND_BLOOD => (40u32, 3u32, 3u32),
                 IMPACT_KIND_YBLOOD => (88, 78, 36),
                 _ => (0, 0, 0),
@@ -27152,7 +27190,7 @@ unsafe fn gib_bounce(m: &Map, i: usize, pos: [i32; 3], n: [i32; 3], vel: [i32; 3
         if mark != IMPACT_KIND_NONE && used < GIB_BLOOD_DECALS {
             let p = [pos[0] >> 4, pos[1] >> 4, pos[2] >> 4];
             if let Some(hit) = phys::trace_line(m, &[], [p[0], p[1] + 8, p[2]], [p[0], p[1] - 16, p[2]]) {
-                spawn_impact_mark(m, &hit, mark);
+                spawn_impact_mark(m, &hit, mark | IMPACT_MARK_GIB);
             }
             DEBRIS[i].blood_half_q4 = (d.blood_half_q4 & !(7 << 3)) | ((used + 1) << 3);
         }
