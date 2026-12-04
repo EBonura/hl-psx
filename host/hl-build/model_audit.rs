@@ -2477,8 +2477,9 @@ mod tests {
         assert_eq!(ai_pass(54), 0);
     }
 
-    /// The game streams AI_IDLE types in its third pass and AI_ITEM types in its second
-    /// (`stream_map_models`); every row of its model table must agree with `ai_pass`.
+    /// The game streams AI_IDLE types in its third pass and AI_ITEM types in its second, and
+    /// the gib models after everything (`stream_map_models`); every row of its model table
+    /// must agree with `ai_pass`.
     #[test]
     fn ai_pass_matches_every_row_of_the_game_model_table() {
         let source = include_str!("../../game/src/combat_defs.rs");
@@ -2495,7 +2496,9 @@ mod tests {
                 .and_then(|c| c.split_whitespace().next())
                 .and_then(|n| n.parse().ok())
                 .unwrap_or_else(|| panic!("row without its type number: {line}"));
-            let pass = if line.contains("AI_IDLE") {
+            let pass = if ty >= hl_format::gib_model::FIRST {
+                4
+            } else if line.contains("AI_IDLE") {
                 2
             } else if line.contains("AI_ITEM") {
                 1
