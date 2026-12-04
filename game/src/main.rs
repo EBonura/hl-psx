@@ -26884,6 +26884,13 @@ const DEBRIS_KIND_MASK: u8 = 0x0f;
 const DEBRIS_COLOR_SHIFT: u8 = 4;
 /// Opaque ticks 50..70 (2.5 s + 0..1 s) then a 40 tick fade (2 s).
 const SHARD_FADE_TICKS: u8 = 40;
+/// CBaseEntity::SUB_FadeOut takes a gib's renderamt from 255 down by 7 every
+/// 0.1 s: about 3.6 s.
+const GIB_FADE_TICKS: u8 = 73;
+/// CGib::Spawn: a monster gib lies 25 s once it has landed, then fades.
+const GIB_LIFE_TICKS: u16 = 500;
+/// CGib::Spawn: a monster gib leaves at most five blood decals.
+const GIB_BLOOD_DECALS: i16 = 5;
 /// CL_TempEntUpdate FTENT_SLOWGRAVITY: 400 u/s^2 = 1 unit per tick^2.
 const SHARD_GRAVITY: i16 = env_blood::SLOW_GRAVITY_Q4;
 /// Rest when a floor hit comes in slower than 3 frames of gravity: 120 u/s at
@@ -26900,6 +26907,14 @@ static mut DEBRIS_CURSOR: usize = 0;
 // Bubble volumes can outlive the existing debris byte counter. Other kinds
 // retain their layout and lifetime behavior; ttl is only a live marker here.
 static mut BUBBLE_TTL: [u16; MAX_DEBRIS] = [0; MAX_DEBRIS];
+/// A CGib piece's hold before its fade (`GIB_HOLD_TICKS` bits, 20 Hz ticks),
+/// counted once it rests (CGib::WaitTillLand) or, with `GIB_HOLD_IN_FLIGHT`,
+/// from its spawn. Its ttl stays put while the hold runs and until it rests.
+/// `GIB_HOLD_CGIB` marks a CGib piece: it fades over `GIB_FADE_TICKS`.
+static mut DEBRIS_HOLD: [u16; MAX_DEBRIS] = [0; MAX_DEBRIS];
+const GIB_HOLD_TICKS: u16 = 0x3fff;
+const GIB_HOLD_CGIB: u16 = 0x4000;
+const GIB_HOLD_IN_FLIGHT: u16 = 0x8000;
 /// RGB332 shard colours of the last four breaks (0xFF = the material's own).
 static mut SHARD_COLORS: [u8; 4] = [u8::MAX; 4];
 static mut SHARD_COLOR_NEXT: u8 = 0;
@@ -26917,6 +26932,7 @@ unsafe fn spawn_debris_fixed(pos: [i32; 3], vel: [i16; 3], kind: u8, ttl: u8) {
         blood_frame: 0,
         blood_half_q4: 0,
     };
+    DEBRIS_HOLD[DEBRIS_CURSOR % MAX_DEBRIS] = 0;
     env_blood::admit(
         &mut *core::ptr::addr_of_mut!(DEBRIS),
         &mut *core::ptr::addr_of_mut!(DEBRIS_CURSOR),
@@ -27008,9 +27024,13 @@ unsafe fn logic_shoot(m: &Map, li: usize, now: u16) {
     for v in &mut vel {
         *v += impact_rng().below(2 * var as u32 + 1) as i32 - var;
     }
-    let life = rec.speed.clamp(1, (u8::MAX - SHARD_FADE_TICKS) as u16) as u8;
-    spawn_debris(rec.origin, vel, rec.arg1 as u8, life + SHARD_FADE_TICKS);
+    spawn_debris(rec.origin, vel, rec.arg1 as u8, GIB_FADE_TICKS);
     let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
+    // CGibShooter::ShootThink: the gib lives m_flGibLife. One shorter than
+    // the 4 s CGib::Spawn waits counts from now; a longer one from its
+    // landing (CGib::WaitTillLand). Either way it fades once it lies still.
+    let life = rec.speed.clamp(1, GIB_HOLD_TICKS);
+    DEBRIS_HOLD[slot] = life | GIB_HOLD_CGIB | if life < 80 { GIB_HOLD_IN_FLIGHT } else { 0 };
     if rec.arg1 & map::LOGIC_SHOOTER_CAN != 0 {
         DEBRIS[slot].blood_frame = DEBRIS_MODEL_CAN;
     } else if rec.arg1 & map::LOGIC_SHOOTER_MODEL != 0 {
@@ -27038,6 +27058,7 @@ unsafe fn clear_debris() {
     while i < MAX_DEBRIS {
         DEBRIS[i].ttl = 0;
         BUBBLE_TTL[i] = 0;
+        DEBRIS_HOLD[i] = 0;
         i += 1;
     }
     DEBRIS_CURSOR = 0;
@@ -27072,7 +27093,12 @@ unsafe fn tick_shard(m: &Map, i: usize, gravity: i32) {
             ];
             // Every contact is a hit for the bounce sound, the one it settles on too.
             debris_bounce_sound(i, kind, pos, vel[1]);
-            if n[1] > 3686 && vel[1] <= 0 && vel[1] >= -SHARD_REST_VY {
+            if DEBRIS_HOLD[i] & GIB_HOLD_CGIB != 0 {
+                vel = gib_bounce(m, i, pos, n, vel);
+                if vel == [0; 3] {
+                    kind |= DEBRIS_REST;
+                }
+            } else if n[1] > 3686 && vel[1] <= 0 && vel[1] >= -SHARD_REST_VY {
                 vel = [0; 3];
                 kind |= DEBRIS_REST;
             } else {
@@ -27095,14 +27121,75 @@ unsafe fn tick_shard(m: &Map, i: usize, gravity: i32) {
     DEBRIS[i].kind = kind;
 }
 
+/// A CGib piece (a monster gib or an env_shooter piece) touching the world at
+/// `pos` (1/16 unit) on a plane of Q12 normal `n`: MOVETYPE_BOUNCE at friction
+/// 0.55 (CGib::Spawn) keeps 0.45 of the speed into the plane and all of the
+/// speed along it; on a floor (normal up past 0.7) a piece slower than 60 u/s
+/// up stops, and a faster one loses a tenth (CGib::BounceGibTouch). A piece
+/// barely moving after any touch stops too, so none hangs in a crevice. A
+/// monster gib leaves a blood decal under it per touch, five at most
+/// (CGib::BounceGibTouch, UTIL_BloodDecalTrace). Returns the new velocity,
+/// zero when it rests.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn gib_bounce(m: &Map, i: usize, pos: [i32; 3], n: [i32; 3], vel: [i32; 3]) -> [i32; 3] {
+    let d = DEBRIS[i];
+    if d.kind & DEBRIS_KIND_MASK == DEBRIS_GIB {
+        let used = (d.blood_half_q4 >> 3) & 7;
+        let mark = if d.blood_frame == DEBRIS_MODEL_GIB {
+            match d.blood_sprite.wrapping_sub(gib_model::FIRST) {
+                gib_model::HGIBS => IMPACT_KIND_BLOOD,
+                gib_model::AGIBS => IMPACT_KIND_YBLOOD,
+                _ => IMPACT_KIND_NONE,
+            }
+        } else {
+            match d.blood_frame {
+                GIBS_HUMAN => IMPACT_KIND_BLOOD,
+                GIBS_ALIEN => IMPACT_KIND_YBLOOD,
+                _ => IMPACT_KIND_NONE,
+            }
+        };
+        if mark != IMPACT_KIND_NONE && used < GIB_BLOOD_DECALS {
+            let p = [pos[0] >> 4, pos[1] >> 4, pos[2] >> 4];
+            if let Some(hit) = phys::trace_line(m, &[], [p[0], p[1] + 8, p[2]], [p[0], p[1] - 16, p[2]]) {
+                spawn_impact_mark(m, &hit, mark);
+            }
+            DEBRIS[i].blood_half_q4 = (d.blood_half_q4 & !(7 << 3)) | ((used + 1) << 3);
+        }
+    }
+    // ClipVelocity with an overbounce of 2 - 0.55.
+    let back = (((vel[0] * n[0] + vel[1] * n[1] + vel[2] * n[2]) >> 12) * 5939) >> 12;
+    let mut v = [
+        vel[0] - ((back * n[0]) >> 12),
+        vel[1] - ((back * n[1]) >> 12),
+        vel[2] - ((back * n[2]) >> 12),
+    ];
+    if n[1] > 2867 {
+        if v[1] < 48 {
+            return [0; 3];
+        }
+        v = v.map(|c| c * 9 / 10);
+    }
+    if v.iter().all(|c| c.abs() < 16) {
+        return [0; 3];
+    }
+    v
+}
+
 /// Advance debris one sim tick: gravity + integrate, sparks fly straighter.
 unsafe fn tick_debris(m: &Map) {
     let mut i = 0;
     while i < MAX_DEBRIS {
         if DEBRIS[i].ttl > 0 {
+            let hold = DEBRIS_HOLD[i];
+            let rest = DEBRIS[i].kind & DEBRIS_REST != 0;
             if DEBRIS[i].kind == DEBRIS_BUBBLE {
                 DEBRIS[i].ttl = env_bubbles::advance_lifetime(&mut BUBBLE_TTL[i]) as u8;
-            } else {
+            } else if hold & GIB_HOLD_TICKS != 0 {
+                if rest || hold & GIB_HOLD_IN_FLIGHT != 0 {
+                    DEBRIS_HOLD[i] = hold - 1;
+                }
+            } else if rest || hold & GIB_HOLD_CGIB == 0 {
                 env_blood::advance_lifetime(&mut DEBRIS[i]);
             }
             if DEBRIS[i].kind == DEBRIS_BUBBLE {
@@ -27200,9 +27287,7 @@ unsafe fn queue_shards(
         if debris_is_sprite(d) {
             continue; // drawn as a billboard (`draw_sprite_debris`)
         }
-        if d.ttl < SHARD_FADE_TICKS
-            && (((i as u32) + SIM_NOW as u32) & 7) >= d.ttl as u32 * 8 / SHARD_FADE_TICKS as u32
-        {
+        if debris_faded_out(i - 1, d.ttl, i) {
             continue;
         }
         let packed = if shard {
@@ -27225,6 +27310,23 @@ unsafe fn queue_shards(
         let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
         proj_fx::chunk(packets, ot, p, half, spin, rgb, glass, rot, base_t);
     }
+}
+
+/// The fade length of debris slot `i`: a CGib piece's SUB_FadeOut, else the
+/// client temp entity's.
+unsafe fn debris_fade_ticks(i: usize) -> u8 {
+    if DEBRIS_HOLD[i] & GIB_HOLD_CGIB != 0 {
+        GIB_FADE_TICKS
+    } else {
+        SHARD_FADE_TICKS
+    }
+}
+
+/// Whether debris slot `i` with `ttl` left skips this frame while it fades:
+/// more and more frames drop, staggered by `seed`.
+unsafe fn debris_faded_out(i: usize, ttl: u8, seed: usize) -> bool {
+    let fade = debris_fade_ticks(i);
+    ttl < fade && (((seed as u32) + SIM_NOW as u32) & 7) >= ttl as u32 * 8 / fade as u32
 }
 
 /// A sprite gib of an env_shooter whose shootmodel is a sprite.
@@ -27265,9 +27367,10 @@ unsafe fn draw_sprite_debris(
         let def = sprite::def(id);
         let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
         let (mut tint, scale) = sprite_tint(rec.maxs[1] as u32, p, eye);
-        if d.ttl < SHARD_FADE_TICKS {
+        let fade = debris_fade_ticks(i - 1);
+        if d.ttl < fade {
             let k = d.ttl as u32;
-            let f = |c: u8| (c as u32 * k / SHARD_FADE_TICKS as u32) as u8;
+            let f = |c: u8| (c as u32 * k / fade as u32) as u8;
             tint = (f(tint.0), f(tint.1), f(tint.2));
         }
         if tint == (0, 0, 0) {
@@ -27336,7 +27439,7 @@ unsafe fn debris_set_gib_model(gib: u8, body: Option<u8>) {
 
 /// Draw the soda cans an env_shooter threw from the map's resident can model
 /// (env_beverage's), and its gib-model pieces from their model and body,
-/// spinning in flight and lying on their side once landed,
+/// spinning in flight and lying flat once landed (a break shard on its side),
 /// dissolving with the other debris. Returns the vertices projected.
 #[inline(never)]
 #[optimize(size)]
@@ -27361,9 +27464,7 @@ unsafe fn draw_can_debris(
         };
         let lm = LOADED_MODELS[slot];
         let md = loaded_model(slot);
-        if d.ttl < SHARD_FADE_TICKS
-            && (((i as u32) + SIM_NOW as u32) & 7) >= d.ttl as u32 * 8 / SHARD_FADE_TICKS as u32
-        {
+        if debris_faded_out(i - 1, d.ttl, i) {
             continue;
         }
         let p = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
@@ -27378,7 +27479,7 @@ unsafe fn draw_can_debris(
             && (light == 0 || (d.kind & DEBRIS_REST == 0 && (SIM_NOW as usize + i) & 15 == 0))
         {
             light = leaf_room_light(m, camera_leaf(m, p)).max(1);
-            DEBRIS[i - 1].blood_half_q4 = (body as u16 | (light as u16) << 8) as i16;
+            DEBRIS[i - 1].blood_half_q4 = (d.blood_half_q4 as u16 & 0xff | (light as u16) << 8) as i16;
         }
         if light == 0 {
             light = MODEL_SHADE;
@@ -27389,15 +27490,19 @@ unsafe fn draw_can_debris(
         } else {
             BlendMode::Opaque
         };
-        // CGibShooter::ShootThink spins each gib 100..300 degrees a second.
+        // CGib::SpawnRandomGibs and CGibShooter::ShootThink spin a gib 100..300
+        // degrees a second about the vertical and 100..200 about the other
+        // axis; CGib::BounceGibTouch lays a landed gib flat (pitch and roll
+        // zero). A break shard lands on its side.
         let seed = (i as u32).wrapping_mul(613);
         let (yaw, tilt) = if d.kind & DEBRIS_REST != 0 {
-            ((seed & 0x0fff) as u16, 64)
+            let cgib = DEBRIS_HOLD[i - 1] & GIB_HOLD_CGIB != 0;
+            ((seed & 0x0fff) as u16, if cgib { 0 } else { 64 })
         } else {
             let t = SIM_NOW as u32;
             (
-                (seed.wrapping_add(t.wrapping_mul(60 + (i as u32 & 7) * 10)) & 0x0fff) as u16,
-                ((seed >> 4).wrapping_add(t.wrapping_mul(5 + (i as u32 & 3) * 2)) & 0xff) as u16,
+                (seed.wrapping_add(t.wrapping_mul(57 + (i as u32 & 7) * 16)) & 0x0fff) as u16,
+                ((seed >> 4).wrapping_add(t.wrapping_mul(4 + (i as u32 & 3))) & 0xff) as u16,
             )
         };
         CROSSFADE = (0, 0, 0);
@@ -27604,21 +27709,27 @@ const GIBS_ALIEN: u8 = 1;
 const GIBS_METAL: u8 = 2;
 
 /// Burst of gib chunks from a killed enemy, of one of the `GIBS_*` families.
-/// They bounce and lie for about eight seconds, then dissolve.
+/// A human's or an alien's (CGib) lie 25 s once landed, then fade; the
+/// apache's plates lie about eight seconds, then dissolve.
 unsafe fn spawn_gibs(pos: [i32; 3], n: u8, family: u8) {
     let mut k = 0;
     while k < n {
         let vx = (impact_rng().below(15) as i32) - 7;
         let vz = (impact_rng().below(15) as i32) - 7;
         let vy = 8 + (impact_rng().below(8) as i32);
-        spawn_debris([pos[0], pos[1] + 20, pos[2]], [vx, vy, vz], DEBRIS_GIB, 160);
+        let cgib = family != GIBS_METAL;
+        let ttl = if cgib { GIB_FADE_TICKS } else { 160 };
+        spawn_debris([pos[0], pos[1] + 20, pos[2]], [vx, vy, vz], DEBRIS_GIB, ttl);
         let slot = (DEBRIS_CURSOR + MAX_DEBRIS - 1) % MAX_DEBRIS;
         DEBRIS[slot].blood_frame = family;
+        if cgib {
+            DEBRIS_HOLD[slot] = GIB_LIFE_TICKS | GIB_HOLD_CGIB;
+        }
         // hgibs body 0 is the skull (CGib::SpawnHeadGib, the first piece);
         // SpawnRandomGibs gives a human the other bodies, an alien any.
         match family {
             GIBS_ALIEN => debris_set_gib_model(gib_model::AGIBS, None),
-            GIBS_METAL => debris_set_gib_model(gib_model::METAL_PLATE, None),
+            GIBS_METAL => debris_set_gib_model(gib_model::METAL_PLATE_GREEN, None),
             _ => {
                 let rest = gib_model::MODELS[gib_model::HGIBS as usize].1.max(2) as u32 - 1;
                 let body = if k == 0 { 0 } else { 1 + impact_rng().below(rest) as u8 };
