@@ -41501,7 +41501,12 @@ fn play(
                     || land_impact > 17;
                 let family = if on_ladder {
                     player_rules::STEP_LADDER
-                } else if STEP_CLOCK <= 1 || footfall {
+                } else if (STEP_CLOCK <= 1 && hspeed > 0 && player.on_ground && !in_water)
+                    || footfall
+                {
+                    // A player standing still sounds no step, so the surface is
+                    // not read: off the visible leaves (a crawlspace over a false
+                    // ceiling) the lookup scans every world face.
                     player_step_family(
                         &m,
                         nents,
