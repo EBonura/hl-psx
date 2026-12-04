@@ -363,6 +363,7 @@ pub(crate) unsafe fn slave_zap_tick(
     // hand can reach, crackling while the charge builds.
     if k >= 2 && k < 33 && k & 1 == 0 {
         slave_arm_beam(m, movers, pi, k & 2 != 0);
+        crate::slave_glow_light(pi, pos);
     }
     if k >= 33 && k <= 40 && visible {
         let from = [pos[0], pos[1] + 30, pos[2]];
