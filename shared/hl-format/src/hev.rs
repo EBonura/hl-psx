@@ -239,8 +239,8 @@ pub const fn battery_sentence(level: u8) -> Option<u8> {
 //
 // A `trigger_hurt` record keeps its damage type in bits 4..6 of the record
 // flags (bits 0..3 are the Geiger, healing, armour-bypass and poison flags), so the
-// suit can name what hurt the player. 0 is every type it has nothing to say
-// about (generic, burn, shock, blast...).
+// suit can name what hurt the player and the HUD can show its icon. 0 is every
+// type it has nothing for (generic, blast...).
 pub const HURT_KIND_SHIFT: u8 = 4;
 pub const HURT_KIND_MASK: u8 = 0x70;
 pub const HURT_CRUSH: u8 = 1;
@@ -248,6 +248,8 @@ pub const HURT_FALL: u8 = 2;
 pub const HURT_POISON: u8 = 3;
 pub const HURT_ACID: u8 = 4;
 pub const HURT_NERVEGAS: u8 = 5;
+pub const HURT_SHOCK: u8 = 6;
+pub const HURT_BURN: u8 = 7;
 
 /// The record-flag bits for a map's `damagetype` (the DMG_* mask, in the order
 /// the SDK's `TakeDamage` handles them). Radiation has its own flag.
@@ -258,6 +260,9 @@ pub const fn hurt_kind_bits(damage_type: u32) -> u8 {
     const DMG_NERVEGAS: u32 = 1 << 16;
     const DMG_POISON: u32 = 1 << 17;
     const DMG_ACID: u32 = 1 << 20;
+    const DMG_BURN: u32 = 1 << 3;
+    const DMG_SHOCK: u32 = 1 << 8;
+    const DMG_SLOWBURN: u32 = 1 << 21;
     let code = if damage_type & (DMG_FALL | DMG_CRUSH) != 0 {
         if damage_type & DMG_FALL != 0 {
             HURT_FALL
@@ -270,6 +275,10 @@ pub const fn hurt_kind_bits(damage_type: u32) -> u8 {
         HURT_ACID
     } else if damage_type & DMG_NERVEGAS != 0 {
         HURT_NERVEGAS
+    } else if damage_type & DMG_SHOCK != 0 {
+        HURT_SHOCK
+    } else if damage_type & (DMG_BURN | DMG_SLOWBURN) != 0 {
+        HURT_BURN
     } else {
         0
     };
@@ -312,6 +321,9 @@ mod tests {
             HURT_ACID
         );
         assert_eq!(hurt_kind_bits(1 << 16) & !HURT_KIND_MASK, 0);
+        assert_eq!(hurt_kind_bits(1 << 8) >> HURT_KIND_SHIFT, HURT_SHOCK);
+        assert_eq!(hurt_kind_bits(1 << 21) >> HURT_KIND_SHIFT, HURT_BURN);
+        assert_eq!(hurt_kind_bits(1 << 3) >> HURT_KIND_SHIFT, HURT_BURN);
     }
 
     #[test]

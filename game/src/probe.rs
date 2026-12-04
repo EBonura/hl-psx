@@ -799,6 +799,9 @@ pub unsafe fn step(
                     7 => crate::hev::Kind::Acid,
                     8 => crate::hev::Kind::NerveGas,
                     9 => crate::hev::Kind::Radiation,
+                    10 => crate::hev::Kind::Drown,
+                    11 => crate::hev::Kind::Shock,
+                    12 => crate::hev::Kind::Burn,
                     _ => crate::hev::Kind::Generic,
                 };
                 crate::fall_damage_player(health, c.a[1].max(0) as u16, kind);

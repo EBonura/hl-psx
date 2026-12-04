@@ -646,6 +646,7 @@ unsafe fn tick_balls(m: &Map, movers: &[phys::Mover], nlogic: usize, now: u16) {
         if phys::trace_line(m, movers, pos, next).is_some() {
             // ZapTouch: RadiusDamage(50, DMG_SHOCK).
             if kind == 1 && d < 125 {
+                hev::pend(hev::Kind::Shock);
                 PENDING_PLAYER_DAMAGE =
                     PENDING_PLAYER_DAMAGE.saturating_add((50 * (125 - d) / 125) as u16);
             }

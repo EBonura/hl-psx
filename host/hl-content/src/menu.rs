@@ -754,11 +754,19 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
 
     // Damage-type icons (CHudHealth::DrawDamage), 32x32 each from 320hud4: radiation, drowning
     // and acid, in that order along u=160..255 at v=208..239, the last free block of the page.
-    // Poison, nerve gas, cold, heat and shock would need 64 more columns of it.
+    // Shock and heat (DMG_SHOCK, DMG_BURN) follow the page as a 64x32 strip of their own that
+    // the runtime places in the texture atlas; poison, nerve gas and cold are not drawn.
     let (damage_sheet, _) = sprite_first_frame(&valve.join("sprites/320hud4.spr"))?;
     for (slot, source_x) in [192u32, 96, 32].into_iter().enumerate() {
         let icon = crop_resize(&damage_sheet, source_x, 0, 32, 32, 32, 32);
         blit(&mut atlas, WIDTH, &icon, 160 + slot * 32, 208);
+    }
+    const EXTRA_W: usize = 64;
+    const EXTRA_H: usize = 32;
+    let mut extra = vec![0u8; EXTRA_W * EXTRA_H];
+    for (slot, source_x) in [224u32, 128].into_iter().enumerate() {
+        let icon = crop_resize(&damage_sheet, source_x, 0, 32, 32, 32, 32);
+        blit(&mut extra, EXTRA_W, &icon, slot * 32, 0);
     }
 
     // Sparse HUD2 storage: the gameplay font owns u=160..255/v=0..127 and
@@ -772,7 +780,9 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
     const RIGHT_Y: usize = 128;
     const RIGHT_W: usize = 96;
     const RIGHT_H: usize = 112;
-    let mut blob = Vec::with_capacity(4 + 64 + LEFT_W * HEIGHT / 2 + RIGHT_W * RIGHT_H / 2);
+    let mut blob = Vec::with_capacity(
+        4 + 64 + LEFT_W * HEIGHT / 2 + RIGHT_W * RIGHT_H / 2 + EXTRA_W * EXTRA_H / 2,
+    );
     blob.extend_from_slice(b"HUD2");
     // Index zero is transparent. Mark every visible entry semi-transparent so
     // the runtime's additive material matches GoldSrc SPR_DrawAdditive.
@@ -795,6 +805,11 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
     for y in RIGHT_Y..RIGHT_Y + RIGHT_H {
         for x in (RIGHT_X..RIGHT_X + RIGHT_W).step_by(2) {
             blob.push(atlas[y * WIDTH + x] | (atlas[y * WIDTH + x + 1] << 4));
+        }
+    }
+    for y in 0..EXTRA_H {
+        for x in (0..EXTRA_W).step_by(2) {
+            blob.push(extra[y * EXTRA_W + x] | (extra[y * EXTRA_W + x + 1] << 4));
         }
     }
     fs::write(output.join("hud.tex"), &blob)?;

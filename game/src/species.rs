@@ -374,6 +374,11 @@ pub(crate) unsafe fn slave_zap_tick(
         sfx::play_world(sfx::ELECTRO, pos);
         cue(SP::SLV_BEAM, pos);
     } else if k == 34 && visible && d2 <= RANGE * RANGE {
+        // The beam is DMG_SHOCK: the suit shows its icon (named only for a hit on the player,
+        // so the kind never waits for the next one).
+        if target == PROP_TARGET_PLAYER {
+            hev::set_kind(hev::Kind::Shock);
+        }
         damage_target(target, beam.saturating_mul(2), pos, health, armor);
     }
 }
@@ -400,7 +405,7 @@ pub(crate) unsafe fn slave_claw_tick(
     };
     // ISLAVE_AE_CLAW, three times in attack1 (`29 - left` ticks into it).
     if anim_event(9, hl_format::anim_event::SLAVE_CLAW, 29u8.wrapping_sub(left)) != 0 {
-        // CISlave's claws are DMG_SLASH; its zap (DMG_SHOCK) names nothing.
+        // CISlave's claws are DMG_SLASH (its zap is DMG_SHOCK, `slave_zap_tick`).
         hev::set_kind(hev::Kind::Slash);
         damage_target(target, claw, pos, health, armor);
         if target == PROP_TARGET_PLAYER {

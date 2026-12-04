@@ -37457,8 +37457,8 @@ fn load_streamed_chunk(chunk_id: u32, dst: &mut [u32]) -> Option<cdstream::Chunk
 }
 
 /// A load's map-independent textures, ahead of the room's (see `play`): the HUD sheet
-/// (a fixed page outside the allocator), the explosion and weapon sprites and the decal
-/// sheet. When they are still in VRAM from the previous load their windows are only
+/// (a fixed page outside the allocator, but for its shock and heat icons, which take the
+/// first atlas window), the explosion and weapon sprites and the decal sheet. When they are still in VRAM from the previous load their windows are only
 /// allocated again; otherwise the three chunks are read and uploaded. Out of line: it
 /// runs once a load, and inside `play` it only took executable RAM.
 #[inline(never)]
@@ -37469,7 +37469,7 @@ unsafe fn load_shared_textures(
     stream_sectors: &mut u32,
 ) -> hud::Materials {
     vram::begin_map();
-    if LOAD_RESIDENT && sprite::reserve_resident() {
+    if LOAD_RESIDENT && hud::reserve_extra() && sprite::reserve_resident() {
         return hud::materials();
     }
     vram::begin_map();

@@ -49,6 +49,8 @@ pub enum Kind {
     NerveGas,
     Radiation,
     Drown,
+    Shock,
+    Burn,
 }
 
 const NONE: u8 = u8::MAX;
@@ -56,7 +58,7 @@ const NONE: u8 = u8::MAX;
 /// Per kind: the sentence for a small hit and for a major one (more than 25
 /// damage), and the seconds before it may be said again (player.cpp
 /// TakeDamage's `SetSuitUpdate` calls).
-const REPORTS: [(u8, u8, u16); 11] = [
+const REPORTS: [(u8, u8, u16); 13] = [
     (NONE, NONE, 0),                                      // generic
     (table::S_DMG4, table::S_DMG5, table::NEXT_IN_30SEC), // fall
     (table::S_DMG4, table::S_DMG5, table::NEXT_IN_30SEC), // crush
@@ -68,6 +70,8 @@ const REPORTS: [(u8, u8, u16); 11] = [
     (table::S_DET0, table::S_DET0, table::NEXT_IN_1MIN),  // nerve gas
     (table::S_DET2, table::S_DET2, table::NEXT_IN_1MIN),  // radiation
     (NONE, NONE, 0),                                      // drowning
+    (NONE, NONE, 0),                                      // shock: the suit says nothing
+    (NONE, NONE, 0),                                      // burn: the suit says nothing
 ];
 
 impl Kind {
@@ -272,6 +276,8 @@ pub fn hurt_kind(flags: u8) -> Kind {
         table::HURT_POISON => Kind::Poison,
         table::HURT_ACID => Kind::Acid,
         table::HURT_NERVEGAS => Kind::NerveGas,
+        table::HURT_SHOCK => Kind::Shock,
+        table::HURT_BURN => Kind::Burn,
         _ => Kind::Generic,
     }
 }

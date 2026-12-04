@@ -423,6 +423,18 @@ fn upload_one(
     }
 }
 
+/// Upload one 4 bit `w` x `h` texture with its own copy of the palette `clut` into the
+/// atlas (the HUD's damage icons that do not fit its fixed page).
+pub fn upload_4bit(w: u16, h: u16, clut: &[u8], pix: &[u8]) -> Option<TexSlot> {
+    upload_one(w, h, clut, pix, false, false)
+}
+
+/// The page-local texel origin of a 4 bit slot's atlas window.
+pub fn window_origin(slot: &TexSlot) -> [u8; 2] {
+    let w = slot.material.texture_window_word();
+    [((w >> 10 & 31) * 8) as u8, ((w >> 15 & 31) * 8) as u8]
+}
+
 #[inline(always)]
 fn rect_fits_vram(x: u16, y: u16, w: u16, h: u16) -> bool {
     w > 0
