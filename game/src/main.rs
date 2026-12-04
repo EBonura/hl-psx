@@ -131,6 +131,7 @@ mod player_rules;
 #[cfg_attr(feature = "semantic-input", allow(dead_code))]
 mod save;
 mod scientist_logic;
+mod loadmark;
 mod scratchpad;
 mod segments;
 mod setpiece_logic;
@@ -1596,9 +1597,6 @@ const ZERO_QUAD_PACKET: QuadTexturedGouraud = QuadTexturedGouraud {
 // linked twice.
 static mut PRIMITIVE_PACKETS: PrimitivePacketScratch<MAX_RENDER_PACKETS> =
     PrimitivePacketScratch::ZERO;
-// Named for cdstream's compile-time overlay-size proof without exposing the
-// engine crate's private packet-slot representation.
-type RenderPacketScratch = PrimitivePacketScratch<MAX_RENDER_PACKETS>;
 // The rider-relative tram view is normally unchanged while the car moves: the
 // camera and car translate/yaw together. Keep the last exact packet stream and
 // relink it until the composite view key changes (free-look/step).
@@ -5314,6 +5312,7 @@ unsafe fn stream_map_models(
         let face_payloads = face_indices
             .add(model_faces)
             .cast::<ModelRenderFacePayload>();
+        let span_t0 = loadmark::span_start();
         let (nf, nr) = md.fill_render_faces_split_raw(
             face_indices,
             face_payloads,
@@ -5371,6 +5370,7 @@ unsafe fn stream_map_models(
                 }
             }
         }
+        loadmark::span_end(loadmark::span::MODEL_BAKE, span_t0);
         *buf_ptr.add(gw + 2) = 0; // header u32 n_tris at byte offset 8
         let tex_bytes = if split_model {
             let stage_word = gw + kept.div_ceil(4);
@@ -16632,6 +16632,42 @@ fn prop_floor_y(m: &Map, pi: usize, pos: [i32; 3]) -> Option<i32> {
 /// in the editor rely on HL's DROP_TO_FLOOR (any distance); they use a deep range
 /// so the HEV suit / weapons settle on the floor instead of floating in mid-air.
 fn prop_floor_y_down(m: &Map, pi: usize, pos: [i32; 3], down: i32) -> Option<i32> {
+    prop_floor_y_down_among(m, pi, pos, down, None)
+}
+
+/// Whether brush ent `ei` can hold a floor in the column at (`x`, `z`) between `bottom` and
+/// `top`, with its horizontal reach widened by `slack` (0 for one column).
+#[inline(always)]
+unsafe fn floor_column_ent(ei: usize, x: i32, z: i32, bottom: i32, top: i32, slack: i32) -> bool {
+    let e = ENT_CACHE[ei];
+    if ENT_ACTIVE[ei] == 0
+        || e.head0 <= 0
+        || e.kind == 2
+        || e.kind == 4
+        || ((e.kind == 7 || e.kind == ENT_KIND_ROT_BUTTON) && ENT_PHASE[ei] >= 2048)
+        || fan_collision_disabled(ei, e)
+        || pendulum_collision_disabled(e)
+    {
+        return false;
+    }
+    let off = ent_draw_offset(ei);
+    let r = ENT_RADIUS[ei];
+    let cx = e.center[0] + off[0];
+    let cy = e.center[1] + off[1];
+    let cz = e.center[2] + off[2];
+    (cx - x).abs() <= r + slack && (cz - z).abs() <= r + slack && cy + r >= bottom && cy - r <= top
+}
+
+/// `prop_floor_y_down`. Without a shortlist the column's brush ents come from `among` when
+/// given (every ent that can touch the column, in ent order), else from the full ent set.
+#[optimize(size)]
+fn prop_floor_y_down_among(
+    m: &Map,
+    pi: usize,
+    pos: [i32; 3],
+    down: i32,
+    among: Option<&[u16]>,
+) -> Option<i32> {
     let (x, z) = (pos[0], pos[2]);
     let top = pos[1] + PROP_GROUND_PROBE_UP;
     let bottom = pos[1] - down;
@@ -16640,41 +16676,32 @@ fn prop_floor_y_down(m: &Map, pi: usize, pos: [i32; 3], down: i32) -> Option<i32
     // stagger); an unrefreshed/crowded prop falls back to scanning them all.
     let mut col = [0u16; 8];
     let mut ncol = 0usize;
+    let span_t0 = crate::loadmark::span_start();
     unsafe {
         let nc = (*core::ptr::addr_of!(PROP_NEAR_COUNT))
             .get(pi)
             .copied()
             .unwrap_or(0xFF);
         if nc == 0xFF {
-            // No shortlist: filter the full ent set for this column.
-            let nents = ENT_SOLID_COUNT;
-            let mut ei = 0usize;
-            while ei < nents {
-                let e = ENT_CACHE[ei];
-                if ENT_ACTIVE[ei] != 0
-                    && e.head0 > 0
-                    && e.kind != 2
-                    && e.kind != 4
-                    && !((e.kind == 7 || e.kind == ENT_KIND_ROT_BUTTON) && ENT_PHASE[ei] >= 2048)
-                    && !fan_collision_disabled(ei, e)
-                    && !pendulum_collision_disabled(e)
-                {
-                    let off = ent_draw_offset(ei);
-                    let r = ENT_RADIUS[ei];
-                    let cx = e.center[0] + off[0];
-                    let cy = e.center[1] + off[1];
-                    let cz = e.center[2] + off[2];
-                    if (cx - x).abs() <= r
-                        && (cz - z).abs() <= r
-                        && cy + r >= bottom
-                        && cy - r <= top
-                        && ncol < col.len()
-                    {
-                        col[ncol] = ei as u16;
-                        ncol += 1;
+            // No shortlist: filter the full ent set (or the caller's superset of it) for
+            // this column.
+            let mut take = |ei: usize| {
+                if ncol < col.len() && floor_column_ent(ei, x, z, bottom, top, 0) {
+                    col[ncol] = ei as u16;
+                    ncol += 1;
+                }
+            };
+            match among {
+                Some(ents) => {
+                    for &ei in ents {
+                        take(ei as usize);
                     }
                 }
-                ei += 1;
+                None => {
+                    for ei in 0..ENT_SOLID_COUNT {
+                        take(ei);
+                    }
+                }
             }
         } else {
             let mut k = 0usize;
@@ -16711,6 +16738,7 @@ fn prop_floor_y_down(m: &Map, pi: usize, pos: [i32; 3], down: i32) -> Option<i32
         }
     }
 
+    crate::loadmark::span_end(crate::loadmark::span::FLOOR_ENT_SCAN, span_t0);
     let solid_at = |p: [i32; 3]| -> bool {
         unsafe {
             if camera_leaf(m, p) == 0 {
@@ -16727,11 +16755,16 @@ fn prop_floor_y_down(m: &Map, pi: usize, pos: [i32; 3], down: i32) -> Option<i32
         }
     };
 
-    if solid_at([x, top, z]) {
+    let span_t0 = crate::loadmark::span_start();
+    let headroom_solid = solid_at([x, top, z]);
+    crate::loadmark::span_end(crate::loadmark::span::FLOOR_HEADROOM, span_t0);
+    if headroom_solid {
         return None; // headroom is solid -- no clean floor to drop onto
     }
     // World floor: one render-node hull-0 segment trace, no stepped scan.
+    let span_t0 = crate::loadmark::span_start();
     let world_y = phys::trace_line(m, &[], [x, top, z], [x, bottom, z]).map(|h| h.pos[1]);
+    crate::loadmark::span_end(crate::loadmark::span::FLOOR_WORLD_TRACE, span_t0);
     if ncol == 0 {
         return world_y;
     }
@@ -16787,11 +16820,42 @@ fn prop_spawn_floor_y_down(
         (r, -r),
         (r, r),
     ];
+    // Without a shortlist each sample would scan every brush ent: gather the ents that can
+    // touch any of the nine columns once (the scan is most of a map load's prop setup), and
+    // let each sample pick its own from them. Too many to hold: every sample scans them all.
+    let mut near = [0u16; 32];
+    let mut n_near = 0usize;
+    let mut among = None;
+    let shortlisted = unsafe {
+        (*core::ptr::addr_of!(PROP_NEAR_COUNT))
+            .get(pi)
+            .is_none_or(|&nc| nc != 0xFF)
+    };
+    if !shortlisted {
+        let top = pos[1] + PROP_GROUND_PROBE_UP;
+        let bottom = pos[1] - down;
+        let mut fits = true;
+        for ei in 0..unsafe { ENT_SOLID_COUNT } {
+            if unsafe { floor_column_ent(ei, pos[0], pos[2], bottom, top, r) } {
+                if n_near == near.len() {
+                    fits = false;
+                    break;
+                }
+                near[n_near] = ei as u16;
+                n_near += 1;
+            }
+        }
+        if fits {
+            among = Some(&near[..n_near]);
+        }
+    }
     let mut best = None;
     let mut i = 0usize;
     while i < offsets.len() {
         let (dx, dz) = offsets[i];
-        if let Some(y) = prop_floor_y_down(m, pi, [pos[0] + dx, pos[1], pos[2] + dz], down) {
+        if let Some(y) =
+            prop_floor_y_down_among(m, pi, [pos[0] + dx, pos[1], pos[2] + dz], down, among)
+        {
             if best.is_none_or(|current| y > current) {
                 best = Some(y);
             }
@@ -21617,6 +21681,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         } else {
             ground_logic::prop_spawn_floor_mode(kind, model_def(kind).ai == AI_ITEM)
         };
+        let span_t0 = loadmark::span_start();
         let org = match floor_mode {
             ground_logic::SPAWN_FLOOR_AUTHORED => org,
             ground_logic::SPAWN_FLOOR_DEEP => {
@@ -21633,6 +21698,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
                 }
             }
         };
+        loadmark::span_end(loadmark::span::SPAWN_FLOOR, span_t0);
         let loot_slot = dormant && prisoner && model_def(kind).ai == AI_ITEM;
         PROP_ACTIVE[pi] = if dormant || transition_fallback { 0 } else { 1 };
         let mut runtime_flags = if loot_slot {
@@ -21678,7 +21744,9 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         PROP_POS[pi] = org;
         PROP_YAW[pi] = yaw as u16;
         seed_prop_render_transform(pi);
+        let span_t0 = loadmark::span_start();
         let grounded_leaf = camera_leaf(m, org);
+        loadmark::span_end(loadmark::span::PROP_LEAF, span_t0);
         PROP_LEAF[pi] = if grounded_leaf > 0 && grounded_leaf <= i16::MAX as i32 {
             grounded_leaf as i16
         } else {
@@ -36983,6 +37051,8 @@ fn main() {
         // load-resident textures again.
         unsafe { LOAD_RESIDENT = false };
         unsafe { LOAD_ALIAS_ROOM = u32::MAX };
+        // The menu may have run its own image: read the pack table again on the next load.
+        unsafe { cdstream::invalidate_cache() };
         // Instrumented direct-map discs never need the interactive menu. Making
         // the timeout fall back to map zero lets LTO discard menu-only code and
         // leaves enough executable RAM for profiler hooks; shipping still takes
@@ -37187,10 +37257,12 @@ fn room_alias(chunk_id: u32) -> Option<u32> {
 #[inline]
 fn load_streamed_chunk(chunk_id: u32, dst: &mut [u32]) -> Option<cdstream::ChunkLoad> {
     telemetry::stage_begin(telemetry::stage::CD_WORLD_PACK_STREAM);
+    loadmark::chunk_start(chunk_id);
     // The room's own copy first: a miss is a table scan in RAM (the table is resident
     // for the whole load), then the shared chunk as always.
     if let Some(load) = room_alias(chunk_id).and_then(|a| cdstream::load_chunk_decompressed(a, dst))
     {
+        loadmark::chunk_stop(true);
         telemetry::stage_end(telemetry::stage::CD_WORLD_PACK_STREAM);
         return Some(load);
     }
@@ -37198,6 +37270,7 @@ fn load_streamed_chunk(chunk_id: u32, dst: &mut [u32]) -> Option<cdstream::Chunk
     if loaded.is_none() {
         loaded = retry_streamed_chunk(chunk_id, dst);
     }
+    loadmark::chunk_stop(false);
     telemetry::stage_end(telemetry::stage::CD_WORLD_PACK_STREAM);
     loaded
 }
@@ -37908,6 +37981,7 @@ fn play(
     #[cfg(feature = "route-follow")] follower: &mut route_follow::Follower,
 ) -> PlayExit {
     settings::apply_all(); // honour the options menu's screen offset + volumes
+    loadmark::begin();
     unsafe {
         // A charger voice is map-local. End it before any WORLD.PAK streaming
         // even if the previous room changed level while +use was still held.
@@ -37941,6 +38015,7 @@ fn play(
     // the other on the disc, and uploads them before the room's textures.
     let hud_mat =
         unsafe { load_shared_textures(&mut stream_chunks, &mut stream_bytes, &mut stream_sectors) };
+    loadmark::mark(loadmark::at::SHARED);
 
     // The core bank goes before the room's textures: the textures, voices, sprites
     // and world that follow lie one after the other on the disc (pack_order.rs), so
@@ -37983,6 +38058,7 @@ fn play(
         }
     }
 
+    loadmark::mark(loadmark::at::CORE);
     diag_hex(0x0100, "WORLDT", texture_chunk_id, world_chunk_id);
     let tex_load = load_streamed_chunk(texture_chunk_id, unsafe { map_buf() });
     let tex_len = tex_load.map_or(0, |load| load.raw_len);
@@ -38005,6 +38081,7 @@ fn play(
     }
 
     draw_next_loading_screen(fb);
+    loadmark::mark(loadmark::at::TEX_READ);
     let tex_bytes = unsafe { streamed_map_bytes(tex_len) };
     telemetry::stage_begin(telemetry::stage::VRAM_UPLOAD);
     let (room_texs, tex_failed) = match unsafe {
@@ -38028,6 +38105,7 @@ fn play(
     };
     telemetry::stage_end(telemetry::stage::VRAM_UPLOAD);
     let model_tex_failed = 0usize;
+    loadmark::mark(loadmark::at::TEX_UPLOAD);
     let model_texs = 0usize;
     draw_next_loading_screen(fb);
 
@@ -38055,6 +38133,7 @@ fn play(
         }
     }
 
+    loadmark::mark(loadmark::at::VOICE);
     // Sprite billboards: stream this map's pack (chunk 3300 + room) into the now-
     // free MAP_BUF, decompress, and append its frame textures to the atlas. The
     // map textures are already resident (uploaded above); models append after
@@ -38081,6 +38160,7 @@ fn play(
     }
 
     draw_next_loading_screen(fb);
+    loadmark::mark(loadmark::at::SPRITES);
     let map_len = unsafe {
         load_accounted_map_chunk(
             world_chunk_id,
@@ -38108,6 +38188,7 @@ fn play(
         FACE_USED_WORDS = 0;
     }
     draw_next_loading_screen(fb);
+    loadmark::mark(loadmark::at::WORLD);
     // Stream the resident Glock; other viewmodels load on first selection and
     // share the fixed MODEL_BUF reserve without reducing the enemy pool.
     // This has to follow the base assignment above: every viewmodel offset is
@@ -38135,6 +38216,7 @@ fn play(
         telemetry::counter::ROOM_MATERIAL_TEXTURE_DROPS,
         (tex_failed + model_tex_failed) as u32,
     );
+    loadmark::mark(loadmark::at::GLOCK);
     unsafe { invalidate_weapon_tri_cache() }
 
     let map_bytes = unsafe { streamed_map_bytes(map_len) };
@@ -38247,9 +38329,13 @@ fn play(
         // Animated-texture chains (+0../+9, +a../+j): per-map masks + the
         // frame-0 display tables. Needs ENT_CACHE for the per-brush flags.
         tex_anim_init(&m);
+        loadmark::mark(loadmark::at::MAP_INIT);
+        let span_t0 = loadmark::span_start();
         init_prop_state(&m, launch.room_id as usize, !launch.preserve_view);
+        loadmark::span_end(loadmark::span::PROP_REST, span_t0);
         diag_stage(0x0103, "PROP INIT");
         let restored = restore_transition_actors(&m, landmark_found, launch.carry_count);
+        loadmark::mark(loadmark::at::PROPS);
         diag_stage(0x0200, "MODEL STREAM");
         stream_map_models(
             VM_POOL_WORDS * 4,
@@ -38263,6 +38349,7 @@ fn play(
             &mut stream_bytes,
             &mut stream_sectors,
         ); // enemies stream after the viewmodel reserve
+        loadmark::mark(loadmark::at::MODELS);
         diag_stage(0x0300, "MODELS DONE");
         // Pre-scale the modal font into the unused right strip of the HUD tpage.
         // This has no resident RAM cost and turns chapter-card glyphs into one
@@ -38290,6 +38377,7 @@ fn play(
     telemetry::counter(telemetry::counter::CD_WORLD_PACK_SECTORS, stream_sectors);
     telemetry::counter(telemetry::counter::CD_WORLD_PACK_STATUS, 1);
     telemetry::task_end(telemetry::task::FIXED_UPDATE);
+    loadmark::mark(loadmark::at::LOADED);
     let mut carried_velocity = [0i32; 3];
     let mut landmark_offset = [0i32; 3];
     let mut axis = 0usize;
@@ -38860,6 +38948,7 @@ fn play(
         unsafe { player_tram_audio_start(&m, tram_audio_li, initial_tram_pos) };
     }
 
+    loadmark::mark(loadmark::at::LOGIC);
     telemetry::stage_begin(telemetry::stage::ROOM_SURFACE_CACHE);
     unsafe {
         let initial_eye = [player.pos[0], player.pos[1] + view_h_cur, player.pos[2]];
@@ -38888,6 +38977,7 @@ fn play(
         }
     }
     telemetry::stage_end(telemetry::stage::ROOM_SURFACE_CACHE);
+    loadmark::mark(loadmark::at::SURFACES);
 
     // Loading is over: the CD hook must not survive into gameplay, where the
     // weapon-switch and model streams would redraw the strip over the world.
@@ -38939,6 +39029,7 @@ fn play(
     // A frame has been built and submitted but not yet handed to the presenter (the decoupled
     // build keeps that in `frame`).
 
+    loadmark::mark(loadmark::at::FIRST_POLL);
     diag_stage(0x0430, "FIRST FRAME");
     // Only the live pad's resume path continues the loop by label.
     #[cfg_attr(feature = "semantic-input", allow(unused_labels))]
@@ -41666,10 +41757,6 @@ fn play(
             fx_ot().clear();
             update_flashlight_reach(&m, eye, &rot);
             XHAIR = EMPTY_XHAIR; // DEBUG: reset crosshair-tri pick for this frame
-                                 // Disc streaming borrows this arena for its WORLD.PAK table while
-                                 // no GPU packets exist. From here onward the table is invalid and
-                                 // the next stream (weapon switch/changelevel/menu) rebuilds it.
-            cdstream::invalidate_cache();
             // Advance the 10 Hz animated-texture clock (blinking screens,
             // scanner chains) and start the frame on the frame-0 display row.
             tex_anim_tick(&m);
