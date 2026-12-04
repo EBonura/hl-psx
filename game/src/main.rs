@@ -25652,10 +25652,26 @@ fn explosion_smoke_half(magnitude: u16) -> i32 {
 unsafe fn env_explode(m: &Map, pos: [i32; 3], magnitude: u16, flags: u16) {
     let radius = magnitude as i32 * 5 / 2;
     let damage = flags & 1 == 0 && magnitude != 0;
-    sfx::play_world(sfx::EXPLODE, pos);
-    if flags & 16 == 0 {
-        scorch_below(m, pos, 40);
+    // CEnvExplosion::Use: look 40 units down from 8 above the origin; on a
+    // surface, scorch it and centre the blast (magnitude - 24) * 0.6 off it.
+    let mut pos = pos;
+    if let Some(h) = phys::trace_line(
+        m,
+        &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)],
+        [pos[0], pos[1] + 8, pos[2]],
+        [pos[0], pos[1] - 32, pos[2]],
+    ) {
+        if flags & 16 == 0 {
+            scorch_mark(m, &h);
+        }
+        let off = (magnitude as i32 * 3 - 72).max(0) / 5;
+        pos = [
+            h.pos[0] + ((h.normal[0] * off) >> 12),
+            h.pos[1] + ((h.normal[1] * off) >> 12),
+            h.pos[2] + ((h.normal[2] * off) >> 12),
+        ];
     }
+    sfx::play_world(sfx::EXPLODE, pos);
     if flags & 4 == 0 {
         let size = if damage {
             (radius / 3).clamp(20, 255) as u8
