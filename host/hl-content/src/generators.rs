@@ -938,10 +938,12 @@ fn transition_prop_lines(
 
 pub fn transition_props(maps_dir: &Path, output: &Path, maps: &[String]) -> Result<()> {
     let mut entities = BTreeMap::<String, Vec<Entity>>::new();
+    let mut brushes = BTreeMap::<String, Vec<Bounds>>::new();
     for map in maps {
         let path = maps_dir.join(format!("{map}.bsp"));
         if path.is_file() {
             entities.insert(map.clone(), bsp_entities(&path)?);
+            brushes.insert(map.clone(), bsp_model_bounds(&path)?);
         }
     }
     let result = transition_prop_lines(&entities, maps)?;
@@ -957,7 +959,153 @@ pub fn transition_props(maps_dir: &Path, output: &Path, maps: &[String]) -> Resu
         output.display(),
         result.len()
     );
+    let carry = output.with_file_name(CARRY_CANDIDATES_FILE);
+    let lines = carry_candidate_lines(&entities, &brushes, maps);
+    fs::write(
+        &carry,
+        lines.join("\n") + if lines.is_empty() { "" } else { "\n" },
+    )?;
+    println!(
+        "carry candidates -> {} ({} map types)",
+        carry.display(),
+        lines.len()
+    );
     Ok(())
+}
+
+/// Written next to the transition hints: the actor types each map may receive through a
+/// changelevel, for the disc layout (hl-build pack_order.rs reads it).
+pub const CARRY_CANDIDATES_FILE: &str = "carry_candidates.txt";
+
+/// Without a trigger_transition for the landmark GoldSrc carries the actors in the
+/// landmark's PVS; the guess here is every actor this close to the landmark.
+const CARRY_GUESS_RADIUS: f32 = 1024.0;
+
+/// Actor types that follow the player (scientist, Barney).
+const FOLLOWER_TYPES: [u8; 2] = [0, 1];
+
+/// Axis-aligned bounds, mins then maxs, in map units.
+type Bounds = ([f32; 3], [f32; 3]);
+
+/// The bounds of every brush model (`*n` is entry n) of a BSP30 map.
+fn bsp_model_bounds(path: &Path) -> Result<Vec<Bounds>> {
+    const MODELS_LUMP: usize = 14;
+    const MODEL_BYTES: usize = 64;
+    let data = fs::read(path)?;
+    let offset = i32le(&data, 4 + MODELS_LUMP * 8)?;
+    let length = i32le(&data, 8 + MODELS_LUMP * 8)?;
+    if offset < 0 || length < 0 || offset as usize + length as usize > data.len() {
+        return Err(format!("{}: invalid models lump", path.display()).into());
+    }
+    let (offset, count) = (offset as usize, length as usize / MODEL_BYTES);
+    (0..count)
+        .map(|index| {
+            let at = offset + index * MODEL_BYTES;
+            let v = |k: usize| f32le(&data, at + 4 * k);
+            Ok(([v(0)?, v(1)?, v(2)?], [v(3)?, v(4)?, v(5)?]))
+        })
+        .collect()
+}
+
+/// Model types that may arrive in each map through a changelevel: named actors of a
+/// neighbouring map (only named ones keep an identity across a transition) that stand
+/// inside the landmark's trigger_transition volume, or near the landmark when it has none.
+/// Types that never cross (gargantua, tentacle) are left out. Lines are
+/// `destination index|destination|type|source`, destinations in map order.
+fn carry_candidate_lines(
+    entities: &BTreeMap<String, Vec<Entity>>,
+    brushes: &BTreeMap<String, Vec<Bounds>>,
+    maps: &[String],
+) -> Vec<String> {
+    let mut found = BTreeSet::<(usize, u8, String)>::new();
+    for (source, list) in entities {
+        for exit in list {
+            if exit.get("classname").map(String::as_str) != Some("trigger_changelevel") {
+                continue;
+            }
+            let (Some(destination), Some(landmark)) = (exit.get("map"), exit.get("landmark")) else {
+                continue;
+            };
+            let Some(index) = maps.iter().position(|map| map == destination) else {
+                continue;
+            };
+            let Some(origin) = landmark_origin(list, landmark) else {
+                continue;
+            };
+            let volumes: Vec<Bounds> = list
+                .iter()
+                .filter(|e| {
+                    e.get("classname").map(String::as_str) == Some("trigger_transition")
+                        && e.get("targetname") == Some(landmark)
+                })
+                .filter_map(|e| {
+                    let model = e.get("model")?.strip_prefix('*')?.parse::<usize>().ok()?;
+                    brushes.get(source)?.get(model).copied()
+                })
+                .collect();
+            for actor in list {
+                let Some(ty) = cooked_actor_type(actor, list) else {
+                    continue;
+                };
+                let named = ["targetname", "globalname"]
+                    .iter()
+                    .any(|key| actor.get(*key).is_some_and(|v| !v.trim().is_empty()));
+                let Some(at) = actor.get("origin").and_then(|v| parse_vec3(v)) else {
+                    continue;
+                };
+                if !named || matches!(ty, 16 | 50) {
+                    continue;
+                }
+                // A follower (scientist, Barney) walks with the player and may be anywhere in
+                // the map when the player reaches the exit.
+                let inside = if FOLLOWER_TYPES.contains(&ty) {
+                    true
+                } else if volumes.is_empty() {
+                    let d = [at[0] - origin[0], at[1] - origin[1], at[2] - origin[2]];
+                    d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+                        <= CARRY_GUESS_RADIUS * CARRY_GUESS_RADIUS
+                } else {
+                    volumes.iter().any(|(mins, maxs)| {
+                        (0..3).all(|k| mins[k] <= at[k] && at[k] <= maxs[k])
+                    })
+                };
+                if inside {
+                    found.insert((index, ty, source.clone()));
+                }
+            }
+        }
+    }
+    // A follower that arrived in a map can walk on to its next exit.
+    let exits: Vec<(String, usize)> = entities
+        .iter()
+        .flat_map(|(source, list)| {
+            list.iter()
+                .filter(|e| e.get("classname").map(String::as_str) == Some("trigger_changelevel"))
+                .filter_map(|e| e.get("map").and_then(|d| maps.iter().position(|m| m == d)))
+                .map(move |index| (source.clone(), index))
+        })
+        .collect();
+    loop {
+        let mut next = found.clone();
+        for (index, ty, _) in &found {
+            if !FOLLOWER_TYPES.contains(ty) {
+                continue;
+            }
+            for (source, destination) in &exits {
+                if source == &maps[*index] {
+                    next.insert((*destination, *ty, source.clone()));
+                }
+            }
+        }
+        if next.len() == found.len() {
+            break;
+        }
+        found = next;
+    }
+    found
+        .into_iter()
+        .map(|(index, ty, source)| format!("{index}|{}|{ty}|{source}", maps[index]))
+        .collect()
 }
 
 #[cfg(test)]

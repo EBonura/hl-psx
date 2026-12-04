@@ -4,7 +4,7 @@
 pub use psx_goldsrc::chunk_stream::{ChunkLoad, StreamPump};
 
 /// Entries the resident WORLD.PAK table holds (`host/hl-build/pack_order.rs` has the twin).
-pub const RESIDENT_TABLE_ENTRIES: usize = 2048;
+pub const RESIDENT_TABLE_ENTRIES: usize = 2304;
 
 #[cfg(target_arch = "mips")]
 mod target {

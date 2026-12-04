@@ -25,12 +25,13 @@
 //! Room clusters: each room's cluster also gets its own copy of the shared
 //! chunks its load reads, under alias ids (`room_alias`), in read order: the
 //! core sound bank before the textures, then after the world the glock and the
-//! models the room places, in the order the game streams them. A load then
+//! models the room places, in the order the game streams them, and last the models of
+//! types that may arrive with the player (hl-content's carry candidates). A load then
 //! seeks once to the cluster and reads on from there; every read that starts
 //! where the previous one ended costs about 1.6 VBlanks of drive time instead of
 //! about 20 for any other (PSoXide drive model, measured 2026-11-27). The disc
-//! grows by the copies. Carried actors and the player's own weapon models are
-//! not predictable from the cook and keep reading the shared chunk.
+//! grows by the copies. An actor carried in that the candidates did not foresee, and the
+//! player's own weapon models, keep reading the shared chunk.
 
 use super::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -126,7 +127,7 @@ pub const ROOM_ALIAS_STRIDE: u32 = 4096;
 pub const ROOM_ALIAS_MAX: usize = 48;
 /// Chunks the game's resident pack table holds (`game/src/cdstream.rs` has the twin). A bigger
 /// pack would make every lookup scan the table on the disc, so the build refuses it.
-pub const RESIDENT_TABLE_ENTRIES: usize = 2048;
+pub const RESIDENT_TABLE_ENTRIES: usize = 2304;
 /// The per-map core sound bank table (`sfx::CORE_TABLE_CHUNK`, "HCPT").
 const CORE_TABLE_CHUNK: u32 = 3052;
 
@@ -136,11 +137,13 @@ pub fn room_alias(room: u32, id: u32) -> u32 {
 }
 
 /// One room's copies, as pack ids in read order: `head` before its textures, `tail` after
-/// its world. Entries are alias ids, or the real id of a variant only this room uses.
+/// its world, `arrivals` last, after the variants only this room uses. Entries are alias ids,
+/// or the real id of a variant only this room uses.
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Cluster {
     pub head: Vec<u32>,
     pub tail: Vec<u32>,
+    pub arrivals: Vec<u32>,
 }
 
 /// Every room's cluster copies, from the cooked maps (their props), the variant table and
@@ -190,6 +193,21 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
             }
         }
     }
+    // Room -> model types that may arrive with the player (hl-content's carry candidates,
+    // written with the transition hints). An older cook without the file gets none.
+    let mut carried: BTreeMap<u32, BTreeSet<u8>> = BTreeMap::new();
+    let candidates = repository.join("data/modelpack/carry_candidates.txt");
+    if let Ok(text) = fs::read_to_string(&candidates) {
+        for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            let f: Vec<&str> = line.split('|').collect();
+            if let (Some(room), Some(ty)) = (
+                f.first().and_then(|v| v.parse::<u32>().ok()),
+                f.get(2).and_then(|v| v.parse::<u8>().ok()),
+            ) {
+                carried.entry(room).or_default().insert(ty);
+            }
+        }
+    }
     let rank = |ty: u8| {
         let bytes = contents.stream_bytes.get(&ty).copied().unwrap_or(0);
         (tier(ty), std::cmp::Reverse(bytes), ty)
@@ -216,32 +234,46 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
         if contents.ids.contains(&VIEWMODEL_FIRST) {
             cluster.tail.push(room_alias(room, VIEWMODEL_FIRST));
         }
-        let mut types: Vec<u8> = placed
-            .into_iter()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+        let placed: BTreeSet<u8> = placed.into_iter().collect();
+        let mut types: Vec<u8> = placed.iter().copied().collect();
         types.sort_by_key(|&ty| rank(ty));
-        for ty in types {
+        // Types that may arrive with the player and the room does not place: their shared
+        // model, copied after everything else of the room. The game streams a carried type
+        // before the room's own, so a carried actor costs two short hops (out to these copies
+        // and back) instead of a seek to the shared chunk and one back; a copy no actor needs
+        // is never read and costs nothing.
+        let mut arrivals: Vec<u8> = carried
+            .get(&room)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|ty| !placed.contains(ty))
+            .collect();
+        arrivals.sort_by_key(|&ty| rank(ty));
+        let models = |ty: u8, into: &mut Vec<u32>| {
             let geometry = variant_of
                 .get(&(room, ty))
                 .copied()
                 .unwrap_or(GEOMETRY_BASE + u32::from(ty));
             if contents.ids.contains(&geometry) {
-                cluster
-                    .tail
-                    .push(if exclusive_map(geometry, contents) == Some(room) {
-                        geometry
-                    } else {
-                        room_alias(room, geometry)
-                    });
+                into.push(if exclusive_map(geometry, contents) == Some(room) {
+                    geometry
+                } else {
+                    room_alias(room, geometry)
+                });
             }
             let texture = TEXTURE_BASE + u32::from(ty);
             if contents.ids.contains(&texture) {
-                cluster.tail.push(room_alias(room, texture));
+                into.push(room_alias(room, texture));
             }
+        };
+        for ty in types {
+            models(ty, &mut cluster.tail);
         }
-        let copies = cluster.head.len() + cluster.tail.len();
+        for ty in arrivals {
+            models(ty, &mut cluster.arrivals);
+        }
+        let copies = cluster.head.len() + cluster.tail.len() + cluster.arrivals.len();
         if copies > ROOM_ALIAS_MAX {
             return Err(format!(
                 "room {room} wants {copies} cluster copies, more than {ROOM_ALIAS_MAX}"
@@ -277,7 +309,7 @@ pub fn stage_room_clusters(repository: &Path, staged: &Path) -> Result<()> {
     }
     let (mut copies, mut bytes) = (0usize, 0u64);
     for cluster in plan.values() {
-        for &alias in cluster.head.iter().chain(&cluster.tail) {
+        for &alias in cluster.head.iter().chain(&cluster.tail).chain(&cluster.arrivals) {
             let Some(source) = alias_source(alias).filter(|_| alias >= ROOM_ALIAS_BASE) else {
                 continue;
             };
@@ -395,6 +427,9 @@ pub fn layout(contents: &PackContents, clusters: &BTreeMap<u32, Cluster>) -> Vec
         });
         for chunk in own {
             place(chunk, &mut order);
+        }
+        for &id in &cluster.arrivals {
+            place(id, &mut order);
         }
     }
 
@@ -548,24 +583,27 @@ mod tests {
     #[test]
     fn cluster_copies_follow_the_room_read_order() {
         let mut contents = sample();
-        let (core, glock, model) = (
+        let (core, glock, model, arrival) = (
             room_alias(1, 3050),
             room_alias(1, 1000),
             room_alias(1, 1306),
+            room_alias(1, 1304),
         );
-        contents.ids.extend([core, glock, model]);
+        contents.ids.extend([core, glock, model, arrival]);
         let clusters = BTreeMap::from([(
             1,
             Cluster {
                 head: vec![core],
                 tail: vec![glock, model],
+                arrivals: vec![arrival],
             },
         )]);
         let order = layout(&contents, &clusters);
         let pos = |id: u32| order.iter().position(|&x| x == id).unwrap();
         assert_eq!(order.len(), contents.ids.len());
-        // Room 1: core copy, textures, voices, sprites, world, glock copy, model copy.
-        let run = [core, 3, 3101, 3301, 2, glock, model];
+        // Room 1: core copy, textures, voices, sprites, world, glock copy, model copy, then
+        // the copy for a type that may arrive with the player.
+        let run = [core, 3, 3101, 3301, 2, glock, model, arrival];
         for pair in run.windows(2) {
             assert_eq!(pos(pair[1]), pos(pair[0]) + 1);
         }
