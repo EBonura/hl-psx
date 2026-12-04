@@ -1860,6 +1860,35 @@ fn prepend_scientist_dialogue_keys(
     seen: &mut HashSet<String>,
     result: &mut Vec<(String, Vec<String>)>,
 ) {
+    prepend_scientist_lines(entities, map_index, sentences, seen, result, true);
+}
+
+/// The lines only the seated scientists bring to `map`: what its pack gives up first when
+/// the map's own audio cannot keep its floors (the manifest then says `seated:off`).
+fn seated_only_keys(
+    map: &Path,
+    map_index: u16,
+    sentences: &HashMap<String, Vec<String>>,
+) -> Result<HashSet<String>> {
+    let entities = bsp_entities(map)?;
+    let (mut all, mut standing) = (Vec::new(), Vec::new());
+    prepend_scientist_lines(&entities, map_index, sentences, &mut HashSet::new(), &mut all, true);
+    prepend_scientist_lines(&entities, map_index, sentences, &mut HashSet::new(), &mut standing, false);
+    Ok(all
+        .into_iter()
+        .map(|(key, _)| key)
+        .filter(|key| !standing.iter().any(|(k, _)| k == key))
+        .collect())
+}
+
+fn prepend_scientist_lines(
+    entities: &[HashMap<String, String>],
+    map_index: u16,
+    sentences: &HashMap<String, Vec<String>>,
+    seen: &mut HashSet<String>,
+    result: &mut Vec<(String, Vec<String>)>,
+    with_seated: bool,
+) {
     let scientists: Vec<(usize, bool)> = entities
         .iter()
         .filter(|entity| entity.get("classname").map(String::as_str) == Some("monster_scientist"))
@@ -1909,6 +1938,9 @@ fn prepend_scientist_dialogue_keys(
         }
     }
 
+    if !with_seated {
+        return;
+    }
     // Seated scientists (CSittingScientist, always pre-disaster) greet, talk and answer
     // too: their lines follow, in the same four groups, numbered on from the standing.
     let first_seated = scientists.len();
@@ -3367,6 +3399,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // The rates that replan may not go under: each sample of the plan before it one
         // ladder step down where that is at most 15 %, speech not at all.
         let mut late_floor: HashMap<String, u32> = HashMap::new();
+        let (mut seated_off, mut seated_tried) = (false, false);
         'hev: loop {
         let mut hev_chosen = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP);
         hev_chosen.extend(hev_extra.iter().copied());
@@ -4111,19 +4144,24 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
                 continue 'hev;
             }
+            // The seated scientists' own lines go before a suit sentence or the map.
+            if !seated_tried {
+                seated_tried = true;
+                let only = seated_only_keys(&bsp, map_index as u16, &sentences)?;
+                let seated = |k: &MapAudioKey| k.class == MapAudioClass::Chatter && only.contains(&k.key);
+                if keys.iter().any(seated) {
+                    keys.retain(|k| !seated(k));
+                    seated_off = true;
+                    println!("  {map_name}: seated scientists' lines dropped, the map's own audio needs their SPU");
+                    continue 'hev;
+                }
+            }
             if let Some(&last) = hev_chosen.last() {
                 hev_keep = hev_chosen.len() - 1;
                 println!(
                     "  {map_name}: suit sentence {} dropped, the map's own audio needs its SPU",
                     crate::hev::sentence_name(last)
                 );
-                continue 'hev;
-            }
-            // Small talk goes before the map fails: the runtime knows a map without
-            // greetings has none (TALK_VOICES' 0x80) and keeps its talkers quiet.
-            if keys.iter().any(|k| k.class == MapAudioClass::Chatter) {
-                keys.retain(|k| k.class != MapAudioClass::Chatter);
-                println!("  {map_name}: small talk dropped, the map's own audio needs its SPU");
                 continue 'hev;
             }
             let class_bytes = |class| {
@@ -4269,6 +4307,18 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 hev_floor = hev_floor_kept.clone();
                 reject_trial(map_name, &mut hev_extra, &mut hev_rejected);
                 continue 'hev;
+            }
+            // The seated scientists' own lines go before a suit sentence or the map.
+            if !seated_tried {
+                seated_tried = true;
+                let only = seated_only_keys(&bsp, map_index as u16, &sentences)?;
+                let seated = |k: &MapAudioKey| k.class == MapAudioClass::Chatter && only.contains(&k.key);
+                if keys.iter().any(seated) {
+                    keys.retain(|k| !seated(k));
+                    seated_off = true;
+                    println!("  {map_name}: seated scientists' lines dropped, the map's own audio needs their SPU");
+                    continue 'hev;
+                }
             }
             if let Some(&last) = hev_chosen.last() {
                 hev_keep = hev_chosen.len() - 1;
@@ -4539,6 +4589,9 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 .enumerate()
                 .map(|(id, p)| format!("{map_index}|{id}|{}", p.entry.key)),
         );
+        if seated_off {
+            manifest.push(format!("{map_index}|255|seated:off"));
+        }
         // A new sample that did not fit is listed with the audited ones: its entity
         // still cooks, silent, so the map's logic is the same whether it fits or not.
         unbanked.extend(

@@ -4207,6 +4207,8 @@ static mut TALKING_PROP: u8 = TALKING_PROP_NONE;
 static mut TALKING_UNTIL: u16 = 0;
 static mut TALKING_VOICE: u8 = 0;
 static mut MAP_VOICE_PREFIX: u8 = 0;
+/// MAP_VOICE_PREFIX's flag for a map whose pack gave up the seated scientists' own lines.
+const MAP_VOICE_SEATED_OFF: u8 = 0x40;
 static mut MAP_TALK_IDS: [u8; 6] = [u8::MAX; 6];
 const _: () = assert!(room_budget::TALK_VOICES.len() == menu::MAPS.len());
 const TALKING_VOICE_ID_MASK: u8 = 0x3f;
@@ -21483,7 +21485,7 @@ unsafe fn scientist_hello_local_id(pi: usize, map_index: u16) -> u8 {
         target_variant
     };
     let mut seen = 0u16;
-    let mut local_id = MAP_VOICE_PREFIX & 0x7f;
+    let mut local_id = MAP_VOICE_PREFIX & 0x3f;
     let mut ordinal = 0usize;
     let mut qi = 0usize;
     while qi <= pi {
@@ -21534,7 +21536,7 @@ unsafe fn scientist_dialogue_local_id(
     // Incoming transition actors are appended after the map's authored prop
     // roster and have no entries in this map's cooked voice pack.
     let nprops = base_nprops.min(PROP_COUNT).min(CARRY_MAILBOX_FIRST);
-    let mut local_id = MAP_VOICE_PREFIX & 0x7f;
+    let mut local_id = MAP_VOICE_PREFIX & 0x3f;
 
     // Greetings are the first section of every map voice pack.
     let mut hello_seen = 0u16;
@@ -21641,7 +21643,7 @@ unsafe fn scientist_voice_local_id(map_index: u16, group: u8, code: u8, base_npr
         }
         qi += 1;
     }
-    let mut local_id = MAP_VOICE_PREFIX & 0x7f;
+    let mut local_id = MAP_VOICE_PREFIX & 0x3f;
     let mut seen = [0u32; 4];
     let mut pass = 0u8;
     while pass < 2 {
@@ -21718,7 +21720,7 @@ unsafe fn seated_try_idle_speak(
     map_index: u16,
     in_player_pvs: bool,
 ) -> bool {
-    if MAP_VOICE_PREFIX & 0x80 != 0
+    if MAP_VOICE_PREFIX & (0x80 | MAP_VOICE_SEATED_OFF) != 0
         || !in_player_pvs
         || LOGIC_PLAYER_HEALTH == 0
         || PROP_HEALTH[pi] == 0
@@ -21859,6 +21861,9 @@ unsafe fn scientist_try_hello(
         return false;
     }
     let seated = PROP_KIND[pi] == PROP_TYPE_SITTING_SCI;
+    if seated && MAP_VOICE_PREFIX & MAP_VOICE_SEATED_OFF != 0 {
+        return false;
+    }
     if if seated || scripted_moving {
         SIM_NOW & 1 != 0
     } else {
@@ -21979,6 +21984,7 @@ unsafe fn scientist_try_response(
 ) -> bool {
     let seated = PROP_KIND[pi] == PROP_TYPE_SITTING_SCI;
     if MAP_VOICE_PREFIX & 0x80 != 0
+        || (seated && MAP_VOICE_PREFIX & MAP_VOICE_SEATED_OFF != 0)
         || SIM_NOW & 1 != 0
         || PROP_DORMANT[pi] & PROP_RUNTIME_TALK_RESPONSE == 0
         || !in_player_pvs
