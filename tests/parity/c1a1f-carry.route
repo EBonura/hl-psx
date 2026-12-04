@@ -353,11 +353,11 @@ map c1a1b
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=60 value_hi=100
   @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=-440 value_hi=-330
   @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=between value=-180 value_hi=-80
-  # the two carried actors are the last two props (c1a1b cooks 28): slot 28 the Barney (type 1), slot 29 the zombie (type 5), both health 0 as in the reference.
-  @assert sym=PROP_KIND offset=28 size=1 op=eq value=1
-  @assert sym=PROP_HEALTH offset=28 size=1 op=eq value=0
-  @assert sym=PROP_KIND offset=29 size=1 op=eq value=5
-  @assert sym=PROP_HEALTH offset=29 size=1 op=eq value=0
+  # the two carried actors follow c1a1b's cooked props (28 entities, then the 5 gib-model stock entries 78, 79, 80, 87, 88): slot 33 the Barney (type 1), slot 34 the zombie (type 5), both health 0 as in the reference.
+  @assert sym=PROP_KIND offset=33 size=1 op=eq value=1
+  @assert sym=PROP_HEALTH offset=33 size=1 op=eq value=0
+  @assert sym=PROP_KIND offset=34 size=1 op=eq value=5
+  @assert sym=PROP_HEALTH offset=34 size=1 op=eq value=0
   100
   @checkpoint c1a1b-after-100
   @probe
