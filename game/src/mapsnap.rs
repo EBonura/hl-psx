@@ -716,13 +716,16 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
         // follows (format 8: the monstermaker bytes; 9: a byte saying what).
         let mut flags = 0u8;
         let mut ext = 0u8;
-        if !p.read {
+        // The ext byte and what it announces follow an active prop only.
+        if !p.read && PROP_ACTIVE[pi] != 0 {
             if PROP_DORMANT[pi] | PROP_MAKER[pi] != 0 {
                 ext |= EXT_MAKER;
             }
-            if PROP_ACTIVE[pi] != 0 && position_kept(pi) {
+            if position_kept(pi) {
                 ext |= EXT_POS;
             }
+        }
+        if !p.read {
             flags = (PROP_ACTIVE[pi] != 0) as u8
                 | ((PROP_HEALTH[pi] != 0) as u8) << 1
                 | (PROP_OCC_VIS[pi] & OCC_STATE)
