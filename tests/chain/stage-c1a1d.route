@@ -1,4 +1,4 @@
-@journey name=hl-stage-c1a1d title="Half-Life c1a1d stage: from the real arrival (the card stage-c1a1c-canal saves), the ladders, the hop across the hanging crates, the doors and the ladder to the exit changelevel back to c1a1c" prologue=load card_fixture=tests/cards/c1a1d-arrival.mcd card_sha256=9c19eaeb8c0accfd9869217ccc15627757cb83c56d430822bccd7ea11ebd2d88 max_ticks=40000 sync=poll
+@journey name=hl-stage-c1a1d title="Half-Life c1a1d stage: from the real arrival (the card stage-c1a1c-canal saves), the ladders, the hop across the hanging crates, the doors and the ladder to the exit changelevel back to c1a1c" prologue=load card_fixture=tests/cards/c1a1d-arrival.mcd card_sha256=611722dbff3983e1cca728c49134b4ab87a04af8d441a7f0c71f5168b2af74bc max_ticks=40000 sync=poll
 # Crate to crate jumps are run-ups on a position dead band, each landing is read from the player position, never a count.
 # Robust on the intro and no-intro discs of main 18c02cf and on the older 606d1b7 disc: yaw is cut to 1..29 with single-step turns (the drift over the run is at most 15 units), the lower crate leg is an @align on x, the drop to the ledge is a jump from x>=1425 (the ledge is x 1592..1768, y 328..456), and the ledge and platform stops are x bands read from RAM.
 # Ends with an @save on the return to c1a1c: that card is tests/cards/c1a1c-return.mcd (stage-c1a1c-return.route loads it).
@@ -18,6 +18,8 @@ map c1a1d next x
   @checkpoint b2
   @probe
   @hold f127 until x>=1148 timeout=60
+  # The run east slides on past the ladder band (x 1195 from the canal card) and the wall south of it stops the strafe back: settle on x before the turn.
+  @align f40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=1146 hi=1160 timeout=100 settle=30
   @face 2048 right
   @hold f127 until y<=-300 timeout=80
   @hold f-60 until y>=-304 timeout=30
@@ -259,7 +261,8 @@ map c1a1d next x
   @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1406 timeout=40
   @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1434 timeout=40
   @hold f-126 s-19 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=852 timeout=45
-  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1412 timeout=40
+  # The step back west can slide past x 852 to about 828, where the passage wall stands at y 1411.
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1406 timeout=40
   @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1440 timeout=40
   @hold f-126 s-19 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=820 timeout=250
   @checkpoint d17

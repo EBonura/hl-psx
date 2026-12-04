@@ -9,7 +9,7 @@ card_observe = true
 max_ticks = 40000
 [card_fixture]
 path = "tests/cards/c1a1c-return.mcd"
-sha256 = "560c026eb12f720465b2ef701c62dd539ec3822d9fea25c21b17d697f53de145"
+sha256 = "6e22a20fdf83be8fa9378e640a445af4c16239e642ae5bb9ea6276a71a6929c7"
 
 [[step]]
 label = "skip the studio splash and the startup movie, if the disc has them"
@@ -79,7 +79,7 @@ kind="expr"
 expr="i16(LOGIC_PLAYER_HEALTH) >= 30"
 [[step.assert]]
 kind="expr"
-expr="i32(LOGIC_PLAYER_POS[0]) >= -1040 && i32(LOGIC_PLAYER_POS[0]) <= -980 && i32(LOGIC_PLAYER_POS[2]) >= 1400 && i32(LOGIC_PLAYER_POS[2]) <= 1470"
+expr="i32(LOGIC_PLAYER_POS[0]) >= -1070 && i32(LOGIC_PLAYER_POS[0]) <= -960 && i32(LOGIC_PLAYER_POS[2]) >= 1370 && i32(LOGIC_PLAYER_POS[2]) <= 1470"
 
 [[step]]
 label = "c1a1c controller tape 1"

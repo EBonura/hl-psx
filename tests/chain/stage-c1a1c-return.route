@@ -1,4 +1,4 @@
-@journey name=hl-stage-c1a1c-return title="Half-Life c1a1c stage: resume at the arrival from c1a1d, walk to the elevator (the touch door in the south passage, the call button, the inner button) and take it to c1a2" prologue=load card_fixture=tests/cards/c1a1c-return.mcd card_sha256=560c026eb12f720465b2ef701c62dd539ec3822d9fea25c21b17d697f53de145 max_ticks=40000 sync=poll
+@journey name=hl-stage-c1a1c-return title="Half-Life c1a1c stage: resume at the arrival from c1a1d, walk to the elevator (the touch door in the south passage, the call button, the inner button) and take it to c1a2" prologue=load card_fixture=tests/cards/c1a1c-return.mcd card_sha256=6e22a20fdf83be8fa9378e640a445af4c16239e642ae5bb9ea6276a71a6929c7 max_ticks=40000 sync=poll
 # Resumes from the memory-card save that stage-c1a1d writes on its return to c1a1c (a Manual save at the arrival, (-1012,1435)).
 # Route (static world): west along the east-west corridor to x -1100, south down the strip to the door *108 (touch door, no
 # targetname: it opens when the player walks into it, `use` does nothing), through it into the hall x -1310..-1160, north to the
@@ -11,7 +11,8 @@ map c1a1c next x
   30
   @checkpoint resumed
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 30"
-  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1040 && i32(LOGIC_PLAYER_POS[0]) <= -980 && i32(LOGIC_PLAYER_POS[2]) >= 1400 && i32(LOGIC_PLAYER_POS[2]) <= 1470"
+  # The band is the one stage-c1a1d checks at its save: the stairs leave the player anywhere in it.
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1070 && i32(LOGIC_PLAYER_POS[0]) <= -960 && i32(LOGIC_PLAYER_POS[2]) >= 1370 && i32(LOGIC_PLAYER_POS[2]) <= 1470"
   3 flash
   @face 3072 left
   @hold f127 until x<=-1085 timeout=60
