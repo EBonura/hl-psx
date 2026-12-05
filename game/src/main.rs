@@ -7329,6 +7329,8 @@ struct WaterState {
 /// against the unresolved samples in one entity pass. The previous helper
 /// called `water_touch` three times, scanning the complete brush array three
 /// times per movement tick on dry land.
+#[inline(never)]
+#[optimize(size)]
 unsafe fn water_state(
     m: &Map,
     nents: usize,
@@ -7802,7 +7804,8 @@ unsafe fn fan_logic_index(ei: usize) -> Option<usize> {
 /// Current fan angle in the renderer's Q12 turn units. Targeted fans retain a
 /// physical Q16 phase in ENT_PHASE; untargeted cosmetic fans stay allocation-
 /// free by deriving the same phase from the local map tick.
-#[inline(always)]
+#[inline(never)]
+#[optimize(size)]
 unsafe fn fan_angle_q12(ei: usize, map_tick: u32) -> u16 {
     let e = ENT_CACHE[ei];
     let phase_q16 = if fan_logic_index(ei).is_some() {
@@ -7823,7 +7826,8 @@ unsafe fn fan_angle_q12(ei: usize, map_tick: u32) -> u16 {
     ((phase_q16 >> 4) as u16) & 0x0fff
 }
 
-#[inline(always)]
+#[inline(never)]
+#[optimize(size)]
 fn fan_rotation(e: map::Ent, angle_q12: u16) -> Mat3I16 {
     let a = angle_q12 >> 4;
     match e.mv[1] {
@@ -7892,7 +7896,8 @@ unsafe fn pendulum_angle_q12(ei: usize) -> u16 {
     ((-pendulum_phase_q19(ei) >> 7) as u16) & 0x0fff
 }
 
-#[inline(always)]
+#[inline(never)]
+#[optimize(size)]
 fn pendulum_rotation(e: map::Ent, angle_q12: u16) -> Mat3I16 {
     let a = angle_q12 >> 4;
     match pendulum_axis(e) {
@@ -7902,7 +7907,8 @@ fn pendulum_rotation(e: map::Ent, angle_q12: u16) -> Mat3I16 {
     }
 }
 
-#[inline(always)]
+#[inline(never)]
+#[optimize(size)]
 fn rotating_local_center(e: map::Ent, r: Mat3I16) -> [i32; 3] {
     [
         e.origin[0] + dot12(r.m[0], e.center),
@@ -13224,6 +13230,7 @@ unsafe fn drop_punch_angle() {
 }
 
 #[optimize(size)]
+#[inline(never)]
 /// Advance the screen-title + fade timers once per sim tick; auto-fire the
 /// worldspawn chapter title shortly after load (like HL's chapter cards).
 unsafe fn tick_screen_fx(sim_frame_no: u32) {
@@ -13971,6 +13978,7 @@ unsafe fn cd_play(li: usize, rec: map::LogicEnt) {
 }
 
 #[optimize(size)]
+#[inline(never)]
 unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
     logic_process_events(m, nlogic, nents, now);
     if CAMERA_LI != u16::MAX {
@@ -15250,7 +15258,8 @@ unsafe fn sentence_listener(m: &Map, rec: map::LogicEnt) -> u8 {
     PROP_TARGET_NONE
 }
 
-#[inline(always)]
+#[inline(never)]
+#[optimize(size)]
 unsafe fn prop_mouth_open(pi: usize, now: u16, map_index: u16) -> u8 {
     if !prop_is_talking(pi, now) {
         return 0;
@@ -20573,6 +20582,7 @@ unsafe fn init_trains(m: &Map, nlogic: usize, nents: usize) {
 }
 
 #[optimize(size)]
+#[inline(never)]
 /// Advance every running train along its corner chain.
 unsafe fn tick_trains(m: &Map, nlogic: usize, nents: usize) {
     let mut t = 0usize;
@@ -22910,6 +22920,7 @@ unsafe fn cooked_death(pi: usize, v: u8) -> u8 {
 }
 
 #[optimize(size)]
+#[inline(never)]
 unsafe fn tick_props(
     m: &Map,
     movers: &[phys::Mover],
@@ -23266,6 +23277,7 @@ unsafe fn consume_weapon_pickup(m: &Map, nlogic: usize, nents: usize, now: u16, 
 }
 
 #[optimize(size)]
+#[inline(never)]
 unsafe fn collect_pickups(
     m: &Map,
     nlogic: usize,
@@ -24300,6 +24312,7 @@ unsafe fn clear_combat_fx() {
 }
 
 #[optimize(size)]
+#[inline(never)]
 unsafe fn decay_combat_fx(m: &Map) {
     // Particle bursts are transient; bullet/blood MARKS now persist (like HL
     // decals) -- they stay at full colour until the fixed-size ring buffer
@@ -33931,7 +33944,8 @@ unsafe fn try_emit_native_affine_quad(
 /// Studio models use one tint per draw, so test the actor centre once and
 /// brighten the whole model in three angular/depth bands. This is deliberately
 /// cheaper than touching every HMD8 face and shares the world beam's occlusion.
-#[inline(always)]
+#[inline(never)]
+#[optimize(size)]
 fn flashlight_model_shade(base: u8, center: [i32; 3], eye: [i32; 3], rot: &Mat3I16) -> u8 {
     if !unsafe { FLASHLIGHT_ON } {
         return base;
@@ -39331,7 +39345,8 @@ unsafe fn load_shared_textures(
     hud::materials()
 }
 
-#[inline]
+#[inline(never)]
+#[optimize(size)]
 unsafe fn load_accounted_map_chunk(
     chunk_id: u32,
     stream_chunks: &mut u32,
