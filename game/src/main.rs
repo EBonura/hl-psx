@@ -119,6 +119,7 @@ mod leech;
 mod mapsnap;
 mod monster_voice;
 mod monster_damage;
+mod roach;
 mod sched;
 mod sched_core;
 mod pose_variants;
@@ -1382,7 +1383,6 @@ const PROP_SPAWN_DROP_DOWN: i32 = 256; // engine pfnDropToFloor endpoint
 // crab, 2.51 a tick). A walker steps every other tick with twice this, 6 here, and the per-axis
 // truncation of the step nets 5 to 6; 2 netted only 3 (60%).
 const HEADCRAB_SPEED: i32 = 3;
-const HEADCRAB_WAKE_RANGE2: i32 = 700 * 700;
 const HEADCRAB_STOP_RANGE: i32 = 34;
 const HEADCRAB_LEAP_RANGE2: i32 = 256 * 256;
 const HEADCRAB_ATTACK_DAMAGE: u16 = 6;
@@ -1406,6 +1406,9 @@ fn leap_step(from: [i32; 3], aim: [i32; 3]) -> [i16; 2] {
 }
 const HEADCRAB_BITE_RANGE2: i32 = 48 * 48;
 const BARNEY_ATTACK_RANGE2: i32 = 1024 * 1024;
+/// m_flDistLook squared: every monster but the leech looks 2,048 units (MonsterInit), in
+/// the player's PVS or in combat (RunAI).
+const LOOK_RANGE2: i32 = senses::LOOK_DISTANCE * senses::LOOK_DISTANCE;
 // Retail Barney fires every 14 ticks (17 shots in 242 ticks under Xash3D) and
 // plays shootgun for 12.8 of them: the schedule engine's attack task lasts that
 // long (the draw before the first shot is his draw clip, slBarneyEnemyDraw).
@@ -1421,7 +1424,6 @@ const SQUID_WHIP_CLIP: usize = 6;
 /// Barney's run (his chase and cover runs): 217 units over 15 frames at 25 fps, 362 u/s.
 const BARNEY_RUN_SPEED: i32 = 18;
 const BARNEY_DAMAGE: u8 = 5; // sk_9mm_bullet 5/5/8 (skill.cfg), scaled by skill
-const SCIENTIST_FEAR_RANGE2: i32 = 896 * 896;
 const SCIENTIST_FEAR_TICKS: u8 = 80;
 const SCIENTIST_FOLLOW_STOP_RANGE2: i32 = 128 * 128;
 /// A follower has arrived when it is within the stop range on the plane and on
@@ -4228,6 +4230,8 @@ static mut TALKING_PROP: u8 = TALKING_PROP_NONE;
 static mut TALKING_UNTIL: u16 = 0;
 static mut TALKING_VOICE: u8 = 0;
 static mut MAP_VOICE_PREFIX: u8 = 0;
+/// MAP_VOICE_PREFIX's flag for a map whose pack gave up the seated scientists' own lines.
+const MAP_VOICE_SEATED_OFF: u8 = 0x40;
 static mut MAP_TALK_IDS: [u8; 6] = [u8::MAX; 6];
 const _: () = assert!(room_budget::TALK_VOICES.len() == menu::MAPS.len());
 const TALKING_VOICE_ID_MASK: u8 = 0x3f;
@@ -4286,8 +4290,7 @@ const MOUTH_ENVELOPE: [u8; 16] = [0, 31, 55, 22, 46, 63, 17, 39, 8, 52, 28, 60, 
 // PROP_COUNT, so they add no BSS.  The first tail byte is the count and the
 // following bytes are prop indices; 0xFF requests the original full scan.
 //
-//   PROP_AI_TARGET tail: humans (scientist/barney, plus seated scientists that
-//                        may turn into standing scientists at runtime)
+//   PROP_AI_TARGET tail: humans (scientist/barney, plus seated scientists)
 //   PROP_KIND tail:      headcrabs (barney/scientist threat searches)
 //   PROP_ACTIVE tail:    pickups
 //
@@ -10255,6 +10258,7 @@ unsafe fn restore_transition_actors(
         PROP_MOVE_COOLDOWN[pi] = 0;
         PROP_AI_TIMER[pi] = 0;
         sched::spawned(pi);
+        own_think_spawned(pi);
         PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
         PROP_HEALTH[pi] = health;
         if kind == 8 {
@@ -13004,6 +13008,7 @@ unsafe fn maker_make(
     PROP_ACTIVE[pi] = 1;
     PROP_MAKER[pi] = tag;
     sched::spawned(pi);
+    own_think_spawned(pi);
     // The maker targetname is only an allocation-free link to its dormant
     // stock. GoldSrc copies `netname`, not the maker's own targetname, onto
     // a spawned child.
@@ -16380,29 +16385,22 @@ fn prop_anim_frame(
             unsafe { PROP_ANIM_CLIP[pi] = PROP_ANIM_CLIP_NONE };
         }
     };
-    // CSittingScientist owns five consecutive non-looping source sequences
-    // (sitlookleft/right, sitscared, sitting2/3) and chooses another whenever
-    // one finishes. Retain their exact authored durations; a stable actor
-    // phase replaces GoldSrc's process-global RNG for replay determinism.
+    // CSittingScientist plays one of five non-looping sequences (sitlookleft/right,
+    // sitscared, sitting2/3) at a time and holds its last frame until SittingThink
+    // (tick_seated) picks the next.
     if unsafe { PROP_KIND[pi] } == PROP_TYPE_SITTING_SCI
         && state != PROP_STATE_DEAD
         && hit_flash == 0
     {
         forget_clip();
-        const SLOTS: [usize; 5] = [0, 1, 2, 5, 6];
-        const DURATIONS: [usize; 5] = [60, 40, 128, 100, 160];
-        const CYCLE: usize = 60 + 40 + 128 + 100 + 160;
-        let mut phase = (sim_frame_no as usize + pi.wrapping_mul(97)) % CYCLE;
-        let mut sequence = 0usize;
-        while sequence + 1 < DURATIONS.len() && phase >= DURATIONS[sequence] {
-            phase -= DURATIONS[sequence];
-            sequence += 1;
-        }
         if !pose {
             return (0, 0, 0);
         }
-        let clip = SLOTS[sequence].min(md.clip_count().saturating_sub(1));
-        return md.one_shot_clip_phase(clip, DURATIONS[sequence], phase);
+        let (sequence, start) = unsafe { ((SEAT_SEQ[pi] as usize).min(4), SEAT_START[pi]) };
+        let ticks = SEAT_TICKS[sequence] as usize;
+        let phase = ((sim_frame_no as u16).wrapping_sub(start) as usize).min(ticks - 1);
+        let clip = SEAT_SLOTS[sequence].min(md.clip_count().saturating_sub(1));
+        return md.one_shot_clip_phase(clip, ticks, phase);
     }
     // The houndeye's hop back replaces its flinch (CHoundeye::GetSchedule in combat).
     let hopping =
@@ -19181,8 +19179,8 @@ unsafe fn corpse_takes_hits(pi: usize) -> bool {
         && prop_can_gib(pi)
 }
 
-/// A club or sonic hit on body `pi`, as CBaseMonster::DeadTakeDamage takes DMG_CLUB or
-/// DMG_SONIC (both in DMG_GIB_CORPSE): a hit at least the body's health bursts it, a weaker one takes a tenth
+/// A club, sonic or blast hit on body `pi`, as CBaseMonster::DeadTakeDamage takes DMG_CLUB,
+/// DMG_SONIC or DMG_BLAST (all in DMG_GIB_CORPSE): a hit at least the body's health bursts it, a weaker one takes a tenth
 /// of its damage from it. A placed corpse (monster_scientist_dead and its kin) starts at 4.
 #[inline(never)]
 #[optimize(size)]
@@ -19555,6 +19553,10 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
     if PROP_HEALTH[pi] == 0 || !prop_scientist_flag(pi, PROP_SCRIPT_NOINTERRUPT) {
         prop_script_clear(pi);
     }
+    if PROP_HEALTH[pi] == 0 && PROP_KIND[pi] == PROP_TYPE_ROACH {
+        roach_killed(pi);
+        return;
+    }
     if PROP_HEALTH[pi] == 0 {
         PROP_JUMP[pi] = monsterjump::State::EMPTY;
         (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
@@ -19636,45 +19638,243 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
             MON_PAIN_COOLDOWN = 10;
         }
     }
-    // Player damage aggros the victim AND wakes same-species squadmates nearby
-    // (HL squad alert): back-shot grunts return fire, packs turn together.
-    // Monster-vs-monster damage must preserve its established enemy; Barney's
-    // c1a1 shots used to retarget the zombie from Barney to Gordon here.
-    let kind = PROP_KIND[pi];
-    let ai = model_def(kind).ai;
+    // Player damage gives the victim the player (the engine's think then knows only the
+    // damage unless it sees him: sched::hurt). No one else is told: TakeDamage gives no enemy
+    // to anyone, and a squad shares one only through SquadMakeEnemy. Monster-vs-monster
+    // damage keeps the established enemy (c1a1's zombie stays on Barney).
+    let ai = model_def(PROP_KIND[pi]).ai;
     if player_inflicted && PROP_HEALTH[pi] > 0 && matches!(ai, AI_MELEE | AI_RANGED | AI_TURRET) {
         PROP_AI_TARGET[pi] = PROP_TARGET_PLAYER;
-        let pos = PROP_POS[pi];
-        let n = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
-        let mut qi = 0usize;
-        while qi < n {
-            if qi != pi
-                && PROP_ACTIVE[qi] != 0
-                && PROP_HEALTH[qi] > 0
-                && PROP_KIND[qi] == kind
-                && PROP_AI_TARGET[qi] == PROP_TARGET_NONE
-                && dist2_3(PROP_POS[qi], pos) < SQUAD_ALERT_RADIUS2
-            {
-                PROP_AI_TARGET[qi] = PROP_TARGET_PLAYER;
-            }
-            qi += 1;
+    }
+}
+
+/// The cockroach (CRoach): it keeps its own think instead of the actor AI; `roach` holds
+/// the decisions, this the per-roach state and the world (look, light, walk, sounds).
+const PROP_TYPE_ROACH: u8 = 14;
+/// m_iMode.
+static mut ROACH_MODE: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+/// The tick of the next think, and of the last (the walk covers the time between).
+static mut ROACH_NEXT: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut ROACH_LAST: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+/// m_flLastLightLevel, and whether the first think has taken it (m_fLightHacked).
+static mut ROACH_SETTLED: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut ROACH_LIT: [bool; LIVE_PROPS] = [false; LIVE_PROPS];
+/// The light here as last sampled, and where (x, z): taken again after a move or every
+/// eighth think, for switched lights.
+static mut ROACH_LIGHT: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut ROACH_LIGHT_AT: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
+/// m_Route[0] (x, z) and the walk's remainder in twentieths of a unit.
+static mut ROACH_GOAL: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
+static mut ROACH_REM: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+
+/// A spawned actor's own-think state (the roach's and the seated scientist's): fresh until
+/// its first tick.
+const ROACH_FRESH: u8 = 0xFF;
+unsafe fn own_think_spawned(pi: usize) {
+    if pi < LIVE_PROPS {
+        ROACH_MODE[pi] = ROACH_FRESH;
+        ROACH_LIT[pi] = false;
+        ROACH_REM[pi] = 0;
+        SEAT_SEQ[pi] = SEAT_FRESH;
+    }
+}
+
+/// A per-actor draw in 0..n for `salt` that leaves the shared random streams alone.
+#[inline(always)]
+unsafe fn actor_rand(pi: usize, salt: u32, n: u32) -> u32 {
+    (((SIM_NOW as u32) ^ (pi as u32) << 8 ^ salt << 20).wrapping_mul(0x9E37_79B1) >> 15) % n
+}
+
+/// GETENTITYILLUM at the roach.
+#[inline(never)]
+unsafe fn roach_light(m: &Map, pi: usize, think: u32) -> u8 {
+    let pos = PROP_POS[pi];
+    let at = ROACH_LIGHT_AT[pi];
+    if (pos[0] - at[0] as i32).abs() > 4 || (pos[2] - at[1] as i32).abs() > 4 || think & 7 == 0 {
+        ROACH_LIGHT[pi] = light_point(m, pos)
+            .map(|l| l.0)
+            .unwrap_or_else(|| leaf_room_light(m, PROP_LEAF[pi] as i32));
+        ROACH_LIGHT_AT[pi] = [pos[0] as i16, pos[2] as i16];
+    }
+    ROACH_LIGHT[pi]
+}
+
+/// Look(150): anything alive within 150 units that the roach fears, through walls.
+#[inline(never)]
+unsafe fn roach_sees_fear(pi: usize, nprops: usize) -> bool {
+    let pos = PROP_POS[pi];
+    let r = roach::LOOK_RANGE;
+    if LOGIC_PLAYER_HEALTH > 0 && senses::relation(PROP_TYPE_ROACH, senses::KIND_PLAYER) == senses::R_FR {
+        // The sphere meets the player's box.
+        let p = LOGIC_PLAYER_POS;
+        let feet = p[1] - LOGIC_PLAYER_HALF_HEIGHT;
+        let dy = pos[1].clamp(feet, p[1] + LOGIC_PLAYER_HALF_HEIGHT) - pos[1];
+        let dx = ((p[0] - pos[0]).abs() - 16).max(0);
+        let dz = ((p[2] - pos[2]).abs() - 16).max(0);
+        if dx * dx + dy * dy + dz * dz <= r * r {
+            return true;
         }
     }
-    // A fight anywhere nearby also spooks seated scientists: mark them alarmed
-    // (AI_TARGET != NONE) so tick_props stands them up and switches to flee AI.
-    let dp = PROP_POS[pi];
-    let n2 = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
-    let mut si = 0usize;
-    while si < n2 {
-        if PROP_KIND[si] == PROP_TYPE_SITTING_SCI
-            && PROP_ACTIVE[si] != 0
-            && PROP_AI_TARGET[si] == PROP_TARGET_NONE
-            && dist2_3(PROP_POS[si], dp) < SQUAD_ALERT_RADIUS2
+    let mut o = 0usize;
+    while o < nprops {
+        if o != pi
+            && PROP_ACTIVE[o] != 0
+            && PROP_HEALTH[o] != 0
+            && senses::relation(PROP_TYPE_ROACH, PROP_KIND[o]) == senses::R_FR
+            && dist2_3(PROP_POS[o], pos) <= r * r
         {
-            PROP_AI_TARGET[si] = PROP_TARGET_PLAYER;
+            return true;
         }
-        si += 1;
+        o += 1;
     }
+    false
+}
+
+/// PickNewDest: run off to a random point 256 to 511 units away (at least 128 on the
+/// flat), one time in ten with the skitter.
+#[inline(never)]
+unsafe fn roach_pick(movers: &[phys::Mover], pi: usize, mode: u8) {
+    ROACH_MODE[pi] = mode;
+    let pos = PROP_POS[pi];
+    let mut salt = 100u32;
+    let goal = loop {
+        let dx = actor_rand(pi, salt, 8193) as i32 - 4096;
+        let dz = actor_rand(pi, salt + 1, 8193) as i32 - 4096;
+        let dist = 256 + actor_rand(pi, salt + 2, 256) as i32;
+        salt += 3;
+        if let Some(g) = roach::dest([pos[0], pos[2]], dx, dz, dist) {
+            break g;
+        }
+        if salt > 124 {
+            break [pos[0] + dist, pos[2]];
+        }
+    };
+    ROACH_GOAL[pi] = [goal[0] as i16, goal[1] as i16];
+    if PROP_STATE[pi] != PROP_STATE_MOVE {
+        PROP_STATE[pi] = PROP_STATE_MOVE;
+        refresh_prop_near_ents(movers, pi);
+    }
+    if actor_rand(pi, 40, 10) == 1 {
+        setpiece_sfx::play(setpiece_audio::ROACH_WALK, pos);
+    }
+}
+
+/// Move: walk toward the point for the time since the last think, probing the path
+/// one step in eight; arriving, settle on the light there.
+#[inline(never)]
+unsafe fn roach_move(m: &Map, movers: &[phys::Mover], pi: usize, ticks: u16, think: u32) {
+    let pos = PROP_POS[pi];
+    let goal = ROACH_GOAL[pi];
+    let (dx, dz) = (goal[0] as i32 - pos[0], goal[1] as i32 - pos[2]);
+    let rate = (senses::turn_rate_q12(PROP_TYPE_ROACH) as u32 * ticks as u32).min(2048) as u16;
+    PROP_YAW[pi] = prop_with_yaw(
+        PROP_YAW[pi],
+        turn_toward(prop_yaw_value(PROP_YAW[pi]), yaw_from_vec(dx, dz), rate),
+    );
+    if think & 15 == 0 {
+        refresh_prop_near_ents(movers, pi);
+    }
+    if actor_rand(pi, 41, 8) == 1
+        && !prop_try_step(m, movers, pi, dx, dz, roach::PROBE_UNITS, false)
+    {
+        roach_pick(movers, pi, ROACH_MODE[pi]);
+    }
+    let (step, rem) = roach::walk(ticks, ROACH_REM[pi]);
+    ROACH_REM[pi] = rem;
+    prop_try_step(m, movers, pi, dx, dz, step, false);
+    if roach::arrives([pos[0], pos[2]], [goal[0] as i32, goal[1] as i32], step) {
+        PROP_STATE[pi] = PROP_STATE_IDLE;
+        ROACH_SETTLED[pi] = roach_light(m, pi, think);
+        ROACH_MODE[pi] = roach::arrived_mode(ROACH_MODE[pi]);
+    }
+    if roach::skitters(ROACH_MODE[pi], actor_rand(pi, 42, 150)) {
+        roach_pick(movers, pi, roach::MODE_IDLE);
+    }
+}
+
+/// CRoach::Touch (squashed by the moving player, leaving a smear) and MonsterThink.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn tick_roach(
+    m: &Map,
+    movers: &[phys::Mover],
+    pi: usize,
+    nprops: usize,
+    player_pvs_current: bool,
+) {
+    if pi >= LIVE_PROPS {
+        return;
+    }
+    let pos = PROP_POS[pi];
+    let feet = LOGIC_PLAYER_POS[1] - LOGIC_PLAYER_HALF_HEIGHT;
+    if roach::squashed(pos, LOGIC_PLAYER_POS, feet, 2 * LOGIC_PLAYER_HALF_HEIGHT, PLAYER_LAST_SPEED != 0) {
+        if let Some(h) = phys::trace_line(m, &[], [pos[0], pos[1] + 8, pos[2]], [pos[0], pos[1] - 16, pos[2]]) {
+            spawn_impact_mark(m, &h, IMPACT_KIND_YBLOOD);
+        }
+        damage_prop(pi, PROP_HEALTH[pi], true);
+        return;
+    }
+    if ROACH_MODE[pi] == ROACH_FRESH {
+        // The first think waits a second for the lightmaps (m_fLightHacked).
+        ROACH_MODE[pi] = roach::MODE_IDLE;
+        ROACH_NEXT[pi] = SIM_NOW.wrapping_add(roach::FIRST_THINK);
+        ROACH_LAST[pi] = SIM_NOW;
+        return;
+    }
+    if !time_reached(SIM_NOW, ROACH_NEXT[pi]) {
+        return;
+    }
+    let in_pvs = player_pvs_current
+        && (PROP_LEAF[pi] <= 0 || pvs_leaf_visible(m, PROP_LEAF[pi] as usize));
+    ROACH_NEXT[pi] = SIM_NOW.wrapping_add(if in_pvs {
+        roach::THINK_NEAR
+    } else {
+        roach::THINK_FAR + actor_rand(pi, 0, roach::THINK_FAR_SPREAD) as u16
+    });
+    let ticks = SIM_NOW.wrapping_sub(ROACH_LAST[pi]);
+    ROACH_LAST[pi] = SIM_NOW;
+    let think = AI_TICK.wrapping_add(pi as u32) >> 1;
+    if !ROACH_LIT[pi] {
+        ROACH_LIT[pi] = true;
+        ROACH_LIGHT_AT[pi] = [i16::MIN; 2];
+        ROACH_SETTLED[pi] = roach_light(m, pi, think);
+    }
+    match ROACH_MODE[pi] {
+        roach::MODE_IDLE => {
+            let look = actor_rand(pi, 2, 4);
+            let bored = actor_rand(pi, 3, 150);
+            let light = roach_light(m, pi, think);
+            match roach::idle(look, bored, || in_pvs && roach_sees_fear(pi, nprops), light, ROACH_SETTLED[pi]) {
+                roach::Idle::Stay => {}
+                roach::Idle::Scared => roach_pick(movers, pi, roach::MODE_SCARED_BY_ENT),
+                roach::Idle::Bored => roach_pick(movers, pi, roach::MODE_BORED),
+                roach::Idle::Light => roach_pick(movers, pi, roach::MODE_SCARED_BY_LIGHT),
+            }
+        }
+        roach::MODE_SCARED_BY_LIGHT => {
+            let light = roach_light(m, pi, think);
+            if light <= ROACH_SETTLED[pi] {
+                PROP_STATE[pi] = PROP_STATE_IDLE;
+                ROACH_SETTLED[pi] = light;
+            }
+        }
+        _ => {}
+    }
+    if PROP_STATE[pi] == PROP_STATE_MOVE {
+        roach_move(m, movers, pi, ticks, think);
+    }
+}
+
+/// CRoach::Killed: rch_die one time in five, else rch_smash, a world noise, and gone.
+unsafe fn roach_killed(pi: usize) {
+    let pos = PROP_POS[pi];
+    if roach::dies_crying(actor_rand(pi, 43, 5)) {
+        setpiece_sfx::play(setpiece_audio::ROACH_DIE, pos);
+    } else {
+        setpiece_sfx::play(setpiece_audio::ROACH_SMASH, pos);
+    }
+    make_world_noise(pos, 128);
+    PROP_ACTIVE[pi] = 0;
 }
 
 /// Noises carrying through the level that idle monsters turn toward: the
@@ -19867,7 +20067,6 @@ unsafe fn monster_shot_lands(
 /// worth; chest, stomach, arms and legs are 1 (CBasePlayer::TraceAttack).
 const PLAYER_HEAD_MULT: u8 = 3;
 
-const SQUAD_ALERT_RADIUS2: i32 = 400 * 400;
 const SFX_NONE: u8 = 0xFF;
 static mut MON_PAIN_COOLDOWN: u8 = 0;
 static mut MOVERS: [phys::Mover; MAX_ENTS + 1] = [phys::ZERO_MOVER; MAX_ENTS + 1];
@@ -20711,7 +20910,7 @@ unsafe fn find_headcrab_target(
         pi,
         player_pos,
         nprops,
-        HEADCRAB_WAKE_RANGE2,
+        LOOK_RANGE2,
         from,
     )
 }
@@ -20817,14 +21016,14 @@ unsafe fn find_barney_target(
     if prop_scientist_flag(pi, PROP_SCI_PROVOKED) {
         // A provoked Barney hates the player above everything else.
         let eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
-        if dist2_xz(pos, player_pos) < BARNEY_ATTACK_RANGE2
+        if dist2_xz(pos, player_pos) < LOOK_RANGE2
             && actor_sight_clear(m, movers, from, eye)
         {
             return PROP_TARGET_PLAYER;
         }
     }
     let mut best = PROP_TARGET_NONE;
-    let mut best_d2 = BARNEY_ATTACK_RANGE2;
+    let mut best_d2 = LOOK_RANGE2;
     let hot_count = prop_hotlist_count(PROP_KIND[nprops], nprops);
     let indexed = hot_count.is_some();
     let scan_count = hot_count.unwrap_or(nprops);
@@ -20873,7 +21072,7 @@ unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, npro
     let pos = PROP_POS[pi];
     let from = prop_target(PROP_TYPE_SCIENTIST, pos);
     let mut best = PROP_TARGET_NONE;
-    let mut best_d2 = SCIENTIST_FEAR_RANGE2;
+    let mut best_d2 = LOOK_RANGE2;
     let hot_count = prop_hotlist_count(PROP_KIND[nprops], nprops);
     let indexed = hot_count.is_some();
     let scan_count = hot_count.unwrap_or(nprops);
@@ -21178,9 +21377,9 @@ unsafe fn tick_shooter(
     let def = model_def(ty);
     let range = def.atk_range as i32;
     let range2 = range.saturating_mul(range);
-    // Wake a little beyond firing range so movers start closing; turrets only
+    // A walker looks as far as any monster (m_flDistLook) and closes in; turrets only
     // engage once the target is actually inside range.
-    let wake = if can_move { range + 384 } else { range };
+    let wake = if can_move { senses::LOOK_DISTANCE } else { range };
     let wake2 = wake.saturating_mul(wake);
 
     let reacquire = ai_reacquire(pi);
@@ -21457,7 +21656,7 @@ unsafe fn scientist_hello_local_id(pi: usize, map_index: u16) -> u8 {
         target_variant
     };
     let mut seen = 0u16;
-    let mut local_id = MAP_VOICE_PREFIX & 0x7f;
+    let mut local_id = MAP_VOICE_PREFIX & 0x3f;
     let mut ordinal = 0usize;
     let mut qi = 0usize;
     while qi <= pi {
@@ -21508,7 +21707,7 @@ unsafe fn scientist_dialogue_local_id(
     // Incoming transition actors are appended after the map's authored prop
     // roster and have no entries in this map's cooked voice pack.
     let nprops = base_nprops.min(PROP_COUNT).min(CARRY_MAILBOX_FIRST);
-    let mut local_id = MAP_VOICE_PREFIX & 0x7f;
+    let mut local_id = MAP_VOICE_PREFIX & 0x3f;
 
     // Greetings are the first section of every map voice pack.
     let mut hello_seen = 0u16;
@@ -21558,6 +21757,263 @@ unsafe fn scientist_dialogue_local_id(
     0
 }
 
+/// The seated scientist (CSittingScientist::SittingThink): its sequence (index into
+/// SEAT_SLOTS) and when it began; SEAT_FRESH until its first tick picks one at random.
+static mut SEAT_SEQ: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+static mut SEAT_START: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+const SEAT_FRESH: u8 = 0xFF;
+/// sitlookleft, sitlookright, sitscared, sitting2, sitting3: their roster slots and
+/// authored lengths in ticks.
+const SEAT_SLOTS: [usize; 5] = [0, 1, 2, 5, 6];
+const SEAT_TICKS: [u16; 5] = [60, 40, 128, 100, 160];
+const SEAT_LOOK_LEFT: u8 = 0;
+const SEAT_LOOK_RIGHT: u8 = 1;
+const SEAT_SCARED: u8 = 2;
+const SEAT_SITTING2: u8 = 3;
+const SEAT_SITTING3: u8 = 4;
+
+/// A scientist's hull top above its origin: FindNearestFriend measures between tops.
+#[inline]
+unsafe fn scientist_top(pi: usize) -> i32 {
+    if PROP_KIND[pi] == PROP_TYPE_SITTING_SCI {
+        36
+    } else {
+        72
+    }
+}
+
+/// A seated scientist's place in the cooker's scientist order: after every standing one.
+#[inline(never)]
+unsafe fn seated_ordinal(pi: usize, base_nprops: usize) -> usize {
+    let nprops = base_nprops.min(PROP_COUNT).min(CARRY_MAILBOX_FIRST);
+    let mut ordinal = 0usize;
+    let mut qi = 0usize;
+    while qi < nprops {
+        let k = PROP_KIND[qi];
+        if prop_is_scientist(k) || (k == PROP_TYPE_SITTING_SCI && qi < pi) {
+            ordinal += 1;
+        }
+        qi += 1;
+    }
+    ordinal
+}
+
+/// The local voice id of scientist line `code` of `group` (0 greeting, as 9 + variant
+/// for a pre-disaster one; 1 idle statement, 2 question, 3 answer) as host/hl-content
+/// lays out a map's pack: the standing scientists' four groups, then the seated
+/// scientists' (always pre-disaster), each line once where it first comes.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn scientist_voice_local_id(map_index: u16, group: u8, code: u8, base_nprops: usize) -> u8 {
+    let nprops = base_nprops.min(PROP_COUNT).min(CARRY_MAILBOX_FIRST);
+    let mut standing = 0usize;
+    let mut qi = 0usize;
+    while qi < nprops {
+        if prop_is_scientist(PROP_KIND[qi]) {
+            standing += 1;
+        }
+        qi += 1;
+    }
+    let mut local_id = MAP_VOICE_PREFIX & 0x3f;
+    let mut seen = [0u32; 4];
+    let mut pass = 0u8;
+    while pass < 2 {
+        let seated = pass == 1;
+        let mut g = 0u8;
+        while g < 4 {
+            let mut ordinal = if seated { standing } else { 0 };
+            qi = 0;
+            while qi < nprops {
+                let k = PROP_KIND[qi];
+                let (one, pre) = if seated {
+                    (k == PROP_TYPE_SITTING_SCI, true)
+                } else {
+                    (prop_is_scientist(k), prop_scientist_flag(qi, PROP_SCI_PREDISASTER))
+                };
+                if one {
+                    if g == 0 || pre {
+                        let c = if g == 0 {
+                            let v = scientist_logic::hello_variant(map_index, ordinal, pre);
+                            if pre { 9 + v } else { v }
+                        } else {
+                            scientist_dialogue_variant(g - 1, map_index, ordinal)
+                        };
+                        let bit = 1u32 << c;
+                        if seen[g as usize] & bit == 0 {
+                            if g == group && c == code {
+                                return local_id;
+                            }
+                            seen[g as usize] |= bit;
+                            local_id = local_id.saturating_add(1);
+                        }
+                    }
+                    ordinal += 1;
+                }
+                qi += 1;
+            }
+            g += 1;
+        }
+        pass += 1;
+    }
+    0
+}
+
+/// Start sequence `seq` from its first frame (ResetSequenceInfo, frame 0).
+#[inline]
+unsafe fn seat_play(pi: usize, seq: u8) {
+    SEAT_SEQ[pi] = seq;
+    SEAT_START[pi] = SIM_NOW;
+}
+
+/// sitlookleft or sitlookright, toward the side `at` is on.
+#[inline(never)]
+unsafe fn seat_look_side(pi: usize, at: [i32; 3]) -> u8 {
+    let pos = PROP_POS[pi];
+    let want = yaw_from_vec(at[0] - pos[0], at[2] - pos[2]);
+    let d = (want.wrapping_sub(prop_yaw_value(PROP_YAW[pi])) & 0x0fff) as i32;
+    // The port turns the other way from GoldSrc's yaw: a target on GoldSrc's positive
+    // side (to the left) is a turn of more than half a circle here.
+    if d > 2048 {
+        SEAT_LOOK_LEFT
+    } else {
+        SEAT_LOOK_RIGHT
+    }
+}
+
+/// CSittingScientist::FIdleSpeak: a question to a nearby scientist (who answers once his
+/// sequence ends), else an idle statement, each one time in two.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn seated_try_idle_speak(
+    m: &Map,
+    sight_movers: &[phys::Mover],
+    pi: usize,
+    map_index: u16,
+    in_player_pvs: bool,
+) -> bool {
+    if MAP_VOICE_PREFIX & (0x80 | MAP_VOICE_SEATED_OFF) != 0
+        || !in_player_pvs
+        || LOGIC_PLAYER_HEALTH == 0
+        || PROP_HEALTH[pi] == 0
+        || prop_talk_gag(m, pi)
+        || !talk_wait_ready(SIM_NOW)
+    {
+        return false;
+    }
+    let friend = scientist_talk_friend(m, sight_movers, pi);
+    let ordinal = seated_ordinal(pi, m.n_props);
+    let (group, duration) = if friend.is_some() && actor_rand(pi, 60, 2) == 1 {
+        (
+            SCI_DIALOG_QUESTION,
+            scientist_logic::predisaster_question_duration_ticks(map_index, ordinal),
+        )
+    } else if actor_rand(pi, 61, 2) == 1 {
+        (
+            SCI_DIALOG_IDLE,
+            scientist_logic::predisaster_idle_duration_ticks(map_index, ordinal),
+        )
+    } else {
+        talker_lock_clear();
+        return false;
+    };
+    let code = scientist_dialogue_variant(group, map_index, ordinal);
+    let voice = scientist_voice_local_id(map_index, group + 1, code, m.n_props);
+    let _ = talker_say(voice, pi);
+    TALKING_PROP = pi as u8;
+    TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
+    TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
+    if group == SCI_DIALOG_QUESTION {
+        if let Some(friend) = friend {
+            // SetAnswerQuestion: the friend answers its asker.
+            sched::set_talk_target(pi, friend as u8);
+            sched::set_talk_target(friend, pi as u8);
+            PROP_DORMANT[friend] |= PROP_RUNTIME_TALK_RESPONSE;
+            PROP_DEATH_START[friend] = TALKING_UNTIL;
+            sched::answer_question(friend);
+        }
+    }
+    true
+}
+
+/// SittingThink, every 0.1 s: greet the player (looking his way); when a sequence ends,
+/// answer a pending question (sitscared), else one time in three try to talk (sitting3,
+/// looking at whom it spoke to, else a random head turn), one in three sit (sitting3
+/// with a head turn, one time in twenty talking), one in five sitting2, else sitscared.
+/// It never stands up.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn tick_seated(
+    m: &Map,
+    sight_movers: &[phys::Mover],
+    pi: usize,
+    player_pos: [i32; 3],
+    map_index: u16,
+    in_player_pvs: bool,
+) {
+    if pi >= LIVE_PROPS {
+        return;
+    }
+    if SEAT_SEQ[pi] == SEAT_FRESH {
+        seat_play(pi, actor_rand(pi, 50, 5) as u8);
+    }
+    if SIM_NOW & 1 != 0 {
+        return;
+    }
+    if scientist_try_hello(m, sight_movers, pi, player_pos, map_index, in_player_pvs, false) {
+        seat_play(pi, seat_look_side(pi, player_pos));
+        sched::seat_head(pi, 0);
+        return;
+    }
+    let seq = SEAT_SEQ[pi].min(4) as usize;
+    if SIM_NOW.wrapping_sub(SEAT_START[pi]) < SEAT_TICKS[seq] {
+        return;
+    }
+    let i = actor_rand(pi, 51, 100);
+    let turn = |salt| actor_rand(pi, salt, 9) as i32 * 10 - 40;
+    let mut head = 0;
+    let next = if PROP_DORMANT[pi] & PROP_RUNTIME_TALK_RESPONSE != 0
+        && time_reached(SIM_NOW, PROP_DEATH_START[pi])
+    {
+        // IdleRespond.
+        let _ = scientist_try_response(pi, map_index, in_player_pvs, m.n_props);
+        PROP_DORMANT[pi] &= !PROP_RUNTIME_TALK_RESPONSE;
+        SEAT_SCARED
+    } else if i < 30 {
+        // FindNearestFriend(TRUE) until it has greeted the player, then (FALSE).
+        let pos = PROP_POS[pi];
+        let top = [pos[0], pos[1] + 36, pos[2]];
+        let friend = if !prop_scientist_flag(pi, PROP_SCI_HELLO_SAID) {
+            let player_top = [player_pos[0], player_pos[1] + 36, player_pos[2]];
+            (LOGIC_PLAYER_HEALTH != 0
+                && scientist_logic::friend_in_talk_range(top, player_top)
+                && actor_sight_clear(m, sight_movers, top, player_top))
+            .then_some(player_pos)
+        } else {
+            scientist_talk_friend(m, sight_movers, pi).map(|f| PROP_POS[f])
+        };
+        let spoke = seated_try_idle_speak(m, sight_movers, pi, map_index, in_player_pvs);
+        match friend {
+            Some(at) if spoke => seat_look_side(pi, at),
+            _ => {
+                head = turn(52);
+                SEAT_SITTING3
+            }
+        }
+    } else if i < 60 {
+        head = turn(53);
+        if actor_rand(pi, 54, 100) < 5 {
+            let _ = seated_try_idle_speak(m, sight_movers, pi, map_index, in_player_pvs);
+        }
+        SEAT_SITTING3
+    } else if i < 80 {
+        SEAT_SITTING2
+    } else {
+        SEAT_SCARED
+    };
+    seat_play(pi, next);
+    sched::seat_head(pi, head);
+}
+
 #[optimize(size)]
 /// Source FIdleHello for standing scientists. PVS gating is supplied by the
 /// caller because tick_props already paid for that exact leaf test.
@@ -21574,7 +22030,11 @@ unsafe fn scientist_try_hello(
     if MAP_VOICE_PREFIX & 0x80 != 0 {
         return false;
     }
-    if if scripted_moving {
+    let seated = PROP_KIND[pi] == PROP_TYPE_SITTING_SCI;
+    if seated && MAP_VOICE_PREFIX & MAP_VOICE_SEATED_OFF != 0 {
+        return false;
+    }
+    if if seated || scripted_moving {
         SIM_NOW & 1 != 0
     } else {
         !scientist_logic::idle_hello_attempt(SIM_NOW)
@@ -21599,7 +22059,7 @@ unsafe fn scientist_try_hello(
     // centred in the 72-unit player hull. This source-exact 500-unit gate also
     // prevents PVS-connected actors on another floor from greeting the player.
     if !scientist_logic::friend_in_talk_range(
-        [pos[0], pos[1] + 72, pos[2]],
+        [pos[0], pos[1] + scientist_top(pi), pos[2]],
         [player_pos[0], player_pos[1] + 36, player_pos[2]],
     ) {
         return false;
@@ -21616,14 +22076,25 @@ unsafe fn scientist_try_hello(
     if !actor_sight_clear(
         m,
         sight_movers,
-        prop_target(PROP_TYPE_SCIENTIST, pos),
+        prop_target(if seated { PROP_TYPE_SITTING_SCI } else { PROP_TYPE_SCIENTIST }, pos),
         player_eye,
     ) {
         return false;
     }
-    let ordinal = scientist_ordinal(pi);
-    let voice = scientist_hello_local_id(pi, map_index);
-    let duration = scientist_logic::hello_duration_ticks(map_index, ordinal);
+    let (voice, duration) = if seated {
+        let ordinal = seated_ordinal(pi, m.n_props);
+        let code = 9 + scientist_logic::hello_variant(map_index, ordinal, true);
+        (
+            scientist_voice_local_id(map_index, 0, code, m.n_props),
+            scientist_logic::hello_duration_ticks(map_index, ordinal),
+        )
+    } else {
+        let ordinal = scientist_ordinal(pi);
+        (
+            scientist_hello_local_id(pi, map_index),
+            scientist_logic::hello_duration_ticks(map_index, ordinal),
+        )
+    };
     let _ = talker_say(voice, pi);
     TALKING_PROP = pi as u8;
     TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
@@ -21639,7 +22110,7 @@ unsafe fn scientist_try_hello(
 #[optimize(size)]
 #[inline(never)]
 unsafe fn scientist_talk_friend(m: &Map, sight_movers: &[phys::Mover], pi: usize) -> Option<usize> {
-    let from = [PROP_POS[pi][0], PROP_POS[pi][1] + 72, PROP_POS[pi][2]];
+    let from = [PROP_POS[pi][0], PROP_POS[pi][1] + scientist_top(pi), PROP_POS[pi][2]];
     let mut nearest = None;
     let mut nearest_d2 = scientist_logic::TALK_RANGE_MIN * scientist_logic::TALK_RANGE_MIN;
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
@@ -21648,11 +22119,11 @@ unsafe fn scientist_talk_friend(m: &Map, sight_movers: &[phys::Mover], pi: usize
         if qi != pi
             && PROP_ACTIVE[qi] != 0
             && PROP_HEALTH[qi] != 0
-            && prop_is_scientist(PROP_KIND[qi])
-            && prop_scientist_flag(qi, PROP_SCI_PREDISASTER)
+            && ((prop_is_scientist(PROP_KIND[qi]) && prop_scientist_flag(qi, PROP_SCI_PREDISASTER))
+                || PROP_KIND[qi] == PROP_TYPE_SITTING_SCI)
             && PROP_STATE[qi] == PROP_STATE_IDLE
         {
-            let to = [PROP_POS[qi][0], PROP_POS[qi][1] + 72, PROP_POS[qi][2]];
+            let to = [PROP_POS[qi][0], PROP_POS[qi][1] + scientist_top(qi), PROP_POS[qi][2]];
             if scientist_logic::friend_in_talk_range(from, to) {
                 let dx = to[0] - from[0];
                 let dy = to[1] - from[1];
@@ -21681,13 +22152,15 @@ unsafe fn scientist_try_response(
     in_player_pvs: bool,
     base_nprops: usize,
 ) -> bool {
+    let seated = PROP_KIND[pi] == PROP_TYPE_SITTING_SCI;
     if MAP_VOICE_PREFIX & 0x80 != 0
+        || (seated && MAP_VOICE_PREFIX & MAP_VOICE_SEATED_OFF != 0)
         || SIM_NOW & 1 != 0
         || PROP_DORMANT[pi] & PROP_RUNTIME_TALK_RESPONSE == 0
         || !in_player_pvs
         || LOGIC_PLAYER_HEALTH == 0
         || PROP_HEALTH[pi] == 0
-        || !prop_scientist_flag(pi, PROP_SCI_PREDISASTER)
+        || !(seated || prop_scientist_flag(pi, PROP_SCI_PREDISASTER))
     {
         return false;
     }
@@ -21696,16 +22169,27 @@ unsafe fn scientist_try_response(
         return false;
     }
     let late = SIM_NOW.wrapping_sub(due);
-    if late > 40 && late < 0x8000 {
+    if !seated && late > 40 && late < 0x8000 {
         PROP_DORMANT[pi] &= !PROP_RUNTIME_TALK_RESPONSE;
         return false;
     }
     if !time_reached(SIM_NOW, TALKING_UNTIL) {
         return false;
     }
-    let ordinal = scientist_ordinal(pi);
-    let voice = scientist_dialogue_local_id(pi, map_index, SCI_DIALOG_ANSWER, base_nprops);
-    let duration = scientist_logic::scientist_answer_duration_ticks(map_index, ordinal);
+    let (voice, duration) = if seated {
+        let ordinal = seated_ordinal(pi, base_nprops);
+        let code = scientist_logic::scientist_answer_variant(map_index, ordinal);
+        (
+            scientist_voice_local_id(map_index, 3, code, base_nprops),
+            scientist_logic::scientist_answer_duration_ticks(map_index, ordinal),
+        )
+    } else {
+        let ordinal = scientist_ordinal(pi);
+        (
+            scientist_dialogue_local_id(pi, map_index, SCI_DIALOG_ANSWER, base_nprops),
+            scientist_logic::scientist_answer_duration_ticks(map_index, ordinal),
+        )
+    };
     let _ = talker_say(voice, pi);
     TALKING_PROP = pi as u8;
     TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
@@ -22078,6 +22562,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         PROP_MOVE_COOLDOWN[i] = 0;
         PROP_AI_TIMER[i] = 0;
         sched::spawned(i);
+        own_think_spawned(i);
         PROP_AI_TARGET[i] = PROP_TARGET_NONE;
         PROP_HEALTH[i] = 0;
         PROP_HIT_FLASH[i] = 0;
@@ -22495,6 +22980,11 @@ unsafe fn tick_props(
             monster_sight_ai_triggers(m, movers, pi, player_pos, player_pvs_current);
         }
 
+        if ty == PROP_TYPE_ROACH {
+            tick_roach(m, movers, pi, nprops, player_pvs_current);
+            pi += 1;
+            continue;
+        }
         let ai = model_def(ty).ai;
         // Render-only/passive actors have no thinker at all. Once their common
         // cooldown/death bookkeeping above is done, the remainder of this loop
@@ -22515,9 +23005,6 @@ unsafe fn tick_props(
         let primed_hold = scientist_logic::script_is_primed(PROP_SCRIPT_MODE[pi])
             && script_primed_actor_holds(m, pi, SIM_NOW);
         let scripted_move = scripted_mode != 0 && !primed_hold;
-        let seated_wake = ty == PROP_TYPE_SITTING_SCI
-            && PROP_AI_TARGET[pi] != PROP_TARGET_NONE
-            && TYPE_TO_SLOT[0] != MODEL_SLOT_NONE;
         let moving_ai = ai == AI_MELEE || ai == AI_RANGED || ai == AI_ALLY || ai == AI_FLEE;
         // GoldSrc only gathers new monster sensory conditions in the client's
         // PVS (combat schedules continue outside it). VIS_BITS is the same
@@ -22552,7 +23039,7 @@ unsafe fn tick_props(
         // eight-tick stagger while it moves.
         // The running gargantua covers 144 units in eight ticks, further
         // than the shortlist's slack: refresh it every tick.
-        if ((moving_ai && ai_awake) || scripted_move || seated_wake)
+        if ((moving_ai && ai_awake) || scripted_move)
             && (PROP_NEAR_COUNT[pi] == 0xFF
                 || ty == PROP_TYPE_GARG
                 || (pi as u32).wrapping_add(AI_TICK) & 7 == 0)
@@ -22629,19 +23116,8 @@ unsafe fn tick_props(
             pi += 1;
             continue;
         }
-        // Seated scientist: sits until a nearby fight alarms it (AI_TARGET set by
-        // damage_prop), then stands up and becomes a standing scientist -- switch
-        // the kind so it draws the standing model + runs flee AI, and drop it from
-        // the chair to the floor.
         if ty == PROP_TYPE_SITTING_SCI {
-            if PROP_AI_TARGET[pi] != PROP_TARGET_NONE && TYPE_TO_SLOT[0] != MODEL_SLOT_NONE {
-                prop_nav_cache_invalidate(pi);
-                PROP_KIND[pi] = 0;
-                PROP_SCRIPT_PLAY_CLIP[pi] = 0xFF;
-                PROP_SCRIPT_IDLE_CLIP[pi] = 0xFF;
-                let grounded = prop_grounded_pos(m, pi, PROP_POS[pi]);
-                prop_set_pos_grounded(m, pi, grounded);
-            }
+            tick_seated(m, movers, pi, player_pos, map_index, in_player_pvs);
             pi += 1;
             continue;
         }
@@ -25117,7 +25593,7 @@ unsafe fn fire_hitscan(
             logic_state::club_damage_for(ty, club_damage, hit_group_damage(ty, best_box, damage, club_damage));
         let corpse = PROP_HEALTH[best] == 0;
         if !corpse {
-            damage_prop(best, damage, true);
+            multi_damage_add(best, damage);
         } else if club_damage {
             corpse_club(best, damage);
         }
@@ -25153,6 +25629,70 @@ unsafe fn fire_hitscan(
     }
 }
 
+/// The noise of a crowbar swing by what `fire_hitscan` reported it struck (CCrowbar::Swing's
+/// m_iWeaponVolume): an actor index, `usize::MAX` for the world or a brush, `None` for a miss.
+#[inline(never)]
+unsafe fn crowbar_noise(eye: [i32; 3], struck: Option<usize>) {
+    let strike = match struck {
+        None => senses::CrowbarStrike::Nothing,
+        Some(pi)
+            if pi < LIVE_PROPS
+                && !matches!(
+                    senses::class_of(PROP_KIND[pi]),
+                    senses::CLASS_NONE | senses::CLASS_MACHINE
+                ) =>
+        {
+            if PROP_HEALTH[pi] == 0 {
+                senses::CrowbarStrike::Dead
+            } else {
+                senses::CrowbarStrike::Alive
+            }
+        }
+        Some(_) => senses::CrowbarStrike::Wall,
+    };
+    let volume = senses::crowbar_volume(strike);
+    if volume != 0 {
+        make_noise(eye, volume);
+        (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
+    }
+}
+
+/// AddMultiDamage: while one shot's pellets fly (FireBulletsPlayer's ClearMultiDamage to
+/// ApplyMultiDamage), the damage each pellet deals the same actor is summed and taken as one
+/// hit; a pellet on another actor first applies what was gathered. `MULTI_PI` is 255 when
+/// nothing is gathered; `MULTI_ON` is false outside a pellet shot (a hit applies at once).
+static mut MULTI_ON: bool = false;
+static mut MULTI_PI: u8 = 255;
+static mut MULTI_DMG: u16 = 0;
+/// The hit group of the last pellet into `MULTI_PI` (m_LastHitGroup).
+static mut MULTI_GROUP: u8 = 0;
+
+#[inline(never)]
+unsafe fn multi_damage_add(pi: usize, dmg: u8) {
+    if !MULTI_ON {
+        damage_prop(pi, dmg, true);
+        return;
+    }
+    if MULTI_PI as usize != pi {
+        multi_damage_apply();
+        MULTI_PI = pi as u8;
+    }
+    MULTI_DMG = MULTI_DMG.saturating_add(dmg as u16);
+    MULTI_GROUP = NEXT_HIT_GROUP;
+    NEXT_HIT_GROUP = 0;
+}
+
+/// ApplyMultiDamage: the gathered damage as one TakeDamage.
+#[inline(never)]
+unsafe fn multi_damage_apply() {
+    if MULTI_PI != 255 {
+        NEXT_HIT_GROUP = MULTI_GROUP;
+        damage_prop(MULTI_PI as usize, MULTI_DMG.min(u8::MAX as u16) as u8, true);
+    }
+    MULTI_PI = 255;
+    MULTI_DMG = 0;
+}
+
 /// Run a weapon's fire archetype for one shot already paid for by try_fire.
 /// Returns true when a hitscan connected with an enemy (drives the crowbar
 /// hit-vs-miss sound).
@@ -25169,12 +25709,14 @@ unsafe fn fire_weapon(
 ) -> bool {
     // The shot is heard: loud guns carry further (`m_iWeaponVolume`). The
     // weapon is the table row `d` points at.
-    let volume = senses::weapon_volume(
-        (d as *const WeaponDef as usize - WEAPON_DEFS.as_ptr() as usize)
-            / core::mem::size_of::<WeaponDef>(),
-    );
-    make_noise(eye, volume);
-    (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
+    if d.fire != FIRE_MELEE {
+        let volume = senses::weapon_volume(
+            (d as *const WeaponDef as usize - WEAPON_DEFS.as_ptr() as usize)
+                / core::mem::size_of::<WeaponDef>(),
+        );
+        make_noise(eye, volume);
+        (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
+    }
     // Random screen-space aim jitter of magnitude +-mag px. `inacc` grows with
     // player speed / being airborne (HL cone-of-fire); the shotgun adds its own
     // scatter so the pellet pattern isn't a fixed rosette.
@@ -25191,25 +25733,29 @@ unsafe fn fire_weapon(
         }
     };
     match d.fire {
-        FIRE_MELEE => fire_hitscan(
-            m,
-            movers,
-            eye,
-            rot,
-            base_t,
-            damage,
-            true,
-            d.range,
-            MELEE_AIM_PIX,
-            MELEE_AIM_PIX,
-            0,
-            0,
-        )
-        .is_some(),
+        FIRE_MELEE => {
+            let struck = fire_hitscan(
+                m,
+                movers,
+                eye,
+                rot,
+                base_t,
+                damage,
+                true,
+                d.range,
+                MELEE_AIM_PIX,
+                MELEE_AIM_PIX,
+                0,
+                0,
+            );
+            crowbar_noise(eye, struck);
+            struck.is_some()
+        }
         FIRE_SPREAD => {
             let n = d.pellets.max(1);
             let mut i = 0u8;
             let mut hit = false;
+            MULTI_ON = true;
             while i < n {
                 // Every pellet draws its own point in the cone (FireBulletsPlayer).
                 let (cx, cy) = (jit(d.spread), jit(d.spread));
@@ -25230,6 +25776,8 @@ unsafe fn fire_weapon(
                 .is_some();
                 i += 1;
             }
+            MULTI_ON = false;
+            multi_damage_apply();
             hit
         }
         FIRE_PROJ => {
@@ -26393,16 +26941,15 @@ unsafe fn radius_damage(m: &Map, pos: [i32; 3], damage: u8, radius: i32, player_
             if d2 < r2 && blast_sees(m, blast_src, blast_wet, PROP_POS[pi], t) {
                 let dmg = logic_state::radius_damage_at_distance(damage, radius, isqrt_i32(d2));
                 if corpse {
+                    // DeadTakeDamage: DMG_BLAST is in DMG_GIB_CORPSE, so the body bursts only
+                    // when the damage left at this distance reaches its health.
                     if dmg > 0 && prop_can_gib(pi) {
-                        gib_prop(pi);
+                        corpse_club(pi, dmg);
                     }
                     pi += 1;
                     continue;
                 }
                 damage_prop(pi, dmg, player_inflicted);
-                if player_inflicted {
-                    PROP_AI_TARGET[pi] = PROP_TARGET_PLAYER;
-                }
             }
         }
         pi += 1;
@@ -40605,13 +41152,15 @@ fn play(
             let grenade_released = weapon.current == W_GRENADE && !fire_held && fire_was_held;
             fire_was_held = fire_held;
             let grenade_cook_age = sim_frame_no.wrapping_sub(grenade_cook_start);
-            let grenade_throw =
-                grenade_cooking && (grenade_released || grenade_cook_age >= GRENADE_FUSE_TICKS);
+            // CHandGrenade::WeaponIdle throws only once the button is up; the fuse left
+            // (3 s from the pin pull, floored) goes with it, so a grenade held past its
+            // fuse blows as it leaves the hand.
+            let grenade_throw = grenade_cooking && grenade_released;
             let grenade_throw_life =
                 GRENADE_FUSE_TICKS.saturating_sub(grenade_cook_age).max(1) as u8;
             // Every other weapon follows GoldSrc's held ItemPostFrame cadence;
             // the hand grenade pays ammo and spawns only when the pin-pulled
-            // throw is released (or its three-second fuse expires).
+            // throw is released.
             let mut want_fire = if weapon.current == W_GRENADE {
                 grenade_throw
             } else {
@@ -42415,7 +42964,7 @@ fn play(
                         ];
                         let d = wdef_of(W_CROWBAR);
                         CROWBAR_HIT_VOLUME_DEN = 1;
-                        let hit = fire_hitscan(
+                        let struck = fire_hitscan(
                             &m,
                             movers,
                             eye,
@@ -42428,12 +42977,9 @@ fn play(
                             MELEE_AIM_PIX,
                             0,
                             0,
-                        )
-                        .is_some();
-                        if hit {
-                            let volume = senses::weapon_volume(W_CROWBAR);
-                            make_noise(eye, volume);
-                            (*core::ptr::addr_of_mut!(PLAYER_NOISE)).fired(volume);
+                        );
+                        crowbar_noise(eye, struck);
+                        if struck.is_some() {
                             viewmodel_anim = crowbar_hit_anim();
                             viewmodel_anim_start = sim_frame_no;
                             weapon.cooldown = CROWBAR_HIT_COOLDOWN_TICKS;

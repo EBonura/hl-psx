@@ -17,7 +17,7 @@ pub const DIE: usize = 3;
 const N: u8 = 0xFF;
 
 /// (prop kind, [alert, idle, pain, die]) as set-piece slots.
-static CRIES: [(u8, [u8; 4]); 17] = [
+static CRIES: [(u8, [u8; 4]); 16] = [
     (0, [N, N, SP::SCI_PAIN, N]),
     (2, [SP::HC_ALERT, SP::HC_IDLE, N, N]),
     (59, [SP::HC_ALERT, SP::HC_IDLE, N, N]),
@@ -28,7 +28,6 @@ static CRIES: [(u8, [u8; 4]); 17] = [
     (10, [SP::AG_ALERT, SP::AG_IDLE, SP::AG_PAIN, SP::AG_DIE]),
     (11, [SP::CON_ALERT, SP::CON_IDLE, SP::CON_PAIN, SP::CON_DIE]),
     (12, [N, N, N, SP::BCL_DIE]),
-    (14, [N, N, N, SP::ROACH_DIE]),
     (19, [N, SP::ICHY_IDLE, SP::ICHY_PAIN, SP::ICHY_DIE]),
     (20, [SP::TU_ALERT, N, N, SP::TU_DIE]),
     (21, [SP::TU_ALERT, N, N, SP::TU_DIE]),
