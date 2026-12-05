@@ -1899,7 +1899,7 @@ impl Map {
     /// Compile one already-unioned visibility row into the renderer's visible-face
     /// lists. This is `psx_goldsrc::pvs_faces::compile_faces` with the face-id
     /// bound split from the entry capacity (see `pvs_compile`) and every field of
-    /// a face read once, as halfwords, from its 16-byte record: the generic walk
+    /// a face read once, as three words, from its 12-byte record: the generic walk
     /// asks the map for each flag and field separately, and the byte readers
     /// behind those calls were most of the cost of a rebuild. The output is the
     /// same entry for entry (`pvs_compile::compile_faces_capped` is the reference;
@@ -1953,16 +1953,25 @@ impl Map {
         let leaves = self.n_visleaves.min(max_leaves);
         let mut i = 0usize;
         while i < leaves {
-            let bit = visibility[i >> 3] & (1u8 << (i & 7));
+            // SAFETY: i < leaves <= max_leaves = visibility.len() * 8.
+            let row = unsafe { *visibility.get_unchecked(i >> 3) };
+            // Most of a row is zero bytes: skip each in one test.
+            if row == 0 && i & 7 == 0 {
+                i += 8;
+                continue;
+            }
+            let bit = row & (1u8 << (i & 7));
             i += 1;
             if bit == 0 {
                 continue;
             }
             leaf_count += 1;
             let leaf_record = self.leaves_off + i * LEAF_SZ;
-            let first_mark = rd_u16(self.data, leaf_record + 4) as usize;
+            // Leaf records are 8 bytes at an even offset (nodes are 6 bytes
+            // after the word-aligned faces section).
+            let first_mark = rd_u16_aligned(self.data, leaf_record + 4) as usize;
             let mark_end = (first_mark
-                + cooked::leaf_mark_count(rd_u16(self.data, leaf_record + 6)) as usize)
+                + cooked::leaf_mark_count(rd_u16_aligned(self.data, leaf_record + 6)) as usize)
                 .min(n_marks);
             let mut mj = first_mark;
             while mj < mark_end {
@@ -1974,7 +1983,8 @@ impl Map {
                     continue;
                 }
                 let mark_bit = 1u32 << (face & 31);
-                let mark_word = &mut out.marks[face >> 5];
+                // SAFETY: face < face_limit = marks.len() * 32.
+                let mark_word = unsafe { out.marks.get_unchecked_mut(face >> 5) };
                 if *mark_word & mark_bit != 0 {
                     continue;
                 }
@@ -1989,9 +1999,9 @@ impl Map {
                         u32::from_le(rec.add(2).read()),
                     )
                 };
-                let (first, raw_count) = (w0 as u16, (w0 >> 16) as u16);
-                let (packed_group, bounds_lo) = (w1 as u16, (w1 >> 16) as u16);
-                let (bounds_hi, tex_flags) = (w2 as u16, (w2 >> 16) as u16);
+                let raw_count = (w0 >> 16) as u16;
+                let packed_group = w1 as u16;
+                let tex_flags = (w2 >> 16) as u16;
                 let count = raw_count & cooked::FACE_COUNT_MASK;
                 if count == 0 || count > PVS_FACE_COUNT_MASK {
                     continue;
@@ -2028,34 +2038,53 @@ impl Map {
                 if is_animated {
                     out.animated_textures[tex_index >> 5] |= 1u32 << (tex_index & 31);
                 }
-                if entry < record_count {
-                    let (center, radius) =
-                        self.decode_face_bounds(first, flags, bounds_lo, bounds_hi);
-                    // Cutout-backed (0x40), liquid (2), coplanar backdrop (8) and a
-                    // lightstyle plane all send a face down the generic emit path.
-                    let special = flags & (0x40 | 2 | 8) != 0
-                        || (packed_group >> cooked::FACE_GROUP_BITS) & 1 != 0;
-                    out.records[entry] = psx_goldsrc::pvs_faces::PvsFaceRec {
-                        first,
-                        count: count
-                            | if special { PVS_FACE_SPECIAL } else { 0 }
-                            | if flags & 0x40 != 0 {
-                                PVS_FACE_CUTOUT
-                            } else {
-                                0
-                            },
-                        center: [center[0] as i16, center[1] as i16, center[2] as i16],
-                        radius: radius as u16,
-                        tex: tex as u8,
-                        // loop 1, liquid 2, refined 4, backdrop 8, patch 0x10 move up three bits.
-                        meta: (flags & 0x1f) << 3,
-                    };
-                }
                 triangle_references += count as usize;
                 out.next[entry] = out.group_first[group];
                 out.group_first[group] = entry as u16;
                 face_count += 1;
             }
+        }
+
+        // The cached records, in a second pass with nothing else live: decoding
+        // the sphere inside the walk above spilled its registers on every face.
+        let records = face_count.min(record_count);
+        let mut entry = 0usize;
+        while entry < records {
+            let face = out.indices[entry] as usize;
+            // SAFETY: as in the walk above, `face` came from a valid mark.
+            let rec = unsafe { base.add(self.faces_off + face * FACE_SZ).cast::<u32>() };
+            let (w0, w1, w2) = unsafe {
+                (
+                    u32::from_le(rec.read()),
+                    u32::from_le(rec.add(1).read()),
+                    u32::from_le(rec.add(2).read()),
+                )
+            };
+            let first = w0 as u16;
+            let count = (w0 >> 16) as u16 & cooked::FACE_COUNT_MASK;
+            let flags = (w2 >> 24) as u8;
+            let (center, radius) =
+                self.decode_face_bounds(first, flags, (w1 >> 16) as u16, w2 as u16);
+            // Cutout-backed (0x40), liquid (2), coplanar backdrop (8) and a
+            // lightstyle plane all send a face down the generic emit path.
+            let special =
+                flags & (0x40 | 2 | 8) != 0 || (w1 as u16 >> cooked::FACE_GROUP_BITS) & 1 != 0;
+            out.records[entry] = psx_goldsrc::pvs_faces::PvsFaceRec {
+                first,
+                count: count
+                    | if special { PVS_FACE_SPECIAL } else { 0 }
+                    | if flags & 0x40 != 0 {
+                        PVS_FACE_CUTOUT
+                    } else {
+                        0
+                    },
+                center: [center[0] as i16, center[1] as i16, center[2] as i16],
+                radius: radius as u16,
+                tex: (w2 >> 16) as u8,
+                // loop 1, liquid 2, refined 4, backdrop 8, patch 0x10 move up three bits.
+                meta: (flags & 0x1f) << 3,
+            };
+            entry += 1;
         }
 
         summary.leaf_count = leaf_count;
