@@ -1182,14 +1182,7 @@ fn stage_pack_family(
         let Some(chunk_id) = pack_chunk_id(&path, rooms)? else {
             continue;
         };
-        let mut raw = fs::read(&path)?;
-        if let Some(image) = kit_images.get(&chunk_id).filter(|_| rooms) {
-            // A kit map's texture chunk carries its kit image (`code_kit_images`).
-            let pad = kits::texture_tail(raw.len(), image.len()) - kits::TAIL_MAGIC.len() - image.len();
-            raw.extend(std::iter::repeat_n(0u8, pad));
-            raw.extend_from_slice(&kits::TAIL_MAGIC);
-            raw.extend_from_slice(image);
-        }
+        let raw = fs::read(&path)?;
         // Selected viewmodels always stage at word zero in their private
         // pool. Other model payloads must decode in exactly their raw length;
         // that conservative rule is safe at every possible shared-pool offset.
@@ -1198,7 +1191,17 @@ fn stage_pack_family(
         } else {
             raw.len()
         });
-        let (stored, outcome) = encode_world_pack_chunk(&raw, target_capacity);
+        let (mut stored, outcome) = encode_world_pack_chunk(&raw, target_capacity);
+        if let Some(image) = kit_images.get(&chunk_id).filter(|_| rooms) {
+            // A kit map's texture chunk carries its kit image uncompressed after the stored
+            // textures (`code_kit_images`, `kits::TAIL_MAGIC`).
+            let texture = stored.len();
+            let pad = kits::texture_tail(texture, image.len()) - image.len() - 8;
+            stored.extend(std::iter::repeat_n(0u8, pad));
+            stored.extend_from_slice(image);
+            stored.extend_from_slice(&(texture as u32).to_le_bytes());
+            stored.extend_from_slice(&kits::TAIL_MAGIC);
+        }
         let file_name = path
             .file_name()
             .ok_or_else(|| format!("{} has no file name", path.display()))?;
@@ -2896,8 +2899,9 @@ fn write_overlay(psoxide: &Path, elf: &Path, section: &str, file: &str) -> Resul
 /// Each kit map's kit image (`shared/kits.rs`, game/kits.txt), by its room's texture chunk id:
 /// the map's kits from the link (`write_overlays`), each at its place from the host's start, zeros
 /// between them, from the sector of the first one (`kits::start_bytes`) to the end of the last
-/// one. `stage_world_pack` appends it to the room's texture chunk (`kits::texture_tail`), so the
-/// map load reads it with the textures in one command (game/src/kit.rs). None for a link whose
+/// one. `stage_world_pack` appends it uncompressed to the room's stored texture chunk
+/// (`kits::texture_tail`), so the map load reads it with the textures in one command
+/// (game/src/kit.rs). None for a link whose
 /// kits are resident (the collect build).
 fn code_kit_images(repository: &Path, exe: &Path) -> Result<BTreeMap<u32, Vec<u8>>> {
     let mut images = BTreeMap::new();

@@ -3,6 +3,12 @@
 //! persistent viewmodel-entry capacity.
 pub use psx_goldsrc::chunk_stream::{ChunkLoad, StreamPump};
 
+/// The `split` of a chunk with no uncompressed tail: all of its own bytes decode.
+#[inline(always)]
+pub fn whole(_: &[u32], len: usize) -> usize {
+    len
+}
+
 /// The game's WORLD.PAK table: the rows outside every room slice (`hl_format::pack_slice`),
 /// read with the pack's head, then the slice of the room being loaded, which arrives on the
 /// end of the room's own chunks. Every level load starts with lookups, and reading the table
@@ -48,10 +54,21 @@ mod target {
     /// into the table first, and the decode sees only the chunk's own bytes.
     #[optimize(size)]
     pub fn load_chunk_decompressed(id: u32, dst: &mut [u32]) -> Option<super::ChunkLoad> {
+        load_chunk_split(id, dst, super::whole)
+    }
+
+    /// [`load_chunk_decompressed`], but `split` first takes an uncompressed tail off the chunk's
+    /// own bytes (it gets them and their length) and returns the length left to decode.
+    #[optimize(size)]
+    pub fn load_chunk_split(
+        id: u32,
+        dst: &mut [u32],
+        split: fn(&[u32], usize) -> usize,
+    ) -> Option<super::ChunkLoad> {
         let stored_len = unsafe { owner().load_chunk(id, dst) }?;
         // SAFETY: the words viewed as their own bytes; `load_chunk` wrote `stored_len` of them.
         let stored = unsafe { core::slice::from_raw_parts(dst.as_ptr().cast::<u8>(), stored_len) };
-        let own_len = super::core::table().take_part(id, stored);
+        let own_len = split(dst, super::core::table().take_part(id, stored));
         // SAFETY: nothing else touches `dst` while it decodes.
         let raw_len = unsafe { decompress_in_place(dst, own_len) };
         (raw_len != 0).then_some(super::ChunkLoad {
@@ -420,6 +437,13 @@ mod host {
         None
     }
     pub fn load_chunk_decompressed(_: u32, _: &mut [u32]) -> Option<super::ChunkLoad> {
+        None
+    }
+    pub fn load_chunk_split(
+        _: u32,
+        _: &mut [u32],
+        _: fn(&[u32], usize) -> usize,
+    ) -> Option<super::ChunkLoad> {
         None
     }
     pub unsafe fn stream_begin(_: u32, _: *mut u32, _: usize) -> bool {

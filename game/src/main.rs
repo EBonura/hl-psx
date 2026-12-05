@@ -1835,9 +1835,9 @@ static mut VM_FILL_BASE_SLOT: usize = 0; // slot cursor an eviction rewinds to
 const VM_MAX_WORDS: usize = room_budget::MAX_VIEWMODEL_WORDS;
 const VM_MAX_GEOM_WORDS: usize = room_budget::MAX_VIEWMODEL_GEOM_WORDS;
 const VM_MAX_SLOTS: usize = 24;
-// One previous merged weapon chunk plus the suffix overlapped by the live
-// projection/sort overlay. Both live in the unused tails after the resident
-// map and NPC model set; no fixed PS1 BSS is added. A map whose tail is too
+// One previous merged weapon chunk plus the suffix of the live one that the
+// projection/sort overlay overlaps, right after it. Both live in the unused
+// tails after the resident map and NPC model set; no fixed PS1 BSS is added. A map whose tail is too
 // small disables the cache instead of touching data (`vm_tail_word_ptr` bounds
 // every access), and the cook audit proves a positive margin for every map, so
 // no extra guard sits between the cache and the actor packet stream. The 2,030
@@ -1845,9 +1845,28 @@ const VM_MAX_SLOTS: usize = 24;
 // NPC_MODEL_POOL_WORDS) one for one: every map's tail is word for word what it
 // was.
 const VM_TAIL_CACHE_WORDS: usize = VM_MAX_WORDS;
-// Zero when the largest chunk already ends below the scratch (HMA1 viewmodels).
-const VM_TAIL_BACKUP_WORDS: usize = VM_MAX_WORDS.saturating_sub(VM_CACHE_START_WORD);
-const VM_TAIL_GUARD_WORDS: usize = 0;
+/// Tail words the cache needs: the most any cached weapon's chunk and a different live
+/// weapon's suffix take together (the same weapon is never both). The suffix sits right after
+/// the cached chunk, so the two largest chunks need not both have the largest suffix's room.
+const VM_TAIL_NEED_WORDS: usize = {
+    let words = room_budget::VIEWMODEL_CHUNK_WORDS;
+    let mut need = 0;
+    let mut cached = 0;
+    while cached < words.len() {
+        let mut live = 0;
+        while live < words.len() {
+            let suffix = words[live].saturating_sub(VM_CACHE_START_WORD);
+            if live != cached && words[cached] + suffix > need {
+                need = words[cached] + suffix;
+            }
+            live += 1;
+        }
+        cached += 1;
+    }
+    need
+};
+/// Where the live chunk's suffix was backed up in the tail: the end of the cached chunk then.
+static mut VM_LIVE_TAIL_AT: usize = 0;
 const _: () = assert!(VM_MAX_WORDS <= VM_POOL_WORDS);
 const _: () = assert!(VM_MAX_GEOM_WORDS + 2 <= VM_CACHE_START_WORD);
 const _: () = assert!(VM_MAX_SLOTS + 12 <= VM_SLOTS_TOTAL);
@@ -1902,7 +1921,7 @@ unsafe fn vm_restore_live_tail() {
     let model = model_ptr();
     let mut i = 0usize;
     while i < VM_LIVE_TAIL_WORDS {
-        let Some(source) = vm_tail_word_ptr(VM_TAIL_CACHE_WORDS + i) else {
+        let Some(source) = vm_tail_word_ptr(VM_LIVE_TAIL_AT + i) else {
             VM_TAIL_READY = false;
             return;
         };
@@ -1913,13 +1932,23 @@ unsafe fn vm_restore_live_tail() {
 
 unsafe fn vm_backup_live_tail() {
     VM_LIVE_TAIL_WORDS = VM_LIVE_CHUNK_WORDS.saturating_sub(VM_CACHE_START_WORD);
+    if VM_CACHED_WM == VM_LIVE_WM
+        || VM_CACHED_CHUNK_WORDS + VM_LIVE_TAIL_WORDS > VM_TAIL_NEED_WORDS
+    {
+        // A copy of the live weapon is no cache, and the words past the need are the actor
+        // stream's: drop the cached chunk rather than let the suffix run past it.
+        VM_CACHED_WM = VM_NONE;
+        VM_CACHED_CHUNK_WORDS = 0;
+        VM_CACHED_CHUNK_BYTES = 0;
+    }
+    VM_LIVE_TAIL_AT = VM_CACHED_CHUNK_WORDS;
     if !VM_TAIL_READY || VM_LIVE_TAIL_WORDS == 0 {
         return;
     }
     let model = model_ptr();
     let mut i = 0usize;
     while i < VM_LIVE_TAIL_WORDS {
-        let Some(destination) = vm_tail_word_ptr(VM_TAIL_CACHE_WORDS + i) else {
+        let Some(destination) = vm_tail_word_ptr(VM_LIVE_TAIL_AT + i) else {
             VM_TAIL_READY = false;
             VM_LIVE_TAIL_WORDS = 0;
             return;
@@ -39279,9 +39308,13 @@ fn account_streamed_chunk(
 // the many inlined call sites pay one branch and a call, not a second copy of the read.
 #[cold]
 #[inline(never)]
-fn retry_streamed_chunk(chunk_id: u32, dst: &mut [u32]) -> Option<cdstream::ChunkLoad> {
+fn retry_streamed_chunk(
+    chunk_id: u32,
+    dst: &mut [u32],
+    split: fn(&[u32], usize) -> usize,
+) -> Option<cdstream::ChunkLoad> {
     diag_hex(0x0F00, "RETRY", chunk_id, 0);
-    cdstream::load_chunk_decompressed(chunk_id, dst)
+    cdstream::load_chunk_split(chunk_id, dst, split)
 }
 
 /// The map-independent textures of a load (the HUD sheet) are still in VRAM from
@@ -39305,19 +39338,28 @@ fn room_alias(chunk_id: u32) -> Option<u32> {
 
 #[inline]
 fn load_streamed_chunk(chunk_id: u32, dst: &mut [u32]) -> Option<cdstream::ChunkLoad> {
+    load_streamed_chunk_split(chunk_id, dst, cdstream::whole)
+}
+
+/// [`load_streamed_chunk`] with an uncompressed tail taken off first (`cdstream::load_chunk_split`).
+#[inline(never)]
+fn load_streamed_chunk_split(
+    chunk_id: u32,
+    dst: &mut [u32],
+    split: fn(&[u32], usize) -> usize,
+) -> Option<cdstream::ChunkLoad> {
     telemetry::stage_begin(telemetry::stage::CD_WORLD_PACK_STREAM);
     loadmark::chunk_start(chunk_id);
     // The room's own copy first: a miss is a table scan in RAM (the table is resident
     // for the whole load), then the shared chunk as always.
-    if let Some(load) = room_alias(chunk_id).and_then(|a| cdstream::load_chunk_decompressed(a, dst))
-    {
+    if let Some(load) = room_alias(chunk_id).and_then(|a| cdstream::load_chunk_split(a, dst, split)) {
         loadmark::chunk_stop(true);
         telemetry::stage_end(telemetry::stage::CD_WORLD_PACK_STREAM);
         return Some(load);
     }
-    let mut loaded = cdstream::load_chunk_decompressed(chunk_id, dst);
+    let mut loaded = cdstream::load_chunk_split(chunk_id, dst, split);
     if loaded.is_none() {
-        loaded = retry_streamed_chunk(chunk_id, dst);
+        loaded = retry_streamed_chunk(chunk_id, dst, split);
     }
     loadmark::chunk_stop(false);
     telemetry::stage_end(telemetry::stage::CD_WORLD_PACK_STREAM);
@@ -40134,9 +40176,9 @@ fn play(
 
     loadmark::mark(loadmark::at::CORE);
     diag_hex(0x0100, "WORLDT", texture_chunk_id, world_chunk_id);
-    let tex_load = load_streamed_chunk(texture_chunk_id, unsafe { map_buf() });
-    // A kit map's code kits ride at the end of its texture chunk (kit.rs).
-    let tex_len = tex_load.map_or(0, |load| kit::take(unsafe { map_buf() }, load.raw_len));
+    // A kit map's code kits ride uncompressed at the end of its texture chunk (kit.rs).
+    let tex_load = load_streamed_chunk_split(texture_chunk_id, unsafe { map_buf() }, kit::take);
+    let tex_len = tex_load.map_or(0, |load| load.raw_len);
     if let Some(load) = tex_load {
         account_streamed_chunk(
             load,
@@ -40442,8 +40484,7 @@ fn play(
         VM_CACHED_WM = VM_NONE;
         VM_CACHED_CHUNK_WORDS = 0;
         VM_CACHED_CHUNK_BYTES = 0;
-        VM_TAIL_READY = vm_tail_capacity_words()
-            >= VM_TAIL_CACHE_WORDS + VM_TAIL_BACKUP_WORDS + VM_TAIL_GUARD_WORDS;
+        VM_TAIL_READY = vm_tail_capacity_words() >= VM_TAIL_NEED_WORDS;
         vm_backup_live_tail();
         clear_combat_fx();
     }
@@ -44789,9 +44830,9 @@ fn play(
                 MOVER_COUNT.min(MAX_ENTS + 1),
             );
             // Use the unused map/model tail for the contiguous actor stream.
-            // Leave both weapon-cache regions and their guard untouched: a
-            // later weapon switch may write them even if no cache is live yet.
-            let tail_start = VM_TAIL_CACHE_WORDS + VM_TAIL_BACKUP_WORDS + VM_TAIL_GUARD_WORDS;
+            // Leave the weapon cache's words untouched: a later weapon switch
+            // may write them even if no cache is live yet.
+            let tail_start = VM_TAIL_NEED_WORDS;
             // The face region's spare words are not offered to the actor
             // stream: its choice below matches what it was when the faces
             // had statics of their own, and the stream stays inside the map

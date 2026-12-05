@@ -1,11 +1,11 @@
 //! Code kits (`shared/kits.rs`): late-game monster and set-piece code that no early map runs,
 //! linked as fixed-address overlays (`.text.kit.<name>.*`, each kit at its own place in the
 //! overlay host) and read during the load of a map that needs some. A map's kits arrive as one
-//! image the cook composed for it at the end of the room's texture chunk, so the map load reads
-//! them in the same command as the textures and copies them into place. It runs at
-//! the overlay host's start (`__overlay_vma`: the world arena's head on a console build), and
-//! the map is staged after the image's reserve (`base_words`), so the kits cost RAM only on the
-//! maps that load them.
+//! image the cook composed for it, uncompressed at the end of the room's stored texture chunk, so
+//! the map load reads them in the same command as the textures and copies them into place before
+//! the textures decode. It runs at the overlay host's start (`__overlay_vma`: the world arena's
+//! head on a console build), and the map is staged after the image's reserve (`base_words`), so
+//! the kits cost RAM only on the maps that load them.
 //!
 //! Every call into a kit goes through a resident wrapper in its module that calls in only while
 //! [`loaded`] says the kit is in RAM: on any other map the wrapper does what the module would do
@@ -74,16 +74,17 @@ pub fn begin_map(index: usize) {
 }
 
 /// Take the loading map's kit image (if it has kits) from the end of its texture chunk, `chunk`
-/// (`raw_len` bytes, as the load read it), into the overlay host, and return the texture part's
-/// length. A chunk without the image (`kits::TAIL_MAGIC`) leaves the kits unloaded and their
-/// monsters inert; the reserve stays, as the cook's audit sized the map with it.
-pub fn take(chunk: &[u32], raw_len: usize) -> usize {
+/// (its own `len` bytes as the load read them, still stored), into the overlay host, and return
+/// the stored textures' length, which then decode. A chunk without the image
+/// (`kits::TAIL_MAGIC`) leaves the kits unloaded and their monsters inert; the reserve stays, as
+/// the cook's audit sized the map with it.
+pub fn take(chunk: &[u32], len: usize) -> usize {
     // SAFETY: single-threaded, inside a map load; the host's first reserve words belong to the
     // kits (the map and its texture chunk are staged after them, the title menu is not running).
     unsafe {
         let set = WANTED;
         if set == kits::NONE {
-            return raw_len;
+            return len;
         }
         // The image runs from the sector of its first kit to the end of its last one.
         let ends = kit_ends();
@@ -98,19 +99,21 @@ pub fn take(chunk: &[u32], raw_len: usize) -> usize {
         let start = START_BYTES;
         let image = linked - start;
         let magic = u32::from_le_bytes(kits::TAIL_MAGIC);
-        if raw_len % 4 != 0 || raw_len < image + 4 || chunk.len() * 4 < raw_len {
-            return raw_len;
+        if len % 4 != 0 || len < image + 8 || chunk.len() * 4 < len {
+            return len;
         }
-        let at = (raw_len - image) / 4;
-        if chunk[at - 1] != magic {
-            return raw_len;
+        let end = len / 4;
+        let at = end - 2 - image / 4;
+        let texture = chunk[end - 2] as usize;
+        if chunk[end - 1] != magic || texture > at * 4 || at * 4 - texture >= 4 {
+            return len;
         }
         let host = (core::ptr::addr_of!(__overlay_vma) as *mut u32).add(start / 4);
         core::ptr::copy_nonoverlapping(chunk.as_ptr().add(at), host, image / 4);
         // The words were written as data: the CPU must fetch them as code.
         psx_rt::cache::flush_instruction_cache();
         LOADED = set;
-        (at - 1) * 4
+        texture
     }
 }
 

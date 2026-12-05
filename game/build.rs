@@ -1112,6 +1112,8 @@ struct ModelBudget {
     model_verts: usize,
     max_viewmodel_words: usize,
     max_viewmodel_geom_words: usize,
+    /// Each viewmodel chunk's words (chunk 1000 + weapon).
+    viewmodel_words: [usize; 15],
     vm_pool_words: usize,
     stream_order: [u8; MODEL_TYPES],
 }
@@ -1126,6 +1128,7 @@ fn scan_model_budget(repo_root: &std::path::Path) -> ModelBudget {
             model_verts: MODEL_INDEX_VERTEX_LIMIT,
             max_viewmodel_words: FALLBACK_VM_POOL_WORDS,
             max_viewmodel_geom_words: FALLBACK_VM_GEOM_WORDS,
+            viewmodel_words: [FALLBACK_VM_POOL_WORDS; 15],
             vm_pool_words: FALLBACK_VM_POOL_WORDS,
             stream_order: core::array::from_fn(|index| index as u8),
         };
@@ -1135,6 +1138,7 @@ fn scan_model_budget(repo_root: &std::path::Path) -> ModelBudget {
     let mut max_verts = 0usize;
     let mut max_viewmodel_words = 0usize;
     let mut max_viewmodel_geom_words = 0usize;
+    let mut viewmodel_words = [0usize; 15];
     let mut stream_sizes = [0usize; MODEL_TYPES];
     for entry in entries.flatten() {
         let path = entry.path();
@@ -1147,12 +1151,13 @@ fn scan_model_budget(repo_root: &std::path::Path) -> ModelBudget {
         println!("cargo:rerun-if-changed={}", path.display());
         if let Ok(data) = fs::read(&path) {
             max_bytes = max_bytes.max(data.len());
-            if name
+            if let Some(id) = name
                 .strip_prefix("chunk_")
                 .and_then(|suffix| suffix.strip_suffix(".psxm"))
                 .and_then(|suffix| suffix.parse::<usize>().ok())
-                .is_some_and(|id| (1000..1015).contains(&id))
+                .filter(|id| (1000..1015).contains(id))
             {
+                viewmodel_words[id - 1000] = data.len().div_ceil(4);
                 max_viewmodel_words = max_viewmodel_words.max(data.len().div_ceil(4));
                 if data.get(0..4) == Some(b"HMRG") {
                     let geom_bytes = rd_u32(&data, 4).unwrap_or(0) as usize;
@@ -1219,6 +1224,9 @@ fn scan_model_budget(repo_root: &std::path::Path) -> ModelBudget {
     let mut stream_order = core::array::from_fn(|index| index as u8);
     stream_order
         .sort_by_key(|&type_id| (core::cmp::Reverse(stream_sizes[type_id as usize]), type_id));
+    if max_viewmodel_words == 0 {
+        viewmodel_words = [FALLBACK_VM_POOL_WORDS; 15];
+    }
     let (max_viewmodel_words, max_viewmodel_geom_words) = if max_viewmodel_words == 0 {
         (FALLBACK_VM_POOL_WORDS, FALLBACK_VM_GEOM_WORDS)
     } else {
@@ -1254,6 +1262,7 @@ fn scan_model_budget(repo_root: &std::path::Path) -> ModelBudget {
         model_verts,
         max_viewmodel_words,
         max_viewmodel_geom_words,
+        viewmodel_words,
         vm_pool_words,
         stream_order,
     }
@@ -2096,6 +2105,7 @@ fn main() {
         model_verts: max_model_verts,
         max_viewmodel_words,
         max_viewmodel_geom_words,
+        viewmodel_words,
         vm_pool_words,
         stream_order: model_stream_order,
     } = scan_model_budget(repo_root);
@@ -2131,6 +2141,7 @@ fn main() {
          pub const MAX_VIEWMODEL_WORDS: usize = {max_viewmodel_words};\n\
          pub const MAX_VIEWMODEL_GEOM_WORDS: usize = {max_viewmodel_geom_words};\n\
          pub const VM_POOL_WORDS: usize = {vm_pool_words};\n\
+         pub const VIEWMODEL_CHUNK_WORDS: [usize; 15] = {viewmodel_words:?};\n\
          #[cfg(feature = \"debug-weapon-gallery\")]\n\
          pub const VIEWMODEL_VERTS: [u16; 15] = {viewmodel_verts:?};\n\
          #[cfg(feature = \"debug-weapon-gallery\")]\n\

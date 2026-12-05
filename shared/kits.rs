@@ -247,15 +247,17 @@ pub fn overlap(set: Set) -> Option<(&'static str, &'static str)> {
     None
 }
 
-/// Marks a kit image at the end of a texture chunk: a kit map's texture chunk is its textures,
-/// zeros to a word boundary, this word and the image (hl-build `code_kit_images`), so the map load
-/// reads the kits with the textures in one command.
+/// Marks a kit image at the end of a texture chunk. A kit map's stored texture chunk is the
+/// textures as the pack stores them (compressed or not), zeros to a word boundary, the image
+/// uncompressed, the textures' stored length (u32) and this word (hl-build `stage_pack_family`).
+/// The map load reads the kits with the textures in one command and copies them out before the
+/// textures decode, so they cost no decode time.
 pub const TAIL_MAGIC: [u8; 4] = *b"HLKT";
 
-/// Bytes a kit image of `image` bytes adds to a texture chunk of `texture` bytes: the padding to a
-/// word boundary, [`TAIL_MAGIC`] and the image.
+/// Bytes a kit image of `image` bytes adds to a stored texture chunk of `texture` bytes: the
+/// padding to a word boundary, the image, the stored length and [`TAIL_MAGIC`].
 pub const fn texture_tail(texture: usize, image: usize) -> usize {
-    texture.next_multiple_of(4) - texture + TAIL_MAGIC.len() + image
+    texture.next_multiple_of(4) - texture + image + 4 + TAIL_MAGIC.len()
 }
 
 /// The kits whose code an entity class needs.
@@ -346,7 +348,7 @@ mod tests {
         assert_eq!(kits_of_type(16), GARG);
         assert_eq!(overlap(APACHE | TANK), Some(("apache", "tank")));
         assert_eq!(overlap(GARG | NIHILANTH), None);
-        assert_eq!(texture_tail(8, 100), 104);
-        assert_eq!(texture_tail(9, 100), 107);
+        assert_eq!(texture_tail(8, 100), 108);
+        assert_eq!(texture_tail(9, 100), 111);
     }
 }
