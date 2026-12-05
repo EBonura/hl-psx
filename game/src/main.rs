@@ -4217,6 +4217,9 @@ const SENTENCE_SPEAKER_REFUSED: u8 = 0xfc;
 /// scripted_sentence spawnflags: only a follower of the player speaks; speak even when busy.
 const SF_SENTENCE_FOLLOWERS: u16 = 2;
 const SF_SENTENCE_INTERRUPT: u16 = 4;
+/// scripted_sentence spawnflag 8: StartSentence passes bConcurrent FALSE, so
+/// PlayScriptedSentence runs ShutUpFriends before the line.
+const SF_SENTENCE_SHUT_UP_FRIENDS: u16 = 8;
 /// A sentence-group speaker holds talk (CSpeaker sets g_talkWaitTime); no prop.
 const TALKING_PROP_SPEAKER: u8 = 0xfd;
 /// Talk may start this long after the last line ends.
@@ -5392,7 +5395,7 @@ unsafe fn stream_map_models(
         let want_pass = match model_def(ty as u8).ai {
             _ if source == 2 => 3,
             // Gib models last of all: a full pool leaves their pieces chunks.
-            _ if ty >= gib_model::FIRST as usize => 4,
+            _ if gib_model::contains(ty as u8) => 4,
             AI_IDLE => 2,
             AI_ITEM => 1,
             _ => 0,
@@ -6678,6 +6681,39 @@ unsafe fn logic_fire_global_autos(m: &Map, nlogic: usize) {
             if rec.arg1 != 0 && global_is_on(rec.arg1) {
                 logic_enqueue_event(
                     rec.delay_ticks.max(1),
+                    rec.target,
+                    rec.killtarget,
+                    rec.use_type,
+                    li as u16,
+                );
+            }
+        }
+        li += 1;
+    }
+}
+
+/// CAutoTrigger::Precache runs again when a level is restored (a save
+/// loaded, a level walked back into), so every trigger_auto still there
+/// thinks once more, 0.1 s on: the ones without SF_AUTO_FIREONCE, which
+/// never remove themselves (a FIREONCE one that has fired is gone). `globals`
+/// picks the autos with a globalstate, run once a loaded save's globals are
+/// in place, otherwise the ones without.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn logic_refire_autos(m: &Map, nlogic: usize, now: u16, globals: bool) {
+    const SF_AUTO_FIREONCE: u16 = 1;
+    let mut li = 0usize;
+    while li < nlogic {
+        if LOGIC_KIND[li] == map::LOGIC_TRIGGER_AUTO {
+            let rec = m.logic(li);
+            let armed = if globals {
+                rec.arg1 != 0 && global_is_on(rec.arg1)
+            } else {
+                rec.arg1 == 0
+            };
+            if rec.spawnflags & SF_AUTO_FIREONCE == 0 && armed {
+                logic_enqueue_event(
+                    now.wrapping_add(rec.delay_ticks.max(1)),
                     rec.target,
                     rec.killtarget,
                     rec.use_type,
@@ -9357,13 +9393,21 @@ fn carry_actor_capable(kind: u8) -> bool {
         && !matches!(
             kind,
             PROP_TYPE_ITEM_SUIT
-                | PROP_TYPE_ITEM_BATTERY
-                | PROP_TYPE_WEAPONBOX
-                // Ammo payload carry is not implemented by the actor mailbox.
+                | PROP_TYPE_WEAPONBOX // CWeaponBox: FCAP_DONT_SAVE
                 | 16 // Gargantua: FCAP_DONT_SAVE
-                | PROP_TYPE_WEAPON_FIRST..=PROP_TYPE_LONGJUMP | 50 // Tentacle: !FCAP_ACROSS_TRANSITION
+                | 50 // Tentacle: !FCAP_ACROSS_TRANSITION
         )
 }
+
+/// Pickups keep CBaseEntity's FCAP_ACROSS_TRANSITION: a battery, weapon, ammo box, medkit
+/// or long jump module near the landmark moves to the next map like a monster does.
+fn carry_item_kind(kind: u8) -> bool {
+    kind == PROP_TYPE_ITEM_BATTERY || (PROP_TYPE_WEAPON_FIRST..=PROP_TYPE_LONGJUMP).contains(&kind)
+}
+
+/// The mailbox id of a carried pickup. A pickup has no name to overlay a destination copy
+/// with, so it always arrives as a new entity.
+const CARRY_ID_ITEM: u16 = CARRY_ID_NONE - 1;
 
 /// GoldSrc collision bounds mapped from HL (x,y,z-up) to runtime (x,y-up,z).
 /// This is deliberately independent of render radii: BigMomma and sentries
@@ -9661,7 +9705,16 @@ unsafe fn snapshot_transition_actors(m: &Map, nlogic: usize, landmark: LandmarkN
         // maker name only to find its dormant slot, and GoldSrc does not copy
         // that targetname onto the spawned monster. The old fallback therefore
         // leaked generated monsters (and named corpses) into the next map.
-        let carry_id = PROP_LOGIC_LINK[pi];
+        // A pickup with outputs (a logic link) would fire them into the wrong map: it stays.
+        let carry_id = if carry_item_kind(kind) {
+            if PROP_LOGIC_LINK[pi] == u16::MAX {
+                CARRY_ID_ITEM
+            } else {
+                0
+            }
+        } else {
+            PROP_LOGIC_LINK[pi]
+        };
         if PROP_ACTIVE[pi] == 0
             || PROP_DORMANT[pi] != 0
             || carry_id == 0
@@ -10135,9 +10188,12 @@ unsafe fn restore_transition_actors(
             continue;
         }
 
+        let item = carry_item_kind(kind);
         let global = carry_id & CARRY_GLOBAL_BIT != 0;
         let mut pi = usize::MAX;
-        if global {
+        if item {
+            // Always a new entity, see CARRY_ID_ITEM.
+        } else if global {
             let mut existing = 0usize;
             while existing < PROP_COUNT {
                 if PROP_LOGIC_LINK[existing] == carry_id {
@@ -10188,7 +10244,9 @@ unsafe fn restore_transition_actors(
         } else {
             0
         };
-        PROP_STATE[pi] = if health == 0 {
+        PROP_STATE[pi] = if item {
+            state
+        } else if health == 0 {
             PROP_STATE_DEAD
         } else {
             state.min(PROP_STATE_ATTACK)
@@ -10209,7 +10267,7 @@ unsafe fn restore_transition_actors(
         PROP_POSE_VARIANT[pi] = 0;
         PROP_FADING[pi] = 0;
         species::SQUID_MEAL[pi] = squid_meal::Meal::NONE;
-        PROP_DEATH_START[pi] = if health == 0 {
+        PROP_DEATH_START[pi] = if health == 0 && !item {
             0u16.wrapping_sub(300)
         } else {
             0
@@ -10220,8 +10278,10 @@ unsafe fn restore_transition_actors(
             | if provoked { PROP_SCI_PROVOKED } else { 0 }
             | if predisaster { PROP_SCI_PREDISASTER } else { 0 }
             | if hello_said { PROP_SCI_HELLO_SAID } else { 0 };
-        PROP_LOGIC_LINK[pi] = carry_id;
-        PROP_NAME[pi] = if overlay {
+        PROP_LOGIC_LINK[pi] = if item { u16::MAX } else { carry_id };
+        PROP_NAME[pi] = if item {
+            0
+        } else if overlay {
             old_name
         } else {
             carry_name_id(m, carry_id)
@@ -12498,6 +12558,13 @@ unsafe fn logic_use_entity(
                 // PlayScriptedSentence explicitly forgets CLIENT_PUSH.
                 prop_client_push_set(speaker as usize, false);
             }
+            if rec.spawnflags & SF_SENTENCE_SHUT_UP_FRIENDS != 0 && TALKING_PROP != speaker {
+                // ShutUpFriends: every friend's SentenceStop. The dialogue channel holds one
+                // line, so stopping it and its talker silences them all.
+                sfx::stop_dialogue();
+                TALKING_PROP = TALKING_PROP_NONE;
+                TALKING_UNTIL = now;
+            }
             let ticks = sfx::play_voice_authored(rec.arg0 as u8, sound_pos, rec.flags, rec.sound1);
             if ticks != 0 && speaker != TALKING_PROP_NONE {
                 sfx::dialogue_pitch(talker_voice_pitch(speaker as usize));
@@ -12711,6 +12778,20 @@ unsafe fn logic_use_entity(
                     }
                 }
                 pi += 1;
+            }
+            // Sprites of that name take the env_render's draw word (the cook
+            // keeps it in maxs[0]: a point record has no volume).
+            let mut si = 0usize;
+            while si < SPRITE_COUNT {
+                if rec.target != 0 && m.sprite_prop(si).2 == rec.target {
+                    let word = sprite::render_apply(
+                        sprite::render(m, si),
+                        rec.maxs[0] as u32,
+                        rec.spawnflags,
+                    );
+                    sprite::render_put(si as u16, word);
+                }
+                si += 1;
             }
         }
         map::LOGIC_TRIGGER_ENDSECTION => {
@@ -24124,7 +24205,7 @@ fn prop_blood_kind(ty: u8) -> u8 {
         }
         // leech, G-Man, turrets, apache, Hazard Course hologram, tripmine,
         // osprey, gibs and scenery props
-        13 | 15 | 20..=23 | 56 | 57 | 61..=75 | 77 => IMPACT_KIND_NONE,
+        13 | 15 | 20..=23 | 56 | 57 | 61..=75 | 77 | 108 | 109 => IMPACT_KIND_NONE,
         _ => IMPACT_KIND_BLOOD,
     }
 }
@@ -38882,29 +38963,48 @@ unsafe fn init_room_logic(
     landmark: Option<[i32; 3]>,
     launch: &RoomLaunch,
 ) {
-    mapsnap::arrive(launch.room_id, m.snapshot_id());
+    mapsnap::arrive(m, launch.room_id, m.snapshot_id());
+    sprite::render_clear();
     init_logic_state(m, nlogic, nents, 0);
-    if mapsnap::pending(launch.room_id).is_some() {
-        // A save point or a map walked back into: its world as it stood, under
-        // whatever crossed the transition.
-        mapsnap::apply_world(nlogic, nents);
+    let restored = mapsnap::pending(launch.room_id).is_some();
+    if restored {
+        // A save point or a map walked back into: its world and monsters as
+        // they stood, under whatever crossed the transition.
+        mapsnap::apply_world(m, nlogic, nents);
+        logic_refire_autos(m, nlogic, mapsnap::tick(), false);
     }
     // Cache every multisource's initial master state before any auto script
     // can consult it. Refresh never fires outputs.
     logic_check_multisources(m, nlogic, nents, 0);
     init_trains(m, nlogic, nents);
+    if restored {
+        mapsnap::apply_trains(m);
+    }
     restore_transition_trains(m, nlogic, landmark, launch.carry_count);
     restore_transition_doors(m, nlogic, landmark);
     restore_transition_pushables(m, nlogic, landmark);
     logic_schedule_changelevel_post_target(m, launch.ride_seat, 0);
     // Untargeted scripted_sequences run at spawn in GoldSrc. A targeted script
     // with m_iszIdle also starts CineThink: it possesses/moves its actor now,
-    // then remains primed until the sequence targetname is fired.
+    // then remains primed until the sequence targetname is fired. In a
+    // restored map a sequence that has played is gone (CineCleanup removes a
+    // non-repeatable one) and one caught playing starts again.
     let mut li = 0usize;
     while li < nlogic {
         let rec = m.logic(li);
-        if rec.kind == map::LOGIC_SCRIPTED {
-            if rec.targetname == 0 {
+        if rec.kind == map::LOGIC_SCRIPTED && LOGIC_STATE[li] != LOGIC_STATE_REMOVED {
+            if restored && mapsnap::script_restart(li) {
+                logic_use_entity(
+                    m,
+                    nlogic,
+                    nents,
+                    li,
+                    map::USE_TOGGLE,
+                    mapsnap::tick(),
+                    0,
+                    logic_state::CALLER_NONE,
+                );
+            } else if rec.targetname == 0 {
                 let idle_only = scientist_logic::script_untargeted_idle_holds(
                     rec.flags & map::LOGIC_SCRIPTED_HAS_IDLE != 0,
                     rec.flags & map::LOGIC_SCRIPTED_HAS_PLAY != 0,
@@ -39705,9 +39805,6 @@ fn play(
         // not the listener position retained from the previous room.
         sfx::set_ear(player.pos);
         init_room_logic(&m, nlogic, nents, landmark_found, &launch);
-        if mapsnap::pending(launch.room_id).is_some() {
-            mapsnap::apply_props(&m, nlogic);
-        }
         #[cfg(feature = "debug-regression-viewpoints")]
         if launch.pitch == i16::MIN
             || launch.pitch == DEBUG_SAVED_VIEW_PITCH_SENTINEL
@@ -39909,8 +40006,11 @@ fn play(
         }
         mapsnap::remove_dead(&m, nlogic, nents);
         if !progress_restored {
-            // A restored map has long since fired its triggers.
             logic_fire_global_autos(&m, nlogic);
+        } else {
+            // A restored map has long since fired its triggers, but the
+            // repeating autos think again.
+            logic_refire_autos(&m, nlogic, sim_frame_no as u16, true);
         }
     }
     let mut use_cooldown: u8 = 0;
@@ -44239,7 +44339,7 @@ fn play(
                     let age = (sim_frame_no as u16).wrapping_sub(SPRITE_STARTED[i]) as usize;
                     // CSprite::Animate: pev->framerate frames a second (the
                     // render word keeps it in 2 fps steps); none holds frame 0.
-                    let fps2 = ((m.sprite_render(i) >> 19) & 31) as usize;
+                    let fps2 = ((sprite::render(&m, i) >> 19) & 31) as usize;
                     let mut sprite_frame = age * fps2 / 10;
                     if packed & map::SPRITE_ONCE != 0 && sprite_frame >= nframes {
                         sprite_set_visible(i, false, sim_frame_no as u16);
@@ -44252,7 +44352,7 @@ fn play(
                     } else {
                         half
                     };
-                    let (tint, scale) = sprite_tint(m.sprite_render(i), org, eye);
+                    let (tint, scale) = sprite_tint(sprite::render(&m, i), org, eye);
                     if tint == (0, 0, 0) {
                         continue;
                     }

@@ -364,3 +364,93 @@ pub unsafe fn reserve_resident() -> bool {
     }
     k > 0 && crate::vram::reserve_again(&*core::ptr::addr_of!(DECAL_SLOT), DECAL_WH.0, DECAL_WH.1)
 }
+
+/// Placed sprites whose draw word an env_render changed (CRenderFxManager::Use
+/// on a sprite): the few the maps touch, kept here instead of a word per
+/// sprite. The oldest change is forgotten when a ninth sprite is touched.
+pub const RENDER_SET_CAP: usize = 8;
+
+#[derive(Clone, Copy)]
+pub struct RenderRow {
+    pub sprite: u16,
+    pub word: u32,
+}
+
+pub struct RenderSet {
+    pub rows: [RenderRow; RENDER_SET_CAP],
+    pub len: usize,
+}
+
+static mut RENDER_SET: RenderSet = RenderSet {
+    rows: [RenderRow { sprite: 0, word: 0 }; RENDER_SET_CAP],
+    len: 0,
+};
+
+/// The changed sprites (a map capture keeps them).
+#[inline(always)]
+pub unsafe fn render_set() -> &'static mut RenderSet {
+    &mut *core::ptr::addr_of_mut!(RENDER_SET)
+}
+
+/// A map starts with every sprite as the map placed it.
+pub unsafe fn render_clear() {
+    render_set().len = 0;
+}
+
+/// Sprite `sprite` now draws with `word`.
+#[optimize(size)]
+pub unsafe fn render_put(sprite: u16, word: u32) {
+    let set = render_set();
+    let n = set.len.min(RENDER_SET_CAP);
+    let mut i = 0;
+    while i < n {
+        if set.rows[i].sprite == sprite {
+            set.rows[i].word = word;
+            return;
+        }
+        i += 1;
+    }
+    if n == RENDER_SET_CAP {
+        set.rows.copy_within(1.., 0);
+        set.rows[RENDER_SET_CAP - 1] = RenderRow { sprite, word };
+    } else {
+        set.rows[n] = RenderRow { sprite, word };
+        set.len = n + 1;
+    }
+}
+
+/// Placed sprite `i`'s draw word: the map's, unless an env_render changed it.
+#[inline]
+pub fn render(m: &crate::map::Map, i: usize) -> u32 {
+    let set = unsafe { render_set() };
+    let mut k = 0;
+    while k < set.len.min(RENDER_SET_CAP) {
+        if set.rows[k].sprite as usize == i {
+            return set.rows[k].word;
+        }
+        k += 1;
+    }
+    m.sprite_render(i)
+}
+
+/// CRenderFxManager::Use on a sprite whose draw word is `old`: the
+/// env_render's own word `new` replaces each part its spawnflags do not mask
+/// (1 renderfx, 2 renderamt, 4 rendermode, 8 rendercolor). Colour and amount
+/// are one premultiplied field here, so masking either keeps both. The
+/// sprite keeps its own framerate.
+pub const fn render_apply(old: u32, new: u32, spawnflags: u16) -> u32 {
+    const FX: u32 = 0xFF00_0000;
+    const COLOUR: u32 = 0x7FFF;
+    const MODE: u32 = 7 << 16;
+    let mut w = old;
+    if spawnflags & 1 == 0 {
+        w = (w & !FX) | (new & FX);
+    }
+    if spawnflags & (2 | 8) == 0 {
+        w = (w & !COLOUR) | (new & COLOUR);
+    }
+    if spawnflags & 4 == 0 {
+        w = (w & !MODE) | (new & MODE);
+    }
+    w
+}

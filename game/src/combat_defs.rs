@@ -6,7 +6,7 @@
 //! retail behaviour (`parity.rs`). Gameplay code reads these tables directly;
 //! nothing here is a copy.
 
-pub const N_MODEL_TYPES: usize = 108;
+pub const N_MODEL_TYPES: usize = 110;
 
 pub const SCIENTIST_HEALTH: u8 = 20;
 pub const BARNEY_HEALTH: u8 = 35;
@@ -341,6 +341,9 @@ pub const MODEL_DEFS: [ModelDef; N_MODEL_TYPES] = [
     mdef(0, 8, 24, AI_IDLE), // 105 machine gibs
     mdef(0, 8, 24, AI_IDLE), // 106 bone gibs
     mdef(0, 8, 24, AI_IDLE), // 107 bleached bone gibs
+    // Cyclers (CCycler): a model looping its first sequence, render only.
+    mdef(8, 64, 400, AI_IDLE), // 108 parked Apache (c0a0b)
+    mdef(8, 24, 80, AI_IDLE),  // 109 Xen protozoa (c1a0e)
 ];
 
 // (ammo pool, rounds) per ammo pickup type 40..=47.

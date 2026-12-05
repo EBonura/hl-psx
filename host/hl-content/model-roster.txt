@@ -71,17 +71,18 @@
 60|bigrat|0:4,4:4,4:2,0:1,7:3
 61|osprey|0:4,0:4,0:4,0:4,0:4
 # Types 62-72: monster_generic / monster_furniture / cycler scenery props. Each
-# is one authored pose; the five-clip layout is the runtime's fixed shape.
+# is one authored pose, except the Xen flora cyclers, which loop sequence 0 as
+# CCycler does (framerate 1); the five-clip layout is the runtime's fixed shape.
 62|GIB_legbone|0:1,0:1,0:1,0:1,0:1
 63|PELVIS|0:1,0:1,0:1,0:1,0:1
 64|RIBCAGE|0:1,0:1,0:1,0:1,0:1
 65|Riblet1|0:1,0:1,0:1,0:1,0:1
 66|ZOMBIEGibs1|0:1,0:1,0:1,0:1,0:1
 67|filecabinet|0:1,0:1,0:1,0:1,0:1
-68|hair|0:1,0:1,0:1,0:1,0:1
-69|fungus|0:1,0:1,0:1,0:1,0:1
-70|fungus(small)|0:1,0:1,0:1,0:1,0:1
-71|fungus(large)|0:1,0:1,0:1,0:1,0:1
+68|hair|spin:16,0:1,0:1,0:1,0:1
+69|fungus|idle1:16,0:1,0:1,0:1,0:1
+70|fungus(small)|idle1:16,0:1,0:1,0:1,0:1
+71|fungus(large)|idle1:16,0:1,0:1,0:1,0:1
 72|pipe_bubbles|0:1,0:1,0:1,0:1,0:1
 73|light|0:1,0:1,0:1,0:1,0:1
 74|tree|0:2,0:2,0:2,0:2,0:2
@@ -118,3 +119,7 @@
 105|mechgibs|0:1,0:1,0:1,0:1,0:1
 106|bonegibs|0:1,0:1,0:1,0:1,0:1
 107|bleachbones|0:1,0:1,0:1,0:1,0:1
+# Types 108-109: cyclers of models a monster type does not already cook as
+# scenery (CCycler::Spawn: any model, sequence 0 looped).
+108|apache|0:6,0:1,0:1,0:1,0:1
+109|protozoa|orbit:16,0:1,0:1,0:1,0:1

@@ -9166,6 +9166,12 @@ fn collect_logic_entities_with_lightstyles(
                 maxs = [ty as i32, bodies as i32, 0];
             }
         }
+        if kind == LOGIC_ENV_RENDER {
+            // A point record has no volume: maxs[0] carries the draw word a
+            // sprite it targets takes (CRenderFxManager::Use), built from the
+            // env_render's own render keys as a placed sprite's is.
+            maxs = [sprite_render_word(block) as i32, 0, 0];
+        }
         if kind == LOGIC_WEAPONBOX {
             let low = to_world([-16.0, -16.0, 0.0], scale);
             let high = to_world([16.0, 16.0, 16.0], scale);
@@ -12715,6 +12721,10 @@ fn monster_generic_type(block: &str) -> Option<u16> {
         "pipe_bubbles.mdl" => Some(72),
         // c1a4i's rocket engine cycler.
         "rengine.mdl" => Some(77),
+        // Cyclers of monster models: c0a0b's parked Apache (the flying one
+        // is type 23) and c1a0e's protozoa.
+        "apache.mdl" => Some(108),
+        "protozoa.mdl" => Some(109),
         _ => None,
     }
 }
@@ -21558,6 +21568,31 @@ mod tests {
         assert_eq!(hl_yaw_to_world_q12(0.0), 1024);
         assert_eq!(hl_yaw_to_world_q12(180.0), 3072);
         assert_eq!(hl_yaw_to_world_q12(270.0), 2048);
+    }
+
+    #[test]
+    fn env_render_keeps_the_draw_word_a_sprite_target_takes() {
+        // c1a0e's gl_1 lights the env_glow glow_1 (renderamt 0 until then).
+        let ents = br#"
+        { "classname" "env_glow" "targetname" "glow_1" "model" "sprites/flare1.spr" "renderamt" "0" }
+        { "classname" "env_render" "targetname" "gl_1" "target" "glow_1" "rendermode" "3" "renderamt" "200" "rendercolor" "253 250 113" "renderfx" "14" }
+        "#;
+        let logic = collect_logic_entities(
+            ents,
+            &vec![0; SZ_MODEL],
+            &[LOGIC_BRUSH_NONE],
+            1.0,
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        let rec = logic.ents.iter().find(|rec| rec.kind == LOGIC_ENV_RENDER).unwrap();
+        let word = rec.maxs[0] as u32;
+        assert_eq!(word & 31, (253 * 200 / 255) >> 3);
+        assert_eq!((word >> 10) & 31, (113 * 200 / 255) >> 3);
+        assert_eq!((word >> 16) & 7, 3);
+        assert_eq!(word >> 24, 14);
+        assert_eq!(rec.aux_count, 0);
     }
 
     #[test]

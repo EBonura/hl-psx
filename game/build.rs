@@ -1030,7 +1030,7 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
 }
 
 /// Model type count, mirrored by game/src/main.rs N_MODEL_TYPES.
-const MODEL_TYPES: usize = 108;
+const MODEL_TYPES: usize = 110;
 
 struct ModelBudget {
     model_words: usize,
@@ -1695,6 +1695,8 @@ fn write_probe_script(out_dir: &std::path::Path) {
                 "propdump" => (26, [0; 6], String::new()),
                 // snap : keep the map's progress as a manual save would
                 "snap" => (32, [0; 6], String::new()),
+                // revert : the death restart (reload the latest save point of this map)
+                "revert" => (63, [0; 6], String::new()),
                 // logic NAME : log state, next and counter of the logic records with that targetname
                 "logic" => (33, [0; 6], w[2].to_string()),
                 // savecard : write the save (with the map's progress) to port 1's card

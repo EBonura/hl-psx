@@ -56,6 +56,11 @@ pub mod gib_model {
         ("bonegibs", 5),
         ("bleachbones", 5),
     ];
+    /// A gib model type: the range right after `FIRST`. Model types past it are ordinary
+    /// models again.
+    pub const fn contains(ty: u8) -> bool {
+        ty >= FIRST && ((ty - FIRST) as usize) < MODELS.len()
+    }
     pub const METAL_PLATE: u8 = 0;
     pub const GLASS: u8 = 1;
     pub const HGIBS: u8 = 9;
