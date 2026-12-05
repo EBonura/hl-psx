@@ -36098,26 +36098,41 @@ unsafe fn project_hmd7_model_inner(
             continue;
         }
         // An interleaved (pre-SoA) cook has no word view: read per index.
-        while vertex + 2 < end {
-            let tri = project_hmd7_triangle_words(
-                md.vertex_gte_words(vertex),
-                md.vertex_gte_words(vertex + 1),
-                md.vertex_gte_words(vertex + 2),
-            );
-            projected_soa_set(projected_xy, projected_z, vertex, tri[0]);
-            projected_soa_set(projected_xy, projected_z, vertex + 1, tri[1]);
-            projected_soa_set(projected_xy, projected_z, vertex + 2, tri[2]);
-            vertex += 3;
-        }
-        while vertex < end {
-            projected_soa_set(
-                projected_xy,
-                projected_z,
-                vertex,
-                project_vertex_scheduled(md.vertex(vertex)),
-            );
-            vertex += 1;
-        }
+        project_interleaved_range(md, vertex, end, projected_xy, projected_z);
+    }
+}
+
+/// Project vertices `vertex..end` of an interleaved (pre-SoA) cook through the
+/// loaded bone transform. Every current cook has the word view instead.
+#[cold]
+#[inline(never)]
+#[optimize(size)]
+unsafe fn project_interleaved_range(
+    md: &Model,
+    mut vertex: usize,
+    end: usize,
+    projected_xy: *mut u32,
+    projected_z: *mut u16,
+) {
+    while vertex + 2 < end {
+        let tri = project_hmd7_triangle_words(
+            md.vertex_gte_words(vertex),
+            md.vertex_gte_words(vertex + 1),
+            md.vertex_gte_words(vertex + 2),
+        );
+        projected_soa_set(projected_xy, projected_z, vertex, tri[0]);
+        projected_soa_set(projected_xy, projected_z, vertex + 1, tri[1]);
+        projected_soa_set(projected_xy, projected_z, vertex + 2, tri[2]);
+        vertex += 3;
+    }
+    while vertex < end {
+        projected_soa_set(
+            projected_xy,
+            projected_z,
+            vertex,
+            project_vertex_scheduled(md.vertex(vertex)),
+        );
+        vertex += 1;
     }
 }
 
@@ -41587,32 +41602,11 @@ fn play(
             // while strafe or jump relinquishes control. The Hazard Course rail
             // is forward-only in practice, so a back notch decelerates to zero.
             if tram_controlling {
-                let drive_axis = if fwd > 32 {
-                    1i8
-                } else if fwd < -32 {
-                    -1i8
-                } else {
-                    0i8
-                };
                 if strafe != 0 || input_sample.held(semantic_input::ACTION_JUMP) {
                     tram_controlling = false;
                     tram_drive_axis_prev = 0;
                 } else {
-                    if drive_axis != 0 && tram_drive_axis_prev == 0 {
-                        let maximum = unsafe { TRACKTRAIN_USE_SPEED as i32 }.max(1);
-                        let notch = ((tram_speed * 4) / maximum + drive_axis as i32).clamp(0, 4);
-                        let requested = maximum * notch / 4;
-                        unsafe {
-                            TRACKTRAIN_CMD_ACTIVE = 1;
-                            TRACKTRAIN_CMD_USE_TYPE = if requested == 0 {
-                                map::USE_OFF
-                            } else {
-                                map::USE_ON
-                            };
-                            TRACKTRAIN_CMD_SPEED = requested as u16;
-                        }
-                    }
-                    tram_drive_axis_prev = drive_axis;
+                    tram_drive_axis_prev = tram_drive_notch(fwd, tram_speed, tram_drive_axis_prev);
                     fwd = 0;
                     strafe = 0;
                 }
@@ -42650,34 +42644,11 @@ fn play(
                     tram_pre_total,
                     tram_pre_left,
                 );
-                if player.vel[1] > 0 {
-                    tram_player_attached = false;
-                } else {
-                    let car_rot = tram_world_rotation(prev_tram_yaw);
-                    let dx = player.pos[0] - car_now[0];
-                    let dz = player.pos[2] - car_now[2];
-                    // World -> car space (transpose the Y-rotation), matching
-                    // the moving-rider carry path above.
-                    let local_xz = tram_logic::inverse_rotate_rider_xz(
-                        car_rot.m[0][0] as i32,
-                        car_rot.m[0][2] as i32,
-                        dx,
-                        dz,
-                    );
-                    if tram_logic::rider_over_tram_footprint(local_xz[0], local_xz[1]) {
-                        let seat_y = (player.pos[1] - car_now[1]).clamp(30, 100);
-                        player.pos[1] = car_now[1] + seat_y;
-                        player.set_vertical_velocity(0);
-                        player.land_impact = 0;
-                        player.on_ground = true;
-                    } else {
+                match seat_stopped_tram_rider(&mut player, car_now, prev_tram_yaw) {
+                    StoppedRider::Seated => {}
+                    StoppedRider::Jumped => tram_player_attached = false,
+                    StoppedRider::LeftCar => {
                         tram_player_attached = false;
-                        // The compact rotated tram hull is conservative around
-                        // its doorway. Once the rider has crossed the real
-                        // stopped-car footprint it can leave them startsolid
-                        // and freeze every subsequent input. Gold no longer
-                        // treats the car as their ground entity here; retire
-                        // this synthetic mover until the train starts again.
                         tram_player_left_stopped = true;
                     }
                 }
@@ -42969,22 +42940,7 @@ fn play(
             }
             unsafe {
                 if WEAPONSTRIP_REQUEST {
-                    // player_weaponstrip (the Apprehension capture): empty
-                    // hands until the map hands gear back.
-                    WEAPONSTRIP_REQUEST = false;
-                    weapon.owned = 0;
-                    // RemoveAllItems: every pool and magazine goes with them,
-                    // and the satchels already thrown are deactivated.
-                    weapon.ammo = [0; N_AMMO];
-                    weapon.clip = [0; N_WEAPONS];
-                    let mut j = 0;
-                    while j < MAX_PROJECTILES {
-                        if PROJECTILES[j].kind == PROJ_SATCHEL {
-                            PROJECTILES[j].active = false;
-                        }
-                        j += 1;
-                    }
-                    weapon.current = W_CROWBAR;
+                    strip_weapons(&mut weapon);
                     satchel_mode = SATCHEL_PACK;
                     grenade_cooking = false;
                 }
@@ -44217,54 +44173,16 @@ fn play(
                     if reused_last_pvs { 1 } else { 0 },
                 );
             } else {
-                let mut room_counts = WorldCounters::new();
-                let mut face = 0usize;
-                reset_emit_policy();
-                reset_room_projected();
-                prepare_world_affine_candidates(&visibility, frame_no as u16);
-                telemetry::stage_begin(telemetry::stage::ROOM_SURFACE_DRAW);
-                while face < m.n_faces {
-                    emit_world_face(
-                        &mut packets,
-                        &m,
-                        face,
-                        proj_token,
-                        eye,
-                        &visibility,
-                        &mut np,
-                        &mut nq,
-                        &mut room_counts,
-                    );
-                    face += 1;
-                }
-                #[cfg(feature = "seam-census")]
-                {
-                    SEAM_CENSUS_TINT = 0;
-                }
-                reset_emit_policy();
-                room_affine_split_tris = WORLD_AFFINE_SPLIT_TRIS;
-                finish_world_affine_candidates();
-                affine_finalize_percentiles();
-                affine_finalize_remaining_percentiles();
-                telemetry::stage_end(telemetry::stage::ROOM_SURFACE_DRAW);
-                telemetry::counter(telemetry::counter::ROOM_CELLS_CONSIDERED, 0);
-                telemetry::counter(telemetry::counter::ROOM_CELLS_DRAWN, 0);
-                telemetry::counter(telemetry::counter::ROOM_CELLS_CULLED, 0);
-                telemetry::counter(
-                    telemetry::counter::ROOM_SURFACES_CONSIDERED,
-                    room_counts.surfaces_considered(),
+                room_affine_split_tris = draw_room_without_pvs(
+                    &mut packets,
+                    &m,
+                    proj_token,
+                    eye,
+                    &visibility,
+                    frame_no,
+                    &mut np,
+                    &mut nq,
                 );
-                telemetry::counter(
-                    telemetry::counter::ROOM_SURF_PROFILED,
-                    room_counts.emit_calls(),
-                );
-                telemetry::counter(
-                    telemetry::counter::ROOM_PROJECTED_VERTICES,
-                    room_projected(),
-                );
-                telemetry::counter(telemetry::counter::ROOM_CACHED_DRAWS, 0);
-                telemetry::counter(telemetry::counter::ROOM_UNCACHED_DRAWS, 1);
-                telemetry::counter(telemetry::counter::ROOM_VISIBILITY_FALLBACK_DRAWS, 1);
             }
             // Preserve near-first sorting only where it is demonstrably needed.
             // A small reserve prevents a view hovering at the arena limit from
@@ -45213,16 +45131,7 @@ fn play(
                 None
             };
             let draw_regular_hud = if ENDING_FROM != 0 && sim_frame_no > ENDING_FROM {
-                // Outro: the G-Man scene has played out -- fade to white.
-                let t = (sim_frame_no - ENDING_FROM).min(ENDING_FADE_TICKS);
-                let w = (t * 255 / ENDING_FADE_TICKS) as u8;
-                DEATH_OVERLAY = RectFlat::new(0, 0, 320, 240, w, w, w);
-                hud_ot().resume_frame().add_raw(
-                    0,
-                    core::ptr::from_mut(&mut *core::ptr::addr_of_mut!(DEATH_OVERLAY)).cast(),
-                    RectFlat::WORDS,
-                );
-                if t >= ENDING_FADE_TICKS {
+                if queue_ending_fade(sim_frame_no) {
                     // The previous frame's flip may still be queued: land it before the ending
                     // screens flip directly.
                     frame.land();
@@ -45581,4 +45490,186 @@ fn play(
         );
         telemetry::task_end(telemetry::task::VISUAL_RENDER);
     }
+}
+
+// Rare branches of `play`, kept out of its frame loop. The sample profile has no
+// counts on any of them, so each is compiled for size and called only when taken.
+// Locals of `play` go in and come back by value, so taking their address does not
+// pin them to the stack there.
+
+/// Draw every room face without the PVS cache, for a camera with no valid leaf.
+#[cold]
+#[inline(never)]
+#[optimize(size)]
+unsafe fn draw_room_without_pvs(
+    packets: &mut PrimitivePacketArena<'_>,
+    m: &Map,
+    proj_token: u16,
+    eye: [i32; 3],
+    visibility: &CameraVisibility<'_>,
+    frame_no: u16,
+    np: &mut usize,
+    nq: &mut usize,
+) -> u32 {
+    let mut room_counts = WorldCounters::new();
+    let mut face = 0usize;
+    reset_emit_policy();
+    reset_room_projected();
+    prepare_world_affine_candidates(visibility, frame_no);
+    telemetry::stage_begin(telemetry::stage::ROOM_SURFACE_DRAW);
+    while face < m.n_faces {
+        emit_world_face(
+            packets,
+            m,
+            face,
+            proj_token,
+            eye,
+            visibility,
+            np,
+            nq,
+            &mut room_counts,
+        );
+        face += 1;
+    }
+    #[cfg(feature = "seam-census")]
+    {
+        SEAM_CENSUS_TINT = 0;
+    }
+    reset_emit_policy();
+    let split_tris = WORLD_AFFINE_SPLIT_TRIS;
+    finish_world_affine_candidates();
+    affine_finalize_percentiles();
+    affine_finalize_remaining_percentiles();
+    telemetry::stage_end(telemetry::stage::ROOM_SURFACE_DRAW);
+    telemetry::counter(telemetry::counter::ROOM_CELLS_CONSIDERED, 0);
+    telemetry::counter(telemetry::counter::ROOM_CELLS_DRAWN, 0);
+    telemetry::counter(telemetry::counter::ROOM_CELLS_CULLED, 0);
+    telemetry::counter(
+        telemetry::counter::ROOM_SURFACES_CONSIDERED,
+        room_counts.surfaces_considered(),
+    );
+    telemetry::counter(
+        telemetry::counter::ROOM_SURF_PROFILED,
+        room_counts.emit_calls(),
+    );
+    telemetry::counter(
+        telemetry::counter::ROOM_PROJECTED_VERTICES,
+        room_projected(),
+    );
+    telemetry::counter(telemetry::counter::ROOM_CACHED_DRAWS, 0);
+    telemetry::counter(telemetry::counter::ROOM_UNCACHED_DRAWS, 1);
+    telemetry::counter(telemetry::counter::ROOM_VISIBILITY_FALLBACK_DRAWS, 1);
+    split_tris
+}
+
+/// Outro: the G-Man scene has played out, so fade to white. True once the fade is complete.
+#[cold]
+#[inline(never)]
+#[optimize(size)]
+unsafe fn queue_ending_fade(sim_frame_no: u32) -> bool {
+    let t = (sim_frame_no - ENDING_FROM).min(ENDING_FADE_TICKS);
+    let w = (t * 255 / ENDING_FADE_TICKS) as u8;
+    DEATH_OVERLAY = RectFlat::new(0, 0, 320, 240, w, w, w);
+    hud_ot().resume_frame().add_raw(
+        0,
+        core::ptr::from_mut(&mut *core::ptr::addr_of_mut!(DEATH_OVERLAY)).cast(),
+        RectFlat::WORDS,
+    );
+    t >= ENDING_FADE_TICKS
+}
+
+/// player_weaponstrip (the Apprehension capture): empty hands until the map hands gear back.
+#[cold]
+#[inline(never)]
+#[optimize(size)]
+unsafe fn strip_weapons(weapon: &mut Arsenal) {
+    WEAPONSTRIP_REQUEST = false;
+    weapon.owned = 0;
+    // RemoveAllItems: every pool and magazine goes with them,
+    // and the satchels already thrown are deactivated.
+    weapon.ammo = [0; N_AMMO];
+    weapon.clip = [0; N_WEAPONS];
+    let mut j = 0;
+    while j < MAX_PROJECTILES {
+        if PROJECTILES[j].kind == PROJ_SATCHEL {
+            PROJECTILES[j].active = false;
+        }
+        j += 1;
+    }
+    weapon.current = W_CROWBAR;
+}
+
+/// A stopped car's rider: still seated, jumped off, or walked out of the car.
+enum StoppedRider {
+    Seated,
+    Jumped,
+    LeftCar,
+}
+
+/// A paused tracktrain remains the rider's ground entity: hold a non-jumping
+/// rider at the same normalized seat height while they stay over the car.
+#[cold]
+#[inline(never)]
+#[optimize(size)]
+fn seat_stopped_tram_rider(
+    player: &mut phys::Player,
+    car_now: [i32; 3],
+    tram_yaw: u16,
+) -> StoppedRider {
+    if player.vel[1] > 0 {
+        return StoppedRider::Jumped;
+    }
+    let car_rot = tram_world_rotation(tram_yaw);
+    let dx = player.pos[0] - car_now[0];
+    let dz = player.pos[2] - car_now[2];
+    // World -> car space (transpose the Y-rotation), matching
+    // the moving-rider carry path in `play`.
+    let local_xz =
+        tram_logic::inverse_rotate_rider_xz(car_rot.m[0][0] as i32, car_rot.m[0][2] as i32, dx, dz);
+    if tram_logic::rider_over_tram_footprint(local_xz[0], local_xz[1]) {
+        let seat_y = (player.pos[1] - car_now[1]).clamp(30, 100);
+        player.pos[1] = car_now[1] + seat_y;
+        player.set_vertical_velocity(0);
+        player.land_impact = 0;
+        player.on_ground = true;
+        StoppedRider::Seated
+    } else {
+        // The compact rotated tram hull is conservative around
+        // its doorway. Once the rider has crossed the real
+        // stopped-car footprint it can leave them startsolid
+        // and freeze every subsequent input. Gold no longer
+        // treats the car as their ground entity here; retire
+        // this synthetic mover until the train starts again.
+        StoppedRider::LeftCar
+    }
+}
+
+/// GoldSrc PFLAG_ONTRAIN: a forward/back rising edge moves the tram through
+/// quarter-speed notches. Returns this tick's drive axis.
+#[cold]
+#[inline(never)]
+#[optimize(size)]
+fn tram_drive_notch(fwd: i32, tram_speed: i32, drive_axis_prev: i8) -> i8 {
+    let drive_axis = if fwd > 32 {
+        1i8
+    } else if fwd < -32 {
+        -1i8
+    } else {
+        0i8
+    };
+    if drive_axis != 0 && drive_axis_prev == 0 {
+        let maximum = unsafe { TRACKTRAIN_USE_SPEED as i32 }.max(1);
+        let notch = ((tram_speed * 4) / maximum + drive_axis as i32).clamp(0, 4);
+        let requested = maximum * notch / 4;
+        unsafe {
+            TRACKTRAIN_CMD_ACTIVE = 1;
+            TRACKTRAIN_CMD_USE_TYPE = if requested == 0 {
+                map::USE_OFF
+            } else {
+                map::USE_ON
+            };
+            TRACKTRAIN_CMD_SPEED = requested as u16;
+        }
+    }
+    drive_axis
 }
