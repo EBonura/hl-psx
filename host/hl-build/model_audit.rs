@@ -1130,7 +1130,7 @@ fn simulate(
         }
     }
     if !drops.is_empty() {
-        println!("AUDIT-MEASURE {label}: invisible model drop(s): {}", drops.join(", "));
+        return Err(format!("{label}: invisible model drop(s): {}", drops.join(", ")).into());
     }
     if !gib_drops.is_empty() {
         println!("{label}: gib models left out (chunks instead): {}", gib_drops.join(", "));
@@ -1865,13 +1865,13 @@ fn audit_weapon_cache_tail(
         let combined_words = (map_pool_words + model_pool_words + room_budget::FACE_REGION_WORDS)
             .saturating_sub(world_words + kit_words[index] + row.resident_words + row.face_words);
         if combined_words < required_words {
-            println!(
-                "AUDIT-MEASURE {}: weapon cache needs {} B but combined resident tails provide {} B",
+            return Err(format!(
+                "{}: weapon cache needs {} B but combined resident tails provide {} B",
                 row.label,
                 required_words * 4,
                 combined_words * 4
-            );
-            continue;
+            )
+            .into());
         }
         let margin = combined_words - required_words;
         if minimum.is_none_or(|(_, current)| margin < current) {
