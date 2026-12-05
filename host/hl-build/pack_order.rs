@@ -126,9 +126,6 @@ pub const ROOM_ALIAS_BASE: u32 = 1 << 20;
 pub const ROOM_ALIAS_STRIDE: u32 = 4096;
 /// Most copies one room may get; `game/build.rs` sizes the pack-table cache with it.
 pub const ROOM_ALIAS_MAX: usize = 48;
-/// Chunks the game's resident pack table holds (`game/src/cdstream.rs` has the twin). A bigger
-/// pack would make every lookup scan the table on the disc, so the build refuses it.
-pub const RESIDENT_TABLE_ENTRIES: usize = 2304;
 /// The per-map core sound bank table (`sfx::CORE_TABLE_CHUNK`, "HCPT").
 const CORE_TABLE_CHUNK: u32 = 3052;
 
@@ -533,13 +530,6 @@ pub fn write_order_file(repository: &Path, staged: &Path) -> Result<std::path::P
     let contents = contents(repository, staged)?;
     let clusters = cluster_plan(repository, &contents)?;
     let order = layout(&contents, &clusters);
-    if order.len() > RESIDENT_TABLE_ENTRIES {
-        return Err(format!(
-            "the pack holds {} chunks, more than the game's resident table ({RESIDENT_TABLE_ENTRIES})",
-            order.len()
-        )
-        .into());
-    }
     let mut text = String::from("# WORLD.PAK chunk order (host/hl-build/pack_order.rs)\n");
     for id in &order {
         text.push_str(&format!("{id}\n"));

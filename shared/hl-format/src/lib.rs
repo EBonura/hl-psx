@@ -11,6 +11,7 @@ pub mod ambient;
 pub mod anim_event;
 pub mod hev;
 pub mod hitgroup;
+pub mod pack_slice;
 pub mod pvs_pair;
 pub mod room_budget;
 pub mod skill;

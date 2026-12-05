@@ -17,6 +17,7 @@ mod kits;
 mod model_audit;
 mod model_variants;
 mod pack_order;
+mod pack_slices;
 mod ram_report;
 mod regression;
 mod stack_gate;
@@ -3045,10 +3046,11 @@ fn pack_disc_into(
             .arg("--world-pack-extra-dir")
             .arg(staged_pack.join(directory));
     }
-    // Lay the chunks out in the order a map load reads them (pack_order.rs).
-    command
-        .arg("--world-pack-order-file")
-        .arg(pack_order::write_order_file(repository, &staged_pack)?);
+    // Lay the chunks out in the order a map load reads them (pack_order.rs), with each room's
+    // pack table slice on the end of its own chunks (pack_slices.rs).
+    let order_file = pack_order::write_order_file(repository, &staged_pack)?;
+    pack_slices::append(repository, &staged_pack, &order_file)?;
+    command.arg("--world-pack-order-file").arg(&order_file);
     // Every disc runs on the scene core: SCENES.TBL from the manifest, the game's program row
     // (with the intro, it puts HLGAME.EXE in the root, as `--file` did) and MENU.OVL.
     let menu = exe.with_file_name(MENU_OVERLAY_FILE);
@@ -3079,6 +3081,7 @@ fn pack_disc_into(
     }
     run(&mut command, "pack PlayStation BIN/CUE disc")?;
     check_root_is_one_sector(&image.with_extension("bin"))?;
+    pack_slices::verify(&image.with_extension("bin"))?;
     let cue = image.with_extension("cue");
     println!("DISC -> {}", cue.display());
     Ok(cue)
