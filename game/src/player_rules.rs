@@ -344,6 +344,21 @@ impl Breath {
         }
     }
 
+    /// CBasePlayer::WaterMove's "up for air" sound on the tick the eyes come
+    /// back up: 0 (pl_wade1) when the air ran out, 1 (pl_wade2) after more
+    /// than 3 s under, else none. Ask before `tick`, which refills the air.
+    pub const fn gasp(&self, under: bool) -> Option<u8> {
+        if under || self.air == AIR_TICKS {
+            None
+        } else if self.air == 0 {
+            Some(0)
+        } else if self.air < AIR_TICKS - 3 * HZ as u16 {
+            Some(1)
+        } else {
+            None
+        }
+    }
+
     /// One tick. Returns `(damage, heal)` for this tick. `under` is "the eyes
     /// are under water", `alive` whether the player still lives.
     #[cfg_attr(target_arch = "mips", optimize(size))]
@@ -693,6 +708,27 @@ mod tests {
         assert_eq!(water_keep_q12(0), 4096);
         assert_eq!(SWIM_WISH_Q6, 819);
         assert_eq!(SWIM_SINK_Q6, 154);
+    }
+
+    #[test]
+    fn surfacing_gasps_only_after_a_long_dive() {
+        let mut b = Breath::new();
+        for _ in 0..40 {
+            b.tick(true, true);
+        }
+        assert_eq!(b.gasp(true), None);
+        assert_eq!(b.gasp(false), None); // two seconds under: no gasp
+        b.tick(false, true);
+        for _ in 0..61 {
+            b.tick(true, true);
+        }
+        assert_eq!(b.gasp(false), Some(1));
+        b.tick(false, true);
+        assert_eq!(b.gasp(false), None); // once
+        for _ in 0..AIR_TICKS {
+            b.tick(true, true);
+        }
+        assert_eq!(b.gasp(false), Some(0));
     }
 
     #[test]

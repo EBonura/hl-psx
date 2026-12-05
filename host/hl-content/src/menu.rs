@@ -761,12 +761,20 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
         let icon = crop_resize(&damage_sheet, source_x, 0, 32, 32, 32, 32);
         blit(&mut atlas, WIDTH, &icon, 160 + slot * 32, 208);
     }
-    const EXTRA_W: usize = 64;
-    const EXTRA_H: usize = 32;
+    const EXTRA_W: usize = 128;
+    const EXTRA_H: usize = 64;
     let mut extra = vec![0u8; EXTRA_W * EXTRA_H];
     for (slot, source_x) in [224u32, 128].into_iter().enumerate() {
         let icon = crop_resize(&damage_sheet, source_x, 0, 32, 32, 32, 32);
         blit(&mut extra, EXTRA_W, &icon, slot * 32, 0);
+    }
+    // The game title (CHudMessage::Draw's gametitle: hud.txt title_half and title_life,
+    // 128x16 each side by side at y 48 of 320hud3) below the icons: title_half at v 32,
+    // title_life at v 48.
+    let (title_sheet, _) = sprite_first_frame(&valve.join("sprites/320hud3.spr"))?;
+    for half in 0..2usize {
+        let image = crop_resize(&title_sheet, half as u32 * 128, 48, 128, 16, 128, 16);
+        blit(&mut extra, EXTRA_W, &image, 0, 32 + half * 16);
     }
 
     // Sparse HUD2 storage: the gameplay font owns u=160..255/v=0..127 and

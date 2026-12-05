@@ -473,6 +473,13 @@ map c1a2 next x
   100
   @checkpoint after-btn
   @probe
+  # A headcrab in the flooded room sees the player on the ledge (sight 2048) and leaps up into the step east. The glock
+  # is nearly dry here (the vent crabs need it) and the crab sits below the ledge lip out of a shot: wait for it on the
+  # ledge with the crowbar.
+  @fight near=120 kind=2 below=100 above=60 melee=56 meleeduck=true meleeonly=true meleefor=20 for=120 sleep=2
+  # The fight leaves the view pitched at the floor, and the charger's aim below would then stop at the low edge of its
+  # tolerance, where the use test misses the charger: level the view as before.
+  @level
   @face 1018 left
   @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=950 timeout=40
   25

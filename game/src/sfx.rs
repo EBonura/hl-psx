@@ -137,6 +137,11 @@ static mut SPU: Option<psx_spu::Spu> = None;
 static mut ROOM_CORE_END: u32 = 0x1010;
 // Last processed request can be neutral when its program lacks safe space.
 static mut ROOM_APPLIED: u8 = u8::MAX;
+/// The room env_sound last asked for, kept while the eyes are under water.
+static mut ROOM_DRY: u8 = 0;
+static mut ROOM_UNDERWATER: bool = false;
+/// The DSP's waterroom_type: the room heard with the eyes under water.
+const ROOM_WATER: u8 = 14;
 static mut ROOM_SAMPLE_END: u32 = 0x1010;
 static mut ROOM_EFFECT_BYTES: u32 = 0;
 
@@ -164,6 +169,23 @@ unsafe fn mute_room_effect() {
 /// banks retain every authored sample and receive neutral output instead.
 #[cfg_attr(target_arch = "mips", optimize(size))]
 pub unsafe fn apply_room(room: u8) {
+    ROOM_DRY = room;
+    program_room(if ROOM_UNDERWATER { ROOM_WATER } else { room });
+}
+
+/// The listener's eyes went under water or came back up: the DSP swaps to
+/// the water room and back to the env_sound room (waterlevel > 2 picks
+/// waterroom_type over room_type).
+#[cfg_attr(target_arch = "mips", optimize(size))]
+pub unsafe fn set_underwater(under: bool) {
+    if ROOM_UNDERWATER != under {
+        ROOM_UNDERWATER = under;
+        program_room(if under { ROOM_WATER } else { ROOM_DRY });
+    }
+}
+
+#[cfg_attr(target_arch = "mips", optimize(size))]
+unsafe fn program_room(room: u8) {
     use psx_spu::{ReverbArea, ReverbInput, ReverbPreset};
     if ROOM_APPLIED == room {
         return;
@@ -407,6 +429,23 @@ pub unsafe fn play_voice_authored(
 #[inline]
 pub unsafe fn voice_ticks(local_id: u8) -> u16 {
     state().voice_ticks(local_id)
+}
+
+/// The SPU voice every dialogue line keys on (Hsfx's dialogue channel).
+const DIALOGUE_VOICE: u8 = 15;
+
+/// Retune the dialogue line just started to `percent` of its sample's rate
+/// (EMIT_SOUND_DYN's pitch). Call right after a `play_voice*` that returned a
+/// duration; 100 leaves it alone.
+#[inline(never)]
+pub unsafe fn dialogue_pitch(percent: u8) {
+    if percent == 100 {
+        return;
+    }
+    let at = psx_hw::spu::voice::base(DIALOGUE_VOICE as u32);
+    let base = core::ptr::read_volatile((at + psx_hw::spu::voice::PITCH) as *const u16) as u32;
+    let pitch = (base * percent as u32 / 100).clamp(1, 0x3fff);
+    psx_spu::Voice::new(DIALOGUE_VOICE).set_pitch(psx_spu::Pitch::raw(pitch as u16));
 }
 
 /// Silence the dialogue channel: a speaker died mid-sentence (CTalkMonster::Killed

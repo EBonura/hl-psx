@@ -120,6 +120,27 @@ pub const fn fov_cos_q12(kind: u8) -> i16 {
     }
 }
 
+// ---- squads ----
+
+/// The kinds that are CSquadMonsters (MySquadMonsterPointer): houndeye, marine,
+/// vortigaunt, alien grunt, controller.
+pub const fn squad_member(kind: u8) -> bool {
+    matches!(kind, 6 | 8 | 9 | 10 | 11)
+}
+
+/// bits_CAP_SQUAD: the kinds whose StartMonster forms a squad (houndeye, marine, alien
+/// grunt). CISlave::Spawn and CController leave it out: they only join one.
+pub const fn squad_leads(kind: u8) -> bool {
+    matches!(kind, 6 | 8 | 10)
+}
+
+/// SquadRecruit's test (a squad without a netname): a squad monster of the leader's class,
+/// and of the leader's own kind when that class is CLASS_ALIEN_MONSTER.
+pub const fn squad_recruits(leader: u8, kind: u8) -> bool {
+    let class = class_of(leader);
+    squad_member(kind) && class_of(kind) == class && (class != CLASS_ALIEN_MONSTER || kind == leader)
+}
+
 /// How far monsters look (`m_flDistLook`).
 pub const LOOK_DISTANCE: i32 = 2048;
 
@@ -203,16 +224,39 @@ pub const VOL_EXPLOSION: u16 = 1024;
 pub const VOL_MONSTER_BURST: u16 = 384;
 
 /// How loud the player's weapon is (`m_iWeaponVolume`) by weapon id: the
-/// crowbar and pistols/MP5 normal, the heavy guns loud, the crossbow and the
-/// hive hand quiet.
+/// pistols/MP5 normal, the heavy guns loud, the crossbow and the hive hand
+/// quiet. The crowbar's depends on what it strikes (`crowbar_volume`).
 pub const fn weapon_volume(id: usize) -> u16 {
     match id {
-        0 => 128,
+        0 => 0,
         1 | 3 => VOL_NORMAL_GUN,
         2 | 4 | 6 | 7 => VOL_LOUD_GUN,
         5 | 9 => VOL_QUIET_GUN,
         8 => 450,
         _ => 0,
+    }
+}
+
+/// What a crowbar swing struck, for `crowbar_volume`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CrowbarStrike {
+    Nothing,
+    /// The world, a brush, or an actor of CLASS_NONE or CLASS_MACHINE.
+    Wall,
+    /// A body that is dead after the hit.
+    Dead,
+    /// A body still alive after the hit.
+    Alive,
+}
+
+/// CCrowbar::Swing's m_iWeaponVolume: a miss sets none; a body CROWBAR_BODYHIT_VOLUME (128)
+/// when the hit leaves it dead, else a tenth of CROWBAR_WALLHIT_VOLUME; the world 512.
+pub const fn crowbar_volume(strike: CrowbarStrike) -> u16 {
+    match strike {
+        CrowbarStrike::Nothing => 0,
+        CrowbarStrike::Wall => 512,
+        CrowbarStrike::Dead => 128,
+        CrowbarStrike::Alive => 51,
     }
 }
 
@@ -584,10 +628,29 @@ mod tests {
     }
 
     #[test]
+    fn squads() {
+        // A houndeye leads houndeyes only (CLASS_ALIEN_MONSTER keeps to its classname).
+        assert!(squad_recruits(6, 6));
+        assert!(!squad_recruits(6, 9));
+        // Vortigaunts never lead; an alien grunt (same class) recruits them.
+        assert!(!squad_leads(9));
+        assert!(squad_recruits(10, 9));
+        assert!(squad_recruits(10, 11));
+        assert!(squad_recruits(8, 8));
+        assert!(!squad_recruits(8, 9));
+        assert!(!squad_member(5));
+    }
+
+    #[test]
     fn weapon_volumes() {
         assert_eq!(weapon_volume(1), 600);
         assert_eq!(weapon_volume(4), 1000);
         assert_eq!(weapon_volume(5), 200);
         assert_eq!(weapon_volume(10), 0);
+        assert_eq!(weapon_volume(0), 0);
+        assert_eq!(crowbar_volume(CrowbarStrike::Nothing), 0);
+        assert_eq!(crowbar_volume(CrowbarStrike::Wall), 512);
+        assert_eq!(crowbar_volume(CrowbarStrike::Dead), 128);
+        assert_eq!(crowbar_volume(CrowbarStrike::Alive), 51);
     }
 }

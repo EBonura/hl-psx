@@ -14,8 +14,9 @@ use hl_format::ambient::{Dpv, Ramp, Think, FIRST_THINK_TICKS, THINK_TICKS};
 use psx_hw::spu::voice as reg;
 
 /// Modulated ambient_generics one map may play (the most in a retail map with
-/// a banked sound is 20, c4a1a). Past it a sound plays unmodulated.
-const MAX: usize = 24;
+/// a banked sound is 20, c4a1a), plus the movers whose loops the game drives
+/// ([`drive`]). Past it a sound plays unmodulated.
+const MAX: usize = 32;
 const NO_VOICE: u8 = u8::MAX;
 
 #[derive(Clone, Copy)]
@@ -101,6 +102,32 @@ fn find(li: u16) -> Option<usize> {
         }
     }
     None
+}
+
+/// A loop whose pitch and level the game sets itself, every tick it plays: a
+/// func_tracktrain's run sound (CFuncTrackTrain::UpdateSound) or a
+/// func_rotating's motor (CFuncRotating::RampPitchVol). `pitch` is percent of
+/// the sample's rate, `vol` percent of the level Hsfx gives the voice. The
+/// first call takes a slot with no ramp of its own; [`tick`] writes the
+/// registers like an ambient's.
+#[inline(never)]
+pub unsafe fn drive(li: u16, pitch: u8, vol: u8) {
+    let k = match find(li) {
+        Some(k) => k,
+        None if COUNT < MAX => {
+            slots()[COUNT] = Slot {
+                li,
+                vol_run: 100,
+                ..EMPTY
+            };
+            COUNT += 1;
+            COUNT - 1
+        }
+        None => return,
+    };
+    let s = &mut slots()[k];
+    s.ramp.pitch = pitch.max(1);
+    s.ramp.vol = vol.min(100);
 }
 
 /// Is `li` a modulated ambient (its sound plays on its own map-loop voice)?

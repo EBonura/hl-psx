@@ -26,6 +26,21 @@ map c1a1c next x
   8
   @checkpoint n80
   @probe
+  # The bullsquid spits the squid_fodder headcrabs on its platform dead (CSquidSpit::Touch hurts any creature), takes the player when it
+  # sees him here, walks to its bank and spits across the canal: no walkable line or node route crosses the water to this platform, so
+  # its chase fails into slSquidRangeAttack1. It is shot from this platform (about 460 units) before the swim; a swimmer it follows
+  # down its sloped bank into the canal and spits to death.
+  @hold f127 until y>=170 timeout=40
+  8
+  @weapon glock
+  @checkpoint squid-edge
+  @probe
+  # dry=true: the card's magazine runs dry before the squid dies, and the next round has to reload from the reserve.
+  @fight near=800 kind=7 below=200 above=200 aimup=30 for=900 sleep=2 stance=400,0,700 reload=3 dry=true until="u8(PROP_HEALTH[3]) == 0"
+  @checkpoint squid-north
+  @probe
+  @hold reload until expr="i16(LOGIC_PLAYER_CLIP_AMMO) >= 17 || i16(LOGIC_PLAYER_RESERVE_AMMO) == 0" timeout=100
+  @face 60 left
   # No crates: walk off the platform's south edge (y 250) into the canal at x -1156, as the walkthrough says ("jump into the canal"), and swim south-west to the lane
   # (the barnacle over (-1150,474) hooks a hull within 24 units, so the dive angles away from it: it is passed 100 units to the west).
   @hold f127 until y>=262 timeout=40
@@ -39,6 +54,11 @@ map c1a1c next x
   @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 3052" timeout=10
   @checkpoint facew
   @probe
+  # The dive slides on past y 522 by a varying amount (586 after the squid fight), and a lane at y ~600 meets the barnacle at
+  # (-1808, ~608), which hooks and kills the player: settle onto y 548..572 (facing west, strafe right is +y) first, as the chain does.
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=548 hi=572 timeout=60 settle=8
+  @checkpoint lane2
+  @probe
   @hold f127 jump until x<=-1000 timeout=100
   @checkpoint w1000
   @probe
@@ -51,6 +71,8 @@ map c1a1c next x
   @hold f127 jump until x<=-2500 timeout=200
   @checkpoint w2500
   @probe
+  # The way west past x -2600 is the floor under the water at y 564..588 (as the chain): settle onto it.
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=568 hi=580 timeout=60 settle=8
   @hold f127 jump until x<=-2700 timeout=200
   @checkpoint w2700
   @probe

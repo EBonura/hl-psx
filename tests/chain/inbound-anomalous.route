@@ -2420,6 +2420,10 @@ map c1a1c next c1a1d
   @aim at=-1004,-2578,-372 timeout=60
   @checkpoint m-a0
   @probe
+  # The aim lands anywhere within its tolerance (about 7 degrees here) and the crowbar no longer kicks the view between
+  # swings, so a pitch at the band's edge misses every swing: settle the pitch to -450..-440 (the cover is hit at -443).
+  @hold l-127 duck until expr="i16(LOGIC_PLAYER_PITCH) <= -500" timeout=40
+  @hold l20 duck until expr="i16(LOGIC_PLAYER_PITCH) >= -450" timeout=60
   # Swing until the cover is gone (ENT_ACTIVE[66]): 20 polls of open-loop swings broke it from the bridge card and
   # left it whole in the chain on rt5 (same position and aim).
   @swing ent=66 duck=true timeout=100
@@ -2487,7 +2491,7 @@ map c1a1c next c1a1d
   @weapon glock
   @checkpoint k-squid-edge
   @probe
-  @fight near=600 kind=7 below=200 above=200 aimup=30 for=900 sleep=2 stance=400,0,700 reload=3 dry=true until="u8(PROP_HEALTH[3]) == 0"
+  @fight near=800 kind=7 below=200 above=200 aimup=30 for=900 sleep=2 stance=400,0,700 reload=3 dry=true until="u8(PROP_HEALTH[3]) == 0"
   @checkpoint k-squid-north
   @probe
   @face 60 left
@@ -2777,12 +2781,20 @@ map c1a1d next c1a1c
   @checkpoint d-c16
   @probe
   10
+  # Edge friction (PM_Friction) can stop the landing on the hanging crate's top (up 250): walk on to the platform below (up 174)
+  @hold f60 until up<=180 timeout=40
+  10
   @checkpoint d-c17
   @probe
+  # The walk off can carry on to y 170, where the strafe west meets the crate's corner at x 1474: back up to y 140..160 first.
+  @align f40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=140 hi=160 timeout=60 settle=20
   @align s70 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=1384 hi=1412 timeout=60
   @checkpoint d-c18
   @probe
   @hold f-60 until y<=200 timeout=40
+  10
+  # a short stop on the crate leaves the player further back: the run to the ledge starts from y 178..200
+  @hold f40 until y>=178 timeout=20
   10
   @face 512 right
   @hold f127 until x>=1425 timeout=40

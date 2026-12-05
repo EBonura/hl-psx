@@ -1,17 +1,20 @@
-//! A map's progress in about a kilobyte: which monsters are dead (and where a
-//! following scientist stands), every door, button, trigger, counter, charger,
-//! monster maker and breakable, the delayed events still pending, the removed
-//! sprites and the light switches.
+//! A map's progress in a kilobyte or two: which monsters are dead and where
+//! they and the living ones stand, every door, button, trigger, counter,
+//! charger, monster maker, breakable, pushable, train and scripted sequence,
+//! the delayed events still pending, the removed sprites, the sprites an
+//! env_render changed and the light switches.
 //!
 //! Two uses, one format. A save point (a manual save, or the player's first
 //! touch of a trigger_autosave) keeps the capture with the player's checkpoint
 //! and, for a manual save, writes it to the card beside it; dying reloads the
 //! latest one from RAM, as retail reloads its most recent save. A departure
-//! (leaving by trigger_changelevel) keeps the left map's capture so that
-//! walking back finds the level as it was left (retail saves each level when
-//! it is left). Either way the map is re-spawned exactly as a level entry does
-//! and the capture is laid over it, so everything it does not name (trains,
-//! pushables, scripted sequences in flight, boss schedules) starts over.
+//! (leaving by trigger_changelevel) files the left map's capture in a store of
+//! visited maps, so that walking back into any of them finds it as it was left
+//! (retail saves each level when it is left and keeps every one in the save).
+//! Either way the map is re-spawned exactly as a level entry does and the
+//! capture is laid over it; what it does not name (the schedule a monster was
+//! running, a boss's pattern) starts over, and a scripted sequence caught in
+//! the middle plays again from its start.
 //!
 //! A capture names records by position, so it carries the identity of the
 //! map it was taken on (the cook's digest of the logic, entity and prop
@@ -21,23 +24,48 @@
 //! Deadlines are absolute simulation ticks, so a restored map resumes the tick
 //! count its capture was taken at.
 //!
-//! Two buffers: `HERE` is the current map's save point (or the departure
-//! capture of the map just re-entered), `THERE` the map last left.
+//! `HERE` is the current map's save point, or the departure capture of the map
+//! just re-entered; `STORE` holds the departure captures of the maps visited
+//! since the game started, oldest dropped first when it is full.
 
 use crate::*;
 
 /// Capture size limit. A map that needs more is not captured and a death
-/// restarts it from its entry.
-pub const CAPACITY: usize = 1024;
+/// restarts it from its entry. The card stages a save in 4 KiB with the
+/// checkpoint, so this stays well under that.
+pub const CAPACITY: usize = 2048;
+
+/// Bytes kept for the departure captures of visited maps. Each entry costs its
+/// capture plus a six-byte header.
+const STORE_BYTES: usize = 16 * 1024;
+const STORE_HEADER: usize = 6;
 
 /// 8: the map identity (hl_format::snapshot) and the broken globals lead.
-const VERSION: u8 = 8;
+/// 9: scripted sequences, trains, where monsters and corpses stand, sprites
+/// an env_render changed. Format 8 still loads (card saves).
+const VERSION: u8 = 9;
+const VERSION_8: u8 = 8;
 const OCC_STATE: u8 = PROP_SCI_FOLLOWING
     | PROP_SCI_PROVOKED
     | PROP_SCI_PREDISASTER
     | PROP_SCRIPT_NOINTERRUPT
     | PROP_SCI_HELLO_SAID;
 const NO_ROOM: u16 = u16::MAX;
+
+/// A scripted sequence playing when the capture was taken: restoring it plays
+/// it again from the start (its trigger has already fired).
+const SCRIPT_IN_FLIGHT: u8 = LOGIC_STATE_GOING_UP;
+
+/// Per-monster extra byte (flags bit 7): what follows it.
+const EXT_MAKER: u8 = 1;
+const EXT_POS: u8 = 2;
+
+/// A monster closer than this to where the map placed it (sideways, in map
+/// units) counts as not moved, and its position is not written.
+const MOVED: i32 = 2;
+
+/// Bytes a train takes in a capture: segment, state, wait, distance, offset.
+const TRAIN_BYTES: usize = 12;
 
 struct Slot {
     buf: [u8; CAPACITY],
@@ -48,28 +76,30 @@ struct Slot {
     save: bool,
 }
 
-const EMPTY_SLOT: Slot = Slot {
+static mut HERE: Slot = Slot {
     buf: [0; CAPACITY],
     len: 0,
     tick: 0,
     room: NO_ROOM,
     save: false,
 };
-
-static mut SLOTS: [Slot; 2] = [EMPTY_SLOT; 2];
-/// Index of `HERE`.
-static mut HERE: usize = 0;
+/// Departure captures, oldest first: room u16, tick u16, length u16, bytes.
+static mut STORE: [u8; STORE_BYTES] = [0; STORE_BYTES];
+static mut STORE_LEN: usize = 0;
 /// The checkpoint of `HERE` when it is a save point.
 static mut CHECKPOINT: save::Checkpoint = save::Checkpoint::EMPTY;
 /// A restore waits for the next map start.
 static mut ARMED: bool = false;
-/// Where the monsters section starts, found by `apply_world`.
+/// Where the monsters and the trains sections start, found by `apply_world`.
 static mut PROPS_AT: u16 = 0;
+static mut TRAINS_AT: u16 = 0;
 /// The running map's dimensions and tick, refreshed every simulation tick so a
 /// capture can run from the pause menu, which has no map in hand.
 static mut DIMS: (u16, u16, u16) = (0, 0, 0);
 /// The running map's identity (`Map::snapshot_id`), set when it starts.
 static mut MAP_ID: u16 = hl_format::snapshot::ID_NONE;
+/// Where the running map placed its props, set when it starts.
+static mut PLACED: map::PropTable = map::PropTable::EMPTY;
 
 #[inline(always)]
 #[optimize(size)]
@@ -79,14 +109,77 @@ pub unsafe fn note_dims(nlogic: usize, nents: usize, tick: u16) {
 
 #[inline(always)]
 #[optimize(size)]
-unsafe fn slot(i: usize) -> &'static mut Slot {
-    &mut (*core::ptr::addr_of_mut!(SLOTS))[i & 1]
+unsafe fn here() -> &'static mut Slot {
+    &mut *core::ptr::addr_of_mut!(HERE)
 }
 
 #[inline(always)]
 #[optimize(size)]
-unsafe fn here() -> &'static mut Slot {
-    slot(HERE)
+unsafe fn store() -> &'static mut [u8; STORE_BYTES] {
+    &mut *core::ptr::addr_of_mut!(STORE)
+}
+
+#[inline(always)]
+fn rd16(b: &[u8], at: usize) -> u16 {
+    u16::from(b[at]) | (u16::from(b[at + 1]) << 8)
+}
+
+#[inline(always)]
+fn wr16(b: &mut [u8], at: usize, v: u16) {
+    b[at] = v as u8;
+    b[at + 1] = (v >> 8) as u8;
+}
+
+/// Where `room`'s entry starts in the store.
+#[optimize(size)]
+unsafe fn store_find(room: u16) -> Option<usize> {
+    let st = store();
+    let mut at = 0;
+    while at + STORE_HEADER <= STORE_LEN {
+        if rd16(st, at) == room {
+            return Some(at);
+        }
+        at += STORE_HEADER + rd16(st, at + 4) as usize;
+    }
+    None
+}
+
+#[optimize(size)]
+unsafe fn store_drop(at: usize) {
+    let st = store();
+    let n = STORE_HEADER + rd16(st, at + 4) as usize;
+    st.copy_within(at + n..STORE_LEN, at);
+    STORE_LEN -= n;
+}
+
+/// File `room`'s departure capture (the `HERE` bytes), newest last, dropping
+/// its older one and then the oldest maps until it fits.
+#[optimize(size)]
+unsafe fn store_put(room: u16) {
+    if let Some(at) = store_find(room) {
+        store_drop(at);
+    }
+    let s = here();
+    let n = s.len as usize;
+    while STORE_LEN != 0 && STORE_LEN + STORE_HEADER + n > STORE_BYTES {
+        store_drop(0);
+    }
+    if STORE_LEN + STORE_HEADER + n > STORE_BYTES {
+        return;
+    }
+    let st = store();
+    let at = STORE_LEN;
+    wr16(st, at, room);
+    wr16(st, at + 2, s.tick);
+    wr16(st, at + 4, n as u16);
+    st[at + STORE_HEADER..at + STORE_HEADER + n].copy_from_slice(&s.buf[..n]);
+    STORE_LEN += STORE_HEADER + n;
+}
+
+/// Bytes the store holds (captures and headers), for the probe build.
+#[cfg(feature = "interaction-probe")]
+pub unsafe fn store_len() -> usize {
+    STORE_LEN
 }
 
 /// Breakables that carry a `globalname` and have been broken, newest last
@@ -214,9 +307,22 @@ struct Port {
     at: usize,
     read: bool,
     over: bool,
+    /// Reading a format-8 capture.
+    v8: bool,
 }
 
 impl Port {
+    #[optimize(size)]
+    fn new(buf: *mut u8, cap: usize, at: usize, read: bool) -> Port {
+        Port {
+            buf,
+            cap,
+            at,
+            read,
+            over: false,
+            v8: false,
+        }
+    }
     #[inline(never)]
     #[optimize(size)]
     unsafe fn b(&mut self, v: *mut u8) {
@@ -243,6 +349,17 @@ impl Port {
             *v = u16::from(lo) | (u16::from(hi) << 8);
         }
     }
+    /// A map position, three signed words.
+    #[optimize(size)]
+    unsafe fn pos(&mut self, pos: &mut [i32; 3]) {
+        let mut k = 0;
+        while k < 3 {
+            let mut v = pos[k] as u16;
+            self.w(&mut v);
+            pos[k] = v as i16 as i32;
+            k += 1;
+        }
+    }
 }
 
 const SKIP: u8 = 1;
@@ -250,11 +367,13 @@ const COUNTED: u8 = 2;
 const HP: u8 = 4;
 
 /// What a restore does with a logic kind: nothing for static records, sound
-/// and music and the machinery that restarts with the level (SKIP); a counter
-/// too for what is left to make or give and for a breakable's health.
+/// and music and the machinery kept elsewhere or restarted with the level
+/// (SKIP); a counter too for what is left to make or give and for a
+/// breakable's health. Format 8 kept no scripted sequence, nor the weaponbox
+/// (kind 64, which it mistook for the scripted-sequence flag of that value).
 #[inline(always)]
 #[optimize(size)]
-fn class(kind: u8) -> u8 {
+fn class(kind: u8, v8: bool) -> u8 {
     match kind {
         map::LOGIC_MAP_FLAGS
         | map::LOGIC_MAP_SOUND
@@ -262,9 +381,6 @@ fn class(kind: u8) -> u8 {
         | map::LOGIC_SPEAKER
         | map::LOGIC_CDTRACK
         | map::LOGIC_ENV_SOUND
-        | map::LOGIC_SCRIPTED
-        | map::LOGIC_SCRIPTED_HAS_IDLE
-        | map::LOGIC_SCRIPTED_HAS_PLAY
         | map::LOGIC_MONSTER_TRIGGER
         | map::LOGIC_BIGMOMMA_NODE
         | map::LOGIC_FUNC_TRAIN
@@ -275,6 +391,7 @@ fn class(kind: u8) -> u8 {
         | map::LOGIC_TRIGGER_TRANSITION
         | map::LOGIC_GLOBAL_PUSHABLE
         | map::LOGIC_GLOBAL_BREAKABLE => SKIP,
+        map::LOGIC_SCRIPTED | map::LOGIC_WEAPONBOX if v8 => SKIP,
         map::LOGIC_FUNC_BREAKABLE | map::LOGIC_FUNC_GUNTARGET => COUNTED | HP,
         map::LOGIC_TRIGGER_COUNTER
         | map::LOGIC_MONSTERMAKER
@@ -300,18 +417,21 @@ unsafe fn phase_kept(ei: usize) -> bool {
 }
 
 /// The world: logic states (zeros run-length coded, most records sit at their
-/// starting state), counters, brushes, sprites, lights, broken globals and the
-/// events still pending (their deadlines are absolute ticks). `dead` says
-/// whether to take the broken globals back (a save point) or keep the live
-/// ones (walking back into a map).
+/// starting state), counters, brushes, sprites, lights, broken globals, the
+/// events still pending (their deadlines are absolute ticks) and the trains.
+/// `dead` says whether to take the broken globals back (a save point) or keep
+/// the live ones (walking back into a map).
 #[inline(never)]
 #[optimize(size)]
 unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     let mut ver = VERSION;
     p.b(&mut ver);
     if p.read && ver != VERSION {
-        p.over = true;
-        return;
+        if ver != VERSION_8 {
+            p.over = true;
+            return;
+        }
+        p.v8 = true;
     }
     // The map this was taken on. The broken globals are game-wide (keyed by
     // global name, not by position) and are kept even when the map is not.
@@ -343,7 +463,7 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     let mut run = 0u8;
     let mut li = 0;
     while li < nlogic {
-        if class(LOGIC_KIND[li]) & SKIP == 0 {
+        if class(LOGIC_KIND[li], p.v8) & SKIP == 0 {
             let at = core::ptr::addr_of_mut!(LOGIC_STATE[li]);
             if p.read {
                 if run == 0 {
@@ -380,7 +500,7 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     }
     li = 0;
     while li < nlogic {
-        let c = class(LOGIC_KIND[li]);
+        let c = class(LOGIC_KIND[li], p.v8);
         if c & COUNTED != 0 {
             p.w(core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast());
             if c & HP != 0 {
@@ -436,13 +556,7 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
             };
             p.b(&mut moved);
             if moved != 0 {
-                let mut axis = 0;
-                while axis < 3 {
-                    let mut v = o[axis] as u16;
-                    p.w(&mut v);
-                    o[axis] = v as i16 as i32;
-                    axis += 1;
-                }
+                p.pos(&mut o);
                 if p.read {
                     ENT_CACHE[ei].origin = o;
                     ENT_PHASE[ei] = pushable::pack(0, 0, 0, pushable::SUPPORT_NONE, true);
@@ -467,6 +581,7 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     if p.read {
         // The events queued when the map started (its autos) must not fire
         // again: the queue is exactly what was pending at the capture.
+        // `refire_autos` then queues the autos retail runs on every load.
         while e < MAX_LOGIC_EVENTS {
             LOGIC_EVENTS[e] = EMPTY_LOGIC_EVENT;
             e += 1;
@@ -495,6 +610,22 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
         e += 1;
         slot += 1;
     }
+    if !p.v8 {
+        walk_sprite_render(p);
+        // The trains are laid over after the map starts them
+        // (`apply_trains`); reading here only steps past them.
+        if p.read {
+            TRAINS_AT = p.at as u16;
+            let mut n = 0u8;
+            p.b(&mut n);
+            p.at += n as usize * TRAIN_BYTES;
+            if p.at > p.cap {
+                p.over = true;
+            }
+        } else {
+            walk_trains(p);
+        }
+    }
     if p.read {
         PROPS_AT = p.at as u16;
         (*core::ptr::addr_of_mut!(PVS_LIVE_DIRTY_BITS)).fill(u32::MAX);
@@ -502,55 +633,146 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     }
 }
 
+/// The sprites an env_render changed (`sprite::render_set`): how many, then
+/// the sprite and its draw word for each.
+#[optimize(size)]
+unsafe fn walk_sprite_render(p: &mut Port) {
+    let set = sprite::render_set();
+    let mut n = set.len as u8;
+    p.b(&mut n);
+    let n = (n as usize).min(sprite::RENDER_SET_CAP);
+    let mut i = 0;
+    while i < n {
+        let r = &mut set.rows[i];
+        p.w(&mut r.sprite);
+        let words: *mut u16 = core::ptr::addr_of_mut!(r.word).cast();
+        p.w(words);
+        p.w(words.add(1));
+        i += 1;
+    }
+    if p.read {
+        set.len = n;
+    }
+}
+
+/// Every train: the corner it is heading from, its state bits, its wait or
+/// speed, how far along it is and the offset its brush is drawn at.
+#[optimize(size)]
+unsafe fn walk_trains(p: &mut Port) {
+    let mut n = TRAIN_COUNT.min(MAX_TRAINS) as u8;
+    p.b(&mut n);
+    if p.read && n as usize != TRAIN_COUNT {
+        p.over = true;
+        return;
+    }
+    let mut t = 0;
+    while t < n as usize {
+        p.b(core::ptr::addr_of_mut!(TRAIN_SEG[t]));
+        p.b(core::ptr::addr_of_mut!(TRAIN_STATE[t]));
+        p.w(core::ptr::addr_of_mut!(TRAIN_WAIT[t]));
+        p.w(core::ptr::addr_of_mut!(TRAIN_DIST[t]).cast());
+        let off: *mut u16 = core::ptr::addr_of_mut!(TRAIN_OFF[t]).cast();
+        p.w(off);
+        p.w(off.add(1));
+        p.w(off.add(2));
+        t += 1;
+    }
+}
+
+/// Whether actor `pi`'s position belongs in a capture: a monster or talker
+/// that has died, or walked away from where the map placed it.
+#[inline(always)]
+#[optimize(size)]
+unsafe fn position_kept(pi: usize) -> bool {
+    if !matches!(
+        model_def(PROP_KIND[pi]).ai,
+        AI_FLEE | AI_ALLY | AI_MELEE | AI_RANGED
+    ) {
+        return false;
+    }
+    if PROP_HEALTH[pi] == 0 || pi >= PLACED.n {
+        return true;
+    }
+    let placed = PLACED;
+    let at = placed.origin(pi);
+    (PROP_POS[pi][0] - at[0]).abs() > MOVED || (PROP_POS[pi][2] - at[2]).abs() > MOVED
+}
+
 /// The monsters: who is alive, dead or gone, their health, the flags a
-/// following scientist carries and, for a follower, where it stands.
+/// talker carries and, for one that has died or moved, where it stands.
 #[inline(never)]
 #[optimize(size)]
 unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
-    let mut count = PROP_COUNT.min(CARRY_MAILBOX_FIRST) as u8;
+    // Only what the map placed: an actor that came in with the player is the
+    // transition's, laid in again by it.
+    let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST).min(PLACED.n);
+    let mut count = nprops as u8;
     p.b(&mut count);
-    let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let mut pi = 0;
     while pi < count as usize {
         let live = pi < nprops;
-        // bit 0 active, bit 1 alive, bits 2-6 the scientist flags, bit 7 the
-        // monstermaker bytes follow.
+        let row = pi.min(LIVE_PROPS - 1);
+        // bit 0 active, bit 1 alive, bits 2-6 the talker flags, bit 7 more
+        // follows (format 8: the monstermaker bytes; 9: a byte saying what).
         let mut flags = 0u8;
+        let mut ext = 0u8;
+        // The ext byte and what it announces follow an active prop only.
+        if !p.read && PROP_ACTIVE[pi] != 0 {
+            if PROP_DORMANT[pi] | PROP_MAKER[pi] != 0 {
+                ext |= EXT_MAKER;
+            }
+            if position_kept(pi) {
+                ext |= EXT_POS;
+            }
+        }
         if !p.read {
             flags = (PROP_ACTIVE[pi] != 0) as u8
                 | ((PROP_HEALTH[pi] != 0) as u8) << 1
                 | (PROP_OCC_VIS[pi] & OCC_STATE)
-                | ((PROP_DORMANT[pi] | PROP_MAKER[pi] != 0) as u8) << 7;
+                | ((ext != 0) as u8) << 7;
         }
         p.b(&mut flags);
-        let mut dormant = PROP_DORMANT[pi.min(LIVE_PROPS - 1)];
-        let mut maker = PROP_MAKER[pi.min(LIVE_PROPS - 1)];
-        if flags & 1 != 0 {
-            if flags & 0x80 != 0 {
-                p.b(&mut dormant);
-                p.b(&mut maker);
-            } else if p.read {
-                dormant = 0;
-                maker = 0;
+        if flags & 0x81 == 0x81 {
+            if p.v8 {
+                ext = EXT_MAKER;
+            } else {
+                p.b(&mut ext);
             }
+        } else if p.read {
+            ext = 0;
+        }
+        let mut dormant = PROP_DORMANT[row];
+        let mut maker = PROP_MAKER[row];
+        if ext & EXT_MAKER != 0 {
+            p.b(&mut dormant);
+            p.b(&mut maker);
+        } else if p.read {
+            dormant = 0;
+            maker = 0;
         }
         let mut health = if p.read { 0 } else { PROP_HEALTH[pi] };
         if flags & 2 != 0 {
             p.b(&mut health);
         }
-        let mut pos = PROP_POS[pi.min(LIVE_PROPS - 1)];
-        let mut yaw = PROP_YAW[pi.min(LIVE_PROPS - 1)];
-        let follower = flags & 3 == 3 && flags & PROP_SCI_FOLLOWING != 0;
-        if follower {
-            let mut k = 0;
-            while k < 3 {
-                let mut v = pos[k] as u16;
-                p.w(&mut v);
-                pos[k] = v as i16 as i32;
-                k += 1;
+        let mut pos = PROP_POS[row];
+        let mut yaw = prop_yaw_value(PROP_YAW[row]);
+        // Format 8 kept a following talker's position and whole yaw.
+        let placed = if p.v8 {
+            let follower = flags & 3 == 3 && flags & PROP_SCI_FOLLOWING != 0;
+            if follower {
+                p.pos(&mut pos);
+                p.w(&mut yaw);
             }
-            p.w(&mut yaw);
-        }
+            follower
+        } else if ext & EXT_POS != 0 {
+            p.pos(&mut pos);
+            let mut y = (yaw >> 4) as u8;
+            p.b(&mut y);
+            yaw = u16::from(y) << 4;
+            true
+        } else {
+            false
+        };
         if p.read && live {
             PROP_OCC_VIS[pi] = (PROP_OCC_VIS[pi] & !OCC_STATE) | (flags & OCC_STATE);
             if flags & 1 == 0 {
@@ -564,9 +786,10 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
                 if flags & 2 == 0 {
                     PROP_STATE[pi] = PROP_STATE_DEAD;
                     PROP_DEATH_START[pi] = tick.wrapping_sub(300);
-                } else if follower {
+                }
+                if placed {
                     PROP_POS[pi] = pos;
-                    PROP_YAW[pi] = yaw;
+                    PROP_YAW[pi] = prop_with_yaw(PROP_YAW[pi], yaw);
                     let leaf = m.map_or(0, |m| camera_leaf(m, pos));
                     if leaf > 0 && leaf <= i16::MAX as i32 {
                         PROP_LEAF[pi] = leaf as i16;
@@ -581,21 +804,46 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
     }
 }
 
-/// Capture the running map into the `HERE` slot. False when it does not fit.
+/// Mark (or, with `on` false, unmark) every scripted sequence whose actor is
+/// playing it, so a capture can tell it from one waiting for its trigger.
+#[optimize(size)]
+unsafe fn mark_scripts_in_flight(on: bool) {
+    let n = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
+    let mut pi = 0;
+    while pi < n {
+        if PROP_ACTIVE[pi] != 0
+            && PROP_SCRIPT_LI[pi] != u16::MAX
+            && !scientist_logic::script_is_primed(PROP_SCRIPT_MODE[pi])
+        {
+            let li = prop_script_li(pi);
+            if li < MAX_LOGIC && LOGIC_KIND[li] == map::LOGIC_SCRIPTED {
+                let (from, to) = if on {
+                    (LOGIC_STATE_BOTTOM, SCRIPT_IN_FLIGHT)
+                } else {
+                    (SCRIPT_IN_FLIGHT, LOGIC_STATE_BOTTOM)
+                };
+                if LOGIC_STATE[li] == from {
+                    LOGIC_STATE[li] = to;
+                }
+            }
+        }
+        pi += 1;
+    }
+}
+
+/// Capture the running map into `HERE`. False when it does not fit.
 #[inline(never)]
 #[optimize(size)]
 unsafe fn capture_here(room: u16, save: bool) -> bool {
     let (nlogic, nents, tick) = DIMS;
     let s = here();
-    let mut p = Port {
-        buf: s.buf.as_mut_ptr(),
-        cap: CAPACITY,
-        at: 0,
-        read: false,
-        over: false,
-    };
+    let mut p = Port::new(s.buf.as_mut_ptr(), CAPACITY, 0, false);
+    mark_scripts_in_flight(true);
     walk_world(&mut p, nlogic as usize, nents as usize, false);
+    mark_scripts_in_flight(false);
     walk_props(&mut p, None, tick);
+    #[cfg(feature = "interaction-probe")]
+    reference_trace::probe(tick as u32, "capture", "", p.at as i32);
     if p.over {
         s.room = NO_ROOM;
         s.len = 0;
@@ -619,28 +867,48 @@ pub unsafe fn keep_now(cp: &save::Checkpoint) -> bool {
     ok
 }
 
-/// Leaving `room` by changelevel: keep the map as it stands for a return, and
-/// make the slot of the map last left (or of this one's earlier save point)
-/// the current one.
+/// Leaving `room` by changelevel: file the map as it stands for a return.
 #[optimize(size)]
 pub unsafe fn depart(room: u16) {
-    capture_here(room, false);
-    HERE ^= 1;
+    if capture_here(room, false) {
+        store_put(room);
+    } else if let Some(at) = store_find(room) {
+        // Too big to keep: an older capture would bring back a stale map.
+        store_drop(at);
+    }
+    #[cfg(feature = "interaction-probe")]
+    reference_trace::probe(0, "store", "", STORE_LEN as i32);
 }
 
-/// A new map starts (`id`: its `Map::snapshot_id`). Whatever `HERE` held for
-/// another map is gone; one held for this map is its departure capture, and
+/// A new map starts (`id`: its `Map::snapshot_id`). A capture `HERE` holds
+/// for it (a save point to die back to, a card load) stays; otherwise the
+/// map's departure capture from the store, when it was visited before,
 /// restores the world on entry.
 #[optimize(size)]
-pub unsafe fn arrive(room: u16, id: u16) {
+pub unsafe fn arrive(m: &Map, room: u16, id: u16) {
     MAP_ID = id;
+    PLACED = m.prop_table();
     let s = here();
-    if s.room != room {
-        s.room = NO_ROOM;
-        s.len = 0;
-        ARMED = false;
-    } else if !s.save && s.len != 0 {
-        ARMED = true;
+    if s.room == room {
+        if !s.save && s.len != 0 {
+            ARMED = true;
+        }
+        return;
+    }
+    s.room = NO_ROOM;
+    s.len = 0;
+    ARMED = false;
+    if let Some(at) = store_find(room) {
+        let st = store();
+        let n = rd16(st, at + 4) as usize;
+        if n <= CAPACITY {
+            s.buf[..n].copy_from_slice(&st[at + STORE_HEADER..at + STORE_HEADER + n]);
+            s.len = n as u16;
+            s.tick = rd16(st, at + 2);
+            s.room = room;
+            s.save = false;
+            ARMED = true;
+        }
     }
 }
 
@@ -653,8 +921,8 @@ pub unsafe fn consume() {
 /// A fresh game or chapter jump: no capture of an earlier session applies.
 #[optimize(size)]
 pub unsafe fn invalidate() {
-    slot(0).room = NO_ROOM;
-    slot(1).room = NO_ROOM;
+    here().room = NO_ROOM;
+    STORE_LEN = 0;
     ARMED = false;
 }
 
@@ -670,10 +938,12 @@ pub unsafe fn arm_for_death(room: u16) -> bool {
     true
 }
 
-/// A save was read from the card: hold its payload for the map start.
+/// A save was read from the card: hold its payload for the map start. The
+/// card keeps only that map, so the other visited maps start fresh again.
 #[optimize(size)]
 pub unsafe fn arm_from_card(room: u16, cp: save::Checkpoint, payload: &[u8], tick: u16) {
     ARMED = false;
+    STORE_LEN = 0;
     let s = here();
     if payload.is_empty() || payload.len() > CAPACITY {
         s.room = NO_ROOM;
@@ -715,39 +985,26 @@ pub unsafe fn tick() -> u16 {
     here().tick
 }
 
-/// Lay the world of the pending capture over a freshly started map. Runs
-/// before the carried doors, trains and pushables are laid over it, so what
-/// crossed the transition wins.
+/// Lay the world of the pending capture over a freshly started map, then
+/// its monsters. Runs before the carried doors, trains and pushables are laid
+/// over it, so what crossed the transition wins, and before the scripted
+/// sequences take their actors, so a dead one is not taken.
 #[optimize(size)]
-pub unsafe fn apply_world(nlogic: usize, nents: usize) {
+pub unsafe fn apply_world(m: &Map, nlogic: usize, nents: usize) {
     let s = here();
-    let mut p = Port {
-        buf: s.buf.as_mut_ptr(),
-        cap: s.len as usize,
-        at: 0,
-        read: true,
-        over: false,
-    };
+    let mut p = Port::new(s.buf.as_mut_ptr(), s.len as usize, 0, true);
     walk_world(&mut p, nlogic, nents, s.save);
     if p.over {
         ARMED = false;
+        return;
     }
-}
-
-/// Lay the monsters of the pending capture over the freshly spawned ones.
-#[optimize(size)]
-pub unsafe fn apply_props(m: &Map, nlogic: usize) {
-    let _ = nlogic; // only the probe build reads it
-    let s = here();
-    let tick = s.tick;
-    let mut p = Port {
-        buf: s.buf.as_mut_ptr(),
-        cap: s.len as usize,
-        at: PROPS_AT as usize,
-        read: true,
-        over: false,
-    };
-    walk_props(&mut p, Some(m), tick);
+    let v8 = p.v8;
+    let mut p = Port::new(s.buf.as_mut_ptr(), s.len as usize, PROPS_AT as usize, true);
+    p.v8 = v8;
+    walk_props(&mut p, Some(m), s.tick);
+    if v8 {
+        TRAINS_AT = u16::MAX;
+    }
     #[cfg(feature = "interaction-probe")]
     {
         // What came back: dead monsters, then the first logic records off
@@ -763,13 +1020,55 @@ pub unsafe fn apply_props(m: &Map, nlogic: usize) {
         let mut k = 1;
         let mut l = 0;
         while l < nlogic && k < 9 {
-            if LOGIC_STATE[l] != 0 && class(LOGIC_KIND[l]) & SKIP == 0 {
+            if LOGIC_STATE[l] != 0 && class(LOGIC_KIND[l], v8) & SKIP == 0 {
                 vals[k] = l as i32;
                 vals[k + 1] = LOGIC_STATE[l] as i32;
                 k += 2;
             }
             l += 1;
         }
-        reference_trace::probe_vals(tick as u32, "restore", &vals);
+        reference_trace::probe_vals(s.tick as u32, "restore", &vals);
     }
+}
+
+/// Lay the trains of the pending capture over the ones the map just started.
+#[optimize(size)]
+pub unsafe fn apply_trains(m: &Map) {
+    let s = here();
+    if TRAINS_AT == u16::MAX || TRAINS_AT as usize >= s.len as usize {
+        return;
+    }
+    let mut p = Port::new(s.buf.as_mut_ptr(), s.len as usize, TRAINS_AT as usize, true);
+    walk_trains(&mut p);
+    if p.over {
+        return;
+    }
+    let mut t = 0;
+    while t < TRAIN_COUNT {
+        let li = train_logic_index(TRAIN_LI[t]);
+        let rec = m.logic(li);
+        let ei = rec.brush as usize;
+        if ei < MAX_ENTS {
+            ent_prev_off_store(ei, ent_draw_offset(ei));
+            live_entity_pvs_mark_dirty(ei);
+        }
+        if TRAIN_STATE[t] & TRAIN_ACTIVE_BIT != 0 && TRAIN_STATE[t] & TRAIN_WAITING_BIT == 0 {
+            brush_train_audio_start(li, rec);
+        } else {
+            brush_train_audio_stop(li, rec);
+        }
+        t += 1;
+    }
+}
+
+/// The scripted sequences of a restored map: one that has played (removed) no
+/// longer takes its actor; one caught playing, or waiting for its actor,
+/// starts again. The rest are primed as on a fresh start.
+#[inline(always)]
+pub unsafe fn script_restart(li: usize) -> bool {
+    if LOGIC_STATE[li] == SCRIPT_IN_FLIGHT || LOGIC_STATE[li] == LOGIC_STATE_WAITING {
+        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+        return true;
+    }
+    false
 }

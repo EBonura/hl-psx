@@ -1033,7 +1033,7 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
 }
 
 /// Model type count, mirrored by game/src/main.rs N_MODEL_TYPES.
-const MODEL_TYPES: usize = 108;
+const MODEL_TYPES: usize = 110;
 
 struct ModelBudget {
     model_words: usize,
@@ -1320,6 +1320,8 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
         .count();
     let mut rows = vec![[255, 255, 255, 255, 255, 255, 0]; map_count];
     let mut greetings = std::collections::HashSet::new();
+    // Maps whose pack gave up the seated scientists' own lines: they stay quiet (0x40).
+    let mut seated_off = std::collections::HashSet::new();
     for line in manifest.lines() {
         let fields: Vec<_> = line.split('|').collect();
         if fields.len() != 3 {
@@ -1331,6 +1333,10 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
         assert!(map < map_count, "voice manifest references an unknown map");
         if fields[2].starts_with("SC_HELLO") || fields[2].starts_with("SC_PHELLO") {
             greetings.insert(map);
+        }
+        if fields[2] == "seated:off" {
+            seated_off.insert(map);
+            continue;
         }
         let slot = match fields[2] {
             "use:barney:start" => Some(0),
@@ -1351,8 +1357,12 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
         }
     }
     for (map, row) in rows.iter_mut().enumerate() {
+        assert!(row[6] < 0x40, "NPC use voices leave no room for the voice flags");
         if !greetings.contains(&map) {
             row[6] |= 0x80;
+        }
+        if seated_off.contains(&map) {
+            row[6] |= 0x40;
         }
     }
     assert!(
@@ -1698,6 +1708,8 @@ fn write_probe_script(out_dir: &std::path::Path) {
                 "propdump" => (26, [0; 6], String::new()),
                 // snap : keep the map's progress as a manual save would
                 "snap" => (32, [0; 6], String::new()),
+                // revert : the death restart (reload the latest save point of this map)
+                "revert" => (63, [0; 6], String::new()),
                 // logic NAME : log state, next and counter of the logic records with that targetname
                 "logic" => (33, [0; 6], w[2].to_string()),
                 // savecard : write the save (with the map's progress) to port 1's card

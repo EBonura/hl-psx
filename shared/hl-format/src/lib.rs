@@ -15,6 +15,7 @@ pub mod pvs_pair;
 pub mod room_budget;
 pub mod skill;
 pub mod snapshot;
+pub mod title;
 pub mod weapon_audio;
 
 /// Gib models: break shards (CBreakable, TE_BREAKMODEL), monster gibs
@@ -55,6 +56,11 @@ pub mod gib_model {
         ("bonegibs", 5),
         ("bleachbones", 5),
     ];
+    /// A gib model type: the range right after `FIRST`. Model types past it are ordinary
+    /// models again.
+    pub const fn contains(ty: u8) -> bool {
+        ty >= FIRST && ((ty - FIRST) as usize) < MODELS.len()
+    }
     pub const METAL_PLATE: u8 = 0;
     pub const GLASS: u8 = 1;
     pub const HGIBS: u8 = 9;
@@ -949,7 +955,11 @@ pub mod setpiece_audio {
     pub const SC_PLFEAR: u8 = 133;
     pub const SC_HEAL: u8 = 134;
     pub const SC_STOP: u8 = 135;
-    pub const COUNT: usize = 136;
+    // The cockroach's squash (CRoach::Killed, four deaths in five) and its skitter as it
+    // runs off (PickNewDest, one time in ten).
+    pub const ROACH_SMASH: u8 = 136;
+    pub const ROACH_WALK: u8 = 137;
+    pub const COUNT: usize = 138;
 
     /// Indexed by slot; within a tier, earlier slots are kept first.
     pub const SOUNDS: [Sound; COUNT] = [
@@ -1137,6 +1147,8 @@ pub mod setpiece_audio {
         sc("@scientist_post", "scientist/whatyoudoing.wav", 3),
         sc("@scientist_post", "scientist/heal1.wav", 3),
         sc("@scientist_post", "scientist/stop1.wav", 3),
+        sc("monster_cockroach", "roach/rch_smash.wav", 3),
+        sc("monster_cockroach", "roach/rch_walk.wav", 4),
     ];
 }
 

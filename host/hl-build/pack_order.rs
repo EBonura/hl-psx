@@ -249,7 +249,7 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
         // the resident pack table).
         let placed: BTreeSet<u8> = placed
             .into_iter()
-            .filter(|&ty| ty < hl_format::gib_model::FIRST)
+            .filter(|&ty| !hl_format::gib_model::contains(ty))
             .collect();
         let mut types: Vec<u8> = placed.iter().copied().collect();
         types.sort_by_key(|&ty| rank(ty));
@@ -263,7 +263,7 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
             .into_iter()
             .flatten()
             .copied()
-            .filter(|ty| !placed.contains(ty) && *ty < hl_format::gib_model::FIRST)
+            .filter(|ty| !placed.contains(ty) && !hl_format::gib_model::contains(*ty))
             .collect();
         arrivals.sort_by_key(|&ty| rank(ty));
         let models = |ty: u8, into: &mut Vec<u32>| {

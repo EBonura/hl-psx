@@ -281,6 +281,33 @@ pub struct Node {
     pub c1: i32,
 }
 
+/// Where a map placed its props: `Map::prop_table`.
+#[derive(Clone, Copy)]
+pub struct PropTable {
+    data: &'static [u8],
+    off: usize,
+    pub n: usize,
+}
+
+impl PropTable {
+    pub const EMPTY: PropTable = PropTable {
+        data: &[],
+        off: 0,
+        n: 0,
+    };
+
+    /// Prop `i`'s placed origin (before it settles on the floor).
+    #[inline]
+    pub fn origin(&self, i: usize) -> [i32; 3] {
+        let o = self.off + i * PROP_SZ;
+        [
+            rd_i32(self.data, o + 4),
+            rd_i32(self.data, o + 8),
+            rd_i32(self.data, o + 12),
+        ]
+    }
+}
+
 pub struct Map {
     data: &'static [u8],
     pub n_tris: usize,
@@ -1046,6 +1073,17 @@ impl Map {
             rd_i32(self.data, o + 16),
             rd_i16(self.data, o + 2),
         )
+    }
+
+    /// The placed props' table, readable without the `Map` (a save point can
+    /// be taken from the pause menu, which has no map in hand).
+    #[inline(always)]
+    pub fn prop_table(&self) -> PropTable {
+        PropTable {
+            data: self.data,
+            off: self.props_off,
+            n: self.n_props,
+        }
     }
 
     /// Immutable packed orientation for point prop/item `i`.
@@ -2214,6 +2252,23 @@ impl Map {
     /// visible leaf, reducing the cold crowbar lookup from every map face to
     /// that leaf's compact marksurface list.
     pub fn world_impact_material(&self, pos: [i32; 3], normal_q12: [i32; 3], leaf: i32) -> u8 {
+        if let Some(found) = self.leaf_impact_material(pos, normal_q12, leaf) {
+            return found;
+        }
+        let (first, count) = self.submodel(0);
+        self.impact_material_faces(pos, normal_q12, first, count)
+            .map_or(MATERIAL_CONCRETE, |(_, material)| material)
+    }
+
+    /// The material of the nearest of `leaf`'s own faces under an impact, or None when the
+    /// leaf is outside the visible set or none of its faces holds the point: the bounded part
+    /// of [`Self::world_impact_material`], without its every-face fallback.
+    pub fn leaf_impact_material(
+        &self,
+        pos: [i32; 3],
+        normal_q12: [i32; 3],
+        leaf: i32,
+    ) -> Option<u8> {
         if leaf >= 0 {
             let (_, mark_first, mark_count) = self.leaf(leaf as usize);
             let mut best: Option<(i32, u8)> = None;
@@ -2228,12 +2283,10 @@ impl Map {
                 i += 1;
             }
             if let Some((_, found)) = best {
-                return found;
+                return Some(found);
             }
         }
-        let (first, count) = self.submodel(0);
-        self.impact_material_faces(pos, normal_q12, first, count)
-            .map_or(MATERIAL_CONCRETE, |(_, material)| material)
+        None
     }
 
     /// Material at an entity-local brush impact (caller applies the mover's
