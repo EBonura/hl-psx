@@ -36,7 +36,7 @@ map c1a1c next x
   @checkpoint squid-edge
   @probe
   # dry=true: the card's magazine runs dry before the squid dies, and the next round has to reload from the reserve.
-  @fight near=600 kind=7 below=200 above=200 aimup=30 for=900 sleep=2 stance=400,0,700 reload=3 dry=true until="u8(PROP_HEALTH[3]) == 0"
+  @fight near=800 kind=7 below=200 above=200 aimup=30 for=900 sleep=2 stance=400,0,700 reload=3 dry=true until="u8(PROP_HEALTH[3]) == 0"
   @checkpoint squid-north
   @probe
   @hold reload until expr="i16(LOGIC_PLAYER_CLIP_AMMO) >= 17 || i16(LOGIC_PLAYER_RESERVE_AMMO) == 0" timeout=100
