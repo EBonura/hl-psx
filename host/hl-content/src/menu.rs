@@ -654,9 +654,10 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
     // Autoaim crosshairs (CHudAmmo::Think's hAutoaim while m_fOnTarget, Easy only):
     // two-colour cells, orange and red, so they keep their palette indices instead of
     // the binary mask: 0 clear, 1 orange, 2 red. Glock, .357, MP5, shotgun, crossbow
-    // 24x24 side by side, the crossbow's zoom_autoaim (104x16) under them.
+    // 24x24 side by side, the crossbow's zoom_autoaim (104x16) under them, the rest
+    // clear up to 64 rows (an atlas window is power-of-two).
     const AUTO_W: usize = 128;
-    const AUTO_H: usize = 48;
+    const AUTO_H: usize = 64;
     let mut auto = vec![0u8; AUTO_W * AUTO_H];
     let mut auto_cells = 0usize;
     let mut auto_blit = |rect: &(String, u32, u32, u32, u32), x: usize, y: usize| -> Result<()> {

@@ -41,9 +41,10 @@ const GAME_TITLE_V: u8 = 32;
 const HUD_EXTRA_BYTES: usize = HUD_EXTRA_W as usize * HUD_EXTRA_H as usize / 2;
 /// The autoaim crosshairs (two-colour, with their own palette): Glock, .357, MP5,
 /// shotgun and crossbow 24x24 side by side, the crossbow's zoom_autoaim (104x16) under
-/// them. Another atlas window, after the extra strip.
+/// them, the rows below clear: atlas windows are power-of-two. Another atlas window,
+/// after the extra strip.
 const HUD_AUTO_W: u16 = 128;
-const HUD_AUTO_H: u16 = 48;
+const HUD_AUTO_H: u16 = 64;
 const HUD_AUTO_CLUT_BYTES: usize = 32;
 const HUD_AUTO_BYTES: usize = HUD_AUTO_W as usize * HUD_AUTO_H as usize / 2;
 const AUTO_ZOOM_V: u8 = 24;
@@ -1260,7 +1261,7 @@ mod tests {
         assert_eq!(DRAW_CAP, 44);
         // Gameplay text owns u=160..255 only for v=0..127.
         assert!(WEAPON_RIGHT_V >= 128);
-        assert_eq!(HUD_BLOB_BYTES, 30_308);
+        assert_eq!(HUD_BLOB_BYTES, 31_332);
     }
 
     #[test]
