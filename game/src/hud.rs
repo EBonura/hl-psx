@@ -39,8 +39,19 @@ const HUD_EXTRA_W: u16 = 128;
 const HUD_EXTRA_H: u16 = 64;
 const GAME_TITLE_V: u8 = 32;
 const HUD_EXTRA_BYTES: usize = HUD_EXTRA_W as usize * HUD_EXTRA_H as usize / 2;
-pub(crate) const HUD_BLOB_BYTES: usize =
-    HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES + HUD_EXTRA_BYTES;
+/// The autoaim crosshairs (two-colour, with their own palette): Glock, .357, MP5,
+/// shotgun and crossbow 24x24 side by side, the crossbow's zoom_autoaim (104x16) under
+/// them, the rows below clear: atlas windows are power-of-two. Another atlas window,
+/// after the extra strip.
+const HUD_AUTO_W: u16 = 128;
+const HUD_AUTO_H: u16 = 64;
+const HUD_AUTO_CLUT_BYTES: usize = 32;
+const HUD_AUTO_BYTES: usize = HUD_AUTO_W as usize * HUD_AUTO_H as usize / 2;
+const AUTO_ZOOM_V: u8 = 24;
+const AUTO_ZOOM_W: i16 = 104;
+const AUTO_ZOOM_H: u8 = 16;
+const HUD_AUTO_AT: usize = HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES + HUD_EXTRA_BYTES;
+pub(crate) const HUD_BLOB_BYTES: usize = HUD_AUTO_AT + HUD_AUTO_CLUT_BYTES + HUD_AUTO_BYTES;
 
 /// The native HUD's busiest possible frame is MP5 + secondary ammo + selection
 /// strip + item history + active flashlight + three damage icons (the shock and heat icons
@@ -134,7 +145,10 @@ const DMG_SLOTS: usize = 5;
 /// DMG_IMAGE_LIFE: an icon stays two seconds (40 ticks at 20 Hz) from its last hit.
 const DMG_LIFE: u16 = 40;
 
+const W_GLOCK: usize = 1;
+const W_357: usize = 2;
 const W_MP5: usize = 3;
+const W_SHOTGUN: usize = 4;
 const W_CROSSBOW: usize = 5;
 const W_GRENADE: usize = 10;
 const N_WEAPONS: usize = 14;
@@ -187,13 +201,21 @@ pub fn upload(blob: &[u8]) {
             VramRect::new(HUD_WHITE_CLUT_X, HUD_CLUT_Y, 16, 1),
             &blob[36..68],
         );
-        let extra = &blob[HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES..HUD_BLOB_BYTES];
+        let extra = &blob[HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES..HUD_AUTO_AT];
         set_extra(crate::vram::upload_4bit(
             HUD_EXTRA_W,
             HUD_EXTRA_H,
             &blob[4..36],
             extra,
         ));
+        let auto = crate::vram::upload_4bit(
+            HUD_AUTO_W,
+            HUD_AUTO_H,
+            &blob[HUD_AUTO_AT..HUD_AUTO_AT + HUD_AUTO_CLUT_BYTES],
+            &blob[HUD_AUTO_AT + HUD_AUTO_CLUT_BYTES..HUD_BLOB_BYTES],
+        );
+        // SAFETY: map load only, on the main thread.
+        unsafe { AUTO = auto.map(|slot| (slot, crate::vram::window_origin(&slot))) };
     }
 }
 
@@ -249,10 +271,66 @@ pub fn draw_game_title(x: i16, y: i16, grey: u8) -> bool {
 /// way [`upload`] did (`vram::reserve_again`). False when it no longer lands where it was.
 pub fn reserve_extra() -> bool {
     // SAFETY: map load only, on the main thread.
-    match unsafe { EXTRA } {
+    let extra = match unsafe { EXTRA } {
         Some((slot, _, _)) => crate::vram::reserve_again(&slot, HUD_EXTRA_W, HUD_EXTRA_H),
         None => false,
+    };
+    extra
+        && match unsafe { AUTO } {
+            Some((slot, _)) => crate::vram::reserve_again(&slot, HUD_AUTO_W, HUD_AUTO_H),
+            None => false,
+        }
+}
+
+/// The autoaim crosshairs' atlas window and its page-local origin ([`upload`]).
+static mut AUTO: Option<(crate::vram::TexSlot, [u8; 2])> = None;
+
+/// The weapon's autoaim cell in the autoaim window (hAutoaim of its sprite list), or None.
+const fn autoaim_cell(weapon: usize) -> Option<u8> {
+    match weapon {
+        W_GLOCK => Some(0),
+        W_357 => Some(1),
+        W_MP5 => Some(2),
+        W_SHOTGUN => Some(3),
+        W_CROSSBOW => Some(4),
+        _ => None,
     }
+}
+
+/// CHudAmmo's on-target crosshair (MsgFunc_CurWeapon: `fOnTarget && hAutoaim`, zoomed
+/// crossbow `hZoomedAutoaim`) can be drawn for `weapon`: the cell exists and the window
+/// is in VRAM. [`draw`] leaves the plain crosshair out then.
+pub fn autoaim_drawable(weapon: usize) -> bool {
+    // SAFETY: the slot is only written at map load.
+    autoaim_cell(weapon).is_some() && unsafe { AUTO }.is_some()
+}
+
+/// Draw the on-target crosshair of `weapon` at the screen centre, in the overlay pass,
+/// with its own orange and red palette (additive, full colour). False when not drawable.
+pub fn draw_autoaim(weapon: usize, zoomed: bool) -> bool {
+    // SAFETY: the slot is only written at map load.
+    let (Some(cell), Some((slot, [u, v]))) = (autoaim_cell(weapon), unsafe { AUTO }) else {
+        return false;
+    };
+    let mat = TextureMaterial::blended(
+        slot.material.clut_word(),
+        slot.material.texture_page_word(),
+        (128, 128, 128),
+        BlendMode::Add,
+    );
+    let (u0, v0, w, h) = if zoomed && weapon == W_CROSSBOW {
+        (u, v + AUTO_ZOOM_V, AUTO_ZOOM_W, AUTO_ZOOM_H as i16)
+    } else {
+        (u + cell * CROSS_W, v, CROSS_W as i16, CROSS_H as i16)
+    };
+    let (x0, y0) = (160 - w / 2, 120 - h / 2);
+    let (u1, v1) = (u0 + (w - 1) as u8, v0 + (h - 1) as u8);
+    crate::overlay::fx_quad_textured_material(
+        [(x0, y0), (x0 + w, y0), (x0, y0 + h), (x0 + w, y0 + h)],
+        [(u0, v0), (u1, v0), (u0, v1), (u1, v1)],
+        mat,
+    );
+    true
 }
 
 /// The amber and white additive materials over the sheet [`upload`] puts in VRAM
@@ -580,6 +658,7 @@ pub unsafe fn draw<const N: usize>(
     flashlight_battery: u8,
     has_weapon: bool,
     zoomed: bool,
+    on_target: bool,
     health: u16,
     armor: u16,
     clip_ammo: u16,
@@ -599,7 +678,9 @@ pub unsafe fn draw<const N: usize>(
 
     if has_weapon {
         if let Some(w) = weapon {
-            if zoomed && w == W_CROSSBOW {
+            if on_target && autoaim_drawable(w) {
+                // The overlay pass draws the autoaim cell (draw_autoaim).
+            } else if zoomed && w == W_CROSSBOW {
                 sprite(
                     mats.white,
                     ot,
@@ -1180,7 +1261,7 @@ mod tests {
         assert_eq!(DRAW_CAP, 44);
         // Gameplay text owns u=160..255 only for v=0..127.
         assert!(WEAPON_RIGHT_V >= 128);
-        assert_eq!(HUD_BLOB_BYTES, 27_204);
+        assert_eq!(HUD_BLOB_BYTES, 31_332);
     }
 
     #[test]
