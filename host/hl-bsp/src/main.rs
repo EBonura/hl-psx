@@ -13504,6 +13504,30 @@ fn cook(path: &str, out: &str, tex_out: Option<&str>) -> Result<(), String> {
     }
 }
 
+/// The vertex a face's short-form bounds are measured from, read back from the
+/// already serialized room exactly as the runtime reads it: the vertex index
+/// at the start of record `first` of the pool `(start, count, stride)`, masked
+/// with the loop-vertex flag bits. None when the record or vertex is missing.
+fn face_bounds_reference(
+    room: &[u8],
+    n_verts: usize,
+    (pool_start, pool_count, stride): (usize, usize, usize),
+    first: usize,
+) -> Option<[i16; 3]> {
+    if first >= pool_count {
+        return None;
+    }
+    let at = pool_start + first * stride;
+    let index = u16::from_le_bytes([*room.get(at)?, *room.get(at + 1)?]);
+    let vertex = (index & cooked::LOOPVERT_INDEX_MASK) as usize;
+    if vertex >= n_verts {
+        return None;
+    }
+    let at = cooked::HEADER_SIZE + vertex * 6;
+    let coord = |k: usize| i16::from_le_bytes([room[at + 2 * k], room[at + 2 * k + 1]]);
+    Some([coord(0), coord(1), coord(2)])
+}
+
 fn cook_pass(
     path: &str,
     out: &str,
@@ -15406,6 +15430,7 @@ fn cook_pass(
     while o.len() % 4 != 0 {
         o.push(0);
     }
+    let loopverts_start = o.len();
     for i in 0..n_loopverts {
         o.extend_from_slice(&loopverts[i * 5..i * 5 + 4]);
     }
@@ -15417,6 +15442,7 @@ fn cook_pass(
     while o.len() % 4 != 0 {
         o.push(0);
     }
+    let raw_tris_start = o.len();
     o.extend_from_slice(&raw_tris);
     for i in 0..256 {
         let c = light_pal.get(i).copied().unwrap_or((110, 110, 110));
@@ -15462,11 +15488,12 @@ fn cook_pass(
     // ---- BSP visibility (PVS) ----
     // u32 n_planes,n_face_groups,n_nodes,leaf_counts,n_marks,vis_len |
     // leaf_counts = total n_leaves in low 16 | dmodel[0].visleafs in high 16.
-    // PlaneRec[10B] | FaceGroup[2B] | FaceRec[18B] | nodes[6B] |
-    // leaves[8B] | marks (pad) | vis (raw RLE, pad).
+    // PlaneRec[10B] | FaceGroup[2B] | FaceRec[12B] | wide bounds[8B] |
+    // nodes[6B] | leaves[8B] | marks (pad) | vis (raw RLE, pad).
     // PlaneRec = i16 normal[3], i32 dist_q5. FaceGroup is a signed plane ref:
-    // >=0 uses plane N, <0 uses inverted plane -N-1. FaceRec = u16 first_tri,
-    // u16 tri_count, u16 plane_group, i16 center[3], u16 extent[3].
+    // >=0 uses plane N, <0 uses inverted plane -N-1. FaceRec: see
+    // `cooked::FACE_RECORD_SIZE`; the header's face count word carries the
+    // wide bounds count in its high half.
     let bsp_off = o.len() as u32;
     o[bsp_off_pos..bsp_off_pos + 4].copy_from_slice(&bsp_off.to_le_bytes());
     let marks = bsp.lump(LUMP_MARKSURFACES);
@@ -16002,8 +16029,9 @@ fn cook_pass(
     }
 
     let face_records_start = o.len();
+    let mut wide_face_bounds: Vec<([i16; 3], u16)> = Vec::new();
     for &f in &compact_faces {
-        // FaceRec[16B]: first | count | plane_group | center[3] | radius
+        // FaceRec[12B]: first | count | plane_group | bounds[4]
         //             | tex | flags (bit0: vertex loop; bit1: liquid;
         //                            bit2: raw topology must stay GT3;
         //                            bit3: coplanar liquid goes behind terrain)
@@ -16024,9 +16052,6 @@ fn cook_pass(
             | ((lightstyle & 1) << cooked::FACE_GROUP_BITS)
             | (u16::from(material & 7) << 13);
         o.extend_from_slice(&packed_group.to_le_bytes());
-        for c in face_center[f] {
-            o.extend_from_slice(&c.to_le_bytes());
-        }
         // Frustum-cull sphere radius for the face AABB. This stays conservative
         // (covers the AABB corners) but is much tighter than the old
         // ex+ey+ez sum for long/thin faces, so station-scale PVS views reject
@@ -16036,20 +16061,52 @@ fn cook_pass(
             + (e[1] as f32) * (e[1] as f32)
             + (e[2] as f32) * (e[2] as f32);
         let radius = r2.sqrt().ceil().min(u16::MAX as f32) as u16;
-        o.extend_from_slice(&radius.to_le_bytes());
-        o.push(face_lc_tex[f]);
-        o.push(
-            face_lc_flag[f]
-                | ((face_translucent[f] as u8) << 1)
-                | ((face_coplanar_backdrop[f] as u8) << 3)
-                | ((face_cutout_backed[f] as u8) << 6)
-                | ((material & 8) << 4),
+        let flags = face_lc_flag[f]
+            | ((face_translucent[f] as u8) << 1)
+            | ((face_coplanar_backdrop[f] as u8) << 3)
+            | ((face_cutout_backed[f] as u8) << 6)
+            | ((material & 8) << 4);
+        let reference = face_bounds_reference(
+            &o,
+            verts.len(),
+            if flags & cooked::FACE_FLAGS_LOOP_POOL != 0 {
+                (loopverts_start, n_loopverts, 4)
+            } else {
+                (
+                    raw_tris_start,
+                    raw_tris.len() / cooked::TRI_RECORD_SIZE,
+                    cooked::TRI_RECORD_SIZE,
+                )
+            },
+            face_lc_first[f] as usize,
         );
+        let short = reference.and_then(|r| cooked::encode_face_bounds(face_center[f], radius, r));
+        let bounds = match short {
+            Some(bounds) => bounds,
+            None => {
+                let index = u16::try_from(wide_face_bounds.len())
+                    .map_err(|_| "wide face bounds exceed a u16 index".to_string())?;
+                wide_face_bounds.push((face_center[f], radius));
+                cooked::wide_face_bounds(index)
+            }
+        };
+        o.extend_from_slice(&bounds);
+        o.push(face_lc_tex[f]);
+        o.push(flags);
     }
     debug_assert_eq!(
         o.len() - face_records_start,
         compact_faces.len() * cooked::FACE_RECORD_SIZE
     );
+    for (center, radius) in &wide_face_bounds {
+        for c in center {
+            o.extend_from_slice(&c.to_le_bytes());
+        }
+        o.extend_from_slice(&radius.to_le_bytes());
+    }
+    let face_counts = cooked::pack_face_counts(compact_faces.len(), wide_face_bounds.len())
+        .ok_or_else(|| format!("{} faces exceed the face count word", compact_faces.len()))?;
+    o[face_count_pos..face_count_pos + 4].copy_from_slice(&face_counts.to_le_bytes());
 
     let node_records_start = o.len();
     for ni in 0..n_nodes {
