@@ -39058,6 +39058,8 @@ fn play(
         sfx::charger_stop();
         CHANGE_REQUEST_ACTIVE = 0;
         TRAINING_COMPLETE_REQUEST = false;
+        // The remembered footstep surface belongs to the map it was read in.
+        STEP_LAST_MATERIAL = map::MATERIAL_CONCRETE;
     }
     telemetry::frame_begin(0);
     telemetry::task_begin(telemetry::task::FIXED_UPDATE);
