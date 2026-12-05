@@ -25838,6 +25838,92 @@ unsafe fn prop_is_enemy_target(pi: usize) -> bool {
         && !matches!(ty, 14 | 15 | 52 | 53 | PROP_TYPE_HOLO)
 }
 
+/// What `AutoaimDeflection` finds in a cone: nothing, a shot that already
+/// lines up with a hostile, or the best hostile to lean toward. Either of the
+/// last two sets the original's `m_fOnTarget`.
+enum AutoaimFind {
+    Nothing,
+    LinedUp,
+    Best(autoaim::Aim),
+}
+
+/// `AutoaimDeflection`'s search: the visible hostiles inside `cone` of the aim
+/// rotation `rot` from `eye`.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn autoaim_find(
+    m: &Map,
+    movers: &[phys::Mover],
+    cone: i32,
+    eye: [i32; 3],
+    rot: &Mat3I16,
+) -> AutoaimFind {
+    let axis = |row: usize, sign: i32| {
+        [
+            sign * rot.m[row][0] as i32,
+            sign * rot.m[row][1] as i32,
+            sign * rot.m[row][2] as i32,
+        ]
+    };
+    let (fwd, right, up) = (axis(2, 1), axis(0, 1), axis(1, -1));
+    let end = [
+        eye[0] + ((fwd[0] * 8192) >> 12),
+        eye[1] + ((fwd[1] * 8192) >> 12),
+        eye[2] + ((fwd[2] * 8192) >> 12),
+    ];
+    let mut best: Option<autoaim::Aim> = None;
+    let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
+    let mut pi = 0usize;
+    while pi < nprops {
+        if prop_is_enemy_target(pi) {
+            let ty = PROP_KIND[pi];
+            let target = prop_target(ty, PROP_POS[pi]);
+            let d = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]];
+            if let Some(aim) = autoaim::aim_at(d, fwd, right, up, cone) {
+                if actor_line_clear(m, movers, eye, target) {
+                    // A shot that already finds a hostile keeps the player's aim.
+                    if prop_studio_hit_fraction(m, pi, eye, end).is_some() {
+                        return AutoaimFind::LinedUp;
+                    }
+                    if best.map_or(true, |b| aim.score < b.score) {
+                        best = Some(aim);
+                    }
+                }
+            }
+        }
+        pi += 1;
+    }
+    match best {
+        Some(aim) => AutoaimFind::Best(aim),
+        None => AutoaimFind::Nothing,
+    }
+}
+
+/// `m_fOnTarget` for the HUD: each weapon's WeaponIdle asks GetAutoaimVector
+/// with its cone every frame, and only Easy lets the crosshair show it
+/// (`AllowAutoTargetCrosshair`).
+static mut AUTOAIM_ON_TARGET: bool = false;
+
+#[inline(never)]
+#[optimize(size)]
+unsafe fn update_autoaim_on_target(
+    m: &Map,
+    movers: &[phys::Mover],
+    weapon: usize,
+    eye: [i32; 3],
+    rot: &Mat3I16,
+) {
+    let cone = match weapon {
+        W_GLOCK | W_357 => autoaim::CONE_10,
+        W_MP5 | W_SHOTGUN => autoaim::CONE_5,
+        W_CROSSBOW => autoaim::CONE_2,
+        _ => 0,
+    };
+    AUTOAIM_ON_TARGET = cone != 0
+        && settings::skill() == 0
+        && !matches!(autoaim_find(m, movers, cone, eye, rot), AutoaimFind::Nothing);
+}
+
 /// `GetAutoaimVector` for the weapon about to fire: the aim rotation `rot`
 /// (view plus punch) leaned toward the best visible hostile inside the
 /// weapon's cone (see autoaim.rs). `rot` comes back untouched for weapons that
@@ -25864,43 +25950,9 @@ unsafe fn autoaim_rotation(
     if skill >= 2 {
         return rot;
     }
-    let axis = |row: usize, sign: i32| {
-        [
-            sign * rot.m[row][0] as i32,
-            sign * rot.m[row][1] as i32,
-            sign * rot.m[row][2] as i32,
-        ]
-    };
-    let (fwd, right, up) = (axis(2, 1), axis(0, 1), axis(1, -1));
-    let end = [
-        eye[0] + ((fwd[0] * 8192) >> 12),
-        eye[1] + ((fwd[1] * 8192) >> 12),
-        eye[2] + ((fwd[2] * 8192) >> 12),
-    ];
-    let mut best: Option<autoaim::Aim> = None;
-    let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
-    let mut pi = 0usize;
-    while pi < nprops {
-        if prop_is_enemy_target(pi) {
-            let ty = PROP_KIND[pi];
-            let target = prop_target(ty, PROP_POS[pi]);
-            let d = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]];
-            if let Some(aim) = autoaim::aim_at(d, fwd, right, up, cone) {
-                if actor_line_clear(m, movers, eye, target) {
-                    // A shot that already finds a hostile keeps the player's aim.
-                    if prop_studio_hit_fraction(m, pi, eye, end).is_some() {
-                        return rot;
-                    }
-                    if best.map_or(true, |b| aim.score < b.score) {
-                        best = Some(aim);
-                    }
-                }
-            }
-        }
-        pi += 1;
-    }
-    let Some(aim) = best else {
-        return rot;
+    let aim = match autoaim_find(m, movers, cone, eye, &rot) {
+        AutoaimFind::Best(aim) => aim,
+        _ => return rot,
     };
     let (dyaw, dpitch) = autoaim::steer(aim.yaw, aim.pitch, skill);
     let steered = aim_rotation(
@@ -42215,6 +42267,7 @@ fn play(
                 -dot12(alt_rot.m[2], eye),
             ];
             unsafe {
+                update_autoaim_on_target(&m, movers, weapon.current, eye, &alt_rot);
                 update_rpg_spot(
                     &m,
                     movers,
@@ -44443,6 +44496,7 @@ fn play(
                     flashlight_battery,
                     hud_armed,
                     zoom_aim,
+                    hud_armed && AUTOAIM_ON_TARGET,
                     health,
                     armor,
                     weapon.clip_display(),
@@ -44521,6 +44575,11 @@ fn play(
             }
             draw_damage_compass();
             draw_screen_fx(&m);
+            // The Easy crosshair that turns red on a target stands in for the
+            // plain one, and like it sits above the screen effects.
+            if draw_regular_hud && hud_armed && AUTOAIM_ON_TARGET {
+                hud::draw_autoaim(weapon.current, zoom_aim);
+            }
             if settings::debug_on(settings::DEBUG_STATS) {
                 draw_debug_stats(
                     launch.room_id as i32,

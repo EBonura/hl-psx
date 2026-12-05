@@ -18,6 +18,9 @@ use psx_math::int32::isqrt_i32;
 pub const CONE_10: i32 = 711;
 /// sin(5 degrees) in Q12: the MP5 and shotgun cone (`AUTOAIM_5DEGREES`).
 pub const CONE_5: i32 = 357;
+/// sin(2 degrees) in Q12: the crossbow's idle check (`AUTOAIM_2DEGREES`), which only
+/// feeds the Easy autoaim crosshair.
+pub const CONE_2: i32 = 143;
 /// The range every autoaim candidate is weighed against.
 const RANGE: i32 = 8192;
 /// 25 degrees of pitch and 12 of yaw, in 4096-per-turn angle units.

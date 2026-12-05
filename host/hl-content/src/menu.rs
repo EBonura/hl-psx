@@ -650,6 +650,37 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
         *pixel = Luma([if index == 255 { 0 } else { 255 }]);
     }
 
+    let cross_palette = &cross_data[42..42 + count * 3];
+    // Autoaim crosshairs (CHudAmmo::Think's hAutoaim while m_fOnTarget, Easy only):
+    // two-colour cells, orange and red, so they keep their palette indices instead of
+    // the binary mask: 0 clear, 1 orange, 2 red. Glock, .357, MP5, shotgun, crossbow
+    // 24x24 side by side, the crossbow's zoom_autoaim (104x16) under them.
+    const AUTO_W: usize = 128;
+    const AUTO_H: usize = 48;
+    let mut auto = vec![0u8; AUTO_W * AUTO_H];
+    let mut auto_cells = 0usize;
+    let mut auto_blit = |rect: &(String, u32, u32, u32, u32), x: usize, y: usize| -> Result<()> {
+        if rect.0 != "crosshairs" {
+            return Err(format!("autoaim cell on {}, expected crosshairs", rect.0).into());
+        }
+        for row in 0..rect.4 as usize {
+            for column in 0..rect.3 as usize {
+                let index = cross_indices
+                    [(rect.2 as usize + row) * cross_w as usize + rect.1 as usize + column]
+                    as usize;
+                auto[(y + row) * AUTO_W + x + column] = if index == 255 {
+                    0
+                } else if cross_palette[index * 3 + 1] >= 80 {
+                    1
+                } else {
+                    2
+                };
+            }
+        }
+        auto_cells += 1;
+        Ok(())
+    };
+
     let mut sheets = std::collections::HashMap::<String, GrayImage>::new();
     let mut cross_index = 0usize;
     for (weapon_index, weapon) in WEAPONS.iter().enumerate() {
@@ -659,6 +690,8 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
         let mut ammo2 = None;
         let mut crosshair = None;
         let mut zoom = None;
+        let mut autoaim = None;
+        let mut zoom_autoaim = None;
         for line in text.lines() {
             let fields: Vec<&str> = line.split_whitespace().collect();
             if fields.len() < 7 || fields[1] != "320" {
@@ -677,6 +710,8 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
                 "ammo2" => ammo2 = Some(rect),
                 "crosshair" => crosshair = Some(rect),
                 "zoom" => zoom = Some(rect),
+                "autoaim" => autoaim = Some(rect),
+                "zoom_autoaim" => zoom_autoaim = Some(rect),
                 _ => {}
             }
         }
@@ -741,12 +776,30 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
             );
             cross_index += 1;
         }
+        let auto_slot = match *weapon {
+            "weapon_9mmhandgun" => Some(0),
+            "weapon_357" => Some(1),
+            "weapon_9mmar" => Some(2),
+            "weapon_shotgun" => Some(3),
+            "weapon_crossbow" => Some(4),
+            _ => None,
+        };
+        if let (Some(slot), Some(rect)) = (auto_slot, autoaim.as_ref()) {
+            auto_blit(rect, slot * 24, 0)?;
+        }
+        if let Some(rect) = zoom_autoaim.as_ref() {
+            auto_blit(rect, 0, 24)?;
+        }
         if weapon_index == 5 {
             if let Some(rect) = zoom.as_ref() {
                 let icon = crop_resize(&mask, rect.1, rect.2, rect.3, rect.4, rect.3, rect.4);
                 blit(&mut atlas, WIDTH, &icon, 0, 132);
             }
         }
+    }
+    drop(auto_blit);
+    if auto_cells != 6 {
+        return Err(format!("expected 6 autoaim crosshair cells, found {auto_cells}").into());
     }
     if cross_index != 9 {
         return Err(format!("expected 9 native weapon crosshairs, found {cross_index}").into());
@@ -818,6 +871,19 @@ fn build_hud(valve: &Path, output: &Path) -> Result<()> {
     for y in 0..EXTRA_H {
         for x in (0..EXTRA_W).step_by(2) {
             blob.push(extra[y * EXTRA_W + x] | (extra[y * EXTRA_W + x + 1] << 4));
+        }
+    }
+    // The autoaim block: its own palette (clear, orange 255/154/0, red 255/9/0, all
+    // semi-transparent for the additive draw), then the cells.
+    push_u16(&mut blob, 0);
+    push_u16(&mut blob, bgr555(255, 154, 0) | 0x8000);
+    push_u16(&mut blob, bgr555(255, 9, 0) | 0x8000);
+    for _ in 3..16 {
+        push_u16(&mut blob, 0);
+    }
+    for y in 0..AUTO_H {
+        for x in (0..AUTO_W).step_by(2) {
+            blob.push(auto[y * AUTO_W + x] | (auto[y * AUTO_W + x + 1] << 4));
         }
     }
     fs::write(output.join("hud.tex"), &blob)?;
