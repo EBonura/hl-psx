@@ -2,9 +2,10 @@
 //! cooked logic record that stands for it.
 
 use hl_format::logic as k;
+use hl_format::map as cooked;
 
-const HEADER_LOGIC_OFFSET: usize = 48;
-const LOGIC_SZ: usize = 64;
+const HEADER_LOGIC_OFFSET: usize = cooked::HEADER_LOGIC_OFFSET;
+const LOGIC_SZ: usize = cooked::LOGIC_RECORD_SIZE;
 
 #[derive(Debug, Clone)]
 pub struct PortTrigger {
@@ -47,8 +48,9 @@ pub fn port_triggers(cooked: &[u8]) -> Result<Vec<PortTrigger>, String> {
     let n = u16_at(cooked, off).ok_or("short logic header")? as usize;
     let n_aux = u16_at(cooked, off + 2).ok_or("short logic header")? as usize;
     let n_names = u16_at(cooked, off + 4).ok_or("short logic header")? as usize;
-    let recs = off + 8;
-    let offs = recs + n * LOGIC_SZ + n_aux * 4;
+    let n_wide = u16_at(cooked, off + cooked::LOGIC_WIDE_COUNT_OFFSET).ok_or("short logic header")? as usize;
+    let recs = off + cooked::LOGIC_SECTION_HEADER_SIZE;
+    let offs = recs + n * LOGIC_SZ + n_wide * cooked::LOGIC_WIDE_RECORD_SIZE + n_aux * 4;
     let names_base = offs + n_names * 2;
     let name = |id: u16| -> String {
         if id == 0 || id as usize > n_names {
@@ -67,7 +69,7 @@ pub fn port_triggers(cooked: &[u8]) -> Result<Vec<PortTrigger>, String> {
     let mut out = Vec::new();
     for i in 0..n {
         let o = recs + i * LOGIC_SZ;
-        let kind = cooked[o];
+        let kind = cooked[o] & !cooked::LOGIC_KIND_WIDE;
         if !matches!(
             kind,
             k::TRIGGER_ONCE
@@ -81,12 +83,13 @@ pub fn port_triggers(cooked: &[u8]) -> Result<Vec<PortTrigger>, String> {
             continue;
         }
         let brush = u16_at(cooked, o + 10).unwrap_or(k::BRUSH_NONE);
-        let g = |at: usize| i32_at(cooked, o + at).unwrap_or(0);
+        let [_, mins, maxs] =
+            cooked::logic_vectors(cooked, recs, n, i).ok_or("logic record past the end")?;
         out.push(PortTrigger {
             kind,
             name: name(u16_at(cooked, o + 4).unwrap_or(0)),
-            mins: [g(40), g(44), g(48)],
-            maxs: [g(52), g(56), g(60)],
+            mins,
+            maxs,
             shaped: brush != k::BRUSH_NONE && brush & k::BRUSH_SHAPE != 0,
         });
     }

@@ -1193,6 +1193,46 @@ fn pack_clip_plane_ref(planenum: usize, normal: [i16; 3]) -> Result<u16, String>
     Ok(tag | planenum as u16)
 }
 
+/// The cooked plane section: exact positive axial planes as their distance,
+/// then the rest as full records, and each cooked plane's reference.
+struct PlaneTables {
+    count_word: u32,
+    bytes: Vec<u8>,
+    refs: Vec<u16>,
+}
+
+fn split_plane_tables(
+    planes: impl Iterator<Item = ([i16; 3], i32)>,
+) -> Result<PlaneTables, String> {
+    let mut axial = Vec::new();
+    let mut generic = Vec::new();
+    let mut refs = Vec::new();
+    for (normal, dist) in planes {
+        let tag = cooked::axial_plane_tag(normal);
+        let table = if tag == 0 { &mut generic } else { &mut axial };
+        let plane_ref = cooked::pack_plane_ref(tag, table.len() / if tag == 0 { 10 } else { 4 })
+            .ok_or_else(|| "cooked plane table exceeds the 14-bit reference index".to_string())?;
+        if tag == 0 {
+            for c in normal {
+                table.extend_from_slice(&c.to_le_bytes());
+            }
+        }
+        table.extend_from_slice(&dist.to_le_bytes());
+        refs.push(plane_ref);
+    }
+    let count_word = cooked::pack_plane_counts(
+        generic.len() / cooked::PLANE_RECORD_SIZE,
+        axial.len() / cooked::AXIAL_PLANE_RECORD_SIZE,
+    )
+    .ok_or_else(|| "cooked plane tables exceed the plane count word".to_string())?;
+    axial.extend_from_slice(&generic);
+    Ok(PlaneTables {
+        count_word,
+        bytes: axial,
+        refs,
+    })
+}
+
 fn signed_plane_ref(planenum: usize, side: u16) -> i16 {
     let idx = planenum.min(i16::MAX as usize) as i16;
     if side == 0 {
@@ -15138,8 +15178,6 @@ fn cook_pass(
     // A 64-colour RGB555 delta palette avoids another 1 KiB PS1 BSS table.
     struct DynamicFaceCook {
         compact_face: u16,
-        first: u16,
-        item_count: u16,
         slots: [u8; 3],
         loop_pool: bool,
         colors: Vec<(u8, u8, u8)>,
@@ -15313,8 +15351,6 @@ fn cook_pass(
             } else {
                 dynamic_faces.push(DynamicFaceCook {
                     compact_face,
-                    first: face_lc_first[f] as u16,
-                    item_count: item_count as u16,
                     slots,
                     loop_pool,
                     colors,
@@ -15340,7 +15376,7 @@ fn cook_pass(
     let mut dynamic_palette = vec![(0u8, 0u8, 0u8)];
     dynamic_palette.extend(median_cut(&nonzero_dynamic_colors, 63));
     dynamic_palette.truncate(64);
-    let dynamic_indices: Vec<Vec<u8>> = dynamic_faces
+    let mut dynamic_indices: Vec<Vec<u8>> = dynamic_faces
         .iter()
         .map(|face| {
             face.colors
@@ -15349,6 +15385,24 @@ fn cook_pass(
                 .collect()
         })
         .collect();
+    // Only the planes a face uses are stored. Its used slots come first, so a
+    // loop vertex keeps its first `used` bytes and a triangle (plane-major)
+    // its first 3 * `used`; the runtime never reads the planes whose slot is
+    // empty. The palette above is still built from every value.
+    for (face, indices) in dynamic_faces.iter().zip(dynamic_indices.iter_mut()) {
+        let used = face.slots.iter().filter(|&&slot| slot != 0).count();
+        if face.slots[..used].contains(&0) {
+            return Err(format!(
+                "{}: face {} light style slots {:?} are not packed first",
+                path, face.compact_face, face.slots
+            ));
+        }
+        let (group, keep) = if face.loop_pool { (3, used) } else { (9, 3 * used) };
+        *indices = indices
+            .chunks(group)
+            .flat_map(|item| item[..keep].iter().copied())
+            .collect();
+    }
     let dynamic_bytes: usize = dynamic_indices.iter().map(Vec::len).sum();
     if dynamic_faces.len() > 0x7fff || dynamic_bytes > u16::MAX as usize {
         return Err(format!(
@@ -15449,8 +15503,9 @@ fn cook_pass(
         o.extend_from_slice(&pack_rgb555(c.0, c.1, c.2).to_le_bytes());
     }
     // HLMG dynamic appendix: count/reserved, fixed 64-entry delta palette,
-    // 12-byte face records, then 9 bytes per raw triangle (3 styles x 3
-    // corners). Record data offsets are relative to the final byte blob.
+    // 6-byte face records, then per item one byte for each style slot the
+    // face uses (a raw triangle: 3 corners per slot, slot-major). Record data
+    // offsets are relative to the final byte blob.
     // Bit 15 is spare because the sparse face count is bounded to 15 bits.
     // Carry the map-wide water-alpha verdict here without growing HLMG.
     let dynamic_face_header =
@@ -15463,11 +15518,13 @@ fn cook_pass(
     }
     let mut dynamic_data_offset = 0u16;
     for (face, indices) in dynamic_faces.iter().zip(&dynamic_indices) {
+        // `first`, `item_count` and `loop_pool` are the face record's own
+        // first, count and flags; the runtime reads them there.
+        let slots = cooked::pack_dynamic_slots(face.slots).ok_or_else(|| {
+            format!("{}: face {} light style slots {:?} exceed 5 bits", path, face.compact_face, face.slots)
+        })?;
         o.extend_from_slice(&face.compact_face.to_le_bytes());
-        o.extend_from_slice(&face.first.to_le_bytes());
-        o.extend_from_slice(&face.item_count.to_le_bytes());
-        o.extend_from_slice(&face.slots);
-        o.push(face.loop_pool as u8);
+        o.extend_from_slice(&slots.to_le_bytes());
         o.extend_from_slice(&dynamic_data_offset.to_le_bytes());
         dynamic_data_offset = dynamic_data_offset.saturating_add(indices.len() as u16);
     }
@@ -15488,12 +15545,19 @@ fn cook_pass(
     // ---- BSP visibility (PVS) ----
     // u32 n_planes,n_face_groups,n_nodes,leaf_counts,n_marks,vis_len |
     // leaf_counts = total n_leaves in low 16 | dmodel[0].visleafs in high 16.
-    // PlaneRec[10B] | FaceGroup[2B] | (pad 4) FaceRec[12B] | wide bounds[8B] |
-    // nodes[6B] | leaves[8B] | marks (pad) | vis (raw RLE, pad).
-    // PlaneRec = i16 normal[3], i32 dist_q5. FaceGroup is a signed plane ref:
-    // >=0 uses plane N, <0 uses inverted plane -N-1. FaceRec: see
+    // axial planes[4B] | PlaneRec[10B] | FaceGroup[2B] |
+    // (pad 4) FaceRec[12B] |
+    // wide bounds[8B] | nodes[6B] | leaves[8B] | marks (pad) | vis (raw RLE,
+    // pad). An exact +X/+Y/+Z plane keeps only its i32 dist_q5; PlaneRec =
+    // i16 normal[3], i32 dist_q5; n_planes = generic | axial << 16. Plane
+    // references and FaceGroup (flip bit and a plane reference): see
+    // `cooked::PLANE_RECORD_SIZE`. FaceRec: see
     // `cooked::FACE_RECORD_SIZE`; the header's face count word carries the
     // wide bounds count in its high half.
+    // The axial plane table at bsp_off + 24 is read as aligned words.
+    while o.len() % 4 != 0 {
+        o.push(0);
+    }
     let bsp_off = o.len() as u32;
     o[bsp_off_pos..bsp_off_pos + 4].copy_from_slice(&bsp_off.to_le_bytes());
     let marks = bsp.lump(LUMP_MARKSURFACES);
@@ -16001,23 +16065,33 @@ fn cook_pass(
         world_ineligible_causes[8],
     );
 
-    o.extend_from_slice(&(cooked_planes.len() as u32).to_le_bytes());
+    let plane_tables = split_plane_tables(
+        cooked_planes
+            .iter()
+            .map(|&pi| plane_rec_q5(planes, pi, scale)),
+    )
+    .map_err(|e| format!("{}: {}", path, e))?;
+    o.extend_from_slice(&plane_tables.count_word.to_le_bytes());
     o.extend_from_slice(&(plane_groups.len() as u32).to_le_bytes());
     o.extend_from_slice(&(n_nodes as u32).to_le_bytes());
     o.extend_from_slice(&packed_leaf_counts.to_le_bytes());
     o.extend_from_slice(&(n_cooked_marks as u32).to_le_bytes());
     o.extend_from_slice(&(cooked_vis.len() as u32).to_le_bytes());
+    o.extend_from_slice(&plane_tables.bytes);
 
-    for &pi in &cooked_planes {
-        let (n, dist) = plane_rec_q5(planes, pi, scale);
-        for c in n {
-            o.extend_from_slice(&c.to_le_bytes());
-        }
-        o.extend_from_slice(&dist.to_le_bytes());
-    }
-
-    for pref in &plane_groups {
-        o.extend_from_slice(&pref.to_le_bytes());
+    for &pref in &plane_groups {
+        let flipped = pref < 0;
+        let cooked_planenum = if flipped { -(pref as i32) - 1 } else { pref as i32 } as usize;
+        let group = cooked::pack_face_group(plane_tables.refs[cooked_planenum], flipped)
+            .ok_or_else(|| {
+                format!(
+                    "{}: face plane {} exceeds the face group index limit {}",
+                    path,
+                    cooked_planenum,
+                    cooked::FACE_GROUP_INDEX_MASK
+                )
+            })?;
+        o.extend_from_slice(&group.to_le_bytes());
     }
 
     if plane_groups.len() > cooked::FACE_GROUP_MASK as usize + 1 {
@@ -16116,7 +16190,8 @@ fn cook_pass(
         let no = ni * SZ_NODE;
         let src_planenum = i32le(nodes, no).unwrap_or(0).max(0) as usize;
         let planenum = plane_remap.get(src_planenum).copied().unwrap_or(0);
-        o.extend_from_slice(&planenum.to_le_bytes());
+        let plane_ref = plane_tables.refs.get(planenum as usize).copied().unwrap_or(0);
+        o.extend_from_slice(&plane_ref.to_le_bytes());
         o.extend_from_slice(&i16::from_le_bytes([nodes[no + 4], nodes[no + 5]]).to_le_bytes());
         o.extend_from_slice(&i16::from_le_bytes([nodes[no + 6], nodes[no + 7]]).to_le_bytes());
     }
@@ -16234,8 +16309,19 @@ fn cook_pass(
                 )
             })? as usize;
         let (normal, _) = plane_rec(planes, src_planenum, scale);
-        let plane_ref = pack_clip_plane_ref(planenum, normal)
-            .map_err(|e| format!("{}: clipnode {}: {}", path, clip_idx, e))?;
+        let trace_tag = pack_clip_plane_ref(planenum, normal)
+            .map_err(|e| format!("{}: clipnode {}: {}", path, clip_idx, e))?
+            >> cooked::PLANE_REF_TAG_SHIFT;
+        // The trace treats a tagged node as an exact axis (from the Q12
+        // normal) and reads its distance from the table the tag selects, so
+        // the two classifications must agree for the plane to stay the same.
+        let plane_ref = plane_tables.refs[planenum];
+        if plane_ref >> cooked::PLANE_REF_TAG_SHIFT != trace_tag {
+            return Err(format!(
+                "{}: clipnode {} plane {} is axial at Q12 but not exactly axial at Q14",
+                path, clip_idx, planenum
+            ));
+        }
         o.extend_from_slice(&plane_ref.to_le_bytes());
         o.extend_from_slice(&c0.to_le_bytes());
         o.extend_from_slice(&c1.to_le_bytes());
@@ -16243,7 +16329,12 @@ fn cook_pass(
 
     // ---- Entities (brush models) ----
     // u32 n_models | (u32 firstface, u32 numface) × n_models
-    // u32 n_ents   | EntRec[52B] × n_ents | u32 n_ent_leafs | u16 leaf_idx[]
+    // u32 n_ents | n_wide << 16 | EntRec[36B] × n_ents | i32 move[3] × n_wide |
+    // u32 n_ent_leafs | u16 leaf_idx[] (EntRec: see `cooked::ENTITY_RECORD_SIZE`)
+    // Word aligned, so every entity record field is naturally aligned.
+    while o.len() % 4 != 0 {
+        o.push(0);
+    }
     let ent_off = o.len() as u32;
     o[ent_off_pos..ent_off_pos + 4].copy_from_slice(&ent_off.to_le_bytes());
     o.extend_from_slice(&(n_models as u32).to_le_bytes());
@@ -16265,35 +16356,55 @@ fn cook_pass(
         o.extend_from_slice(&first.min(u16::MAX as u32).to_le_bytes());
         o.extend_from_slice(&count.to_le_bytes());
     }
-    o.extend_from_slice(&(ents.len() as u32).to_le_bytes());
     let mut ent_leafs: Vec<u16> = Vec::new();
-    let entity_records_start = o.len();
-    for e in &ents {
+    let mut entity_records = Vec::with_capacity(ents.len() * cooked::ENTITY_RECORD_SIZE);
+    let mut wide_moves: Vec<[i32; 3]> = Vec::new();
+    for (ei, e) in ents.iter().enumerate() {
         let leaf_start = ent_leafs.len().min(u16::MAX as usize) as u16;
         let room = (u16::MAX as usize).saturating_sub(leaf_start as usize);
         let leaf_count = e.leaves.len().min(room).min(u16::MAX as usize) as u16;
         ent_leafs.extend_from_slice(&e.leaves[..leaf_count as usize]);
-        o.extend_from_slice(&e.submodel.to_le_bytes());
-        o.extend_from_slice(&e.kind.to_le_bytes());
-        for c in e.origin {
-            o.extend_from_slice(&c.to_le_bytes());
+        let field = |what: &str| format!("{}: entity {} {} does not fit its record", path, ei, what);
+        let origin = cooked::narrow_vec3(e.origin).ok_or_else(|| field("origin"))?;
+        let center = cooked::narrow_vec3(e.center).ok_or_else(|| field("center"))?;
+        let head0 = u16::try_from(e.head0).map_err(|_| field("head0"))?;
+        if e.kind & cooked::ENTITY_KIND_WIDE_MOVE != 0 {
+            return Err(field("kind"));
         }
-        for c in e.mv {
-            o.extend_from_slice(&c.to_le_bytes());
+        let (kind, mv) = match cooked::narrow_vec3(e.mv) {
+            Some(mv) => (e.kind, mv),
+            None => {
+                let index = u16::try_from(wide_moves.len()).map_err(|_| field("move"))?;
+                wide_moves.push(e.mv);
+                (e.kind | cooked::ENTITY_KIND_WIDE_MOVE, [index as i16, 0, 0])
+            }
+        };
+        let r = &mut entity_records;
+        r.extend_from_slice(&e.submodel.to_le_bytes());
+        r.extend_from_slice(&kind.to_le_bytes());
+        r.extend_from_slice(&e.r2.to_le_bytes());
+        r.extend_from_slice(&e.head.to_le_bytes());
+        for c in origin.into_iter().chain(mv).chain(center) {
+            r.extend_from_slice(&c.to_le_bytes());
         }
-        for c in e.center {
-            o.extend_from_slice(&c.to_le_bytes());
-        }
-        o.extend_from_slice(&e.r2.to_le_bytes());
-        o.extend_from_slice(&e.head.to_le_bytes());
-        o.extend_from_slice(&e.head0.to_le_bytes());
-        o.extend_from_slice(&leaf_start.to_le_bytes());
-        o.extend_from_slice(&leaf_count.to_le_bytes());
+        r.extend_from_slice(&head0.to_le_bytes());
+        r.extend_from_slice(&leaf_start.to_le_bytes());
+        r.extend_from_slice(&leaf_count.to_le_bytes());
     }
     debug_assert_eq!(
-        o.len() - entity_records_start,
+        entity_records.len(),
         ents.len() * cooked::ENTITY_RECORD_SIZE
     );
+    if ents.len() > u16::MAX as usize {
+        return Err(format!("{}: {} entities exceed the count word", path, ents.len()));
+    }
+    o.extend_from_slice(&(ents.len() as u32 | (wide_moves.len() as u32) << 16).to_le_bytes());
+    o.extend_from_slice(&entity_records);
+    for mv in &wide_moves {
+        for c in mv {
+            o.extend_from_slice(&c.to_le_bytes());
+        }
+    }
     o.extend_from_slice(&(ent_leafs.len() as u32).to_le_bytes());
     for leaf in &ent_leafs {
         o.extend_from_slice(&leaf.to_le_bytes());
@@ -16752,8 +16863,9 @@ fn cook_pass(
     }
 
     // ---- Half-Life target/use/touch logic graph ----
-    // u16 n_logic,n_aux,n_names,name_bytes |
-    // LogicRec[64B] × n_logic | LogicAux[4B] × n_aux |
+    // u16 n_logic,n_aux,n_names,name_bytes,n_wide,0 |
+    // LogicRec[46B] × n_logic | i32 origin[3],mins[3],maxs[3] × n_wide |
+    // LogicAux[4B] × n_aux | (LogicRec: see `cooked::LOGIC_RECORD_SIZE`)
     // u16 name_offsets[n_names] | nul-terminated names
     if logic.ents.len() > u16::MAX as usize || logic.aux.len() > u16::MAX as usize {
         return Err(format!(
@@ -16779,15 +16891,42 @@ fn cook_pass(
     if name_blob.len() > u16::MAX as usize {
         return Err(format!("{}: logic name blob too large", path));
     }
+    // Word aligned, so every logic record halfword is aligned.
+    while o.len() % 4 != 0 {
+        o.push(0);
+    }
     let logic_off = o.len() as u32;
     o[logic_off_pos..logic_off_pos + 4].copy_from_slice(&logic_off.to_le_bytes());
     o.extend_from_slice(&(logic.ents.len() as u16).to_le_bytes());
     o.extend_from_slice(&(logic.aux.len() as u16).to_le_bytes());
     o.extend_from_slice(&(logic.names.len() as u16).to_le_bytes());
     o.extend_from_slice(&(name_blob.len() as u16).to_le_bytes());
+    // Vectors that do not fit i16 go to the wide table after the records.
+    let wide_logic: Vec<usize> = (0..logic.ents.len())
+        .filter(|&i| {
+            let rec = &logic.ents[i];
+            [rec.origin, rec.mins, rec.maxs]
+                .iter()
+                .any(|&v| cooked::narrow_vec3(v).is_none())
+        })
+        .collect();
+    if wide_logic.len() > u16::MAX as usize {
+        return Err(format!("{}: too many wide logic records", path));
+    }
+    o.extend_from_slice(&(wide_logic.len() as u16).to_le_bytes());
+    o.extend_from_slice(&0u16.to_le_bytes());
+    debug_assert_eq!(o.len() - logic_off as usize, cooked::LOGIC_SECTION_HEADER_SIZE);
     let logic_records_start = o.len();
-    for rec in &logic.ents {
-        o.push(rec.kind);
+    for (ri, rec) in logic.ents.iter().enumerate() {
+        if rec.kind & cooked::LOGIC_KIND_WIDE != 0 {
+            return Err(format!("{}: logic record {} kind {} collides with the wide flag", path, ri, rec.kind));
+        }
+        let wide = wide_logic.binary_search(&ri).ok();
+        o.push(if wide.is_some() {
+            rec.kind | cooked::LOGIC_KIND_WIDE
+        } else {
+            rec.kind
+        });
         o.push(rec.use_type);
         o.extend_from_slice(&rec.spawnflags.to_le_bytes());
         o.extend_from_slice(&rec.targetname.to_le_bytes());
@@ -16804,13 +16943,11 @@ fn cook_pass(
         o.extend_from_slice(&rec.arg1.to_le_bytes());
         o.push(rec.sound0);
         o.push(rec.sound1);
-        for c in rec.origin {
-            o.extend_from_slice(&c.to_le_bytes());
-        }
-        for c in rec.mins {
-            o.extend_from_slice(&c.to_le_bytes());
-        }
-        for c in rec.maxs {
+        let vectors = match wide {
+            Some(index) => [[index as i16, 0, 0], [0; 3], [0; 3]],
+            None => [rec.origin, rec.mins, rec.maxs].map(|v| cooked::narrow_vec3(v).unwrap()),
+        };
+        for c in vectors.into_iter().flatten() {
             o.extend_from_slice(&c.to_le_bytes());
         }
     }
@@ -16818,6 +16955,12 @@ fn cook_pass(
         o.len() - logic_records_start,
         logic.ents.len() * cooked::LOGIC_RECORD_SIZE
     );
+    for &ri in &wide_logic {
+        let rec = &logic.ents[ri];
+        for c in rec.origin.into_iter().chain(rec.mins).chain(rec.maxs) {
+            o.extend_from_slice(&c.to_le_bytes());
+        }
+    }
     for rec in &logic.aux {
         o.extend_from_slice(&rec.target.to_le_bytes());
         o.extend_from_slice(&rec.delay_ticks.to_le_bytes());

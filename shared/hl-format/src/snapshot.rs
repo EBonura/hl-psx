@@ -78,22 +78,24 @@ pub fn identity(d: &[u8]) -> Option<u16> {
     let logic_off = u32_at(d, cooked::HEADER_LOGIC_OFFSET)? as usize;
     let n_logic = u16_at(d, logic_off)?;
     h = step(h, n_logic);
-    let recs = logic_off + 8;
+    let recs = logic_off + cooked::LOGIC_SECTION_HEADER_SIZE;
     for i in 0..n_logic as usize {
         let o = recs + i * cooked::LOGIC_RECORD_SIZE;
-        h = step(h, *d.get(o)? as u16);
+        // The wide-vectors flag says how the record is stored, not what it is.
+        h = step(h, (*d.get(o)? & !cooked::LOGIC_KIND_WIDE) as u16);
         h = step(h, u16_at(d, o + 10)?);
     }
 
     let ent_off = u32_at(d, cooked::HEADER_ENTITY_OFFSET)? as usize;
     let n_models = u32_at(d, ent_off)? as usize;
     let n_ents_off = ent_off + 4 + n_models * 8;
-    let n_ents = u32_at(d, n_ents_off)? as usize;
+    // The count word carries the wide move count in its high half.
+    let n_ents = u16_at(d, n_ents_off)? as usize;
     h = step(h, n_ents as u16);
     for i in 0..n_ents {
         let o = n_ents_off + 4 + i * cooked::ENTITY_RECORD_SIZE;
         h = step(h, u16_at(d, o)?);
-        h = step(h, u16_at(d, o + 2)? & 0xff);
+        h = step(h, u16_at(d, o + 2)? & 0xff & !cooked::ENTITY_KIND_WIDE_MOVE);
     }
 
     let prop_off = u32_at(d, cooked::HEADER_PROP_OFFSET)? as usize;
@@ -151,7 +153,7 @@ mod tests {
         let logic_off = d.len() as u32;
         put(&mut d, cooked::HEADER_LOGIC_OFFSET, logic_off);
         d.extend_from_slice(&(logic.len() as u16).to_le_bytes());
-        d.extend_from_slice(&[0; 6]);
+        d.extend_from_slice(&[0; cooked::LOGIC_SECTION_HEADER_SIZE - 2]);
         for &(kind, brush, x) in logic {
             let mut r = [0u8; cooked::LOGIC_RECORD_SIZE];
             r[0] = kind;
@@ -182,6 +184,10 @@ mod tests {
         let mut ents = ENTS;
         ents[0].2 = -77;
         ents[1].1 = 0x7f02; // blend byte only
+        assert_eq!(a, identity(&blob(&logic, &ents, &PROPS)).unwrap());
+        // Nor do the flags that say a record's vectors live in a wide table.
+        logic[1].0 |= cooked::LOGIC_KIND_WIDE;
+        ents[2].1 |= cooked::ENTITY_KIND_WIDE_MOVE;
         assert_eq!(a, identity(&blob(&logic, &ents, &PROPS)).unwrap());
     }
 
