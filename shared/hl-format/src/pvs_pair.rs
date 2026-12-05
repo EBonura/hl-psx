@@ -2,23 +2,25 @@
 //!
 //! Every world leaf owns one GoldSrc zero-run stream. An anchor row stores the
 //! complete visibility row. A delta row stores only the XOR against an earlier
-//! leaf's decoded row, named by a backwards distance in bits 24..30 of the leaf's
-//! tagged offset (bit 31 marks a delta row). Chains of deltas end at an anchor
+//! leaf's decoded row, named by a backwards distance in bits 19..30 of the leaf's
+//! tagged offset (bit 31 marks a delta row), so it may name any earlier leaf. Chains of deltas end at an anchor
 //! and are at most `MAX_DELTAS` long, so a decode is one bounded fill, one
 //! stream walk for the anchor and a sparse XOR walk for each delta.
 
 use crate::map;
 
 const DELTA: u32 = 0x8000_0000;
-const DISTANCE_SHIFT: u32 = 24;
-const DISTANCE_MASK: u32 = 0x7f;
-const OFFSET_MASK: u32 = 0x00ff_ffff;
+const DISTANCE_SHIFT: u32 = 19;
+const DISTANCE_MASK: u32 = 0xfff;
+/// Bits of a tagged leaf offset that hold the row's stream offset.
+pub const OFFSET_MASK: u32 = (1 << DISTANCE_SHIFT) - 1;
 const ALL: u32 = u32::MAX;
 
 /// Longest chain of delta rows above an anchor.
 pub const MAX_DELTAS: usize = 8;
-/// Farthest earlier leaf a delta row may name.
+/// Farthest earlier leaf a delta row may name: every earlier leaf of the widest row.
 pub const MAX_DISTANCE: usize = DISTANCE_MASK as usize;
+const _: () = assert!(MAX_DISTANCE + 1 >= MAX_WIDTH * 8);
 /// Widest row, in bytes, the decoder handles: 4,096 world leaves.
 pub const MAX_WIDTH: usize = 512;
 

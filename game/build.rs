@@ -1045,9 +1045,10 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
     for leaf in 1..=world {
         let tagged = u32_at(leaves_off + leaf * 8) as u32;
         let mut row = vec![0u8; width];
-        decode((tagged & 0x00ff_ffff) as usize, &mut row, false);
+        // hl_format::pvs_pair's tag: offset in bits 0..19, distance in 19..31, delta flag 31.
+        decode((tagged & 0x7_ffff) as usize, &mut row, false);
         if tagged & 0x8000_0000 != 0 {
-            let distance = ((tagged >> 24) & 0x7f) as usize;
+            let distance = ((tagged >> 19) & 0xfff) as usize;
             let reference = rows[leaf - 1 - distance].clone();
             for (a, b) in row.iter_mut().zip(&reference) {
                 *a ^= b;
