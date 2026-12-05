@@ -181,6 +181,21 @@ pub(crate) unsafe fn tongue(m: &Map, pi: usize) -> Option<([i32; 3], [i32; 3])> 
     ))
 }
 
+/// How far the tongue tip of barnacle `pi` hangs below its origin, in world units, for
+/// the model's tongue (CBarnacle's SetBoneController on the tongue bone). Zero leaves the
+/// tongue at its rest length: before it grows, while chewing, and once the barnacle is dead.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn tongue_drop(m: &Map, pi: usize) -> i32 {
+    if PROP_HEALTH[pi] == 0 {
+        return 0;
+    }
+    match tongue(m, pi) {
+        Some((_, tip)) => (PROP_POS[pi][1] - tip[1]).max(0),
+        None => 0,
+    }
+}
+
 #[inline(always)]
 unsafe fn release(pi: usize) {
     PROP_STATE[pi] = PROP_STATE_IDLE;

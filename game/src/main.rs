@@ -35301,6 +35301,42 @@ fn project_hmd7_triangle_words(
     }
 }
 
+/// barnacle.mdl's tongue: Bone15 and its five descendants are the model's last six bones
+/// (cooked bones keep the source order), and bone controller 0 slides Bone15 down its
+/// parent's Y axis, from rest to 1024 units. The parent (Bone14) is a root bone hanging
+/// straight down, so the slide is straight down in model space. The stretch is in the
+/// tongue mesh itself: its strip joins Bone14, which stays at the mouth, to Bone15.
+const TONGUE_BONES: usize = 6;
+/// The model's tongue tip sits this far past the lowest tongue bone (world units).
+const TONGUE_TIP_PAST_BONE: i32 = 8;
+/// World units the next projected model's tongue tip hangs below its origin; zero
+/// projects every model as cooked. Set around the barnacle's draw only.
+static mut MODEL_TONGUE_DROP: i32 = 0;
+
+/// The first tongue bone and the model-space shift of the tongue bones that puts the
+/// tongue tip `drop` world units below the model origin (never above the rest pose).
+#[inline(never)]
+#[optimize(size)]
+fn tongue_bone_shift(md: &Model, pose: &psx_asset::hmd8::Pose, drop: i32) -> (usize, [i32; 3]) {
+    let last = md.bone_range(md.bone_range_count().saturating_sub(1)).bone;
+    let first = last.saturating_sub(TONGUE_BONES - 1);
+    let mut lowest = i32::MAX;
+    for bone in first..=last {
+        lowest = lowest.min(pose.bone(bone, false, 0).translation.y as i32);
+    }
+    // Cooked units per world unit.
+    let per_unit = 4096 / (md.local_to_world_q12() as i32).max(1);
+    let shift = ((TONGUE_TIP_PAST_BONE - drop) * per_unit - lowest).clamp(-1024 * per_unit, 0);
+    (first, [0, shift, 0])
+}
+
+#[inline(never)]
+#[optimize(size)]
+fn shifted_bone_origin(t: Vec3I16, shift: &[i32; 3]) -> Vec3I16 {
+    let add = |v: i16, d: i32| (v as i32 + d).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+    Vec3I16::new(add(t.x, shift[0]), add(t.y, shift[1]), add(t.z, shift[2]))
+}
+
 /// Project one interpolated HMD8 palette. Vertices are cooker-grouped into
 /// contiguous bone/body ranges, so each range pays one matrix load and feeds
 /// the static bone-local stream directly to RTPT.
@@ -35324,6 +35360,12 @@ unsafe fn project_hmd7_model_inner(
         },
         _ => md.pose(frame, frame2, frac16, mouth, unsafe { pose_scratch() }),
     };
+    let drop = unsafe { MODEL_TONGUE_DROP };
+    let (tongue_first, tongue_shift) = if drop > 0 {
+        tongue_bone_shift(md, &pose, drop)
+    } else {
+        (usize::MAX, [0; 3])
+    };
     // Every cook is struct-of-arrays, so each range below is one checked
     // slice of this view and its vertices stream with no per-index check.
     let words = md.vertex_words();
@@ -35338,7 +35380,10 @@ unsafe fn project_hmd7_model_inner(
             continue;
         }
         if loaded_bone != range.bone || loaded_mouth != range.mouth {
-            let bone = pose.bone(range.bone, range.mouth, mouth);
+            let mut bone = pose.bone(range.bone, range.mouth, mouth);
+            if range.bone >= tongue_first {
+                bone.translation = shifted_bone_origin(bone.translation, &tongue_shift);
+            }
             let (rotation, translation) = compose_hmd7_bone_gte(view_model, view_origin, bone);
             scene::load_rotation(&rotation);
             scene::load_translation(translation);
@@ -35512,6 +35557,73 @@ impl ModelPacketWriter<'_> {
         self.used_words += prim_words;
         self.packet_count += 1;
         true
+    }
+}
+
+/// Push one studio triangle. One the GPU would not draw (wider than 1023 or taller than 511
+/// pixels: a barnacle's tongue strip close by) is halved at the screen midpoint of its
+/// longest edge, with the midpoint UV: texturing is affine in screen space, so the halves
+/// show the same surface. Halves wholly off the screen are dropped; four levels cover
+/// the +-1023 screen range.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn push_model_tri(packets: &mut ModelPacketWriter<'_>, prim: TriTextured, np: &mut usize, depth: u8) {
+    let xy = |w: u32| (w as u16 as i16, (w >> 16) as u16 as i16);
+    let p = [xy(prim.v0), xy(prim.v1), xy(prim.v2)];
+    // A corner the GTE saturated at +-1023 is not where the surface is: such a triangle
+    // stays one packet, which the GPU drops when it is oversized, as before.
+    let saturated = p.iter().any(|q| q.0 <= -1023 || q.0 >= 1023 || q.1 <= -1023 || q.1 >= 1023);
+    if depth >= 4 || saturated || screen_tri_fits_gpu(p) {
+        if unsafe { packets.push(prim) } {
+            *np += 1;
+        } else {
+            unsafe { note_render_packet_drop(true) };
+        }
+        return;
+    }
+    if triangle_outside_common_plane(
+        [
+            [p[0].0 as i32, p[0].1 as i32],
+            [p[1].0 as i32, p[1].1 as i32],
+            [p[2].0 as i32, p[2].1 as i32],
+        ],
+        ScreenClipBounds::new(-1, 320, -1, 240),
+    ) {
+        return;
+    }
+    let uv = [prim.uv0_clut & 0xffff, prim.uv1_tpage & 0xffff, prim.uv2 & 0xffff];
+    let span = |a: usize, b: usize| {
+        (p[a].0 as i32 - p[b].0 as i32).abs() + (p[a].1 as i32 - p[b].1 as i32).abs()
+    };
+    // The longest edge runs from corner `i` to corner `j`.
+    let (i, j) = if span(0, 1) >= span(1, 2) && span(0, 1) >= span(2, 0) {
+        (0, 1)
+    } else if span(1, 2) >= span(2, 0) {
+        (1, 2)
+    } else {
+        (2, 0)
+    };
+    let mid_xy = (((p[i].0 as i32 + p[j].0 as i32) >> 1) as u16 as u32)
+        | ((((p[i].1 as i32 + p[j].1 as i32) >> 1) as u16 as u32) << 16);
+    let mid_uv = (((uv[i] & 0xff) + (uv[j] & 0xff)) >> 1) | ((((uv[i] >> 8) + (uv[j] >> 8)) >> 1) << 8);
+    let words = [prim.v0, prim.v1, prim.v2];
+    // Each half keeps the corner order (and so the facing) of the parent.
+    for half in 0..2 {
+        let mut w = words;
+        let mut u = uv;
+        let replaced = if half == 0 { j } else { i };
+        w[replaced] = mid_xy;
+        u[replaced] = mid_uv;
+        let child = TriTextured {
+            v0: w[0],
+            v1: w[1],
+            v2: w[2],
+            uv0_clut: (prim.uv0_clut & 0xffff_0000) | u[0],
+            uv1_tpage: (prim.uv1_tpage & 0xffff_0000) | u[1],
+            uv2: (prim.uv2 & 0xffff_0000) | u[2],
+            ..prim
+        };
+        push_model_tri(packets, child, np, depth + 1);
     }
 }
 
@@ -35716,11 +35828,7 @@ unsafe fn draw_model(
                 v2: pc_xy,
                 uv2: payload.uv_words[2] as u32 | ((depth_key as u32) << 16),
             };
-            if unsafe { packets.push(prim) } {
-                *np += 1;
-            } else {
-                note_render_packet_drop(true);
-            }
+            push_model_tri(packets, prim, np, 0);
             t += 1;
         }
         run_first = run_end;
@@ -36302,10 +36410,6 @@ unsafe fn draw_tripmine_beams(
             let from = PROP_POS[pi];
             let end = tripmine::beam_end(m, movers, from, dir);
             proj_fx::mine_beam(packets, ot, from, end, rot, base_t);
-        } else if PROP_KIND[pi] == 12 && PROP_ACTIVE[pi] != 0 && PROP_HEALTH[pi] > 0 {
-            if let Some((from, tip)) = barnacle::tongue(m, pi) {
-                draw_beam(packets, ot, from, tip, 1, (64, 56, 50), rot, base_t);
-            }
         }
         pi += 1;
     }
@@ -44019,10 +44123,21 @@ fn play(
                     camera_leaf(&m, sim_org)
                 };
                 let radius = prop_render_radius(pi, ty);
+                // A barnacle's tongue reaches far below the body: bound the whole hang.
+                let tongue_drop = if ty == PROP_TYPE_BARNACLE {
+                    barnacle::tongue_drop(&m, pi)
+                } else {
+                    0
+                };
+                let (bound_org, bound_radius) = if tongue_drop > 0 {
+                    ([org[0], org[1] - tongue_drop / 2, org[2]], radius + tongue_drop / 2)
+                } else {
+                    (org, radius)
+                };
                 // One authoritative query combines the current PVS snapshot
                 // with the same camera planes used for world faces and brush
                 // entities. Do authored pose/body/mouth work only after it.
-                if !visibility.actor_bounds(&m, prop_leaf, org, radius) {
+                if !visibility.actor_bounds(&m, prop_leaf, bound_org, bound_radius) {
                     model_bounds_culled = model_bounds_culled.saturating_add(1);
                     continue;
                 }
@@ -44125,6 +44240,7 @@ fn play(
                     continue;
                 };
                 MODEL_LIGHT_DIR = light_dir;
+                MODEL_TONGUE_DROP = tongue_drop;
                 model_projected_vertices = model_projected_vertices.saturating_add(draw_model(
                     &mut model_packets,
                     md,
@@ -44156,6 +44272,7 @@ fn play(
                 CROSSFADE = (0, 0, 0);
                 CROSSFADE_BONES = 0;
                 MODEL_LIGHT_DIR = [0, 4096, 0];
+                MODEL_TONGUE_DROP = 0;
                 // HMD8 projection leaves the final bone affine resident. The
                 // next actor's GTE sphere test needs the world camera again.
                 scene::load_rotation(&rot);
