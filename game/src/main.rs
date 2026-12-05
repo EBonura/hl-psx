@@ -18989,7 +18989,7 @@ const BIGMOMMA_PROGRESS: i32 = 8;
 /// depleting a node's health (NodeReach set it) advances to the next node.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.4.main_boss_walker_damage"]
+#[link_section = ".text.overlay.2.main_boss_walker_damage"]
 unsafe fn boss_walker_damage_kit(dmg: u8) {
     let w = BOSS_WALKER as usize;
     if LOGIC_STATE[w] == LOGIC_STATE_TOP {
@@ -19013,7 +19013,7 @@ unsafe fn boss_walker_damage_kit(dmg: u8) {
 /// node the path is finished and the boss becomes mortal.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.4.main_tick_boss_walker"]
+#[link_section = ".text.overlay.2.main_tick_boss_walker"]
 unsafe fn tick_boss_walker_kit(m: &Map, movers: &[phys::Mover]) {
     let w = BOSS_WALKER as usize;
     let pi = LOGIC_PROP_LINK[w] as usize;
@@ -19112,16 +19112,16 @@ unsafe fn tick_boss_walker_kit(m: &Map, movers: &[phys::Mover]) {
     }
 }
 
-// Resident entry points: the node walker is in the BROOD code kit (crate::kit), so each call goes
+// Resident entry points: the node walker is in the AIR code kit (crate::kit), so each call goes
 // in only while that kit is in RAM. A map without the kit binds no walker, so skipping is exact.
 unsafe fn boss_walker_damage(dmg: u8) {
-    if kit::loaded(kit::kits::BROOD) {
+    if kit::loaded(kit::kits::AIR) {
         boss_walker_damage_kit(dmg);
     }
 }
 
 unsafe fn tick_boss_walker(m: &Map, movers: &[phys::Mover]) {
-    if kit::loaded(kit::kits::BROOD) {
+    if kit::loaded(kit::kits::AIR) {
         tick_boss_walker_kit(m, movers);
     }
 }
@@ -27520,7 +27520,7 @@ static mut DMG_ACID: bool = false;
 /// or an actor that is not her brood.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.4.main_tick_mortar"]
+#[link_section = ".text.overlay.2.main_tick_mortar"]
 unsafe fn tick_mortar_kit(m: &Map, movers: &[phys::Mover], i: usize) {
     let p = PROJECTILES[i];
     let mut vel = p.vel;
@@ -27577,10 +27577,10 @@ unsafe fn tick_mortar_kit(m: &Map, movers: &[phys::Mover], i: usize) {
     }
 }
 
-/// A mortar glob's flight (`tick_mortar_kit`, BROOD code kit): only the Gonarch launches one, so
+/// A mortar glob's flight (`tick_mortar_kit`, AIR code kit): only the Gonarch launches one, so
 /// a map without the kit has none.
 unsafe fn tick_mortar(m: &Map, movers: &[phys::Mover], i: usize) {
-    if kit::loaded(kit::kits::BROOD) {
+    if kit::loaded(kit::kits::AIR) {
         tick_mortar_kit(m, movers, i);
     } else {
         PROJECTILES[i].active = false;

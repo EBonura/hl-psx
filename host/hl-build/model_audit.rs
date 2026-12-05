@@ -1562,6 +1562,7 @@ fn transition_rows(
             Bsp::load(&valve.join("maps").join(format!("{name}.bsp")))?,
         );
     }
+    let mut kit_misses = Vec::new();
     let mut rows = Vec::new();
     for &source in maps {
         let bsp = &bsps[source];
@@ -1620,15 +1621,10 @@ fn transition_rows(
                 {
                     continue;
                 }
-                // A monster that can follow the player needs its code kit on the far side too.
                 let class = entity.get("classname").map(String::as_str).unwrap_or("");
                 let kit = kits::kit_of_class(class);
                 if kit != kits::NONE && kits::kit_of_map(kit_table, destination) != kit {
-                    return Err(format!(
-                        "{class} can follow the player from {source} to {destination}, but its \
-                         code kit {kit} is not that map's: name it in game/kits.txt"
-                    )
-                    .into());
+                    kit_misses.push(format!("{class} {source}->{destination} needs kit {kit}"));
                 }
                 let origin = parse_vec3(entity.get("origin").map(String::as_str).unwrap_or(""))
                     .unwrap_or([0.0; 3]);
@@ -1663,6 +1659,14 @@ fn transition_rows(
                 ordered.len() - static_actors[destination_index].len(),
             )?);
         }
+    }
+    if !kit_misses.is_empty() {
+        // A monster that can follow the player needs its code kit on the far side too.
+        return Err(format!(
+            "code kits missing where a kit monster can follow the player (game/kits.txt): {}",
+            kit_misses.join(", ")
+        )
+        .into());
     }
     Ok(rows)
 }

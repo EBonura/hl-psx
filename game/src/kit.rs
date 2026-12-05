@@ -1,11 +1,10 @@
 //! Code kits (`shared/kits.rs`): late-game monster and set-piece code that no early map runs,
-//! linked as fixed-address overlays (`.text.overlay.2.*` for AIR, `.text.overlay.3.*` for XEN,
-//! `.text.overlay.4.*` for BROOD) and read during the load of a map that needs one. A kit is a
-//! WORLD.PAK chunk (`kits::CHUNK_BASE + kit`) with a copy in each of its maps' room clusters, so
-//! the map load reads it in the same sweep as the room's other chunks. It runs at the overlay
-//! host's start (`__overlay_vma`: the world arena's head on a console build), and the map is
-//! staged after the kit's reserve (`base_words`), so the kit costs RAM only on the maps that load
-//! it.
+//! linked as fixed-address overlays (`.text.overlay.2.*` for AIR, `.text.overlay.3.*` for XEN) and
+//! read during the load of a map that needs one. A kit is a WORLD.PAK chunk (`kits::CHUNK_BASE +
+//! kit`) with a copy in each of its maps' room clusters, so the map load reads it in the same
+//! sweep as the room's other chunks. It runs at the overlay host's start (`__overlay_vma`: the
+//! world arena's head on a console build), and the map is staged after the kit's reserve
+//! (`base_words`), so the kit costs RAM only on the maps that load it.
 //!
 //! Every call into a kit goes through a resident wrapper in its module that calls in only while
 //! [`loaded`] says the kit is in RAM: on any other map the wrapper does what the module would do
@@ -23,7 +22,6 @@ extern "C" {
     /// The kits' linked sizes in bytes (psoxide-overlay.ld): only their addresses are taken.
     static __overlay_2_bytes: u32;
     static __overlay_3_bytes: u32;
-    static __overlay_4_bytes: u32;
 }
 
 /// The kit in the overlay host, or `kits::NONE`.
@@ -76,10 +74,10 @@ pub fn load(read: impl FnOnce(u32, &mut [u32]) -> Option<usize>) {
         if kit == kits::NONE {
             return;
         }
-        let linked = match kit {
-            kits::AIR => core::ptr::addr_of!(__overlay_2_bytes) as usize,
-            kits::XEN => core::ptr::addr_of!(__overlay_3_bytes) as usize,
-            _ => core::ptr::addr_of!(__overlay_4_bytes) as usize,
+        let linked = if kit == kits::AIR {
+            core::ptr::addr_of!(__overlay_2_bytes) as usize
+        } else {
+            core::ptr::addr_of!(__overlay_3_bytes) as usize
         };
         let host = core::ptr::addr_of!(__overlay_vma) as *mut u32;
         let dst = core::slice::from_raw_parts_mut(host, kits::reserve_bytes(kit) / 4);

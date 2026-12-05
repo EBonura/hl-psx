@@ -1082,7 +1082,7 @@ pub(crate) unsafe fn gonarch_child_died() {
 /// node and it owns her movement, 1 she waits at a node (for its delay or for
 /// the damage it asks) and fights where she stands, 2 the path is over (or
 /// she has none) and she hunts.
-#[link_section = ".text.overlay.4.species_gonarch_phase"]
+#[link_section = ".text.overlay.2.species_gonarch_phase"]
 unsafe fn gonarch_phase(pi: usize) -> u8 {
     if BOSS_WALKER == u16::MAX || LOGIC_PROP_LINK[BOSS_WALKER as usize] as usize != pi {
         return 2;
@@ -1100,7 +1100,7 @@ unsafe fn gonarch_phase(pi: usize) -> u8 {
 /// state names which (`PROP_STATE_ATTACK` the mortar, 6 the slash, 7 the lay).
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.4.species_tick_gonarch"]
+#[link_section = ".text.overlay.2.species_tick_gonarch"]
 unsafe fn tick_gonarch_kit(
     m: &Map,
     movers: &[phys::Mover],
@@ -1226,7 +1226,7 @@ unsafe fn tick_gonarch_kit(
 /// player is flung forward and up.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.4.species_gonarch_slash"]
+#[link_section = ".text.overlay.2.species_gonarch_slash"]
 unsafe fn gonarch_slash(
     pi: usize,
     pos: [i32; 3],
@@ -1261,7 +1261,7 @@ unsafe fn gonarch_slash(
 /// beside her or remade from a corpse that has lain five seconds.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.4.species_lay_baby"]
+#[link_section = ".text.overlay.2.species_lay_baby"]
 unsafe fn lay_baby(m: &Map, parent: usize, at: [i32; 3]) -> bool {
     let n = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let mut q = 0usize;
@@ -1302,7 +1302,7 @@ unsafe fn lay_baby(m: &Map, parent: usize, at: [i32; 3]) -> bool {
 /// the attack began.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.4.species_launch_mortar"]
+#[link_section = ".text.overlay.2.species_launch_mortar"]
 unsafe fn launch_mortar(pos: [i32; 3]) {
     let start = [
         pos[0],
@@ -1314,9 +1314,9 @@ unsafe fn launch_mortar(pos: [i32; 3]) {
     PROJECTILES[slot].remainder = [0; 3];
 }
 
-// Resident entry points: the leech is in the AIR code kit and the Gonarch in the BROOD kit
-// (crate::kit), so each call goes in only while its kit is in RAM. A map without the kit places
-// none of these monsters, so skipping is exact.
+// Resident entry points: the leech and the Gonarch are in the AIR code kit (crate::kit), so each
+// call goes in only while that kit is in RAM. A map without the kit places none of these
+// monsters, so skipping is exact.
 /// monster_leech's think (`tick_leech_kit`).
 unsafe fn tick_leech(
     m: &Map,
@@ -1341,7 +1341,7 @@ pub(crate) unsafe fn tick_gonarch(
     health: &mut u16,
     armor: &mut u16,
 ) {
-    if crate::kit::loaded(crate::kit::kits::BROOD) {
+    if crate::kit::loaded(crate::kit::kits::AIR) {
         tick_gonarch_kit(m, movers, pi, player_pos, health, armor);
     }
 }

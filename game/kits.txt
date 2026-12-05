@@ -1,6 +1,7 @@
-# The code kit of each map (shared/kits.rs): 2 = armour, aircraft and water (apache, osprey, func_tank
-# family, leech), 3 = Xen giants (gargantua, nihilanth), 4 = the Gonarch. hl-build checks this table against
-# the cook's entity report: a map that places a kit's class must name that kit, and only one kit fits a map.
+# The code kit of each map (shared/kits.rs): 2 = armour, aircraft, water and the Gonarch (apache, osprey,
+# func_tank family, leech, bigmomma), 3 = Xen giants (gargantua, nihilanth). hl-build checks this table against
+# the cook's entity report and the monsters that can follow the player through each changelevel: a map that
+# places or can receive a kit's class must name that kit, and only one kit fits a map.
 c1a3b 2
 c1a3c 2
 c2a1 3
@@ -15,6 +16,7 @@ c2a2h 2
 c2a3 2
 c2a3a 2
 c2a3b 2
+c2a4g 2
 c2a5 2
 c2a5a 2
 c2a5b 2
@@ -29,7 +31,7 @@ c3a1a 2
 c3a1b 2
 c4a1 2
 c4a1b 3
-c4a2 4
-c4a2a 4
-c4a2b 4
+c4a2 2
+c4a2a 2
+c4a2b 2
 c4a3 3

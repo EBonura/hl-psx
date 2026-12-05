@@ -1954,12 +1954,9 @@ fn main() {
                  ASSERT(((__overlay_2_bytes + 0x7FF) & ~0x7FF) <= {air:#x}, \
                  \"the AIR code kit, padded to sectors, outgrew its reserve (shared/kits.rs)\")\n\
                  ASSERT(((__overlay_3_bytes + 0x7FF) & ~0x7FF) <= {xen:#x}, \
-                 \"the XEN code kit, padded to sectors, outgrew its reserve (shared/kits.rs)\")\n\
-                 ASSERT(((__overlay_4_bytes + 0x7FF) & ~0x7FF) <= {brood:#x}, \
-                 \"the BROOD code kit, padded to sectors, outgrew its reserve (shared/kits.rs)\")\n",
+                 \"the XEN code kit, padded to sectors, outgrew its reserve (shared/kits.rs)\")\n",
                 air = kits::reserve_bytes(kits::AIR),
                 xen = kits::reserve_bytes(kits::XEN),
-                brood = kits::reserve_bytes(kits::BROOD),
             ),
         )
         .expect("write the menu overlay script");

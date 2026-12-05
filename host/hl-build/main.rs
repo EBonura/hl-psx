@@ -2861,11 +2861,7 @@ fn write_overlay(psoxide: &Path, elf: &Path, section: &str, file: &str) -> Resul
 fn stage_code_kits(exe: &Path, staged: &Path) -> Result<()> {
     let dir = staged.join("kits");
     fs::create_dir_all(&dir)?;
-    for (kit, file) in [
-        (kits::AIR, "kit2.ovl"),
-        (kits::XEN, "kit3.ovl"),
-        (kits::BROOD, "kit4.ovl"),
-    ] {
+    for (kit, file) in [(kits::AIR, "kit2.ovl"), (kits::XEN, "kit3.ovl")] {
         let from = exe.with_file_name(file);
         let chunk = dir.join(format!("chunk_{}.bin", kits::CHUNK_BASE + u32::from(kit)));
         fs::copy(&from, &chunk)
@@ -2879,11 +2875,10 @@ const MENU_OVERLAY_FILE: &str = "menu.ovl";
 
 /// Each overlay section of the link and its file beside the ELF: the title menu, then the code
 /// kits, which `stage_code_kits` puts in WORLD.PAK (kit.rs reads them with the map).
-const OVERLAY_FILES: [(&str, &str); 4] = [
+const OVERLAY_FILES: [(&str, &str); 3] = [
     (".overlay.1", MENU_OVERLAY_FILE),
     (".overlay.2", "kit2.ovl"),
     (".overlay.3", "kit3.ovl"),
-    (".overlay.4", "kit4.ovl"),
 ];
 
 /// WORLD.PAK's first sectors MENU.OVL's read carries on into (its `tail=`): the pack header the
