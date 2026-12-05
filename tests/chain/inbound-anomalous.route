@@ -2420,6 +2420,10 @@ map c1a1c next c1a1d
   @aim at=-1004,-2578,-372 timeout=60
   @checkpoint m-a0
   @probe
+  # The aim lands anywhere within its tolerance (about 7 degrees here) and the crowbar no longer kicks the view between
+  # swings, so a pitch at the band's edge misses every swing: settle the pitch to -450..-440 (the cover is hit at -443).
+  @hold l-127 duck until expr="i16(LOGIC_PLAYER_PITCH) <= -500" timeout=40
+  @hold l20 duck until expr="i16(LOGIC_PLAYER_PITCH) >= -450" timeout=60
   # Swing until the cover is gone (ENT_ACTIVE[66]): 20 polls of open-loop swings broke it from the bridge card and
   # left it whole in the chain on rt5 (same position and aim).
   @swing ent=66 duck=true timeout=100

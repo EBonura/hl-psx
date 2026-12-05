@@ -26012,6 +26012,22 @@ value_hi=65535
 
 [[step]]
 lstick = [128, 128]
+rstick = [128, 255]
+press = ["triangle"]
+sync = "poll"
+hold_until = { kind="expr", expr="i16(LOGIC_PLAYER_PITCH) <= -500" }
+timeout = 240
+
+[[step]]
+lstick = [128, 128]
+rstick = [128, 87]
+press = ["triangle"]
+sync = "poll"
+hold_until = { kind="expr", expr="i16(LOGIC_PLAYER_PITCH) >= -450" }
+timeout = 360
+
+[[step]]
+lstick = [128, 128]
 rstick = [128, 128]
 press = ["triangle", "r2"]
 sync = "poll"
