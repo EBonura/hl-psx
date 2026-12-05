@@ -1551,6 +1551,7 @@ fn transition_rows(
     map_variants: &[HashMap<usize, ModelChunk>],
     budgets: &[usize],
     vm_pool_words: usize,
+    kit_table: &str,
 ) -> Result<Vec<AuditRow>> {
     let mut bsps = HashMap::new();
     let mut map_index = HashMap::new();
@@ -1618,6 +1619,16 @@ fn transition_rows(
                             .any(|volume| bounds_overlap(bounds, volume)))
                 {
                     continue;
+                }
+                // A monster that can follow the player needs its code kit on the far side too.
+                let class = entity.get("classname").map(String::as_str).unwrap_or("");
+                let kit = kits::kit_of_class(class);
+                if kit != kits::NONE && kits::kit_of_map(kit_table, destination) != kit {
+                    return Err(format!(
+                        "{class} can follow the player from {source} to {destination}, but its \
+                         code kit {kit} is not that map's: name it in game/kits.txt"
+                    )
+                    .into());
                 }
                 let origin = parse_vec3(entity.get("origin").map(String::as_str).unwrap_or(""))
                     .unwrap_or([0.0; 3]);
@@ -2409,6 +2420,7 @@ pub fn audit_model_residency(
             &map_variants,
             &budgets,
             vm_pool_words,
+            &fs::read_to_string(repository.join("game/kits.txt"))?,
         )?;
         let count = transition_rows.len();
         rows.extend(transition_rows);

@@ -6,19 +6,22 @@
 
 /// No kit: the map runs only resident code.
 pub const NONE: u8 = 0;
-/// Armour and aircraft: monster_apache, monster_osprey and the func_tank family
-/// (`.text.overlay.2.*`).
+/// Armour, aircraft and water: monster_apache, monster_osprey, the func_tank family and
+/// monster_leech (c3a1a has tanks and leeches) (`.text.overlay.2.*`).
 pub const AIR: u8 = 2;
 /// Xen giants: monster_gargantua and monster_nihilanth (`.text.overlay.3.*`).
 pub const XEN: u8 = 3;
+/// The Gonarch and her brood: monster_bigmomma (`.text.overlay.4.*`).
+pub const BROOD: u8 = 4;
 
 /// Bytes of the world arena's head a kit reserves: its overlay padded to whole sectors (the
 /// core reads whole sectors). The link fails if a kit outgrows its reserve; the model audit
 /// takes the reserve from the pool of every map that loads the kit.
 pub const fn reserve_bytes(kit: u8) -> usize {
     match kit {
-        AIR => 10 * 2048,
+        AIR => 13 * 2048,
         XEN => 8 * 2048,
+        BROOD => 4 * 2048,
         _ => 0,
     }
 }
@@ -28,15 +31,19 @@ pub const fn reserve_bytes(kit: u8) -> usize {
 pub const CHUNK_BASE: u32 = 2990;
 
 /// The entity classes whose code is in each kit.
-pub const CLASSES: [(&str, u8); 8] = [
+pub const CLASSES: [(&str, u8); 11] = [
     ("monster_apache", AIR),
     ("monster_osprey", AIR),
     ("func_tank", AIR),
     ("func_tanklaser", AIR),
     ("func_tankrocket", AIR),
     ("func_tankmortar", AIR),
+    ("monster_leech", AIR),
     ("monster_gargantua", XEN),
     ("monster_nihilanth", XEN),
+    ("monster_bigmomma", BROOD),
+    // Her nodes: she follows the player into c4a2a and c4a2b and walks them there.
+    ("info_bigmomma", BROOD),
 ];
 
 /// The kit of entity class `class`, or [`NONE`].
@@ -80,7 +87,7 @@ mod tests {
 
     #[test]
     fn reserves_are_whole_sectors() {
-        for kit in [AIR, XEN] {
+        for kit in [AIR, XEN, BROOD] {
             assert!(reserve_bytes(kit) > 0);
             assert_eq!(reserve_bytes(kit) % 2048, 0);
         }
