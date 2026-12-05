@@ -3,26 +3,31 @@
 //! persistent viewmodel-entry capacity.
 pub use psx_goldsrc::chunk_stream::{ChunkLoad, StreamPump};
 
-/// Entries the resident WORLD.PAK table holds (`host/hl-build/pack_order.rs` has the twin).
-pub const RESIDENT_TABLE_ENTRIES: usize = 2304;
+/// The game's WORLD.PAK table: the rows outside every room slice (`hl_format::pack_slice`),
+/// read with the pack's head, then the slice of the room being loaded, which arrives on the
+/// end of the room's own chunks. Every level load starts with lookups, and reading the table
+/// there would cost a seek to the pack head and one back to the room's chunks, so the rows stay
+/// in RAM; the slices keep that RAM to the rows the current room can ask for.
+#[cfg(target_arch = "mips")]
+mod table {
+    pub use hl_format::pack_slice::{Lookup, Table};
+
+    // The kit copies lead their room's cluster and stay resident.
+    const _: () = assert!(crate::kit::kits::CHUNK_BASE == hl_format::pack_slice::HEAD_SOURCE_FIRST);
+}
 
 #[cfg(target_arch = "mips")]
 mod target {
-    use psx_goldsrc::chunk_stream::{CachedStreamer, PacketArena, CACHE_ENTRY_BYTES};
+    use psx_goldsrc::chunk_stream::{decompress_in_place, CachedStreamer, PacketArena};
     struct Arena;
-    /// The WORLD.PAK table, read once and kept: every level load starts with a lookup,
-    /// and re-reading the table there costs a seek to the pack head and one back to the
-    /// room's chunks. Nothing else uses this storage, so rendering never invalidates it.
-    static mut TABLE: [u32; super::RESIDENT_TABLE_ENTRIES * CACHE_ENTRY_BYTES / 4] =
-        [0; super::RESIDENT_TABLE_ENTRIES * CACHE_ENTRY_BYTES / 4];
-    // The progress hook draws the loading strip and never reenters the chunk streamer.
+    // The SDK's own table cache holds no rows: a pack has more chunks than that, so every
+    // lookup the persistent entries miss comes to `CoreReader::find_entry`, which answers from
+    // the game's table (`super::table`).
     unsafe impl PacketArena for Arena {
-        // A pack with more chunks than this reads its table per lookup; the disc build
-        // refuses one.
-        const CAPACITY: usize = super::RESIDENT_TABLE_ENTRIES;
+        const CAPACITY: usize = 0;
         #[inline(always)]
         unsafe fn storage() -> *mut u8 {
-            core::ptr::addr_of_mut!(TABLE).cast()
+            core::ptr::NonNull::<u32>::dangling().as_ptr().cast()
         }
         #[inline(always)]
         unsafe fn invalidate_render_cache() {}
@@ -36,14 +41,26 @@ mod target {
     #[inline(always)]
     pub unsafe fn invalidate_cache() {
         owner().invalidate_cache();
+        super::core::table().invalidate();
     }
     #[inline]
     pub fn prime_persistent_entries(first_id: u32, count: usize) {
         unsafe { owner().prime_persistent_entries(first_id, count) }
     }
-    #[inline]
+    /// Read chunk `id` into `dst` and decode it in place. A room slice part on its end goes
+    /// into the table first, and the decode sees only the chunk's own bytes.
+    #[optimize(size)]
     pub fn load_chunk_decompressed(id: u32, dst: &mut [u32]) -> Option<super::ChunkLoad> {
-        unsafe { owner().load_chunk_decompressed(id, dst) }
+        let stored_len = unsafe { owner().load_chunk(id, dst) }?;
+        // SAFETY: the words viewed as their own bytes; `load_chunk` wrote `stored_len` of them.
+        let stored = unsafe { core::slice::from_raw_parts(dst.as_ptr().cast::<u8>(), stored_len) };
+        let own_len = super::core::table().take_part(id, stored);
+        // SAFETY: nothing else touches `dst` while it decodes.
+        let raw_len = unsafe { decompress_in_place(dst, own_len) };
+        (raw_len != 0).then_some(super::ChunkLoad {
+            stored_len,
+            raw_len,
+        })
     }
 
     // ---- Interrupt-serviced chunk sessions (the weapon-switch viewmodel stream) ----
@@ -164,10 +181,90 @@ pub mod core {
         unsafe { psx_core_set_idle_hook(hook) }
     }
 
+    static mut PACK_TABLE: super::table::Table = super::table::Table::new();
+
+    /// The game's pack table (`super::table`).
+    pub fn table() -> &'static mut super::table::Table {
+        // SAFETY: single-threaded; the CD paths never hold two borrows at once.
+        unsafe { &mut *core::ptr::addr_of_mut!(PACK_TABLE) }
+    }
+
+    /// The open read starts at the pack's head and the table is not filled: its first
+    /// `read_sector` reads the whole table on in the same read (`fill_table`).
+    static mut FILL_ARMED: bool = false;
+
     /// goldsrc's transport on the core's stream-client calls.
     pub struct CoreReader;
 
     impl CoreReader {
+        /// One sector of the open read: from the menu's tail while it lasts, then the disc.
+        unsafe fn next_sector(&mut self, dst: &mut [u32; SECTOR_WORDS]) -> bool {
+            if let Some((words, lba)) = *core::ptr::addr_of!(FROM_TAIL) {
+                if words.len() >= SECTOR_WORDS {
+                    dst.copy_from_slice(&words[..SECTOR_WORDS]);
+                    *core::ptr::addr_of_mut!(FROM_TAIL) = Some((&words[SECTOR_WORDS..], lba + 1));
+                    return true;
+                }
+                // The tail is spent: the read goes on from the disc where the tail stopped.
+                *core::ptr::addr_of_mut!(FROM_TAIL) = None;
+                if psx_core_stream_open(lba, SEEK_FIRST) != 0 {
+                    return false;
+                }
+            }
+            psx_core_stream_sector(dst.as_mut_ptr()) == 0
+        }
+
+        /// Read the pack's table on from its first sector into the game's table, the same read
+        /// the SDK's own cache made, then leave the first sector in `dst` as if only it had been
+        /// read (the SDK's probe takes the chunk count from it and asks the game from then on).
+        unsafe fn fill_table(&mut self, dst: &mut [u32; SECTOR_WORDS]) -> bool {
+            if !self.next_sector(dst) {
+                return false;
+            }
+            let Some(header) = parse_header(bytes(dst)) else {
+                return false;
+            };
+            let mut head = [0u32; 7];
+            head.copy_from_slice(&dst[..7]);
+            let table = table();
+            table.begin_fill();
+            let mut sector = 0;
+            let mut index = 0;
+            while index < header.chunk_count {
+                let (at, within) = entry_location(index);
+                if at >= header.header_sectors {
+                    return false;
+                }
+                while sector < at {
+                    if !self.next_sector(dst) {
+                        return false;
+                    }
+                    sector += 1;
+                }
+                let entry = if within + ENTRY_BYTES <= SECTOR_BYTES {
+                    parse_entry_at(bytes(dst), within)
+                } else {
+                    let first = SECTOR_BYTES - within;
+                    let mut stitched = [0u8; ENTRY_BYTES];
+                    stitched[..first].copy_from_slice(&bytes(dst)[within..]);
+                    if at + 1 >= header.header_sectors || !self.next_sector(dst) {
+                        return false;
+                    }
+                    sector += 1;
+                    stitched[first..].copy_from_slice(&bytes(dst)[..ENTRY_BYTES - first]);
+                    parse_entry_at(&stitched, 0)
+                };
+                let Some(entry) = entry else {
+                    return false;
+                };
+                table.offer(entry.chunk_id, entry.sector_offset, entry.byte_size);
+                index += 1;
+            }
+            table.end_fill();
+            dst[..7].copy_from_slice(&head);
+            true
+        }
+
         unsafe fn header_sector(
             &mut self,
             lba: u32,
@@ -201,6 +298,7 @@ pub mod core {
             crate::loadmark::cd_start();
             let tail = (*core::ptr::addr_of_mut!(TAIL)).take();
             *core::ptr::addr_of_mut!(FROM_TAIL) = None;
+            FILL_ARMED = lba == PACK_LBA && !table().filled();
             match tail {
                 Some(words) if lba == PACK_LBA && words.len() >= SECTOR_WORDS => {
                     *core::ptr::addr_of_mut!(FROM_TAIL) = Some((words, lba));
@@ -210,19 +308,11 @@ pub mod core {
             }
         }
         unsafe fn read_sector(&mut self, dst: &mut [u32; SECTOR_WORDS]) -> bool {
-            if let Some((words, lba)) = *core::ptr::addr_of!(FROM_TAIL) {
-                if words.len() >= SECTOR_WORDS {
-                    dst.copy_from_slice(&words[..SECTOR_WORDS]);
-                    *core::ptr::addr_of_mut!(FROM_TAIL) = Some((&words[SECTOR_WORDS..], lba + 1));
-                    return true;
-                }
-                // The tail is spent: the read goes on from the disc where the tail stopped.
-                *core::ptr::addr_of_mut!(FROM_TAIL) = None;
-                if psx_core_stream_open(lba, SEEK_FIRST) != 0 {
-                    return false;
-                }
+            if FILL_ARMED {
+                FILL_ARMED = false;
+                return self.fill_table(dst);
             }
-            psx_core_stream_sector(dst.as_mut_ptr()) == 0
+            self.next_sector(dst)
         }
         unsafe fn stop(&mut self) {
             // A read served whole from the tail started nothing on the drive: nothing to pause.
@@ -241,9 +331,36 @@ pub mod core {
             id: u32,
             scratch: &mut [u32; SECTOR_WORDS],
         ) -> Option<PackEntry> {
+            use super::table::Lookup;
+            let answer = |lookup| match lookup {
+                Lookup::Found(sector_offset, byte_size) => Some(Some(PackEntry {
+                    chunk_id: id,
+                    sector_offset,
+                    sector_count: byte_size.div_ceil(SECTOR_BYTES as u32),
+                    byte_size,
+                    checksum: 0,
+                })),
+                Lookup::Absent => Some(None),
+                Lookup::Unknown => None,
+            };
+            if let Some(entry) = answer(table().lookup(id)) {
+                return entry;
+            }
+            // The table cannot tell: scan the pack's own table on the disc. Its first sector
+            // fills the game's table when it was not filled (`fill_table`), which may answer.
             let mut loaded = u32::MAX;
             if !self.header_sector(pack_lba, scratch, &mut loaded, 0) {
                 return None;
+            }
+            if let Some(entry) = answer(table().lookup(id)) {
+                return entry;
+            }
+            if table().filled() {
+                // A fill read on past the first sector: only its header words were put back.
+                loaded = u32::MAX;
+                if !self.header_sector(pack_lba, scratch, &mut loaded, 0) {
+                    return None;
+                }
             }
             let header = parse_header(bytes(scratch))?;
             let mut index = 0;
