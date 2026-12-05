@@ -30,12 +30,13 @@ pub struct Kit {
 }
 
 /// Every kit, by bit. The places come from a search over the maps' sets (each map's kits apart,
-/// the tightest maps' kits lowest); a slot is the kit's linked size plus 64 bytes, rounded up to 128.
+/// the tightest maps' kits lowest); a slot is the larger of the kit's retail and development
+/// linked sizes plus 64 bytes, rounded up to 128.
 pub const KITS: [Kit; 14] = [
     // AH-64 (monster_apache): flight, guns and rockets.
     Kit {
         name: "apache",
-        offset: 7296,
+        offset: 7552,
         slot: 8576,
         classes: &["monster_apache"],
         types: &[23],
@@ -51,15 +52,15 @@ pub const KITS: [Kit; 14] = [
     // The func_tank family: mounted guns, lasers, rockets and mortars.
     Kit {
         name: "tank",
-        offset: 8832,
-        slot: 6656,
+        offset: 9088,
+        slot: 6784,
         classes: &["func_tank", "func_tanklaser", "func_tankrocket", "func_tankmortar"],
         types: &[],
     },
     // monster_leech: its swim and bite.
     Kit {
         name: "leech",
-        offset: 22144,
+        offset: 22528,
         slot: 5248,
         classes: &["monster_leech"],
         types: &[13],
@@ -68,32 +69,32 @@ pub const KITS: [Kit; 14] = [
     // player into c4a2a and c4a2b), laying and her mortar glob.
     Kit {
         name: "gonarch",
-        offset: 15488,
-        slot: 6400,
+        offset: 15872,
+        slot: 6528,
         classes: &["monster_bigmomma", "info_bigmomma"],
         types: &[18],
     },
     // monster_gargantua.
     Kit {
         name: "garg",
-        offset: 8832,
-        slot: 6912,
+        offset: 9088,
+        slot: 7040,
         classes: &["monster_gargantua"],
         types: &[16],
     },
     // monster_nihilanth.
     Kit {
         name: "nihilanth",
-        offset: 15744,
-        slot: 8192,
+        offset: 16128,
+        slot: 8320,
         classes: &["monster_nihilanth"],
         types: &[17],
     },
     // monster_human_grunt's think and its grenades.
     Kit {
         name: "grunt",
-        offset: 15872,
-        slot: 6272,
+        offset: 16128,
+        slot: 6400,
         classes: &[],
         types: &[8],
     },
@@ -101,7 +102,7 @@ pub const KITS: [Kit; 14] = [
     Kit {
         name: "tentacle",
         offset: 0,
-        slot: 4992,
+        slot: 5120,
         classes: &[],
         types: &[50],
     },
@@ -109,7 +110,7 @@ pub const KITS: [Kit; 14] = [
     Kit {
         name: "hound",
         offset: 0,
-        slot: 7040,
+        slot: 7552,
         classes: &[],
         types: &[6],
     },
@@ -124,7 +125,7 @@ pub const KITS: [Kit; 14] = [
     // The free movers' local move (monster_alien_controller and the ichthyosaur).
     Kit {
         name: "flyer",
-        offset: 4992,
+        offset: 5120,
         slot: 2304,
         classes: &[],
         types: &[11, 19],
@@ -132,7 +133,7 @@ pub const KITS: [Kit; 14] = [
     // The alien grunt's and the controller's attacks.
     Kit {
         name: "alien",
-        offset: 7296,
+        offset: 7552,
         slot: 1536,
         classes: &[],
         types: &[10, 11],
