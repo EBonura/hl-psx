@@ -17458,8 +17458,9 @@ const HMD_FLAG_FRAME_TIMES: u16 = 1 << 5;
 const HMD_FLAG_ALIGNED_MODEL_DATA: u16 = 1 << 6;
 const HMD_FLAG_VERTEX_SOA: u16 = 1 << 7;
 /// `psx_anim_cook::encode_within` with the ladder starting no finer than
-/// `floor`: the smallest rung at or above it whose blob fits `max_bytes`, or the
-/// loosest rung when none does.
+/// `floor`: the smallest rung at or above it whose unpacked size fits
+/// `max_bytes`, or the loosest rung when none does. The unpacked size keeps the
+/// rung, and so every decoded key, independent of how tightly keys are stored.
 fn hma1_encode_within(
     sk: &psx_anim_cook::Skeleton,
     clips: &[&dyn psx_anim_cook::ClipSource],
@@ -17471,7 +17472,7 @@ fn hma1_encode_within(
     for tolerance in HMA1_TOLERANCE_LADDER.into_iter().filter(|t| *t >= floor) {
         let encoded =
             psx_anim_cook::encode(sk, clips, bones, psx_anim_cook::production_opts(tolerance));
-        if encoded.bytes.len() <= max_bytes {
+        if encoded.legacy_len <= max_bytes {
             return (encoded, tolerance);
         }
         last = Some((encoded, tolerance));
