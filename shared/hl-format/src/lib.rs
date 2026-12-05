@@ -274,7 +274,8 @@ pub mod map {
     pub const NODE_RECORD_SIZE: usize = 6;
     pub const LEAF_RECORD_SIZE: usize = 8;
     /// FaceRec = u16 first | u16 count | u16 plane_group | u8 bounds[4] |
-    /// u8 tex | u8 flags. `bounds` holds the face's bounding sphere exactly:
+    /// u8 tex | u8 flags; the records start on a 4-byte boundary (see
+    /// `faces_offset`), so each one is three aligned words. `bounds` holds the face's bounding sphere exactly:
     /// the centre as three signed byte offsets from the face's reference
     /// vertex, then the radius in whole units. A face whose offsets or radius
     /// do not fit a byte stores radius byte 0 and, in its first two bytes, an
@@ -413,6 +414,13 @@ pub mod map {
     #[inline(always)]
     pub const fn wide_face_bounds_count(word: u32) -> usize {
         (word >> 16) as usize
+    }
+
+    /// Offset of the first face record: the end of the face groups, padded to
+    /// a 4-byte boundary.
+    #[inline(always)]
+    pub const fn faces_offset(face_groups_end: usize) -> usize {
+        (face_groups_end + 3) & !3
     }
 
     /// Bytes of the face records plus the wide bounds table after them.
@@ -1416,6 +1424,14 @@ mod tests {
         assert_eq!(map::wide_face_bounds_count(word), 21);
         assert_eq!(map::faces_section_size(word), 7423 * 12 + 21 * 8);
         assert!(map::pack_face_counts(65536, 0).is_none());
+    }
+
+    #[test]
+    fn face_records_start_on_a_word() {
+        assert_eq!(map::faces_offset(40), 40);
+        assert_eq!(map::faces_offset(41), 44);
+        assert_eq!(map::faces_offset(42), 44);
+        assert_eq!(map::faces_offset(43), 44);
     }
 
     #[test]

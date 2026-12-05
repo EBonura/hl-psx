@@ -15488,7 +15488,7 @@ fn cook_pass(
     // ---- BSP visibility (PVS) ----
     // u32 n_planes,n_face_groups,n_nodes,leaf_counts,n_marks,vis_len |
     // leaf_counts = total n_leaves in low 16 | dmodel[0].visleafs in high 16.
-    // PlaneRec[10B] | FaceGroup[2B] | FaceRec[12B] | wide bounds[8B] |
+    // PlaneRec[10B] | FaceGroup[2B] | (pad 4) FaceRec[12B] | wide bounds[8B] |
     // nodes[6B] | leaves[8B] | marks (pad) | vis (raw RLE, pad).
     // PlaneRec = i16 normal[3], i32 dist_q5. FaceGroup is a signed plane ref:
     // >=0 uses plane N, <0 uses inverted plane -N-1. FaceRec: see
@@ -16028,6 +16028,9 @@ fn cook_pass(
         ));
     }
 
+    while o.len() != cooked::faces_offset(o.len()) {
+        o.push(0);
+    }
     let face_records_start = o.len();
     let mut wide_face_bounds: Vec<([i16; 3], u16)> = Vec::new();
     for &f in &compact_faces {

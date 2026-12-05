@@ -34892,10 +34892,11 @@ unsafe fn emit_submodel_face(
             k += 1;
         }
     } else {
-        let (center, radius) = m.face_bounds(f);
-        let tram_floor_face = TRAM_CACHE_BUILDING
-            && ((cnt == 9 && center == [-29, 7, -32] && radius == 122)
-                || (cnt == 6 && center == [39, 7, 32] && radius == 112));
+        let tram_floor_face = TRAM_CACHE_BUILDING && {
+            let (center, radius) = m.face_bounds(f);
+            (cnt == 9 && center == [-29, 7, -32] && radius == 122)
+                || (cnt == 6 && center == [39, 7, 32] && radius == 112)
+        };
         let end = first + cnt;
         let mut tt = first;
         while tt < end {
@@ -35118,7 +35119,7 @@ unsafe fn emit_world_face_loop(
     if count < 3 {
         return;
     }
-    KEY_BIAS = if m.face_bounds(face).1 < KEY_BIAS_LOOP_MAX_RADIUS {
+    KEY_BIAS = if m.face_radius(face) < KEY_BIAS_LOOP_MAX_RADIUS {
         KEY_BIAS_LOOP
     } else {
         0

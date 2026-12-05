@@ -788,7 +788,7 @@ impl Map {
         let vis_len = rd_u32(data, bsp_off + 20) as usize;
         let planes_off = bsp_off + 24;
         let face_groups_off = planes_off + n_planes * PLANE_SZ;
-        let faces_off = face_groups_off + n_face_groups * FACE_GROUP_SZ;
+        let faces_off = cooked::faces_offset(face_groups_off + n_face_groups * FACE_GROUP_SZ);
         let wide_bounds_off = faces_off + n_faces * FACE_SZ;
         let nodes_off = faces_off + cooked::faces_section_size(face_counts);
         let leaves_off = nodes_off + n_nodes * NODE_SZ;
@@ -1980,18 +1980,18 @@ impl Map {
                 }
                 *mark_word |= mark_bit;
                 // SAFETY: a marked face id indexes a record of the faces section (the
-                // cooker emits only valid marks); records are 12 bytes at an even offset.
-                let rec = unsafe { base.add(self.faces_off + face * FACE_SZ).cast::<u16>() };
-                let (first, raw_count, packed_group, bounds_lo, bounds_hi, tex_flags) = unsafe {
+                // cooker emits only valid marks); records are three aligned words.
+                let rec = unsafe { base.add(self.faces_off + face * FACE_SZ).cast::<u32>() };
+                let (w0, w1, w2) = unsafe {
                     (
-                        rec.read(),
-                        rec.add(1).read(),
-                        rec.add(2).read(),
-                        rec.add(3).read(),
-                        rec.add(4).read(),
-                        rec.add(5).read(),
+                        u32::from_le(rec.read()),
+                        u32::from_le(rec.add(1).read()),
+                        u32::from_le(rec.add(2).read()),
                     )
                 };
+                let (first, raw_count) = (w0 as u16, (w0 >> 16) as u16);
+                let (packed_group, bounds_lo) = (w1 as u16, (w1 >> 16) as u16);
+                let (bounds_hi, tex_flags) = (w2 as u16, (w2 >> 16) as u16);
                 let count = raw_count & cooked::FACE_COUNT_MASK;
                 if count == 0 || count > PVS_FACE_COUNT_MASK {
                     continue;
@@ -2312,15 +2312,40 @@ impl Map {
     }
 
     /// (center, radius): the face's frustum-cull bounding sphere, exactly as
-    /// the cook measured it.
+    /// the cook measured it. Out of line: the PVS compile decodes in place and
+    /// the loop emitter's key bias reads [`Self::face_radius`].
     #[inline(never)]
     pub fn face_bounds(&self, f: usize) -> ([i32; 3], i32) {
+        // SAFETY: face records are three aligned words inside the faces
+        // section (the cook pads their start to four bytes).
+        let rec = unsafe {
+            self.data
+                .as_ptr()
+                .add(self.faces_off + f * FACE_SZ)
+                .cast::<u32>()
+        };
+        let (w0, w1, w2) = unsafe {
+            (
+                u32::from_le(rec.read()),
+                u32::from_le(rec.add(1).read()),
+                u32::from_le(rec.add(2).read()),
+            )
+        };
+        self.decode_face_bounds(w0 as u16, (w2 >> 24) as u8, (w1 >> 16) as u16, w2 as u16)
+    }
+
+    /// Just the radius of [`Self::face_bounds`]: one halfword unless the face
+    /// has a wide record.
+    #[inline(always)]
+    pub fn face_radius(&self, f: usize) -> i32 {
         let o = self.faces_off + f * FACE_SZ;
-        let first = rd_u16_aligned(self.data, o);
-        let lo = rd_u16_aligned(self.data, o + cooked::FACE_BOUNDS_OFFSET);
         let hi = rd_u16_aligned(self.data, o + cooked::FACE_BOUNDS_OFFSET + 2);
-        let flags = unsafe { self.data.as_ptr().add(o + cooked::FACE_FLAGS_OFFSET).read() };
-        self.decode_face_bounds(first, flags, lo, hi)
+        let radius = cooked::face_bounds_radius(hi);
+        if radius != 0 {
+            return radius;
+        }
+        let lo = rd_u16_aligned(self.data, o + cooked::FACE_BOUNDS_OFFSET);
+        self.wide_face_bounds(lo as usize).1
     }
 
     /// The sphere from a face record's `first`, flags and two bounds halfwords:
@@ -2346,6 +2371,7 @@ impl Map {
     }
 
     /// A face sphere too large for the short form: `i16 center[3] | u16 radius`.
+    #[cold]
     #[inline(never)]
     fn wide_face_bounds(&self, index: usize) -> ([i32; 3], i32) {
         let o = self.wide_bounds_off + index * cooked::WIDE_FACE_BOUNDS_RECORD_SIZE;

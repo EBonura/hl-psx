@@ -252,11 +252,16 @@ fn write_reference_checkpoint(out_dir: &std::path::Path) {
         .expect("write generated reference checkpoint");
 }
 
-// Room face section, as `hl_format::map` defines it: 12-byte face records,
-// then the 8-byte wide bounds records; the header's face count word holds the
-// face count in its low half and the wide count in its high half.
+// Room face section, as `hl_format::map` defines it: 12-byte face records
+// from the next 4-byte boundary after the face groups, then the 8-byte wide
+// bounds records; the header's face count word holds the face count in its low
+// half and the wide count in its high half.
 const FACE_RECORD_SIZE: usize = 12;
 const WIDE_FACE_BOUNDS_RECORD_SIZE: usize = 8;
+
+fn align4_offset(offset: usize) -> usize {
+    (offset + 3) & !3
+}
 
 fn face_count(word: u32) -> usize {
     (word & 0xffff) as usize
@@ -366,7 +371,8 @@ fn cooked_line_clear(data: &[u8], p1: [i32; 3], p2: [i32; 3]) -> bool {
     let n_nodes = rd_u32(data, bsp + 8).unwrap_or(0) as usize;
     let face_counts = rd_u32(data, 16).unwrap_or(0);
     let planes = bsp + 24;
-    let nodes = planes + n_planes * 10 + n_groups * 2 + faces_section_size(face_counts);
+    let nodes =
+        align4_offset(planes + n_planes * 10 + n_groups * 2) + faces_section_size(face_counts);
     n_nodes > 0 && recurse(data, planes, nodes, n_nodes, 0, p1, p2, 0)
 }
 
@@ -725,7 +731,7 @@ fn scan_room_budget(
             };
             max_leaves = max_leaves.max(n_visleaves);
             let n_planes = rd_u32(&data, bsp_off).unwrap_or(0) as usize;
-            let faces_off = bsp_off + 24 + n_planes * 10 + n_face_groups * 2;
+            let faces_off = align4_offset(bsp_off + 24 + n_planes * 10 + n_face_groups * 2);
             let mut max_group = 0usize;
             for face in 0..n_faces {
                 let o = faces_off + face * FACE_RECORD_SIZE + 4;
@@ -960,7 +966,7 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
     let vis_len = u32_at(bsp + 20);
     let total_leaves = counts & 0xffff;
     let world = counts >> 16;
-    let faces_off = bsp + 24 + planes * 10 + n_groups * 2;
+    let faces_off = align4_offset(bsp + 24 + planes * 10 + n_groups * 2);
     let leaves_off = faces_off + faces_section_size(face_counts) + nodes * 6;
     let marks_off = align4(leaves_off + total_leaves * 8);
     let vis = &data[align4(marks_off + n_marks * 2)..][..vis_len];
