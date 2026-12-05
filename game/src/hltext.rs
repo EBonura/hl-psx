@@ -4,7 +4,7 @@ use crate::overlay::OverlayTail;
 use psx_goldsrc::hltext as shared;
 
 pub use shared::{
-    line_height_scaled, text_width_gameplay_scaled, text_width_scaled, upload_gameplay_atlas,
+    line_height_scaled, text_width_gameplay_scaled, upload_gameplay_atlas,
     SMALL_Q8,
 };
 

@@ -32,10 +32,12 @@ const HUD_RIGHT_W: usize = 96;
 const HUD_RIGHT_H: usize = 112;
 const HUD_LEFT_BYTES: usize = HUD_LEFT_W * HUD_LEFT_H / 2;
 const HUD_RIGHT_BYTES: usize = HUD_RIGHT_W * HUD_RIGHT_H / 2;
-/// The shock and heat damage icons, 32x32 each side by side, after the page's two blocks:
-/// the page has no room left for them, so they take a window of the texture atlas.
-const HUD_EXTRA_W: u16 = 64;
-const HUD_EXTRA_H: u16 = 32;
+/// The shock and heat damage icons, 32x32 each side by side, and under them the game
+/// title's two 128x16 halves, after the page's two blocks: the page has no room left for
+/// them, so they take a window of the texture atlas.
+const HUD_EXTRA_W: u16 = 128;
+const HUD_EXTRA_H: u16 = 64;
+const GAME_TITLE_V: u8 = 32;
 const HUD_EXTRA_BYTES: usize = HUD_EXTRA_W as usize * HUD_EXTRA_H as usize / 2;
 pub(crate) const HUD_BLOB_BYTES: usize =
     HUD_HEADER_BYTES + HUD_LEFT_BYTES + HUD_RIGHT_BYTES + HUD_EXTRA_BYTES;
@@ -211,6 +213,36 @@ fn set_extra(slot: Option<crate::vram::TexSlot>) {
     });
     // SAFETY: map load only, on the main thread.
     unsafe { EXTRA = extra };
+}
+
+/// The game title (CHudMessage::Draw's gametitle) at (`x`, `y`): title_half then
+/// title_life, 128x16 each, additive through the white palette in `grey` (the
+/// SPR_Set colour, 255 = the sprite's own brightness). False when the atlas had
+/// no room for the strip.
+pub fn draw_game_title(x: i16, y: i16, grey: u8) -> bool {
+    // SAFETY: the strip's slot is only written at map load.
+    let Some((slot, _, [u, v])) = (unsafe { EXTRA }) else {
+        return false;
+    };
+    // PS1 modulation is texel x tint / 128: GoldSrc's additive x grey / 255.
+    let t = (grey as u16 * 128 / 255) as u8;
+    let mat = TextureMaterial::blended(
+        Clut::new(HUD_WHITE_CLUT_X, HUD_CLUT_Y).uv_word(),
+        slot.material.texture_page_word(),
+        (t, t, t),
+        BlendMode::Add,
+    );
+    let v = v + GAME_TITLE_V;
+    for half in 0..2u8 {
+        let (x0, x1) = (x + half as i16 * 128, x + half as i16 * 128 + 128);
+        let (v0, v1) = (v + half * 16, v + half * 16 + 15);
+        crate::overlay::fx_quad_textured_material(
+            [(x0, y), (x1, y), (x0, y + 16), (x1, y + 16)],
+            [(u, v0), (u + 127, v0), (u, v1), (u + 127, v1)],
+            mat,
+        );
+    }
+    true
 }
 
 /// A load that keeps the HUD in VRAM: allocate the icons' atlas window again, first, the
@@ -1148,7 +1180,7 @@ mod tests {
         assert_eq!(DRAW_CAP, 44);
         // Gameplay text owns u=160..255 only for v=0..127.
         assert!(WEAPON_RIGHT_V >= 128);
-        assert_eq!(HUD_BLOB_BYTES, 24_132);
+        assert_eq!(HUD_BLOB_BYTES, 27_204);
     }
 
     #[test]

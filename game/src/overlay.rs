@@ -28,6 +28,7 @@ pub fn fx_tri_flat(verts: [(i16, i16); 3], r: u8, g: u8, b: u8) {
 }
 
 /// A flat opaque quad, captured when armed.
+#[allow(dead_code)]
 pub fn fx_quad_flat(verts: [(i16, i16); 4], r: u8, g: u8, b: u8) {
     fx::quad_flat::<OverlayTail>(verts, r, g, b);
 }

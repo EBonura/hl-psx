@@ -8324,6 +8324,24 @@ struct TitleDef {
     left_aligned: bool, // authored x >= 0 (the stock file only uses x = 0.1)
     /// Authored top edge in 1/31-screen steps; zero retains GoldSrc's -1 center.
     y_q5: u8,
+    /// `$fadein`, `$fxtime`, `$color`, `$color2` (hl_format::title).
+    style: hl_format::title::Style,
+}
+
+impl TitleDef {
+    /// What UTIL_ShowMessage shows for text that is no titles.txt name.
+    fn custom() -> TitleDef {
+        use hl_format::title as ht;
+        TitleDef {
+            text: String::new(),
+            effect: ht::CUSTOM_EFFECT,
+            hold_ticks: (ht::CUSTOM_HOLD_MS / 50) as u16,
+            fade_ticks: (ht::CUSTOM_FADEOUT_MS / 50) as u16,
+            left_aligned: false,
+            y_q5: title_y_q5(ht::CUSTOM_Y),
+            style: ht::CUSTOM,
+        }
+    }
 }
 
 fn title_y_q5(y: f32) -> u8 {
@@ -8397,6 +8415,10 @@ fn parse_titles(valve_dir: &std::path::Path) -> std::collections::HashMap<String
         fade_ticks: 20,
         left_aligned: false,
         y_q5: 0,
+        style: hl_format::title::Style {
+            color1: [255; 3],
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut name: Option<String> = None;
@@ -8418,6 +8440,27 @@ fn parse_titles(valve_dir: &std::path::Path) -> std::collections::HashMap<String
                 "fadeout" => {
                     let sec: f32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);
                     cur.fade_ticks = (sec * 20.0).round().clamp(1.0, 255.0) as u16;
+                }
+                "fadein" | "fxtime" => {
+                    let sec: f32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                    let ms = (sec * 1000.0).round().clamp(0.0, u16::MAX as f32) as u16;
+                    if rest.starts_with("fadein") {
+                        cur.style.fadein_ms = ms;
+                    } else {
+                        cur.style.fxtime_ms = ms;
+                    }
+                }
+                "color" | "color2" => {
+                    let mut rgb = [0u8; 3];
+                    for c in &mut rgb {
+                        *c = it.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0).clamp(0.0, 255.0)
+                            as u8;
+                    }
+                    if rest.starts_with("color2") {
+                        cur.style.color2 = rgb;
+                    } else {
+                        cur.style.color1 = rgb;
+                    }
                 }
                 "position" => {
                     let x: f32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(-1.0);
@@ -9133,20 +9176,45 @@ fn collect_logic_entities_with_lightstyles(
             // A point record has no volume: the bounds words carry the revert's
             // message (text id, title layout, hold) and its message time.
             let key = ent_value(block, "message").unwrap_or("").to_uppercase();
-            if let Some(t) = titles.get(&key).filter(|t| !t.text.is_empty()) {
+            let style = if let Some(t) = titles.get(&key).filter(|t| !t.text.is_empty()) {
                 mins = [
                     names.id(Some(&t.text)) as i32,
                     pack_title_flags(t) as i32,
                     t.hold_ticks as i32,
                 ];
+                t.style.pack()
             } else {
                 mins = [0; 3];
-            }
+                [0; 3]
+            };
+            // The look of the message in the two words left (its highlight
+            // colour only matters to a scan-out, which no revert uses).
             maxs = [
                 seconds_to_ticks_u16(parse_f32_key(block, "messagetime", 0.0)) as i32,
-                0,
-                0,
+                style[0],
+                style[1],
             ];
+        }
+        if kind == LOGIC_ENV_MESSAGE || kind == LOGIC_MAP_FLAGS {
+            // A point record has no volume: the bounds words carry the message's
+            // look (hl_format::title::Style::pack); the worldspawn record's
+            // mins[1] its title flags (mins[0] is the water fog, set later).
+            let key = if kind == LOGIC_MAP_FLAGS {
+                ent_value(block, "chaptertitle")
+            } else {
+                ent_value(block, "message")
+            }
+            .unwrap_or("")
+            .to_uppercase();
+            let t = match titles.get(&key) {
+                Some(t) => t.clone(),
+                None if kind == LOGIC_ENV_MESSAGE => TitleDef::custom(),
+                None => TitleDef::default(),
+            };
+            maxs = t.style.pack();
+            if kind == LOGIC_MAP_FLAGS {
+                mins = [0, pack_title_flags(&t) as i32, 0];
+            }
         }
         if kind == LOGIC_TRIGGER_CAMERA {
             // The look target's authored spot: the runtime follows a live
@@ -9216,6 +9284,23 @@ fn collect_logic_entities_with_lightstyles(
         } else if kind == LOGIC_ENV_BUBBLES {
             env_bubbles::interval_ticks(parse_f32_key(block, "frequency", 0.0) as i32)
                 .min(i16::MAX as u16) as i16
+        } else if kind == LOGIC_FUNC_TRACKTRAIN || kind == LOGIC_FUNC_ROTATING {
+            // Neither uses a wait: the signed word carries the sound's volume
+            // in percent. CFuncTrackTrain::KeyValue keeps atoi(volume) / 10 and
+            // CFuncRotating::KeyValue atof(volume) / 10 clamped to 1; both
+            // replace zero with full volume.
+            let raw = parse_f32_key(block, "volume", 0.0);
+            let tenths = if kind == LOGIC_FUNC_TRACKTRAIN {
+                raw.trunc()
+            } else {
+                raw
+            };
+            let percent = (tenths * 10.0).round().clamp(0.0, 100.0) as i16;
+            if percent == 0 {
+                100
+            } else {
+                percent
+            }
         } else if cls == "player_loadsaved" {
             // CRevertSaved::LoadThink reloads `loadtime` seconds after Use.
             seconds_to_ticks_i16(parse_f32_key(block, "loadtime", 0.0))
@@ -9297,17 +9382,14 @@ fn collect_logic_entities_with_lightstyles(
             .clamp(1.0, u16::MAX as f32) as u16
         } else if kind == LOGIC_ENV_MESSAGE {
             let key = ent_value(block, "message").unwrap_or("").to_uppercase();
-            titles.get(&key).map(|t| t.hold_ticks).unwrap_or(60)
+            titles.get(&key).map_or(TitleDef::custom().hold_ticks, |t| t.hold_ticks)
         } else if kind == LOGIC_ENV_FADE {
             seconds_to_ticks_u16(parse_f32_key(block, "holdtime", 0.0))
         } else if kind == LOGIC_MAP_FLAGS {
             let key = ent_value(block, "chaptertitle")
                 .unwrap_or("")
                 .to_uppercase();
-            titles
-                .get(&key)
-                .map(|t| t.hold_ticks.max(80))
-                .unwrap_or(120)
+            titles.get(&key).map_or(0, |t| t.hold_ticks)
         } else if kind == LOGIC_MAP_SOUND {
             ambient_dpv(block).pack()[2]
         } else if speed_default > 0.0 {
@@ -9657,7 +9739,7 @@ fn collect_logic_entities_with_lightstyles(
             // effect(0..2) | left_aligned<<2 | y_q5<<3 | fade_ticks<<8
             LOGIC_ENV_MESSAGE => {
                 let key = ent_value(block, "message").unwrap_or("").to_uppercase();
-                let t = titles.get(&key).cloned().unwrap_or_default();
+                let t = titles.get(&key).cloned().unwrap_or_else(TitleDef::custom);
                 pack_title_flags(&t)
             }
             // bit0 = fade-in (HL SF_FADE_IN), bit1 = fade to white-ish,
@@ -21751,6 +21833,33 @@ mod tests {
     }
 
     #[test]
+    fn titles_keep_their_fade_in_highlight_and_colours() {
+        let dir = std::env::temp_dir().join(format!("hl-bsp-titles-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("titles.txt"),
+            "$position -1 0.65\n$effect 2\n$color 100 100 100\n$color2 240 110 0\n\
+             $fadein 0.01\n$fxtime 0.25\n$holdtime 2.0\n$fadeout 0.5\n\
+             C1A1TITLE\n{\nUNFORESEEN CONSEQUENCES\n}\n",
+        )
+        .unwrap();
+        let titles = parse_titles(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        let t = &titles["C1A1TITLE"];
+        assert_eq!(t.effect, 2);
+        assert_eq!((t.hold_ticks, t.fade_ticks, t.y_q5), (40, 10, 20));
+        assert_eq!(
+            t.style,
+            hl_format::title::Style {
+                fadein_ms: 10,
+                fxtime_ms: 250,
+                color1: [100, 100, 100],
+                color2: [240, 110, 0],
+            }
+        );
+    }
+
+    #[test]
     fn known_empty_title_is_a_noop_instead_of_leaking_its_token() {
         let ents = br#"
         {
@@ -23976,6 +24085,7 @@ mod tests {
         "speed" "400"
         "fanfriction" "2"
         "dmg" "200"
+        "volume" "3"
         "spawnflags" "151"
         }
         "#;
@@ -23997,6 +24107,7 @@ mod tests {
         assert_eq!(fan.spawnflags, 151);
         assert_eq!(fan.speed, 400);
         assert_eq!(fan.arg0, 2, "fanfriction remains an authored percentage");
+        assert_eq!(fan.wait_ticks, 30, "volume 3 plays at 30 percent");
         assert_eq!(
             fan.arg1, 200,
             "Blocked dmg stays distinct from angular touch damage"

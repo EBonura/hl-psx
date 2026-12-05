@@ -2383,6 +2383,35 @@ impl Player {
         }
     }
 
+    /// PM_Friction's ledge test: a player hull dropped from feet level 16
+    /// units along the ground velocity falls 34 units without touching
+    /// anything (the ground there is more than 70 below the feet), so ground
+    /// friction doubles (sv_edgefriction 2) and the player stops short of
+    /// the drop. A hull that starts in solid (world or brush entity) is not
+    /// an edge.
+    #[inline(never)]
+    #[cfg_attr(target_arch = "mips", optimize(size))]
+    fn at_edge(&self, map: &Map, movers: &[Mover]) -> bool {
+        let fx = self.vel[0] * PLANAR_FRAC_ONE + self.vel_frac_xz[0] as i32;
+        let fz = self.vel[2] * PLANAR_FRAC_ONE + self.vel_frac_xz[1] as i32;
+        let speed = isqrt_i32(fx * fx + fz * fz);
+        if speed == 0 {
+            return false;
+        }
+        let start = [
+            self.pos[0] + fx * 16 / speed,
+            self.pos[1] - self.half_height(),
+            self.pos[2] + fz * 16 / speed,
+        ];
+        let stop = [start[0], start[1] - 34, start[2]];
+        let head = self.head(map);
+        let t = trace_all(map, head, movers, start, stop);
+        // trace_all leaves a mover's startsolid out (a player inside a brush
+        // entity must not freeze), but PM_PlayerTrace counts it: a hull that
+        // starts inside the platform underfoot is no edge.
+        !t.startsolid && !t.allsolid && t.frac >= 4096 && movers_clear_at_hull(map, movers, start, head)
+    }
+
     #[inline(always)]
     pub fn half_height(&self) -> i32 {
         if self.crouch {
@@ -2808,7 +2837,8 @@ impl Player {
 
         // Wish direction, ground friction and acceleration, then the
         // integrate / step / settle tail. Both are rewritten from the specs.
-        self.apply_wish_motion(fwd, strafe, yaw);
+        let edge = self.on_ground && self.at_edge(map, movers);
+        self.apply_wish_motion(fwd, strafe, yaw, edge);
         self.walk_move_tail(map, movers, jump, was_air, fall_speed_q6, gravity_post_q6);
     }
 
@@ -2848,7 +2878,7 @@ impl Player {
     /// into the post-acceleration horizontal velocity in `vel` / `vel_frac_xz`.
     /// Specified in SPEC-friction-accel.
     #[inline(always)]
-    fn apply_wish_motion(&mut self, fwd: i32, strafe: i32, yaw: u16) {
+    fn apply_wish_motion(&mut self, fwd: i32, strafe: i32, yaw: u16, edge: bool) {
         let s = sincos::sin_q12(yaw);
         let c = sincos::sin_q12((yaw + 1024) & 0xFFF);
         let wx = (s * fwd + c * strafe) / 128;
@@ -2868,7 +2898,10 @@ impl Player {
             let speed = isqrt_i32(fx * fx + fz * fz);
             if speed > 0 {
                 let floor = STOP_SPEED * PLANAR_FRAC_ONE;
-                let drop = ((speed.max(floor) / 5) * unsafe { FRICTION_SCALE }) >> 12;
+                let mut drop = ((speed.max(floor) / 5) * unsafe { FRICTION_SCALE }) >> 12;
+                if edge {
+                    drop *= 2;
+                }
                 let scale = (speed - drop).max(0) * 4096 / speed;
                 fx = mul_q12_round(fx, scale);
                 fz = mul_q12_round(fz, scale);
