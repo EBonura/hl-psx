@@ -266,6 +266,45 @@ fn faces_section_size(word: u32) -> usize {
     face_count(word) * FACE_RECORD_SIZE + (word >> 16) as usize * WIDE_FACE_BOUNDS_RECORD_SIZE
 }
 
+// Room plane section, as `hl_format::map` defines it: the axial planes' i32
+// distances, then the 10-byte generic records; the count word holds the
+// generic count low and the axial count high. A plane reference is
+// `tag[15:14] | index[13:0]`, tag 0 generic, 1..3 the axial +X/+Y/+Z.
+fn planes_section_size(word: u32) -> usize {
+    (word & 0xffff) as usize * 10 + (word >> 16) as usize * 4
+}
+
+// Room entity and logic records, as `hl_format::map` defines them: 36-byte
+// entity records whose vectors are i16 triples (a move that does not fit sits
+// in a table of i32 triples after the records, flagged in the kind word, its
+// index in move[0]); the entity count word holds the wide count high. Logic
+// records are 46 bytes after a 12-byte section header.
+const ENTITY_RECORD_SIZE: usize = 36;
+const ENTITY_KIND_WIDE_MOVE: u16 = 0x0080;
+const ENTITY_ORIGIN_OFFSET: usize = 12;
+const ENTITY_MOVE_OFFSET: usize = 18;
+const ENTITY_CENTER_OFFSET: usize = 24;
+const LOGIC_SECTION_HEADER_SIZE: usize = 12;
+const LOGIC_RECORD_SIZE: usize = 46;
+const LOGIC_WIDE_RECORD_SIZE: usize = 36;
+
+fn vec3_i16(d: &[u8], o: usize) -> Option<[i32; 3]> {
+    Some([
+        rd_u16(d, o)? as i16 as i32,
+        rd_u16(d, o + 2)? as i16 as i32,
+        rd_u16(d, o + 4)? as i16 as i32,
+    ])
+}
+
+fn entity_move(d: &[u8], ents_off: usize, n_ents: usize, ei: usize) -> Option<[i32; 3]> {
+    let o = ents_off + ei * ENTITY_RECORD_SIZE;
+    if rd_u16(d, o + 2)? & ENTITY_KIND_WIDE_MOVE == 0 {
+        return vec3_i16(d, o + ENTITY_MOVE_OFFSET);
+    }
+    let wide = rd_u16(d, o + ENTITY_MOVE_OFFSET)? as usize;
+    vec3_i32(d, ents_off + n_ents * ENTITY_RECORD_SIZE + wide * 12)
+}
+
 fn rd_u32(d: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_le_bytes([
         *d.get(o)?,
@@ -290,7 +329,7 @@ fn vec3_i32(d: &[u8], o: usize) -> Option<[i32; 3]> {
 fn cooked_line_clear(data: &[u8], p1: [i32; 3], p2: [i32; 3]) -> bool {
     fn recurse(
         data: &[u8],
-        planes: usize,
+        planes: (usize, usize),
         nodes: usize,
         n_nodes: usize,
         node: i32,
@@ -312,17 +351,25 @@ fn cooked_line_clear(data: &[u8], p1: [i32; 3], p2: [i32; 3]) -> bool {
         let Some(plane) = rd_u16(data, no).map(usize::from) else {
             return false;
         };
-        let po = planes + plane * 10;
-        let Some(n) = (|| {
-            Some([
-                rd_u16(data, po)? as i16 as i32,
-                rd_u16(data, po + 2)? as i16 as i32,
-                rd_u16(data, po + 4)? as i16 as i32,
-            ])
-        })() else {
-            return false;
+        let (tag, index) = (plane >> 14, plane & 0x3fff);
+        let plane = if tag != 0 {
+            let mut n = [0; 3];
+            n[tag - 1] = 1 << 14;
+            rd_i32(data, planes.0 + index * 4).map(|dist| (n, dist))
+        } else {
+            let po = planes.1 + index * 10;
+            (|| {
+                Some((
+                    [
+                        rd_u16(data, po)? as i16 as i32,
+                        rd_u16(data, po + 2)? as i16 as i32,
+                        rd_u16(data, po + 4)? as i16 as i32,
+                    ],
+                    rd_i32(data, po + 6)?,
+                ))
+            })()
         };
-        let Some(dist) = rd_i32(data, po + 6) else {
+        let Some((n, dist)) = plane else {
             return false;
         };
         let side = |p: [i32; 3]| {
@@ -361,12 +408,16 @@ fn cooked_line_clear(data: &[u8], p1: [i32; 3], p2: [i32; 3]) -> bool {
     let Some(bsp) = rd_u32(data, 20).map(|v| v as usize) else {
         return false;
     };
-    let n_planes = rd_u32(data, bsp).unwrap_or(0) as usize;
+    let plane_counts = rd_u32(data, bsp).unwrap_or(0);
     let n_groups = rd_u32(data, bsp + 4).unwrap_or(0) as usize;
     let n_nodes = rd_u32(data, bsp + 8).unwrap_or(0) as usize;
     let face_counts = rd_u32(data, 16).unwrap_or(0);
-    let planes = bsp + 24;
-    let nodes = planes + n_planes * 10 + n_groups * 2 + faces_section_size(face_counts);
+    let axial = bsp + 24;
+    let planes = (axial, axial + (plane_counts >> 16) as usize * 4);
+    let nodes = axial
+        + planes_section_size(plane_counts)
+        + n_groups * 2
+        + faces_section_size(face_counts);
     n_nodes > 0 && recurse(data, planes, nodes, n_nodes, 0, p1, p2, 0)
 }
 
@@ -401,15 +452,16 @@ fn regression_viewpoint(repo_root: &std::path::Path, map_index: usize) -> ([i32;
 
     let n_models = rd_u32(&data, ent_off).unwrap_or(0) as usize;
     let n_ents_off = ent_off + 4 + n_models * 8;
-    let n_ents = rd_u32(&data, n_ents_off).unwrap_or(0) as usize;
+    let n_ents = rd_u16(&data, n_ents_off).unwrap_or(0) as usize;
     let ents_off = n_ents_off + 4;
+    let kind_of = |o: usize| rd_u16(&data, o + 2).unwrap_or(0) & 0xff & !ENTITY_KIND_WIDE_MOVE;
     if map_index == 18 {
         for ei in 0..n_ents {
-            let o = ents_off + ei * 56;
-            if rd_u16(&data, o + 2).unwrap_or(0) & 0xff == 5 {
-                let origin = vec3_i32(&data, o + 4).unwrap_or([0; 3]);
-                let center = vec3_i32(&data, o + 28).unwrap_or([0; 3]);
-                fan_axis = rd_i32(&data, o + 20);
+            let o = ents_off + ei * ENTITY_RECORD_SIZE;
+            if kind_of(o) == 5 {
+                let origin = vec3_i16(&data, o + ENTITY_ORIGIN_OFFSET).unwrap_or([0; 3]);
+                let center = vec3_i16(&data, o + ENTITY_CENTER_OFFSET).unwrap_or([0; 3]);
+                fan_axis = entity_move(&data, ents_off, n_ents, ei).map(|mv| mv[1]);
                 // Rotating submodel bounds are entity-local; the subject is
                 // the authored pivot plus that local centre.
                 target = Some([
@@ -423,12 +475,12 @@ fn regression_viewpoint(repo_root: &std::path::Path, map_index: usize) -> ([i32;
     } else if map_index == 64 {
         let mut best_area = -1i64;
         for ei in 0..n_ents {
-            let o = ents_off + ei * 56;
-            if rd_u16(&data, o + 2).unwrap_or(0) & 0xff != 6 {
+            let o = ents_off + ei * ENTITY_RECORD_SIZE;
+            if kind_of(o) != 6 {
                 continue;
             }
-            let movement = vec3_i32(&data, o + 16).unwrap_or([0; 3]);
-            let center = vec3_i32(&data, o + 28).unwrap_or([0; 3]);
+            let movement = entity_move(&data, ents_off, n_ents, ei).unwrap_or([0; 3]);
+            let center = vec3_i16(&data, o + ENTITY_CENTER_OFFSET).unwrap_or([0; 3]);
             let area = movement[0].abs() as i64 * movement[2].abs() as i64;
             if area > best_area {
                 best_area = area;
@@ -442,13 +494,14 @@ fn regression_viewpoint(repo_root: &std::path::Path, map_index: usize) -> ([i32;
     if map_index == 23 {
         let n_logic = rd_u16(&data, logic_off).unwrap_or(0) as usize;
         let n_aux = rd_u16(&data, logic_off + 2).unwrap_or(0) as usize;
-        let records = logic_off + 8;
-        let aux = records + n_logic * 64;
+        let n_wide = rd_u16(&data, logic_off + 8).unwrap_or(0) as usize;
+        let records = logic_off + LOGIC_SECTION_HEADER_SIZE;
+        let aux = records + n_logic * LOGIC_RECORD_SIZE + n_wide * LOGIC_WIDE_RECORD_SIZE;
         let mut best_length2 = -1i64;
         for li in 0..n_logic {
-            let o = records + li * 64;
+            let o = records + li * LOGIC_RECORD_SIZE;
             let first = rd_u16(&data, o + 12).unwrap_or(0) as usize;
-            if data.get(o).copied() != Some(39)
+            if data.get(o).map(|k| k & 0x7f) != Some(39)
                 || rd_u16(&data, o + 2).unwrap_or(0) & 1 == 0
                 || data.get(o + 14).copied().unwrap_or(0) < 4
                 || first + 3 >= n_aux
@@ -724,8 +777,8 @@ fn scan_room_budget(
                 (leaf_counts as usize).saturating_sub(1)
             };
             max_leaves = max_leaves.max(n_visleaves);
-            let n_planes = rd_u32(&data, bsp_off).unwrap_or(0) as usize;
-            let faces_off = bsp_off + 24 + n_planes * 10 + n_face_groups * 2;
+            let plane_counts = rd_u32(&data, bsp_off).unwrap_or(0);
+            let faces_off = bsp_off + 24 + planes_section_size(plane_counts) + n_face_groups * 2;
             let mut max_group = 0usize;
             for face in 0..n_faces {
                 let o = faces_off + face * FACE_RECORD_SIZE + 4;
@@ -744,7 +797,7 @@ fn scan_room_budget(
             let n_models = rd_u32(&data, ent_off).unwrap_or(0) as usize;
             let n_ents_off = ent_off + 4 + n_models * 8;
             if n_ents_off + 4 <= data.len() {
-                max_ents = max_ents.max(rd_u32(&data, n_ents_off).unwrap_or(0) as usize);
+                max_ents = max_ents.max(rd_u16(&data, n_ents_off).unwrap_or(0) as usize);
             }
         }
     }
@@ -952,7 +1005,7 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
     let face_counts = u32_at(16) as u32;
     let n_faces = face_count(face_counts);
     let bsp = u32_at(20);
-    let planes = u32_at(bsp);
+    let plane_counts = u32_at(bsp) as u32;
     let n_groups = u32_at(bsp + 4);
     let nodes = u32_at(bsp + 8);
     let counts = u32_at(bsp + 12);
@@ -960,7 +1013,7 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
     let vis_len = u32_at(bsp + 20);
     let total_leaves = counts & 0xffff;
     let world = counts >> 16;
-    let faces_off = bsp + 24 + planes * 10 + n_groups * 2;
+    let faces_off = bsp + 24 + planes_section_size(plane_counts) + n_groups * 2;
     let leaves_off = faces_off + faces_section_size(face_counts) + nodes * 6;
     let marks_off = align4(leaves_off + total_leaves * 8);
     let vis = &data[align4(marks_off + n_marks * 2)..][..vis_len];

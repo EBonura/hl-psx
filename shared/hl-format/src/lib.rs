@@ -267,8 +267,32 @@ pub mod map {
     pub const SKY_BOX_TAG: [u8; 4] = *b"SKB2";
     pub const SKY_BOX_RECORD_SIZE: usize = 16;
 
-    pub const DYNAMIC_FACE_RECORD_SIZE: usize = 12;
+    /// Sparse lightstyle face record = u16 compact face | u16 slots |
+    /// u16 data offset. `slots` holds the face's three style slots (1..31,
+    /// 0 = none, used slots first) in 5-bit fields, slot `p` at bit `5 * p`.
+    /// The face's item range (loop vertices, or raw triangles) and its pool
+    /// flag are its FaceRec's `first`, `count` (times four for a native patch
+    /// face) and flags.
+    pub const DYNAMIC_FACE_RECORD_SIZE: usize = 6;
+    pub const DYNAMIC_SLOT_BITS: u32 = 5;
+    pub const DYNAMIC_SLOT_MASK: u16 = (1 << DYNAMIC_SLOT_BITS) - 1;
+    /// The plane section holds two tables: first the planes whose Q14 normal
+    /// is exactly +X, +Y or +Z, as their i32 Q27.5 distance alone
+    /// (`AXIAL_PLANE_RECORD_SIZE`, word aligned), then every other plane as
+    /// `i16 normal[3] | i32 dist_q5` (`PLANE_RECORD_SIZE`). The BSP header's
+    /// plane count word is `generic | axial << 16`. A node or clipnode plane
+    /// reference is `tag[15:14] | index[13:0]`: tag 0 indexes the generic
+    /// table, tags 1..3 (+X, +Y, +Z) the axial one. A face group packs the
+    /// same reference into `flip[15] | tag[14:13] | index[12:0]`.
     pub const PLANE_RECORD_SIZE: usize = 10;
+    pub const AXIAL_PLANE_RECORD_SIZE: usize = 4;
+    pub const PLANE_REF_TAG_SHIFT: u32 = 14;
+    pub const PLANE_REF_INDEX_MASK: u16 = 0x3fff;
+    pub const FACE_GROUP_FLIP: u16 = 0x8000;
+    pub const FACE_GROUP_TAG_SHIFT: u32 = 13;
+    pub const FACE_GROUP_INDEX_MASK: u16 = 0x1fff;
+    /// Q14 unit length of a cooked plane normal component.
+    pub const PLANE_NORMAL_ONE: i16 = 1 << 14;
     pub const FACE_GROUP_RECORD_SIZE: usize = 2;
     pub const NODE_RECORD_SIZE: usize = 6;
     pub const LEAF_RECORD_SIZE: usize = 8;
@@ -292,11 +316,44 @@ pub mod map {
     pub const TRI_RECORD_SIZE: usize = 16;
     pub const LOOP_VERTEX_RECORD_SIZE: usize = 5;
     pub const CLIPNODE_RECORD_SIZE: usize = 6;
-    pub const ENTITY_RECORD_SIZE: usize = 56;
+    /// EntRec = u16 submodel | u16 kind | i32 radius2 | i32 head |
+    /// i16 origin[3] | i16 move[3] | i16 center[3] | u16 head0 |
+    /// u16 leaf_start | u16 leaf_count; the records start word aligned, so
+    /// every field is naturally aligned. A record whose move vector does not fit i16 sets
+    /// `ENTITY_KIND_WIDE_MOVE` in its kind word and keeps, in move[0], a u16
+    /// index into the wide move table (`i32 move[3]`) after the records. The
+    /// count word before the records is `n_ents | n_wide << 16`.
+    pub const ENTITY_RECORD_SIZE: usize = 36;
+    pub const ENTITY_WIDE_MOVE_RECORD_SIZE: usize = 12;
+    pub const ENTITY_KIND_WIDE_MOVE: u16 = 0x0080;
+    pub const ENTITY_RADIUS2_OFFSET: usize = 4;
+    pub const ENTITY_HEAD_OFFSET: usize = 8;
+    pub const ENTITY_ORIGIN_OFFSET: usize = 12;
+    pub const ENTITY_MOVE_OFFSET: usize = 18;
+    pub const ENTITY_CENTER_OFFSET: usize = 24;
+    pub const ENTITY_HEAD0_OFFSET: usize = 30;
+    pub const ENTITY_LEAF_START_OFFSET: usize = 32;
+    pub const ENTITY_LEAF_COUNT_OFFSET: usize = 34;
     pub const PROP_RECORD_SIZE: usize = 24;
     pub const SPRITE_RECORD_SIZE: usize = 16;
     pub const NAV_NODE_RECORD_SIZE: usize = 18;
-    pub const LOGIC_RECORD_SIZE: usize = 64;
+    /// LogicRec = u8 kind | u8 use | u16 spawnflags | u16 targetname |
+    /// u16 target | u16 killtarget | u16 brush | u16 first_aux | u8 aux_count |
+    /// u8 flags | i16 wait | u16 delay | u16 speed | u16 arg0 | u16 arg1 |
+    /// u8 sound0 | u8 sound1 | i16 origin[3] | i16 mins[3] | i16 maxs[3]. A
+    /// record whose three vectors do not all fit i16 sets `LOGIC_KIND_WIDE`
+    /// in its kind byte and keeps, at `LOGIC_ORIGIN_OFFSET`, a u16 index into
+    /// the wide table (`i32 origin[3], mins[3], maxs[3]`) after the records.
+    /// The section header is `u16 n_logic, n_aux, n_names, name_bytes, n_wide,
+    /// 0` and starts word aligned, so the records' halfwords are aligned.
+    pub const LOGIC_RECORD_SIZE: usize = 46;
+    pub const LOGIC_SECTION_HEADER_SIZE: usize = 12;
+    pub const LOGIC_WIDE_COUNT_OFFSET: usize = 8;
+    pub const LOGIC_WIDE_RECORD_SIZE: usize = 36;
+    pub const LOGIC_KIND_WIDE: u8 = 0x80;
+    pub const LOGIC_ORIGIN_OFFSET: usize = 28;
+    pub const LOGIC_MINS_OFFSET: usize = 34;
+    pub const LOGIC_MAXS_OFFSET: usize = 40;
 
     /// Tram waypoint-count flag: next/alt/flags/name tables follow the
     /// per-waypoint fire-on-pass ids (hl-bsp collect_tram_graph).
@@ -419,6 +476,201 @@ pub mod map {
     pub const fn faces_section_size(word: u32) -> usize {
         face_count(word) * FACE_RECORD_SIZE
             + wide_face_bounds_count(word) * WIDE_FACE_BOUNDS_RECORD_SIZE
+    }
+
+    /// A vector as three i16, when every component fits.
+    pub const fn narrow_vec3(v: [i32; 3]) -> Option<[i16; 3]> {
+        let mut out = [0i16; 3];
+        let mut axis = 0;
+        while axis < 3 {
+            if v[axis] < i16::MIN as i32 || v[axis] > i16::MAX as i32 {
+                return None;
+            }
+            out[axis] = v[axis] as i16;
+            axis += 1;
+        }
+        Some(out)
+    }
+
+    fn le_u16(d: &[u8], o: usize) -> Option<u16> {
+        Some(u16::from_le_bytes([*d.get(o)?, *d.get(o + 1)?]))
+    }
+
+    fn le_i32(d: &[u8], o: usize) -> Option<i32> {
+        Some(i32::from_le_bytes([
+            *d.get(o)?,
+            *d.get(o + 1)?,
+            *d.get(o + 2)?,
+            *d.get(o + 3)?,
+        ]))
+    }
+
+    /// Three i16 at `o`, widened.
+    pub fn read_narrow_vec3(d: &[u8], o: usize) -> Option<[i32; 3]> {
+        Some([
+            le_u16(d, o)? as i16 as i32,
+            le_u16(d, o + 2)? as i16 as i32,
+            le_u16(d, o + 4)? as i16 as i32,
+        ])
+    }
+
+    fn read_wide_vec3(d: &[u8], o: usize) -> Option<[i32; 3]> {
+        Some([le_i32(d, o)?, le_i32(d, o + 4)?, le_i32(d, o + 8)?])
+    }
+
+    /// Where a cooked map's entity records are: `(records, n_ents, n_wide)`.
+    /// Host readers only; the runtime keeps its own unchecked offsets.
+    pub fn entity_records(d: &[u8]) -> Option<(usize, usize, usize)> {
+        let ent_off = le_i32(d, HEADER_ENTITY_OFFSET)? as u32 as usize;
+        let n_models = le_i32(d, ent_off)? as u32 as usize;
+        let counts = le_i32(d, ent_off + 4 + n_models * 8)? as u32;
+        Some((
+            ent_off + 8 + n_models * 8,
+            (counts & 0xffff) as usize,
+            (counts >> 16) as usize,
+        ))
+    }
+
+    /// Entity `i`'s move vector (wide records resolved).
+    pub fn entity_move(d: &[u8], records: usize, n_ents: usize, i: usize) -> Option<[i32; 3]> {
+        let o = records + i * ENTITY_RECORD_SIZE;
+        if le_u16(d, o + 2)? & ENTITY_KIND_WIDE_MOVE == 0 {
+            return read_narrow_vec3(d, o + ENTITY_MOVE_OFFSET);
+        }
+        let wide = le_u16(d, o + ENTITY_MOVE_OFFSET)? as usize;
+        read_wide_vec3(
+            d,
+            records + n_ents * ENTITY_RECORD_SIZE + wide * ENTITY_WIDE_MOVE_RECORD_SIZE,
+        )
+    }
+
+    /// Where a cooked map's logic records are: `(records, n_logic, n_wide)`.
+    pub fn logic_records(d: &[u8]) -> Option<(usize, usize, usize)> {
+        let off = le_i32(d, HEADER_LOGIC_OFFSET)? as u32 as usize;
+        Some((
+            off + LOGIC_SECTION_HEADER_SIZE,
+            le_u16(d, off)? as usize,
+            le_u16(d, off + LOGIC_WIDE_COUNT_OFFSET)? as usize,
+        ))
+    }
+
+    /// Logic record `i`'s `[origin, mins, maxs]` (wide records resolved).
+    pub fn logic_vectors(
+        d: &[u8],
+        records: usize,
+        n_logic: usize,
+        i: usize,
+    ) -> Option<[[i32; 3]; 3]> {
+        let o = records + i * LOGIC_RECORD_SIZE;
+        if *d.get(o)? & LOGIC_KIND_WIDE == 0 {
+            return Some([
+                read_narrow_vec3(d, o + LOGIC_ORIGIN_OFFSET)?,
+                read_narrow_vec3(d, o + LOGIC_MINS_OFFSET)?,
+                read_narrow_vec3(d, o + LOGIC_MAXS_OFFSET)?,
+            ]);
+        }
+        let wide = le_u16(d, o + LOGIC_ORIGIN_OFFSET)? as usize;
+        let w = records + n_logic * LOGIC_RECORD_SIZE + wide * LOGIC_WIDE_RECORD_SIZE;
+        Some([
+            read_wide_vec3(d, w)?,
+            read_wide_vec3(d, w + 12)?,
+            read_wide_vec3(d, w + 24)?,
+        ])
+    }
+
+    /// A face's three light style slots in the record's 5-bit fields.
+    pub const fn pack_dynamic_slots(slots: [u8; 3]) -> Option<u16> {
+        let mut packed = 0u16;
+        let mut p = 0;
+        while p < 3 {
+            if slots[p] as u16 > DYNAMIC_SLOT_MASK {
+                return None;
+            }
+            packed |= (slots[p] as u16) << (DYNAMIC_SLOT_BITS * p as u32);
+            p += 1;
+        }
+        Some(packed)
+    }
+
+    /// Slot `p` (0..3) of a record's packed slots.
+    #[inline(always)]
+    pub const fn dynamic_slot(packed: u16, p: usize) -> usize {
+        ((packed >> (DYNAMIC_SLOT_BITS * p as u32)) & DYNAMIC_SLOT_MASK) as usize
+    }
+
+    /// The BSP header's plane count word.
+    #[inline(always)]
+    pub const fn pack_plane_counts(generic: usize, axial: usize) -> Option<u32> {
+        if generic > PLANE_REF_INDEX_MASK as usize + 1 || axial > PLANE_REF_INDEX_MASK as usize + 1
+        {
+            None
+        } else {
+            Some(generic as u32 | (axial as u32) << 16)
+        }
+    }
+
+    #[inline(always)]
+    pub const fn generic_plane_count(word: u32) -> usize {
+        (word & 0xffff) as usize
+    }
+
+    #[inline(always)]
+    pub const fn axial_plane_count(word: u32) -> usize {
+        (word >> 16) as usize
+    }
+
+    /// Bytes of both plane tables.
+    #[inline(always)]
+    pub const fn planes_section_size(word: u32) -> usize {
+        axial_plane_count(word) * AXIAL_PLANE_RECORD_SIZE
+            + generic_plane_count(word) * PLANE_RECORD_SIZE
+    }
+
+    /// 1..3 when a cooked Q14 normal is exactly +X, +Y or +Z, else 0.
+    pub const fn axial_plane_tag(normal: [i16; 3]) -> u16 {
+        match normal {
+            [PLANE_NORMAL_ONE, 0, 0] => 1,
+            [0, PLANE_NORMAL_ONE, 0] => 2,
+            [0, 0, PLANE_NORMAL_ONE] => 3,
+            _ => 0,
+        }
+    }
+
+    /// The normal an axial tag (1..3) stands for.
+    #[inline(always)]
+    pub const fn axial_plane_normal(tag: u16) -> [i16; 3] {
+        [
+            if tag == 1 { PLANE_NORMAL_ONE } else { 0 },
+            if tag == 2 { PLANE_NORMAL_ONE } else { 0 },
+            if tag == 3 { PLANE_NORMAL_ONE } else { 0 },
+        ]
+    }
+
+    /// A node or clipnode plane reference.
+    pub const fn pack_plane_ref(tag: u16, index: usize) -> Option<u16> {
+        if tag > 3 || index > PLANE_REF_INDEX_MASK as usize {
+            None
+        } else {
+            Some(tag << PLANE_REF_TAG_SHIFT | index as u16)
+        }
+    }
+
+    /// A face group: a plane reference and whether the face uses its back.
+    pub const fn pack_face_group(plane_ref: u16, flipped: bool) -> Option<u16> {
+        let index = plane_ref & PLANE_REF_INDEX_MASK;
+        if index > FACE_GROUP_INDEX_MASK {
+            return None;
+        }
+        let tag = plane_ref >> PLANE_REF_TAG_SHIFT;
+        let flip = if flipped { FACE_GROUP_FLIP } else { 0 };
+        Some(flip | tag << FACE_GROUP_TAG_SHIFT | index)
+    }
+
+    /// The plane reference inside a face group.
+    #[inline(always)]
+    pub const fn face_group_plane_ref(group: u16) -> u16 {
+        ((group >> FACE_GROUP_TAG_SHIFT) & 3) << PLANE_REF_TAG_SHIFT
+            | (group & FACE_GROUP_INDEX_MASK)
     }
 
     /// The four bounds bytes of a face whose sphere fits the short form, or
@@ -1406,6 +1658,42 @@ mod tests {
         assert!(map::encode_face_bounds([-3000, 12, 7000], 0, reference).is_none());
         let (lo, hi) = halves(map::wide_face_bounds(0x1234));
         assert_eq!((lo, map::face_bounds_radius(hi)), (0x1234, 0));
+    }
+
+    #[test]
+    fn plane_tables_and_references_round_trip() {
+        let word = map::pack_plane_counts(1930, 2117).unwrap();
+        assert_eq!(map::generic_plane_count(word), 1930);
+        assert_eq!(map::axial_plane_count(word), 2117);
+        assert_eq!(map::planes_section_size(word), 1930 * 10 + 2117 * 4);
+        assert!(map::pack_plane_counts(16_385, 0).is_none());
+
+        let one = map::PLANE_NORMAL_ONE;
+        for (tag, normal) in [(1, [one, 0, 0]), (2, [0, one, 0]), (3, [0, 0, one])] {
+            assert_eq!(map::axial_plane_tag(normal), tag);
+            assert_eq!(map::axial_plane_normal(tag), normal);
+        }
+        assert_eq!(map::axial_plane_tag([-one, 0, 0]), 0);
+        assert_eq!(map::axial_plane_tag([one, 2, 0]), 0);
+
+        let r = map::pack_plane_ref(2, 0x1234).unwrap();
+        assert_eq!(r, 0x9234);
+        assert!(map::pack_plane_ref(0, 0x4000).is_none());
+        for flipped in [false, true] {
+            let g = map::pack_face_group(r, flipped).unwrap();
+            assert_eq!(g & map::FACE_GROUP_FLIP != 0, flipped);
+            assert_eq!(map::face_group_plane_ref(g), r);
+        }
+        let past = map::pack_plane_ref(2, 0x2000).unwrap();
+        assert!(map::pack_face_group(past, false).is_none());
+    }
+
+    #[test]
+    fn dynamic_slots_pack_into_five_bit_fields() {
+        let packed = map::pack_dynamic_slots([3, 31, 0]).unwrap();
+        let slots = [0, 1, 2].map(|p| map::dynamic_slot(packed, p));
+        assert_eq!(slots, [3, 31, 0]);
+        assert!(map::pack_dynamic_slots([32, 0, 0]).is_none());
     }
 
     #[test]

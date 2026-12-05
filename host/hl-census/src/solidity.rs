@@ -4,9 +4,12 @@
 
 use std::collections::BTreeMap;
 
+use hl_format::map as cooked;
+
 /// Offsets inside a cooked map (see `hl_format::map` and `game/src/map.rs`).
-const HEADER_ENTITY_OFFSET: usize = 28;
-const ENT_SZ: usize = 56;
+#[cfg(test)]
+const HEADER_ENTITY_OFFSET: usize = cooked::HEADER_ENTITY_OFFSET;
+const ENT_SZ: usize = cooked::ENTITY_RECORD_SIZE;
 
 /// Entity kinds whose record never collides regardless of its hull word:
 /// 2 visual-only, 4 ladder volume, 6 water.
@@ -34,11 +37,7 @@ pub fn port_brushes(cooked: &[u8]) -> Result<BTreeMap<u32, PortBrush>, String> {
     if cooked.get(0..3) != Some(b"HLM") {
         return Err("not a cooked HLM map".into());
     }
-    let ent_off = u32_at(cooked, HEADER_ENTITY_OFFSET).ok_or("short header")? as usize;
-    let n_models = u32_at(cooked, ent_off).ok_or("short entity section")? as usize;
-    let mut o = ent_off + 4 + n_models * 8;
-    let n_ents = u32_at(cooked, o).ok_or("short entity count")? as usize;
-    o += 4;
+    let (o, n_ents, _) = cooked::entity_records(cooked).ok_or("short entity section")?;
     let mut out = BTreeMap::new();
     for i in 0..n_ents {
         let r = o + i * ENT_SZ;
@@ -46,9 +45,10 @@ pub fn port_brushes(cooked: &[u8]) -> Result<BTreeMap<u32, PortBrush>, String> {
             .get(r..r + ENT_SZ)
             .ok_or("entity record past the end")?;
         let submodel = u16::from_le_bytes([rec[0], rec[1]]) as u32;
-        let kind = u16::from_le_bytes([rec[2], rec[3]]) & 0xff;
-        let head = i32_at(rec, 44).unwrap_or(0);
-        let mv2 = i32_at(rec, 24).unwrap_or(0);
+        let kind = u16::from_le_bytes([rec[2], rec[3]]) & 0xff & !cooked::ENTITY_KIND_WIDE_MOVE;
+        let head = i32_at(rec, cooked::ENTITY_HEAD_OFFSET).unwrap_or(0);
+        let mv2 = cooked::entity_move(cooked, o, n_ents, i)
+            .ok_or("entity move past the end")?[2];
         let solid = !NON_COLLIDING_KINDS.contains(&kind)
             && head & 0xffff != 0
             && !(kind == KIND_FAN && mv2 & SF_ROTATING_NOT_SOLID != 0);
@@ -202,7 +202,8 @@ mod tests {
         let mut r = vec![0u8; ENT_SZ];
         r[0] = 1;
         r[2..4].copy_from_slice(&kind.to_le_bytes());
-        r[44..48].copy_from_slice(&head.to_le_bytes());
+        let h = cooked::ENTITY_HEAD_OFFSET;
+        r[h..h + 4].copy_from_slice(&head.to_le_bytes());
         r
     }
 
@@ -269,19 +270,19 @@ mod tests {
 /// Cooked health of every func_breakable record, by BSP submodel index.
 pub fn port_breakable_health(cooked: &[u8]) -> BTreeMap<u32, u32> {
     use hl_format::logic as k;
-    const HEADER_LOGIC_OFFSET: usize = 48;
-    const LOGIC_SZ: usize = 64;
+    const LOGIC_SZ: usize = cooked::LOGIC_RECORD_SIZE;
     let mut out = BTreeMap::new();
     let Ok(brushes) = port_brush_list(cooked) else {
         return out;
     };
-    let Some(off) = i32_at(cooked, HEADER_LOGIC_OFFSET).map(|v| v as usize) else {
+    let Some((recs, n, _)) = cooked::logic_records(cooked) else {
         return out;
     };
-    let n = u16::from_le_bytes([cooked[off], cooked[off + 1]]) as usize;
     for i in 0..n {
-        let o = off + 8 + i * LOGIC_SZ;
-        if cooked.get(o + LOGIC_SZ).is_none() || cooked[o] != k::FUNC_BREAKABLE {
+        let o = recs + i * LOGIC_SZ;
+        if cooked.get(o + LOGIC_SZ).is_none()
+            || cooked[o] & !cooked::LOGIC_KIND_WIDE != k::FUNC_BREAKABLE
+        {
             continue;
         }
         let brush = u16::from_le_bytes([cooked[o + 10], cooked[o + 11]]) as usize;
@@ -295,13 +296,10 @@ pub fn port_breakable_health(cooked: &[u8]) -> BTreeMap<u32, u32> {
 
 /// Submodel index of every entity record, in record order.
 fn port_brush_list(cooked: &[u8]) -> Result<Vec<u32>, String> {
-    let ent_off = u32_at(cooked, HEADER_ENTITY_OFFSET).ok_or("short header")? as usize;
-    let n_models = u32_at(cooked, ent_off).ok_or("short entity section")? as usize;
-    let o = ent_off + 4 + n_models * 8;
-    let n_ents = u32_at(cooked, o).ok_or("short entity count")? as usize;
+    let (o, n_ents, _) = cooked::entity_records(cooked).ok_or("short entity section")?;
     (0..n_ents)
         .map(|i| {
-            let r = o + 4 + i * ENT_SZ;
+            let r = o + i * ENT_SZ;
             cooked
                 .get(r..r + 2)
                 .map(|b| u16::from_le_bytes([b[0], b[1]]) as u32)

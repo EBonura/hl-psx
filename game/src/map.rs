@@ -28,10 +28,14 @@
 //!     of w set) when it shares the earlier sky entry's.
 //!   bsp @ bsp_off:
 //!     u32 n_planes,n_face_groups,n_nodes,leaf_counts,n_marks,vis_len
+//!       n_planes = n_generic | n_axial << 16
 //!       HLMA/B leaf_counts = n_leaves (legacy; PVS bits assumed n_leaves-1)
 //!       HLMC/D leaf_counts = n_leaves | (n_visleaves << 16)
-//!     PlaneRec[10B] × n_planes = i16 Q14 normal[3], i32 dist_q5
-//!     FaceGroup[2B] × n_face_groups = signed plane reference
+//!     i32 dist_q5 × n_axial (planes whose normal is exactly +X, +Y or +Z)
+//!     PlaneRec[10B] × n_generic = i16 Q14 normal[3], i32 dist_q5
+//!       plane_ref = tag[15:14] | index[13:0]; tag 0 indexes PlaneRec,
+//!       tag 1/2/3 the axial table with normal +X/+Y/+Z
+//!     FaceGroup[2B] × n_face_groups = flip[15] | tag[14:13] | index[12:0]
 //!     FaceRec[12B] × n_faces | WideBounds[8B] × n_wide
 //!       FaceRec = u16 first, u16 count, u16 plane_group, u8 bounds[4],
 //!                 u8 tex, u8 flags
@@ -43,7 +47,7 @@
 //!       loop face: (first,count) = loopvert range; raw face: = tri range
 //!       patch face: first = loopvert start, count = fixed four-corner records
 //!         (bit15 on record corner 3 marks a triangle fallback)
-//!     nodes  (u16 plane, i16 c0, i16 c1) × n_nodes
+//!     nodes  (u16 plane_ref, i16 c0, i16 c1) × n_nodes
 //!     leaves (u32 visofs, u16 mark_start, u16 mark_count) × n_leaves
 //!       HLMH and earlier: signed -1 means all visible; HLMJ world rows use
 //!       bit31 for even-leaf deltas, submodel-only leaves still use -1
@@ -53,12 +57,11 @@
 //!     u32 n_clip | i32 legacy_hull0_head | i32 hull1_head | i32 hull3_head |
 //!     i32 spawn[3] |
 //!     i32 spawn_yaw | ClipNode[6B] × n_clip
-//!       HLMA plane_ref = untagged u16 plane index
-//!       HLMB/C/D plane_ref = tag[15:14] | plane_index[13:0]
-//!         tag 00=generic, 01=+X, 10=+Y, 11=+Z
+//!       plane_ref as for nodes (tag 00=generic, 01=+X, 10=+Y, 11=+Z)
 //!   entities:
 //!     u32 n_models | (u32 firstface,u32 numface) × n_models
-//!     u32 n_ents | EntRec[56B] × n_ents | u32 n_ent_leafs | u16 leaf_idx[]
+//!     u32 n_ents | n_wide << 16 | EntRec[36B] × n_ents | i32 move[3] × n_wide |
+//!     u32 n_ent_leafs | u16 leaf_idx[]   (EntRec: hl_format ENTITY_RECORD_SIZE)
 //!   tram header (24 bytes):
 //!     u16 submodel,n_way | u32 packed speed/wheels/authored_start |
 //!     i32 clip_head | i32 authored_base[3]
@@ -75,8 +78,9 @@
 //!       (i32 origin[3],i16 leaf,u16 first_link,u8 link_count,u8 pad) × n_nav |
 //!       u16 link_dest × n_nav_links
 //!   logic:
-//!     u16 n_logic,n_aux,n_names,name_bytes |
-//!     LogicRec[64B] × n_logic | LogicAux[4B] × n_aux |
+//!     u16 n_logic,n_aux,n_names,name_bytes,n_wide,0 |
+//!     LogicRec[46B] × n_logic | i32 origin[3],mins[3],maxs[3] × n_wide |
+//!     LogicAux[4B] × n_aux |   (LogicRec: hl_format LOGIC_RECORD_SIZE)
 //!     u16 name_offsets[n_names] | u8 nul_terminated_names[name_bytes]
 //!   texanim (HLME/HLMF, at align4(logic names end)):
 //!     u16 n_chains | u16 map identity (hl_format::snapshot) | per chain: u8 n_primary | u8 n_alt |
@@ -134,6 +138,24 @@ fn rd_u16_aligned(d: &[u8], o: usize) -> u16 {
 fn rd_i16_aligned(d: &[u8], o: usize) -> i16 {
     rd_u16_aligned(d, o) as i16
 }
+/// Word load for cooked fields whose format guarantees a word-aligned offset
+/// (the map buffer itself is u32 aligned): one `lw`.
+#[inline(always)]
+fn rd_i32_aligned(d: &[u8], o: usize) -> i32 {
+    debug_assert_eq!((d.as_ptr() as usize + o) & 3, 0);
+    i32::from_le(unsafe { d.as_ptr().add(o).cast::<i32>().read() })
+}
+
+/// Three cooked i16 at an even offset, widened: three `lh`.
+#[inline(always)]
+fn rd_vec3_i16(d: &[u8], o: usize) -> [i32; 3] {
+    [
+        rd_i16_aligned(d, o) as i32,
+        rd_i16_aligned(d, o + 2) as i32,
+        rd_i16_aligned(d, o + 4) as i32,
+    ]
+}
+
 #[inline(always)]
 fn align4(x: usize) -> usize {
     (x + 3) & !3
@@ -237,6 +259,8 @@ pub fn reapply_brightness() {
 static mut DYNAMIC_TRI_FIRST: u16 = u16::MAX;
 static mut DYNAMIC_TRI_COUNT: u16 = 0;
 static mut DYNAMIC_DATA_OFF: usize = 0;
+/// Style planes the selected face stores per item (its used slots come first).
+static mut DYNAMIC_PLANES: usize = 0;
 /// Gain of each of the selected face's three style planes (0 = leave it).
 static mut DYNAMIC_GAIN: [i16; 3] = [0; 3];
 /// Per light-style slot: signed gain (256 = the full stored delta), the slots
@@ -248,7 +272,6 @@ static mut STYLE_ON: u32 = 0;
 static mut DYNAMIC_LOOP_POOL: bool = false;
 const DYNAMIC_PALETTE_COLORS: usize = 64;
 const DYNAMIC_FACE_REC_SZ: usize = cooked::DYNAMIC_FACE_RECORD_SIZE;
-const DYNAMIC_TRI_BYTES: usize = 9; // 3 style planes x 3 triangle corners
 
 const PLANE_SZ: usize = cooked::PLANE_RECORD_SIZE;
 pub const PLANE_NORMAL_FRAC_BITS: i32 = 14;
@@ -330,14 +353,16 @@ pub struct Map {
     water_alpha_supported: bool,
 
     // BSP / PVS
-    pub n_planes: usize,
+    n_generic_planes: usize,
+    n_axial_planes: usize,
     pub n_face_groups: usize,
     pub n_nodes: usize,
     /// PVS clusters in world dmodel[0]. GoldSrc RLE rows contain exactly this
     /// many bits; later leaf records belong to brush submodels.
     pub n_visleaves: usize,
     pub n_marks: usize,
-    planes_off: usize,
+    axial_planes_off: usize, // word aligned i32 dist_q5 per axial plane
+    planes_off: usize,       // generic PlaneRecs, after the axial table
     face_groups_off: usize,
     faces_off: usize,
     wide_bounds_off: usize,
@@ -354,14 +379,12 @@ pub struct Map {
     pub spawn_pos: [i32; 3],
     pub spawn_yaw: i32,
     clipn_off: usize,
-    // HLMA: 0 keeps its full untagged u16 plane index. HLMB/C: 0xc000 extracts
-    // the axial tag and clears it from the low-14-bit plane-table index.
-    clip_plane_tag_mask: u16,
     // Entities (brush models)
     pub n_models: usize,
     pub n_ents: usize,
     models_off: usize,
     ents_off: usize,
+    ent_wide_off: usize, // i32 move[3] of the records flagged ENTITY_KIND_WIDE_MOVE
     ent_leafs_off: usize,
     n_ent_leafs: usize,
     // Tram (func_tracktrain ride)
@@ -389,6 +412,7 @@ pub struct Map {
     pub n_logic_aux: usize,
     pub n_logic_names: usize,
     logic_off: usize,
+    logic_wide_off: usize, // i32 origin/mins/maxs of the records flagged LOGIC_KIND_WIDE
     logic_aux_off: usize,
     logic_name_offsets_off: usize,
     logic_names_off: usize,
@@ -726,11 +750,6 @@ impl Map {
     #[optimize(size)]
     pub fn load(data: &'static [u8]) -> Map {
         let magic = rd_u32(data, cooked::HEADER_MAGIC_OFFSET);
-        let clip_plane_tag_mask = if cooked::supports_tagged_clip_planes(magic) {
-            cooked::CLIP_PLANE_TAG_MASK
-        } else {
-            0
-        };
         let n_verts = rd_u32(data, cooked::HEADER_VERT_COUNT_OFFSET) as usize;
         let n_tris = rd_u32(data, cooked::HEADER_TRI_COUNT_OFFSET) as usize;
         let n_texs = rd_u32(data, cooked::HEADER_TEXTURE_COUNT_OFFSET) as usize;
@@ -772,7 +791,9 @@ impl Map {
                 (0, 0, false)
             };
 
-        let n_planes = rd_u32(data, bsp_off) as usize;
+        let plane_counts = rd_u32(data, bsp_off);
+        let n_generic_planes = cooked::generic_plane_count(plane_counts);
+        let n_axial_planes = cooked::axial_plane_count(plane_counts);
         let n_face_groups = rd_u32(data, bsp_off + 4) as usize;
         let n_nodes = rd_u32(data, bsp_off + 8) as usize;
         let leaf_counts = rd_u32(data, bsp_off + 12);
@@ -786,8 +807,9 @@ impl Map {
         };
         let n_marks = rd_u32(data, bsp_off + 16) as usize;
         let vis_len = rd_u32(data, bsp_off + 20) as usize;
-        let planes_off = bsp_off + 24;
-        let face_groups_off = planes_off + n_planes * PLANE_SZ;
+        let axial_planes_off = bsp_off + 24;
+        let planes_off = axial_planes_off + n_axial_planes * cooked::AXIAL_PLANE_RECORD_SIZE;
+        let face_groups_off = axial_planes_off + cooked::planes_section_size(plane_counts);
         let faces_off = face_groups_off + n_face_groups * FACE_GROUP_SZ;
         let wide_bounds_off = faces_off + n_faces * FACE_SZ;
         let nodes_off = faces_off + cooked::faces_section_size(face_counts);
@@ -817,9 +839,11 @@ impl Map {
         let n_models = rd_u32(data, ent_off) as usize;
         let models_off = ent_off + 4;
         let n_ents_off = models_off + n_models * 8;
-        let n_ents = rd_u32(data, n_ents_off) as usize;
+        let n_ents = rd_u16(data, n_ents_off) as usize;
+        let n_ent_wide = rd_u16(data, n_ents_off + 2) as usize;
         let ents_off = n_ents_off + 4;
-        let n_ent_leafs_off = ents_off + n_ents * ENT_SZ;
+        let ent_wide_off = ents_off + n_ents * ENT_SZ;
+        let n_ent_leafs_off = ent_wide_off + n_ent_wide * cooked::ENTITY_WIDE_MOVE_RECORD_SIZE;
         let n_ent_leafs = rd_u32(data, n_ent_leafs_off) as usize;
         let ent_leafs_off = n_ent_leafs_off + 4;
 
@@ -861,8 +885,10 @@ impl Map {
         let n_logic_aux = rd_u16(data, logic_off + 2) as usize;
         let n_logic_names = rd_u16(data, logic_off + 4) as usize;
         let logic_name_bytes = rd_u16(data, logic_off + 6) as usize;
-        let logic_records_off = logic_off + 8;
-        let logic_aux_off = logic_records_off + n_logic * LOGIC_SZ;
+        let n_logic_wide = rd_u16(data, logic_off + cooked::LOGIC_WIDE_COUNT_OFFSET) as usize;
+        let logic_records_off = logic_off + cooked::LOGIC_SECTION_HEADER_SIZE;
+        let logic_wide_off = logic_records_off + n_logic * LOGIC_SZ;
+        let logic_aux_off = logic_wide_off + n_logic_wide * cooked::LOGIC_WIDE_RECORD_SIZE;
         let logic_name_offsets_off = logic_aux_off + n_logic_aux * 4;
         let logic_names_off = logic_name_offsets_off + n_logic_names * 2;
         // HLME/HLMF/HLMG: texture-animation chains follow the (4-aligned)
@@ -903,11 +929,13 @@ impl Map {
             l5_off,
             water_alpha_supported,
 
-            n_planes,
+            n_generic_planes,
+            n_axial_planes,
             n_face_groups,
             n_nodes,
             n_visleaves,
             n_marks,
+            axial_planes_off,
             planes_off,
             face_groups_off,
             faces_off,
@@ -924,11 +952,11 @@ impl Map {
             spawn_pos,
             spawn_yaw,
             clipn_off,
-            clip_plane_tag_mask,
             n_models,
             n_ents,
             models_off,
             ents_off,
+            ent_wide_off,
             ent_leafs_off,
             n_ent_leafs,
             tram_submodel,
@@ -951,6 +979,7 @@ impl Map {
             n_logic_aux,
             n_logic_names,
             logic_off: logic_records_off,
+            logic_wide_off,
             logic_aux_off,
             logic_name_offsets_off,
             logic_names_off,
@@ -1234,21 +1263,35 @@ impl Map {
 
     #[inline]
     pub fn entity(&self, i: usize) -> Ent {
+        // Records and the wide move table start word aligned (cook), so
+        // every field is a single naturally aligned load.
         let o = self.ents_off + i * ENT_SZ;
         let d = self.data;
-        let raw_kind = rd_u16(d, o + 2);
+        let raw_kind = rd_u16_aligned(d, o + 2);
+        let mv_at = o + cooked::ENTITY_MOVE_OFFSET;
+        let mv = if raw_kind & cooked::ENTITY_KIND_WIDE_MOVE == 0 {
+            rd_vec3_i16(d, mv_at)
+        } else {
+            let w = self.ent_wide_off
+                + rd_u16_aligned(d, mv_at) as usize * cooked::ENTITY_WIDE_MOVE_RECORD_SIZE;
+            [
+                rd_i32_aligned(d, w),
+                rd_i32_aligned(d, w + 4),
+                rd_i32_aligned(d, w + 8),
+            ]
+        };
         Ent {
-            submodel: rd_u16(d, o) as usize,
-            kind: raw_kind & 0xFF,
+            submodel: rd_u16_aligned(d, o) as usize,
+            kind: raw_kind & 0xFF & !cooked::ENTITY_KIND_WIDE_MOVE,
             blend: (raw_kind >> 8) as u8,
-            origin: [rd_i32(d, o + 4), rd_i32(d, o + 8), rd_i32(d, o + 12)],
-            mv: [rd_i32(d, o + 16), rd_i32(d, o + 20), rd_i32(d, o + 24)],
-            center: [rd_i32(d, o + 28), rd_i32(d, o + 32), rd_i32(d, o + 36)],
-            r2: rd_i32(d, o + 40),
-            head: rd_i32(d, o + 44),
-            head0: rd_i32(d, o + 48),
-            leaf_start: rd_u16(d, o + 52) as usize,
-            leaf_count: rd_u16(d, o + 54) as usize,
+            origin: rd_vec3_i16(d, o + cooked::ENTITY_ORIGIN_OFFSET),
+            mv,
+            center: rd_vec3_i16(d, o + cooked::ENTITY_CENTER_OFFSET),
+            r2: rd_i32_aligned(d, o + cooked::ENTITY_RADIUS2_OFFSET),
+            head: rd_i32_aligned(d, o + cooked::ENTITY_HEAD_OFFSET),
+            head0: rd_u16_aligned(d, o + cooked::ENTITY_HEAD0_OFFSET) as i32,
+            leaf_start: rd_u16_aligned(d, o + cooked::ENTITY_LEAF_START_OFFSET) as usize,
+            leaf_count: rd_u16_aligned(d, o + cooked::ENTITY_LEAF_COUNT_OFFSET) as usize,
         }
     }
 
@@ -1332,8 +1375,10 @@ impl Map {
     pub fn logic(&self, i: usize) -> LogicEnt {
         let o = self.logic_off + i * LOGIC_SZ;
         let d = self.data;
+        let raw_kind = d[o];
+        let [origin, mins, maxs] = self.logic_vectors(o, raw_kind);
         LogicEnt {
-            kind: d[o],
+            kind: raw_kind & !cooked::LOGIC_KIND_WIDE,
             use_type: d[o + 1],
             spawnflags: rd_u16(d, o + 2),
             targetname: rd_u16(d, o + 4),
@@ -1350,25 +1395,60 @@ impl Map {
             arg1: rd_u16(d, o + 24),
             sound0: d[o + 26],
             sound1: d[o + 27],
-            origin: [rd_i32(d, o + 28), rd_i32(d, o + 32), rd_i32(d, o + 36)],
-            mins: [rd_i32(d, o + 40), rd_i32(d, o + 44), rd_i32(d, o + 48)],
-            maxs: [rd_i32(d, o + 52), rd_i32(d, o + 56), rd_i32(d, o + 60)],
+            origin,
+            mins,
+            maxs,
         }
     }
 
-    /// AABB-only precheck for the per-tick touch hotlist. Logic records are
-    /// 64 bytes; reject the overwhelmingly common non-overlap after reading
-    /// only the six bounds words, before decoding the rest of the record.
+    /// `[origin, mins, maxs]` of the logic record at `o` whose kind byte is
+    /// `raw_kind`: three i16 triples in place, or nine i32 in the wide table.
+    #[inline(always)]
+    fn logic_vectors(&self, o: usize, raw_kind: u8) -> [[i32; 3]; 3] {
+        let d = self.data;
+        if raw_kind & cooked::LOGIC_KIND_WIDE == 0 {
+            return [
+                rd_vec3_i16(d, o + cooked::LOGIC_ORIGIN_OFFSET),
+                rd_vec3_i16(d, o + cooked::LOGIC_MINS_OFFSET),
+                rd_vec3_i16(d, o + cooked::LOGIC_MAXS_OFFSET),
+            ];
+        }
+        let w = self.logic_wide_off
+            + rd_u16(d, o + cooked::LOGIC_ORIGIN_OFFSET) as usize * cooked::LOGIC_WIDE_RECORD_SIZE;
+        [
+            [rd_i32(d, w), rd_i32(d, w + 4), rd_i32(d, w + 8)],
+            [rd_i32(d, w + 12), rd_i32(d, w + 16), rd_i32(d, w + 20)],
+            [rd_i32(d, w + 24), rd_i32(d, w + 28), rd_i32(d, w + 32)],
+        ]
+    }
+
+    /// AABB-only precheck for the per-tick touch hotlist. Reject the
+    /// overwhelmingly common non-overlap after reading only the kind byte and
+    /// the bounds, before decoding the rest of the record.
     #[inline]
     pub fn logic_touches_bounds(&self, i: usize, pmins: [i32; 3], pmaxs: [i32; 3]) -> bool {
         let o = self.logic_off + i * LOGIC_SZ;
         let d = self.data;
-        pmins[0] <= rd_i32(d, o + 52)
-            && pmaxs[0] >= rd_i32(d, o + 40)
-            && pmins[1] <= rd_i32(d, o + 56)
-            && pmaxs[1] >= rd_i32(d, o + 44)
-            && pmins[2] <= rd_i32(d, o + 60)
-            && pmaxs[2] >= rd_i32(d, o + 48)
+        let raw_kind = d[o];
+        if raw_kind & cooked::LOGIC_KIND_WIDE != 0 {
+            let [_, mins, maxs] = self.logic_vectors(o, raw_kind);
+            return pmins[0] <= maxs[0]
+                && pmaxs[0] >= mins[0]
+                && pmins[1] <= maxs[1]
+                && pmaxs[1] >= mins[1]
+                && pmins[2] <= maxs[2]
+                && pmaxs[2] >= mins[2];
+        }
+        // In place: one aligned halfword per bound, read only as far as the
+        // first separating axis.
+        let at = |off: usize| rd_i16_aligned(d, o + off) as i32;
+        let (mn, mx) = (cooked::LOGIC_MINS_OFFSET, cooked::LOGIC_MAXS_OFFSET);
+        pmins[0] <= at(mx)
+            && pmaxs[0] >= at(mn)
+            && pmins[1] <= at(mx + 2)
+            && pmaxs[1] >= at(mn + 2)
+            && pmins[2] <= at(mx + 4)
+            && pmaxs[2] >= at(mn + 4)
     }
 
     #[inline]
@@ -1413,31 +1493,32 @@ impl Map {
     pub fn clipnode(&self, i: usize) -> ClipNode {
         let o = self.clipn_off + i * CLIPNODE_SZ;
         let plane_ref = rd_u16(self.data, o);
-        // Branchlessly version the reference. HLMA's mask is zero, preserving
-        // all 16 index bits; HLMB/C/D extracts the high tag and clears it from the
-        // 14-bit index. Only a generic node reads its three normal components.
-        let tag_bits = plane_ref & self.clip_plane_tag_mask;
-        let axis = (tag_bits >> 14) as u8;
-        let plane = (plane_ref ^ tag_bits) as usize;
-        // Clipnode plane references are cook-validated. Decode the 10-byte
-        // plane directly here: routing this hot traversal through plane() kept
-        // a bounds branch and an out-of-line call on every BSP node visit.
-        let po = self.planes_off + plane * PLANE_SZ;
-        let n = if axis == 0 {
-            [
-                rd_i16(self.data, po),
-                rd_i16(self.data, po + 2),
-                rd_i16(self.data, po + 4),
-            ]
+        // The tag picks the table: a generic node reads its 10-byte record,
+        // an axial one only its distance word (its normal is the axis).
+        let axis = (plane_ref >> cooked::PLANE_REF_TAG_SHIFT) as u8;
+        let plane = (plane_ref & cooked::PLANE_REF_INDEX_MASK) as usize;
+        // Clipnode plane references are cook-validated. Decode the plane
+        // directly here: routing this hot traversal through plane() kept a
+        // bounds branch and an out-of-line call on every BSP node visit.
+        let (n, dist_q5) = if axis == 0 {
+            let po = self.planes_off + plane * PLANE_SZ;
+            (
+                [
+                    rd_i16(self.data, po),
+                    rd_i16(self.data, po + 2),
+                    rd_i16(self.data, po + 4),
+                ],
+                rd_i32(self.data, po + 6),
+            )
         } else {
-            [0, 0, 0]
+            ([0, 0, 0], self.axial_plane_dist(plane))
         };
         ClipNode {
             n,
             c0: rd_i16(self.data, o + 2),
             c1: rd_i16(self.data, o + 4),
             axis,
-            dist_q5: rd_i32(self.data, po + 6),
+            dist_q5,
         }
     }
 
@@ -1626,24 +1707,36 @@ impl Map {
         if lo >= self.n_dynamic_faces || rd_u16(self.data, o) as usize != face {
             return;
         }
+        let slots = rd_u16(self.data, o + 2);
         let mut any = 0i16;
+        let mut used = 0usize;
         let mut plane = 0;
         while plane < 3 {
-            let slot = unsafe { *self.data.get_unchecked(o + 6 + plane) } as usize;
+            let slot = cooked::dynamic_slot(slots, plane);
             let gain = unsafe { *(*core::ptr::addr_of!(STYLE_GAIN)).get_unchecked(slot & 31) };
             unsafe { DYNAMIC_GAIN[plane] = if slot != 0 { gain } else { 0 } };
             any |= unsafe { DYNAMIC_GAIN[plane] };
+            used += (slot != 0) as usize;
             plane += 1;
         }
         if any == 0 {
             return;
         }
         let data_blob = records_off + self.n_dynamic_faces * DYNAMIC_FACE_REC_SZ;
+        // The item range and pool flag are the face record's own.
+        let (first, count) = self.face_tris(face);
+        let flags = unsafe {
+            *self
+                .data
+                .get_unchecked(self.faces_off + face * FACE_SZ + cooked::FACE_FLAGS_OFFSET)
+        };
+        let items = if flags & 0x10 != 0 { count * 4 } else { count };
         unsafe {
-            DYNAMIC_TRI_FIRST = rd_u16(self.data, o + 2);
-            DYNAMIC_TRI_COUNT = rd_u16(self.data, o + 4);
-            DYNAMIC_DATA_OFF = data_blob + rd_u16(self.data, o + 10) as usize;
-            DYNAMIC_LOOP_POOL = *self.data.get_unchecked(o + 9) != 0;
+            DYNAMIC_TRI_FIRST = first as u16;
+            DYNAMIC_TRI_COUNT = items as u16;
+            DYNAMIC_DATA_OFF = data_blob + rd_u16(self.data, o + 4) as usize;
+            DYNAMIC_PLANES = used;
+            DYNAMIC_LOOP_POOL = flags & cooked::FACE_FLAGS_LOOP_POOL != 0;
         }
     }
 
@@ -1757,7 +1850,8 @@ impl Map {
         if tri < first || tri >= first + count {
             return rgb;
         }
-        let row = unsafe { DYNAMIC_DATA_OFF } + (tri - first) * DYNAMIC_TRI_BYTES;
+        // One byte per corner for each stored plane, plane-major.
+        let row = unsafe { DYNAMIC_DATA_OFF } + (tri - first) * 3 * unsafe { DYNAMIC_PLANES };
         let mut corner = 0;
         while corner < 3 {
             rgb[corner] = self.dynamic_corner(row + corner, 3, rgb[corner]);
@@ -1776,7 +1870,8 @@ impl Map {
         if vertex < first || vertex >= first + count {
             return rgb;
         }
-        self.dynamic_corner(unsafe { DYNAMIC_DATA_OFF } + (vertex - first) * 3, 1, rgb)
+        let at = unsafe { DYNAMIC_DATA_OFF } + (vertex - first) * unsafe { DYNAMIC_PLANES };
+        self.dynamic_corner(at, 1, rgb)
     }
 
     /// Pre-expand the 256-entry rgb555 light palette into bytes, with the
@@ -1851,47 +1946,67 @@ impl Map {
         // hl-bsp, just like clipnodes. Decode the compact plane in place so
         // every physics/visibility BSP visit avoids plane_q5's generic bounds
         // check and call boundary.
-        let po = self.planes_off + rd_u16(self.data, o) as usize * PLANE_SZ;
+        let (n, dist_q5) = self.cooked_plane_q5(rd_u16(self.data, o));
         Node {
-            n: [
-                rd_i16(self.data, po),
-                rd_i16(self.data, po + 2),
-                rd_i16(self.data, po + 4),
-            ],
-            dist_q5: rd_i32(self.data, po + 6),
+            n,
+            dist_q5,
             c0: rd_i16(self.data, o + 2) as i32,
             c1: rd_i16(self.data, o + 4) as i32,
         }
     }
 
-    #[inline]
-    fn plane(&self, i: usize) -> ([i16; 3], i32) {
-        let (n, dist_q5) = self.plane_q5(i);
-        (n, q5_to_world_nearest(dist_q5))
+    /// Distance word of axial plane `i` (cook-validated index). The table
+    /// starts word aligned in the u32-aligned map buffer.
+    #[inline(always)]
+    fn axial_plane_dist(&self, i: usize) -> i32 {
+        rd_i32_aligned(self.data, self.axial_planes_off + i * cooked::AXIAL_PLANE_RECORD_SIZE)
     }
 
-    #[inline]
-    fn plane_q5(&self, i: usize) -> ([i16; 3], i32) {
-        if i >= self.n_planes {
-            return ([0, PLANE_NORMAL_ONE as i16, 0], 0);
+    /// The plane a cook-validated plane reference names.
+    #[inline(always)]
+    fn cooked_plane_q5(&self, plane_ref: u16) -> ([i16; 3], i32) {
+        let tag = plane_ref >> cooked::PLANE_REF_TAG_SHIFT;
+        let i = (plane_ref & cooked::PLANE_REF_INDEX_MASK) as usize;
+        if tag != 0 {
+            return (cooked::axial_plane_normal(tag), self.axial_plane_dist(i));
         }
-        let o = self.planes_off + i * PLANE_SZ;
+        let po = self.planes_off + i * PLANE_SZ;
         (
             [
-                rd_i16(self.data, o),
-                rd_i16(self.data, o + 2),
-                rd_i16(self.data, o + 4),
+                rd_i16(self.data, po),
+                rd_i16(self.data, po + 2),
+                rd_i16(self.data, po + 4),
             ],
-            rd_i32(self.data, o + 6),
+            rd_i32(self.data, po + 6),
         )
     }
 
     #[inline]
-    fn signed_plane(&self, plane_ref: i16) -> ([i16; 3], i32) {
-        if plane_ref >= 0 {
-            self.plane(plane_ref as usize)
+    fn plane(&self, plane_ref: u16) -> ([i16; 3], i32) {
+        let (n, dist_q5) = self.plane_q5(plane_ref);
+        (n, q5_to_world_nearest(dist_q5))
+    }
+
+    #[inline]
+    fn plane_q5(&self, plane_ref: u16) -> ([i16; 3], i32) {
+        let i = (plane_ref & cooked::PLANE_REF_INDEX_MASK) as usize;
+        let count = if plane_ref >> cooked::PLANE_REF_TAG_SHIFT != 0 {
+            self.n_axial_planes
         } else {
-            let (n, d) = self.plane((-(plane_ref as i32) - 1) as usize);
+            self.n_generic_planes
+        };
+        if i >= count {
+            return ([0, PLANE_NORMAL_ONE as i16, 0], 0);
+        }
+        self.cooked_plane_q5(plane_ref)
+    }
+
+    #[inline]
+    fn signed_plane(&self, group: u16) -> ([i16; 3], i32) {
+        let (n, d) = self.plane(cooked::face_group_plane_ref(group));
+        if group & cooked::FACE_GROUP_FLIP == 0 {
+            (n, d)
+        } else {
             ([-n[0], -n[1], -n[2]], -d)
         }
     }
@@ -2128,7 +2243,7 @@ impl Map {
         if group >= self.n_face_groups {
             return ([0, 4096, 0], 0);
         }
-        self.signed_plane(rd_i16(
+        self.signed_plane(rd_u16(
             self.data,
             self.face_groups_off + group * FACE_GROUP_SZ,
         ))
@@ -2140,25 +2255,30 @@ impl Map {
     /// per frame.
     #[inline(always)]
     pub fn cooked_group_plane(&self, group: usize) -> ([i16; 3], i32) {
-        let plane_ref = rd_i16_aligned(self.data, self.face_groups_off + group * FACE_GROUP_SZ);
-        let flipped = plane_ref < 0;
-        let plane = if flipped {
-            (-(plane_ref as i32) - 1) as usize
+        let packed = rd_u16_aligned(self.data, self.face_groups_off + group * FACE_GROUP_SZ);
+        let flipped = packed & cooked::FACE_GROUP_FLIP != 0;
+        let tag = (packed >> cooked::FACE_GROUP_TAG_SHIFT) & 3;
+        let plane = (packed & cooked::FACE_GROUP_INDEX_MASK) as usize;
+        let (n, d_q5) = if tag != 0 {
+            (cooked::axial_plane_normal(tag), self.axial_plane_dist(plane))
         } else {
-            plane_ref as usize
+            let o = self.planes_off + plane * PLANE_SZ;
+            // Plane records are 10 bytes, so the i32 distance alternates
+            // between word-aligned and word+2. Two aligned halfword loads are
+            // exact in both cases and avoid the four-byte reconstruction in
+            // this hot loop.
+            let d_lo = rd_u16_aligned(self.data, o + 6) as u32;
+            let d_hi = rd_u16_aligned(self.data, o + 8) as u32;
+            (
+                [
+                    rd_i16_aligned(self.data, o),
+                    rd_i16_aligned(self.data, o + 2),
+                    rd_i16_aligned(self.data, o + 4),
+                ],
+                (d_lo | (d_hi << 16)) as i32,
+            )
         };
-        let o = self.planes_off + plane * PLANE_SZ;
-        let n = [
-            rd_i16_aligned(self.data, o),
-            rd_i16_aligned(self.data, o + 2),
-            rd_i16_aligned(self.data, o + 4),
-        ];
-        // Plane records are 10 bytes, so the i32 distance alternates between
-        // word-aligned and word+2. Two aligned halfword loads are exact in
-        // both cases and avoid the four-byte reconstruction in this hot loop.
-        let d_lo = rd_u16_aligned(self.data, o + 6) as u32;
-        let d_hi = rd_u16_aligned(self.data, o + 8) as u32;
-        let d = q5_to_world_nearest((d_lo | (d_hi << 16)) as i32);
+        let d = q5_to_world_nearest(d_q5);
         if flipped {
             ([-n[0], -n[1], -n[2]], -d)
         } else {

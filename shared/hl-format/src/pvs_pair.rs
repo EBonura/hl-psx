@@ -241,7 +241,7 @@ pub fn validate_room(data: &[u8]) -> bool {
     }
     let Some(leaves_off) = (|| {
         let mut at = bsp.checked_add(24)?;
-        at = at.checked_add((planes as usize).checked_mul(map::PLANE_RECORD_SIZE)?)?;
+        at = at.checked_add(map::planes_section_size(planes))?;
         at = at.checked_add((groups as usize).checked_mul(map::FACE_GROUP_RECORD_SIZE)?)?;
         at = at.checked_add(map::faces_section_size(faces as u32))?;
         at.checked_add((nodes as usize).checked_mul(map::NODE_RECORD_SIZE)?)
