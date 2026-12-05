@@ -24,7 +24,7 @@
 /// Rows the game's resident pack table holds: the rows outside every slice, then the slice of
 /// the room being loaded. hl-build refuses a pack whose resident rows plus its largest slice
 /// do not fit.
-pub const TABLE_ROWS: usize = 640;
+pub const TABLE_ROWS: usize = 656;
 /// One row: chunk id, sector offset, byte size.
 pub const ROW_BYTES: usize = 12;
 /// The trailer that ends a part.
