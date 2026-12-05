@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::Result;
+use crate::kits;
 use hl_format::room_budget;
 
 // These are the shipping runtime capacities. Keep the synchronization tests at
@@ -94,18 +95,64 @@ pub fn viewmodel_pool_words(model_pack: &Path) -> Result<usize> {
 /// map's real budget is the arena minus its own cooked size. That is never below
 /// the model pool and is far above it wherever the BSP is smaller than the
 /// fleet's largest. The staging capacity uses the same installed floor and
-/// cooked maximum as game/build.rs. A smaller room cannot shrink weapon tails.
-fn map_pool_budgets(repository: &Path, maps: usize, model_pool_words: usize) -> Result<Vec<usize>> {
+/// cooked maximum as game/build.rs. A smaller room cannot shrink weapon tails. A map with a
+/// code kit stages after it (`kit_words`), so the kit comes out of its budget.
+fn map_pool_budgets(repository: &Path, maps: &[&str], model_pool_words: usize) -> Result<Vec<usize>> {
     let rooms = repository.join("data/rooms");
     let staging_words = room_staging_words(&rooms)?;
-    (0..maps)
+    let kit_words = kit_words(repository, maps)?;
+    (0..maps.len())
         .map(|index| {
             let world =
                 fs::metadata(rooms.join(format!("room_{}.psxc", index * 2)))?.len() as usize;
             Ok(
                 staging_words + model_pool_words + room_budget::FACE_REGION_WORDS
-                    - world.div_ceil(4).min(staging_words),
+                    - world.div_ceil(4).min(staging_words)
+                    - kit_words[index],
             )
+        })
+        .collect()
+}
+
+/// Arena words each map's code kit reserves ahead of its staged map (`shared/kits.rs`, by
+/// game/kits.txt): the map is staged after the kit and its model pool starts later by as much.
+/// The table is checked against the cook's entity report: a map that places a kit's class must
+/// name that kit, and a map's world must still fit the staging window after the kit.
+fn kit_words(repository: &Path, maps: &[&str]) -> Result<Vec<usize>> {
+    let table = fs::read_to_string(repository.join("game/kits.txt"))?;
+    let coverage = fs::read_to_string(repository.join(".hlpsx/reports/entity-coverage.csv"))
+        .map_err(|error| format!("code kit audit needs the cook's entity report ({error})"))?;
+    for line in coverage.lines().skip(1) {
+        let mut fields = line.split(',');
+        let (Some(map), Some(class)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        let kit = kits::kit_of_class(class);
+        if kit != kits::NONE && kits::kit_of_map(&table, map) != kit {
+            return Err(format!(
+                "{map} places {class}, whose code is in kit {kit}: name it in game/kits.txt"
+            )
+            .into());
+        }
+    }
+    let rooms = repository.join("data/rooms");
+    let staging_words = room_staging_words(&rooms)?;
+    maps.iter()
+        .enumerate()
+        .map(|(index, &map)| {
+            let words = kits::reserve_bytes(kits::kit_of_map(&table, map)) / 4;
+            let world = fs::metadata(rooms.join(format!("room_{}.psxc", index * 2)))?.len();
+            let world_words = (world as usize).div_ceil(4);
+            if words + world_words > staging_words {
+                return Err(format!(
+                    "{map}: world {} B after its code kit's {} B outgrows the {} B staging window",
+                    world_words * 4,
+                    words * 4,
+                    staging_words * 4
+                )
+                .into());
+            }
+            Ok(words)
         })
         .collect()
 }
@@ -1671,6 +1718,7 @@ fn audit_weapon_cache_tail(
     let model_pool_words = npc_model_pool_words() + vm_pool_words;
     let rooms = repository.join("data/rooms");
     let map_pool_words = room_staging_words(&rooms)?;
+    let kit_words = kit_words(repository, maps)?;
 
     let model_pack = repository.join("data/modelpack");
     let mut max_chunk_words = 0usize;
@@ -1728,7 +1776,7 @@ fn audit_weapon_cache_tail(
         };
         let world = fs::metadata(rooms.join(format!("room_{}.psxc", index * 2)))?.len() as usize;
         let world_words = world.div_ceil(4);
-        let combined_words = map_pool_words.saturating_sub(world_words)
+        let combined_words = map_pool_words.saturating_sub(world_words + kit_words[index])
             + (model_pool_words + room_budget::FACE_REGION_WORDS)
                 .saturating_sub(row.resident_words + row.face_words);
         if combined_words < required_words {
@@ -2316,7 +2364,7 @@ pub fn audit_model_residency(
     }
     let vm_pool_words = viewmodel_pool_words(&model_pack)?;
     let model_pool_words = npc_model_pool_words() + vm_pool_words;
-    let budgets = map_pool_budgets(repository, maps.len(), model_pool_words)?;
+    let budgets = map_pool_budgets(repository, maps, model_pool_words)?;
     let mut static_actors = Vec::with_capacity(maps.len());
     let mut rows = Vec::with_capacity(maps.len() + 256);
     for (index, &name) in maps.iter().enumerate() {

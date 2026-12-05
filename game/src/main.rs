@@ -38,6 +38,7 @@ mod decal_light;
 mod dlight;
 mod door_transition;
 mod glow_blur;
+mod kit;
 mod overlay;
 use overlay::{fx_quad_flat, fx_quad_textured_material, fx_tri_flat_blended, OverlayTail};
 use psx_goldsrc::driver;
@@ -289,7 +290,7 @@ unsafe fn arena_ptr() -> *mut u32 {
 /// largest cooked room and streamed extra.
 #[inline(always)]
 unsafe fn map_buf() -> &'static mut [u32] {
-    core::slice::from_raw_parts_mut(arena_ptr(), MAP_WORDS)
+    core::slice::from_raw_parts_mut(arena_ptr().add(kit::base_words()), MAP_WORDS - kit::base_words())
 }
 
 #[inline(always)]
@@ -4849,7 +4850,7 @@ fn model_unscale_depth(depth: u32, shift: u8) -> u32 {
 
 #[inline(always)]
 unsafe fn streamed_map_bytes(len: usize) -> &'static [u8] {
-    let ptr = psx_hw::memory::to_kseg0_ptr(arena_ptr().cast::<u8>());
+    let ptr = psx_hw::memory::to_kseg0_ptr(arena_ptr().add(kit::base_words()).cast::<u8>());
     unsafe { core::slice::from_raw_parts(ptr, len) }
 }
 
@@ -39061,6 +39062,8 @@ fn play(
     set_far(false);
     begin_loading(fb);
     draw_next_loading_screen(fb);
+    // The map's code kit (if any) goes into the arena's head before anything else is staged there.
+    kit::enter_map(launch.room_id as usize);
 
     let mut stream_bytes = 0u32;
     let mut stream_chunks = 0u32;
@@ -39243,7 +39246,7 @@ fn play(
         // Hand the arena above this map to the model pool. 16-byte alignment
         // keeps every streamed chunk on the same boundary it had when the pool
         // was its own static, so the aligned TriRec/frame decoders are unmoved.
-        MODEL_BASE_WORDS = map_len.div_ceil(4).next_multiple_of(4);
+        MODEL_BASE_WORDS = kit::base_words() + map_len.div_ceil(4).next_multiple_of(4);
         FACE_USED_WORDS = 0;
     }
     draw_next_loading_screen(fb);

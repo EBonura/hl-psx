@@ -57,6 +57,7 @@ pub(crate) static mut OSPREY: Osprey = Osprey {
 /// Corner `k` of the osprey's cooked chain: (pos, speed, angles q12).
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.2.osprey_osprey_corner"]
 pub(crate) unsafe fn osprey_corner(m: &Map, k: usize) -> ([i16; 3], u16, [i16; 3]) {
     let fa = OSPREY.aux as usize + k * 3;
     let (a, b, c) = (m.logic_aux(fa), m.logic_aux(fa + 1), m.logic_aux(fa + 2));
@@ -75,6 +76,7 @@ pub(crate) unsafe fn osprey_corner(m: &Map, k: usize) -> ([i16; 3], u16, [i16; 3
 /// COsprey::UpdateGoal toward corner OSPREY.goal.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.2.osprey_osprey_update_goal"]
 pub(crate) unsafe fn osprey_update_goal(m: &Map) {
     let o = &mut *core::ptr::addr_of_mut!(OSPREY);
     let (pos, speed, ang) = osprey_corner(m, o.goal as usize);
@@ -112,6 +114,7 @@ pub(crate) unsafe fn osprey_update_goal(m: &Map) {
 /// COsprey::HasDead: has any grunt of the map died since FindAllThink?
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.2.osprey_osprey_has_dead"]
 pub(crate) unsafe fn osprey_has_dead() -> bool {
     let mut pi = 0;
     while pi < LIVE_PROPS {
@@ -129,6 +132,7 @@ pub(crate) unsafe fn osprey_has_dead() -> bool {
 /// dead grunt's slot back as a fresh grunt gliding down at ~160 u/s.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.2.osprey_osprey_deploy"]
 pub(crate) unsafe fn osprey_deploy(m: &Map) {
     let o = &mut *core::ptr::addr_of_mut!(OSPREY);
     let op = PROP_POS[o.pi as usize];
@@ -177,7 +181,8 @@ pub(crate) unsafe fn osprey_deploy(m: &Map) {
 /// Bind the osprey record at map load (COsprey::Spawn).
 #[inline(never)]
 #[optimize(size)]
-pub(crate) unsafe fn osprey_init(li: usize, rec: map::LogicEnt, pi: usize) {
+#[link_section = ".text.overlay.2.osprey_osprey_init"]
+unsafe fn osprey_init_kit(li: usize, rec: map::LogicEnt, pi: usize) {
     let o = &mut *core::ptr::addr_of_mut!(OSPREY);
     o.li = li as u16;
     o.aux = rec.first_aux as u16;
@@ -202,7 +207,8 @@ pub(crate) unsafe fn osprey_init(li: usize, rec: map::LogicEnt, pi: usize) {
 /// COsprey::FindAllThink .. FlyThink / Flight / HoverThink / DyingThink.
 #[inline(never)]
 #[optimize(size)]
-pub(crate) unsafe fn tick_osprey(m: &Map, movers: &[phys::Mover]) {
+#[link_section = ".text.overlay.2.osprey_tick_osprey"]
+unsafe fn tick_osprey_kit(m: &Map, movers: &[phys::Mover]) {
     let o = &mut *core::ptr::addr_of_mut!(OSPREY);
     let pi = o.pi as usize;
     let now = SIM_NOW;
@@ -368,3 +374,20 @@ pub(crate) unsafe fn tick_osprey(m: &Map, movers: &[phys::Mover]) {
     OSPREY_TILT = ((ang[0] >> 4) as u16 & 0xff) | (((ang[2] >> 4) as u16 & 0xff) << 8);
 }
 pub(crate) static mut OSPREY_TILT: u16 = 0;
+
+
+// Resident entry points: the bodies above are in the AIR code kit (crate::kit), so each call goes in
+// only while that kit is in RAM. A map without the kit places none of these, so skipping is exact.
+/// Bind the map's osprey.
+pub(crate) unsafe fn osprey_init(li: usize, rec: map::LogicEnt, pi: usize) {
+    if crate::kit::loaded(crate::kit::kits::AIR) {
+        osprey_init_kit(li, rec, pi);
+    }
+}
+
+/// The osprey's flight, landing and troop drop.
+pub(crate) unsafe fn tick_osprey(m: &Map, movers: &[phys::Mover]) {
+    if crate::kit::loaded(crate::kit::kits::AIR) {
+        tick_osprey_kit(m, movers);
+    }
+}

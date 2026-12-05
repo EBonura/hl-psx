@@ -102,8 +102,9 @@ pub mod core {
         unsafe { psx_core_read(lba, 1, dst.as_mut_ptr(), None) == 0 }
     }
 
-    /// Words of the scene table copy: the header and five rows (three images, two scenes).
-    const TABLE_WORDS: usize = 16 + 8 * 5;
+    /// Words of the scene table copy: the header and seven rows (five images: the two programs,
+    /// MENU.OVL and the two code kits; two scenes).
+    const TABLE_WORDS: usize = 16 + 8 * 7;
     static mut TABLE: [u32; TABLE_WORDS] = [0; TABLE_WORDS];
 
     /// The title menu overlay's image in Half-Life's own scene table (hl-build's manifest:
@@ -117,6 +118,7 @@ pub mod core {
     /// call, since a map overwrites that memory. The menu cannot run without it: a refusal or a
     /// failed read is the core's fatal screen with its code.
     pub fn load_menu() {
+        crate::kit::leave();
         let image = MENU_IMAGE;
         let status = psx_core::link::load_image(image, scene_table());
         if status != 0 {
@@ -127,6 +129,13 @@ pub mod core {
         // SAFETY: single-threaded; the read just ended, so the tail's words are this load's.
         let tail = psx_core::link::image_tail(image, own, scene_table());
         unsafe { *core::ptr::addr_of_mut!(TAIL) = tail };
+    }
+
+    /// Read code kit `kit` (`shared/kits.rs`: KIT2.OVL or KIT3.OVL, the images right after
+    /// MENU.OVL) into the overlay host during a map load. False on a refusal or a failed read: the
+    /// caller leaves the kit unloaded and its monsters inert.
+    pub fn load_kit(kit: u8) -> bool {
+        psx_core::link::load_image(MENU_IMAGE + kit as u32 - 1, scene_table()) == 0
     }
 
     extern "C" {

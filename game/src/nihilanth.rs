@@ -106,6 +106,7 @@ static mut PAIN_NEXT: u16 = 0;
 /// Event 2 (zen): the ball launch, with an attack cry one time in five.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.3.nih_zen_sound"]
 unsafe fn zen_sound(head: [i32; 3]) {
     if impact_rng().below(5) == 0 {
         setpiece_sfx::play(SP::NIH_ATTACK, head);
@@ -128,6 +129,7 @@ pub(crate) unsafe fn reset() {
 /// The logic name id of `prefix` followed by `num` (0 = none), e.g. n_recharger3.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.3.nih_name_id"]
 fn name_id(m: &Map, prefix: &str, num: u8) -> u16 {
     let mut id = 1;
     while id <= m.n_logic_names {
@@ -147,6 +149,7 @@ fn name_id(m: &Map, prefix: &str, num: u8) -> u16 {
 /// A live (not killtargeted) marker record named `id`.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.3.nih_marker"]
 unsafe fn marker(m: &Map, id: u16) -> Option<usize> {
     let nlogic = m.n_logic.min(MAX_LOGIC);
     (0..nlogic).find(|&li| {
@@ -160,6 +163,7 @@ unsafe fn marker(m: &Map, id: u16) -> Option<usize> {
 /// CNihilanth::Spawn + StartupThink for the map's nihilanth prop.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.3.nih_bind"]
 pub(crate) unsafe fn bind(m: &Map, pi: usize) {
     let g = n();
     g.pi = pi as u8;
@@ -213,7 +217,8 @@ pub(crate) unsafe fn command_on() {
 /// in for the posed boxes.
 #[inline(never)]
 #[optimize(size)]
-pub(crate) unsafe fn note_shot(pi: usize, start: [i32; 3], end: [i32; 3]) {
+#[link_section = ".text.overlay.3.nih_note_shot"]
+unsafe fn note_shot_kit(pi: usize, start: [i32; 3], end: [i32; 3]) {
     if N.pi as usize != pi {
         return;
     }
@@ -250,7 +255,8 @@ pub(crate) unsafe fn note_shot(pi: usize, start: [i32; 3], end: [i32; 3]) {
 /// CNihilanth::TraceAttack + TakeDamage. Returns the u8 health to show.
 #[inline(never)]
 #[optimize(size)]
-pub(crate) unsafe fn damage(pi: usize, dmg: u8) -> u8 {
+#[link_section = ".text.overlay.3.nih_damage"]
+unsafe fn damage_kit(pi: usize, dmg: u8) -> u8 {
     let g = n();
     if g.pi as usize != pi || g.dead {
         return PROP_HEALTH[pi];
@@ -322,6 +328,7 @@ pub(crate) unsafe fn clip(pi: usize) -> Option<(usize, usize, usize)> {
 /// Pick the next sequence (CNihilanth::NextActivity).
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.3.nih_next_activity"]
 unsafe fn next_activity(
     m: &Map,
     nlogic: usize,
@@ -396,7 +403,8 @@ unsafe fn next_activity(
 /// HuntThink / DyingThink, every tick (the monster thinks every other).
 #[inline(never)]
 #[optimize(size)]
-pub(crate) unsafe fn tick(m: &Map, movers: &[phys::Mover]) {
+#[link_section = ".text.overlay.3.nih_tick"]
+unsafe fn tick_kit(m: &Map, movers: &[phys::Mover]) {
     let g = n();
     if g.pi == 0xff {
         if !g.dead {
@@ -568,6 +576,7 @@ pub(crate) unsafe fn tick(m: &Map, movers: &[phys::Mover]) {
 /// A zap (1) or teleport (2) energy ball from `from` toward `to`.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.3.nih_launch"]
 unsafe fn launch(from: [i32; 3], to: [i32; 3], kind: u8) {
     let g = n();
     if let Some(b) = (0..MAX_BALLS).find(|&b| g.ball_kind[b] == 0) {
@@ -586,6 +595,7 @@ unsafe fn launch(from: [i32; 3], to: [i32; 3], kind: u8) {
 /// CNihilanthHVR ZapThink / TeleportThink.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.3.nih_tick_balls"]
 unsafe fn tick_balls(m: &Map, movers: &[phys::Mover], nlogic: usize, now: u16) {
     let g = n();
     let p = LOGIC_PLAYER_POS;
@@ -605,7 +615,8 @@ unsafe fn tick_balls(m: &Map, movers: &[phys::Mover], nlogic: usize, now: u16) {
             }
             if d < 256 {
                 g.ball_kind[b] = 0;
-                if phys::trace_line(m, movers, pos, p).is_none() && LOGIC_PLAYER_HEALTH > 0 {
+                // Health first: the other order left a load-delay hazard in the overlay.
+                if LOGIC_PLAYER_HEALTH > 0 && phys::trace_line(m, movers, pos, p).is_none() {
                     PENDING_PLAYER_DAMAGE =
                         PENDING_PLAYER_DAMAGE.saturating_add(skill_value(Sk::NihilanthZap));
                     note_damage_direction(pos);
@@ -667,4 +678,28 @@ pub(crate) unsafe fn spheres() -> Option<(u8, [i32; 3])> {
     }
     let p = PROP_POS[g.pi as usize];
     Some((g.spheres, [p[0], (g.z >> 4) + 240, p[2]]))
+}
+
+// Resident entry points: the bodies above are in the XEN code kit (crate::kit), so each call goes in
+// only while that kit is in RAM. A map without the kit places none of these, so skipping is exact./// A shot traced at the nihilanth.
+pub(crate) unsafe fn note_shot(pi: usize, start: [i32; 3], end: [i32; 3]) {
+    if crate::kit::loaded(crate::kit::kits::XEN) {
+        note_shot_kit(pi, start, end);
+    }
+}
+
+/// CNihilanth::TraceAttack + TakeDamage. Returns the u8 health to show.
+pub(crate) unsafe fn damage(pi: usize, dmg: u8) -> u8 {
+    if crate::kit::loaded(crate::kit::kits::XEN) {
+        damage_kit(pi, dmg)
+    } else {
+        PROP_HEALTH[pi]
+    }
+}
+
+/// The nihilanth's think, every tick.
+pub(crate) unsafe fn tick(m: &Map, movers: &[phys::Mover]) {
+    if crate::kit::loaded(crate::kit::kits::XEN) {
+        tick_kit(m, movers);
+    }
 }

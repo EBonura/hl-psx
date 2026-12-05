@@ -12,6 +12,9 @@ use std::{collections::HashSet, env, fs, path::PathBuf};
 mod anim_event;
 #[path = "../shared/hl-format/src/hitgroup.rs"]
 mod hitgroup;
+#[allow(dead_code)]
+#[path = "../shared/kits.rs"]
+mod kits;
 #[path = "../shared/hl-format/src/room_budget.rs"]
 mod room_budget;
 #[allow(dead_code)]
@@ -1935,7 +1938,13 @@ fn main() {
             &menu_ld,
             format!(
                 "ASSERT(((__overlay_1_bytes + 0x7FF) & ~0x7FF) <= {MENU_OVERLAY_BYTES:#x}, \
-                 \"the title menu overlay, padded to sectors, outgrew MENU_OVERLAY_BYTES (game/build.rs)\")\n"
+                 \"the title menu overlay, padded to sectors, outgrew MENU_OVERLAY_BYTES (game/build.rs)\")\n\
+                 ASSERT(((__overlay_2_bytes + 0x7FF) & ~0x7FF) <= {air:#x}, \
+                 \"the AIR code kit, padded to sectors, outgrew its reserve (shared/kits.rs)\")\n\
+                 ASSERT(((__overlay_3_bytes + 0x7FF) & ~0x7FF) <= {xen:#x}, \
+                 \"the XEN code kit, padded to sectors, outgrew its reserve (shared/kits.rs)\")\n",
+                air = kits::reserve_bytes(kits::AIR),
+                xen = kits::reserve_bytes(kits::XEN),
             ),
         )
         .expect("write the menu overlay script");
@@ -1949,6 +1958,7 @@ fn main() {
         format!("pub const MENU_OVERLAY_BYTES: usize = {MENU_OVERLAY_BYTES:#x};\n"),
     )
     .expect("write the menu overlay size");
+    write_kit_table(repo_root, &out_dir);
     // Development-board builds (feature devkit-ram, 8 MiB): the world arena is the absolute
     // symbol `WORLD_ARENA` above the retail 2 MiB (main.rs), so the retail RAM keeps only the
     // program. Never a shipping build: a retail console mirrors that address onto its own RAM.
@@ -2060,4 +2070,39 @@ fn main() {
         model_variant_bytes.len(),
     );
     fs::write(out_dir.join("room_budget.rs"), budget).expect("write generated room budget");
+}
+
+/// `kits.rs`: the code kit of every campaign map (`game/kits.txt`, by map-list order), which
+/// `kit::enter_map` reads before the map's first staging write.
+fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
+    let table_path = repo.join("game/kits.txt");
+    let map_list = repo.join("host/hl-content/map-list.txt");
+    println!("cargo:rerun-if-changed={}", table_path.display());
+    println!("cargo:rerun-if-changed={}", map_list.display());
+    let table = fs::read_to_string(&table_path).expect("read game/kits.txt");
+    let maps = fs::read_to_string(map_list).expect("read campaign map list");
+    let kits: Vec<u8> = maps
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|map| kits::kit_of_map(&table, map))
+        .collect();
+    for (line, kit) in table.lines().filter_map(|line| {
+        let mut words = line.split('#').next()?.split_whitespace();
+        Some((words.next()?, words.next()?))
+    }) {
+        assert!(
+            matches!(kit.parse::<u8>(), Ok(kits::AIR | kits::XEN)),
+            "game/kits.txt: {line} names unknown kit {kit}"
+        );
+    }
+    fs::write(
+        out_dir.join("kits.rs"),
+        format!(
+            "/// The code kit of each map, by map index (game/kits.txt).\n\
+             pub const KIT_OF_MAP: [u8; {}] = {kits:?};\n",
+            kits.len()
+        ),
+    )
+    .expect("write the kit table");
 }
