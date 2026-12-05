@@ -7,6 +7,7 @@ c0a0e seated
 c1a0 seated
 c1a0a seated
 c1a0b seated
+c1a0c seated
 c1a0d seated
 c1a0e seated
 c1a1b hound
@@ -34,6 +35,7 @@ c2a2h tank grunt
 c2a3 leech grunt
 c2a3a leech flyer
 c2a3b leech flyer
+c2a3d grunt
 c2a3e grunt
 c2a4d grunt hound alien
 c2a4e grunt alien

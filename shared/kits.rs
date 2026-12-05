@@ -212,6 +212,24 @@ pub const fn reserve_bytes(set: Set) -> usize {
     end.div_ceil(2048) * 2048
 }
 
+/// Bytes from the host's start to the sector that holds the first byte of the first kit in
+/// `set`: the map's kit image starts there, so it carries no sectors of zeros ahead of its kits.
+pub const fn start_bytes(set: Set) -> usize {
+    let mut start = usize::MAX;
+    let mut index = 0;
+    while index < KITS.len() {
+        if set & (1 << index) != 0 && KITS[index].offset < start {
+            start = KITS[index].offset;
+        }
+        index += 1;
+    }
+    if start == usize::MAX {
+        0
+    } else {
+        start / 2048 * 2048
+    }
+}
+
 /// The first two kits of `set` whose slots share bytes, if any.
 pub fn overlap(set: Set) -> Option<(&'static str, &'static str)> {
     for (a, first) in KITS.iter().enumerate() {
@@ -312,6 +330,8 @@ mod tests {
             let reserve = reserve_bytes(1 << index);
             assert_eq!(reserve % 2048, 0);
             assert!(reserve >= kit.offset + kit.slot);
+            assert!(start_bytes(1 << index) <= kit.offset);
+            assert_eq!(start_bytes(1 << index) % 2048, 0);
             assert_eq!(kit.offset % 4, 0);
         }
         assert_eq!(kits_of_class("func_tank"), TANK);

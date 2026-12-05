@@ -1,0 +1,28 @@
+# A code kit map: the map load reads its kit image (leech, grunt, hound) and their code runs from it.
+name = "kit-load-c2a1a"
+title = "Half-Life: c2a1a loads its code kits and plays"
+disc = "build/probe/hl-psx.cue"
+symbols = ["build/probe/hl-psx.map", "build/probe/symbols.txt"]
+pad = "dualshock"
+max_ticks = 6000
+
+[[step]]
+label = "a probe disc boots the map the held buttons name: L1 with the room id (38) in the low byte of the pad"
+press = ["l1", "l3", "r3", "right"]
+sync = "poll"
+hold_until = { kind = "ram", sym = "hl_psx::kit::LOADED", size = 4, op = "eq", value = 648 }
+timeout = 3000
+
+[[step]]
+label = "the map plays on with the kits in RAM"
+wait_until = { kind = "ram", sym = "SIM_NOW", size = 2, op = "ge", value = 400 }
+timeout = 3000
+
+[[step]]
+checkpoint = "playing"
+golden = false
+[[step.assert]]
+kind = "not_flat"
+[[step.assert]]
+kind = "expr"
+expr = "i32(hl_psx::kit::LOADED) == 648"

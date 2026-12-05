@@ -28,6 +28,8 @@ static mut LOADED: kits::Set = kits::NONE;
 static mut BASE_WORDS: usize = 0;
 /// The kits the map being loaded needs (`begin_map`), read by `load`.
 static mut WANTED: kits::Set = kits::NONE;
+/// Bytes from the host's start to the loading map's kit image (`kits::start_bytes`).
+static mut START_BYTES: usize = 0;
 
 /// Whether `kit`'s code (a [`kits::Set`] of one kit) is in RAM.
 #[inline(always)]
@@ -60,6 +62,7 @@ pub fn begin_map(index: usize) {
         }
         LOADED = kits::NONE;
         WANTED = kit;
+        START_BYTES = KIT_START_SECTORS[set] as usize * 2048;
         // A development build hosts its overlays apart from the arena (main.rs), so its map
         // stays at the arena's start.
         BASE_WORDS = if cfg!(feature = "devkit-ram") {
@@ -91,10 +94,15 @@ pub fn load(read: impl FnOnce(u32, &mut [u32]) -> Option<usize>) {
             }
             index += 1;
         }
+        // The image runs from the sector of its first kit (hl-build composes it so).
+        let start = START_BYTES;
         let host = core::ptr::addr_of!(__overlay_vma) as *mut u32;
         // The image's whole sectors: inside the map's reserve (the link keeps each kit in its slot).
-        let dst = core::slice::from_raw_parts_mut(host, linked.next_multiple_of(2048) / 4);
-        if read(kits::CHUNK_BASE, dst) == Some(linked) {
+        let dst = core::slice::from_raw_parts_mut(
+            host.add(start / 4),
+            (linked - start).next_multiple_of(2048) / 4,
+        );
+        if read(kits::CHUNK_BASE, dst) == Some(linked - start) {
             // The words were written as data: the CPU must fetch them as code.
             psx_rt::cache::flush_instruction_cache();
             LOADED = set;

@@ -2249,6 +2249,10 @@ fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
         .map(|&set| u8::try_from(kits::reserve_bytes(set) / 2048).expect("a kit reserve under 255 sectors"))
         .collect();
     let resident = kits_resident();
+    let starts: Vec<u8> = distinct
+        .iter()
+        .map(|&set| u8::try_from(kits::start_bytes(set) / 2048).expect("a kit start under 255 sectors"))
+        .collect();
     let mut externs = String::new();
     let mut ends = String::new();
     for index in 0..kits::KITS.len() {
@@ -2270,6 +2274,8 @@ fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
              pub const KIT_SETS: [u32; {}] = {distinct:?};\n\
              /// Sectors of the world arena's head each set reserves (`kits::reserve_bytes`).\n\
              pub const KIT_RESERVE_SECTORS: [u8; {}] = {sectors:?};\n\
+             /// The sector of the host each set's image starts at (`kits::start_bytes`).\n\
+             pub const KIT_START_SECTORS: [u8; {}] = {starts:?};\n\
              extern \"C\" {{\n\
              // Where each kit ends, from the host's start (kit-overlay.ld): only the addresses are taken.\n\
              {externs}}}\n\
@@ -2279,6 +2285,7 @@ fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
              // SAFETY: link-time symbols; only their addresses are read.\n\
              unsafe {{ [\n{ends}    ] }}\n}}\n",
             sets.len(),
+            distinct.len(),
             distinct.len(),
             distinct.len(),
             kits::KITS.len(),

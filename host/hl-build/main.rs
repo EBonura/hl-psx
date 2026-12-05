@@ -2886,7 +2886,8 @@ fn write_overlay(psoxide: &Path, elf: &Path, section: &str, file: &str) -> Resul
 
 /// Each kit map's kit image (`shared/kits.rs`, game/kits.txt) as a WORLD.PAK chunk in
 /// `staged/kits`: the map's kits from the link (`write_overlays`), each at its place from the
-/// host's start, zeros between them, ending with the last one. Staged under the room's alias of
+/// host's start, zeros between them, from the sector of the first one (`kits::start_bytes`) to
+/// the end of the last one. Staged under the room's alias of
 /// `kits::CHUNK_BASE`, raw (ids below 3000 are stored uncompressed), it leads the room's cluster
 /// (pack_order.rs), where the map load reads it.
 fn stage_code_kits(repository: &Path, exe: &Path, staged: &Path) -> Result<()> {
@@ -2922,11 +2923,13 @@ fn stage_code_kits(repository: &Path, exe: &Path, staged: &Path) -> Result<()> {
             .map(|index| kits::KITS[index].offset + code[index].len())
             .max()
             .unwrap_or(0);
-        let mut image = vec![0u8; end];
+        let start = kits::start_bytes(set);
+        let mut image = vec![0u8; end - start];
         for (index, kit) in kits::KITS.iter().enumerate() {
             if set & (1 << index) != 0 {
                 let bytes = &code[index];
-                image[kit.offset..kit.offset + bytes.len()].copy_from_slice(bytes);
+                let at = kit.offset - start;
+                image[at..at + bytes.len()].copy_from_slice(bytes);
             }
         }
         let alias = pack_order::room_alias(room as u32, kits::CHUNK_BASE);
