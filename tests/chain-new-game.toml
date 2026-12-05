@@ -40443,6 +40443,21 @@ tape_rebase = true
 timeout = 1240
 
 [[step]]
+lstick = [128, 68]
+rstick = [128, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[1]) <= 180" }
+timeout = 240
+
+[[step]]
+label = "c1a1d controller tape 15"
+sync = "poll"
+tape = "tests/chain/tapes/c1a1d-15.pxtape"
+tape_rebase = true
+timeout = 1240
+
+[[step]]
 sync = "poll"
 checkpoint = "d-c17"
 golden = false
@@ -40486,9 +40501,9 @@ value=0
 value_hi=65535
 
 [[step]]
-label = "c1a1d controller tape 15"
+label = "c1a1d controller tape 16"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-15.pxtape"
+tape = "tests/chain/tapes/c1a1d-16.pxtape"
 tape_rebase = true
 timeout = 1300
 
@@ -40501,9 +40516,9 @@ hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true
 timeout = 360
 
 [[step]]
-label = "c1a1d controller tape 16"
+label = "c1a1d controller tape 17"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-16.pxtape"
+tape = "tests/chain/tapes/c1a1d-17.pxtape"
 tape_rebase = true
 timeout = 1300
 
@@ -40516,9 +40531,9 @@ hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true
 timeout = 360
 
 [[step]]
-label = "c1a1d controller tape 17"
+label = "c1a1d controller tape 18"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-17.pxtape"
+tape = "tests/chain/tapes/c1a1d-18.pxtape"
 tape_rebase = true
 timeout = 1300
 
@@ -40531,9 +40546,9 @@ hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true
 timeout = 360
 
 [[step]]
-label = "c1a1d controller tape 18"
+label = "c1a1d controller tape 19"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-18.pxtape"
+tape = "tests/chain/tapes/c1a1d-19.pxtape"
 tape_rebase = true
 timeout = 1300
 
@@ -40589,9 +40604,24 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) <= 200" }
 timeout = 240
 
 [[step]]
-label = "c1a1d controller tape 19"
+label = "c1a1d controller tape 20"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-19.pxtape"
+tape = "tests/chain/tapes/c1a1d-20.pxtape"
+tape_rebase = true
+timeout = 1240
+
+[[step]]
+lstick = [128, 88]
+rstick = [128, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) >= 178" }
+timeout = 120
+
+[[step]]
+label = "c1a1d controller tape 21"
+sync = "poll"
+tape = "tests/chain/tapes/c1a1d-21.pxtape"
 tape_rebase = true
 timeout = 1240
 
@@ -40652,9 +40682,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[1]) <= 44" }
 timeout = 240
 
 [[step]]
-label = "c1a1d controller tape 20"
+label = "c1a1d controller tape 22"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-20.pxtape"
+tape = "tests/chain/tapes/c1a1d-22.pxtape"
 tape_rebase = true
 timeout = 1260
 
@@ -40734,36 +40764,6 @@ hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=41 }
 timeout = 3600
 
 [[step]]
-label = "c1a1d controller tape 21"
-sync = "poll"
-tape = "tests/chain/tapes/c1a1d-21.pxtape"
-tape_rebase = true
-timeout = 1300
-
-[[step]]
-lstick = [198, 128]
-rstick = [128, 128]
-press = []
-sync = "poll"
-hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true, op="ge", value=1625 }
-timeout = 360
-
-[[step]]
-label = "c1a1d controller tape 22"
-sync = "poll"
-tape = "tests/chain/tapes/c1a1d-22.pxtape"
-tape_rebase = true
-timeout = 1300
-
-[[step]]
-lstick = [58, 128]
-rstick = [128, 128]
-press = []
-sync = "poll"
-hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true, op="le", value=1665 }
-timeout = 360
-
-[[step]]
 label = "c1a1d controller tape 23"
 sync = "poll"
 tape = "tests/chain/tapes/c1a1d-23.pxtape"
@@ -40786,6 +40786,36 @@ tape_rebase = true
 timeout = 1300
 
 [[step]]
+lstick = [58, 128]
+rstick = [128, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true, op="le", value=1665 }
+timeout = 360
+
+[[step]]
+label = "c1a1d controller tape 25"
+sync = "poll"
+tape = "tests/chain/tapes/c1a1d-25.pxtape"
+tape_rebase = true
+timeout = 1300
+
+[[step]]
+lstick = [198, 128]
+rstick = [128, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true, op="ge", value=1625 }
+timeout = 360
+
+[[step]]
+label = "c1a1d controller tape 26"
+sync = "poll"
+tape = "tests/chain/tapes/c1a1d-26.pxtape"
+tape_rebase = true
+timeout = 1300
+
+[[step]]
 lstick = [128, 188]
 rstick = [128, 128]
 press = []
@@ -40794,9 +40824,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) <= 346" }
 timeout = 240
 
 [[step]]
-label = "c1a1d controller tape 25"
+label = "c1a1d controller tape 27"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-25.pxtape"
+tape = "tests/chain/tapes/c1a1d-27.pxtape"
 tape_rebase = true
 timeout = 1240
 
@@ -40884,36 +40914,6 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[1]) <= -70" }
 timeout = 360
 
 [[step]]
-label = "c1a1d controller tape 26"
-sync = "poll"
-tape = "tests/chain/tapes/c1a1d-26.pxtape"
-tape_rebase = true
-timeout = 1300
-
-[[step]]
-lstick = [198, 128]
-rstick = [128, 128]
-press = []
-sync = "poll"
-hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true, op="ge", value=1500 }
-timeout = 360
-
-[[step]]
-label = "c1a1d controller tape 27"
-sync = "poll"
-tape = "tests/chain/tapes/c1a1d-27.pxtape"
-tape_rebase = true
-timeout = 1300
-
-[[step]]
-lstick = [58, 128]
-rstick = [128, 128]
-press = []
-sync = "poll"
-hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true, op="le", value=1530 }
-timeout = 360
-
-[[step]]
 label = "c1a1d controller tape 28"
 sync = "poll"
 tape = "tests/chain/tapes/c1a1d-28.pxtape"
@@ -40932,6 +40932,36 @@ timeout = 360
 label = "c1a1d controller tape 29"
 sync = "poll"
 tape = "tests/chain/tapes/c1a1d-29.pxtape"
+tape_rebase = true
+timeout = 1300
+
+[[step]]
+lstick = [58, 128]
+rstick = [128, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true, op="le", value=1530 }
+timeout = 360
+
+[[step]]
+label = "c1a1d controller tape 30"
+sync = "poll"
+tape = "tests/chain/tapes/c1a1d-30.pxtape"
+tape_rebase = true
+timeout = 1300
+
+[[step]]
+lstick = [198, 128]
+rstick = [128, 128]
+press = []
+sync = "poll"
+hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", offset=0, size=4, signed=true, op="ge", value=1500 }
+timeout = 360
+
+[[step]]
+label = "c1a1d controller tape 31"
+sync = "poll"
+tape = "tests/chain/tapes/c1a1d-31.pxtape"
 tape_rebase = true
 timeout = 1300
 
@@ -40995,9 +41025,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[1]) <= -150" }
 timeout = 240
 
 [[step]]
-label = "c1a1d controller tape 30"
+label = "c1a1d controller tape 32"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-30.pxtape"
+tape = "tests/chain/tapes/c1a1d-32.pxtape"
 tape_rebase = true
 timeout = 1240
 
@@ -41400,9 +41430,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[0]) <= 1148" }
 timeout = 240
 
 [[step]]
-label = "c1a1d controller tape 31"
+label = "c1a1d controller tape 33"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-31.pxtape"
+tape = "tests/chain/tapes/c1a1d-33.pxtape"
 tape_rebase = true
 timeout = 1232
 
@@ -41415,9 +41445,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) >= 896" }
 timeout = 240
 
 [[step]]
-label = "c1a1d controller tape 32"
+label = "c1a1d controller tape 34"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-32.pxtape"
+tape = "tests/chain/tapes/c1a1d-34.pxtape"
 tape_rebase = true
 timeout = 1232
 
@@ -41465,9 +41495,9 @@ value=0
 value_hi=65535
 
 [[step]]
-label = "c1a1d controller tape 33"
+label = "c1a1d controller tape 35"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-33.pxtape"
+tape = "tests/chain/tapes/c1a1d-35.pxtape"
 tape_rebase = true
 timeout = 1400
 
@@ -41854,9 +41884,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) <= 1030" }
 timeout = 240
 
 [[step]]
-label = "c1a1d controller tape 34"
+label = "c1a1d controller tape 36"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-34.pxtape"
+tape = "tests/chain/tapes/c1a1d-36.pxtape"
 tape_rebase = true
 timeout = 1232
 
@@ -42097,9 +42127,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) <= 985" }
 timeout = 240
 
 [[step]]
-label = "c1a1d controller tape 35"
+label = "c1a1d controller tape 37"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-35.pxtape"
+tape = "tests/chain/tapes/c1a1d-37.pxtape"
 tape_rebase = true
 timeout = 1232
 
@@ -42406,9 +42436,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) >= 1262" }
 timeout = 240
 
 [[step]]
-label = "c1a1d controller tape 36"
+label = "c1a1d controller tape 38"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-36.pxtape"
+tape = "tests/chain/tapes/c1a1d-38.pxtape"
 tape_rebase = true
 timeout = 1232
 
@@ -42456,9 +42486,9 @@ value=0
 value_hi=65535
 
 [[step]]
-label = "c1a1d controller tape 37"
+label = "c1a1d controller tape 39"
 sync = "poll"
-tape = "tests/chain/tapes/c1a1d-37.pxtape"
+tape = "tests/chain/tapes/c1a1d-39.pxtape"
 tape_rebase = true
 timeout = 1400
 

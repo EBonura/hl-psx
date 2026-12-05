@@ -2774,12 +2774,18 @@ map c1a1d next c1a1c
   @checkpoint d-c16
   @probe
   10
+  # Edge friction (PM_Friction) can stop the landing on the hanging crate's top (up 250): walk on to the platform below (up 174)
+  @hold f60 until up<=180 timeout=40
+  10
   @checkpoint d-c17
   @probe
   @align s70 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=1384 hi=1412 timeout=60
   @checkpoint d-c18
   @probe
   @hold f-60 until y<=200 timeout=40
+  10
+  # a short stop on the crate leaves the player further back: the run to the ledge starts from y 178..200
+  @hold f40 until y>=178 timeout=20
   10
   @face 512 right
   @hold f127 until x>=1425 timeout=40
