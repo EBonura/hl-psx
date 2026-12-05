@@ -39062,8 +39062,8 @@ fn play(
     set_far(false);
     begin_loading(fb);
     draw_next_loading_screen(fb);
-    // The map's code kit (if any) goes into the arena's head before anything else is staged there.
-    kit::enter_map(launch.room_id as usize);
+    // Stage the map after its code kit's reserve (read below, with the room's chunks).
+    kit::begin_map(launch.room_id as usize);
 
     let mut stream_bytes = 0u32;
     let mut stream_chunks = 0u32;
@@ -39078,6 +39078,13 @@ fn play(
     let hud_mat =
         unsafe { load_shared_textures(&mut stream_chunks, &mut stream_bytes, &mut stream_sectors) };
     loadmark::mark(loadmark::at::SHARED);
+
+    // The map's code kit (kit.rs): its copy leads the room's cluster, ahead of the core bank.
+    kit::load(|id, dst| {
+        let load = load_streamed_chunk(id, dst)?;
+        account_streamed_chunk(load, &mut stream_chunks, &mut stream_bytes, &mut stream_sectors);
+        Some(load.raw_len)
+    });
 
     // The core bank goes before the room's textures: the textures, voices, sprites
     // and world that follow lie one after the other on the disc (pack_order.rs), so

@@ -2855,11 +2855,26 @@ fn write_overlay(psoxide: &Path, elf: &Path, section: &str, file: &str) -> Resul
     Ok(())
 }
 
+/// The code kits of the link (`write_overlays`) as WORLD.PAK chunks `kits::CHUNK_BASE + kit` in
+/// `staged/kits`, raw (ids below 3000 are stored uncompressed). pack_order.rs copies each into the
+/// room clusters of the maps that need it (game/kits.txt), where the map load reads it.
+fn stage_code_kits(exe: &Path, staged: &Path) -> Result<()> {
+    let dir = staged.join("kits");
+    fs::create_dir_all(&dir)?;
+    for (kit, file) in [(kits::AIR, "kit2.ovl"), (kits::XEN, "kit3.ovl")] {
+        let from = exe.with_file_name(file);
+        let chunk = dir.join(format!("chunk_{}.bin", kits::CHUNK_BASE + u32::from(kit)));
+        fs::copy(&from, &chunk)
+            .map_err(|error| format!("code kit {} ({error}): compile it first", from.display()))?;
+    }
+    Ok(())
+}
+
 /// The title menu overlay's file beside the link's ELF and EXE.
 const MENU_OVERLAY_FILE: &str = "menu.ovl";
 
 /// Each overlay section of the link and its file beside the ELF: the title menu, then the code
-/// kits in `shared/kits.rs` order (KIT2.OVL is image 3, KIT3.OVL image 4: cdstream's `load_kit`).
+/// kits, which `stage_code_kits` puts in WORLD.PAK (kit.rs reads them with the map).
 const OVERLAY_FILES: [(&str, &str); 3] = [
     (".overlay.1", MENU_OVERLAY_FILE),
     (".overlay.2", "kit2.ovl"),
@@ -2879,15 +2894,14 @@ const MENU_TAIL_SECTORS: u32 = 9;
 /// The scene manifest of the disc (mkisopsx `--scenes`). `game_file` is the game's file on a
 /// disc with the intro stage (HLGAME.EXE; the intro is PSX.EXE, `--exe`); `None` makes a test
 /// disc without it, whose PSX.EXE is the game. `menu` is the title menu overlay and its `load=`
-/// option (`write_overlays`), `kits` the code kits and theirs (images 3 and 4, after the menu).
-/// Each is volatile because the world arena it runs in is overwritten by every map. MENU.OVL is
-/// image 2 on both discs (cdstream.rs, `core::MENU_IMAGE`): without the intro, image 1 is a placeholder row the game never loads
+/// option (`write_menu_overlay`); it is volatile because the world arena it runs in is
+/// overwritten by every map. MENU.OVL is image 2 on both discs (cdstream.rs,
+/// `core::MENU_IMAGE`): without the intro, image 1 is a placeholder row the game never loads
 /// (MENU.OVL's own file again, so the disc needs no extra file).
 fn scene_manifest(
     repository: &Path,
     game_file: Option<&Path>,
     menu: (&Path, &str),
-    kits: &[(PathBuf, String)],
 ) -> Result<PathBuf> {
     let directory = repository.join(".hlpsx/scenes");
     fs::create_dir_all(&directory)?;
@@ -2908,23 +2922,7 @@ fn scene_manifest(
         .strip_prefix("load=0x")
         .and_then(|hex| u32::from_str_radix(hex, 16).ok())
         .ok_or_else(|| format!("bad title menu overlay option {:?}", menu.1))?;
-    let mut sectors = fs::metadata(menu.0)?.len().div_ceil(2048) as u32 + MENU_TAIL_SECTORS;
-    // The code kits load over the same start during a map load (`kit::enter_map`).
-    let mut kit_lines = String::new();
-    for (file, option) in kits {
-        if option != menu.1 {
-            let file = file.display();
-            let menu = menu.1;
-            return Err(format!("code kit {file} loads at {option}, not at the menu's {menu}").into());
-        }
-        sectors = sectors.max(fs::metadata(file)?.len().div_ceil(2048) as u32);
-        let name = file.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-        let name = name.to_ascii_uppercase();
-        let file = file.display();
-        kit_lines.push_str(&format!(
-            "overlay {name:<10} {file} owner=GAMEOWNER {option} class=volatile\n"
-        ));
-    }
+    let sectors = fs::metadata(menu.0)?.len().div_ceil(2048) as u32 + MENU_TAIL_SECTORS;
     let reserve = format!("reserve={load:#010x}-{:#010x}", load + sectors * 2048);
     let (head, game) = match game_file {
         Some(file) => (
@@ -2960,12 +2958,10 @@ fn scene_manifest(
             "# Written by hl-build. MENU.OVL is image 2 (cdstream::core::MENU_IMAGE).\n\
              {head}\
              overlay MENU.OVL   {} owner={game} {} class=volatile place=before-world tail={MENU_TAIL_SECTORS}\n\
-             {kits}\
              {boot_scene}\
              scene   GAME       {game} start\n",
             menu.0.display(),
-            menu.1,
-            kits = kit_lines.replace("GAMEOWNER", game),
+            menu.1
         ),
     )?;
     Ok(manifest)
@@ -2998,6 +2994,7 @@ fn pack_disc_into(
     fs::create_dir_all(dist)?;
     let image = dist.join("hl-psx.bin");
     let staged_pack = stage_world_pack(repository)?;
+    stage_code_kits(exe, &staged_pack)?;
     pack_order::stage_room_clusters(repository, &staged_pack)?;
     let movie = intro.then(|| intro::cooked(repository)).flatten();
     if intro && movie.is_none() {
@@ -3043,7 +3040,7 @@ fn pack_disc_into(
     if DIAG_BUILD.load(Ordering::Relaxed) {
         command.arg("--diag");
     }
-    for directory in ["modelpack", "sfx", "voices", "sprites", "clusters"] {
+    for directory in ["modelpack", "sfx", "voices", "sprites", "kits", "clusters"] {
         command
             .arg("--world-pack-extra-dir")
             .arg(staged_pack.join(directory));
@@ -3054,15 +3051,6 @@ fn pack_disc_into(
         .arg(pack_order::write_order_file(repository, &staged_pack)?);
     // Every disc runs on the scene core: SCENES.TBL from the manifest, the game's program row
     // (with the intro, it puts HLGAME.EXE in the root, as `--file` did) and MENU.OVL.
-    let kits = OVERLAY_FILES[1..]
-        .iter()
-        .map(|(_, file)| {
-            let kit = exe.with_file_name(file);
-            let load = fs::read_to_string(kit.with_extension("ovl.load"))
-                .map_err(|error| format!("no code kit {} ({error}): compile it first", kit.display()))?;
-            Ok((kit, load.trim().to_string()))
-        })
-        .collect::<Result<Vec<_>>>()?;
     let menu = exe.with_file_name(MENU_OVERLAY_FILE);
     let load = fs::read_to_string(menu.with_extension("ovl.load")).map_err(|error| {
         format!(
@@ -3076,7 +3064,6 @@ fn pack_disc_into(
             repository,
             game_file.as_deref(),
             (&menu, load.trim()),
-            &kits,
         )?)
         .arg("--core-image")
         .arg(psoxide.join("sdk/crates/psx-core/prebuilt/psx-core.bin"));

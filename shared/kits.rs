@@ -23,6 +23,10 @@ pub const fn reserve_bytes(kit: u8) -> usize {
     }
 }
 
+/// WORLD.PAK chunk id of kit `kit`'s code: `CHUNK_BASE + kit` (hl-build copies it into each of
+/// the kit's maps' room clusters). Inside the room-alias range (1000..3100), uncompressed (below 3000).
+pub const CHUNK_BASE: u32 = 2990;
+
 /// The entity classes whose code is in each kit.
 pub const CLASSES: [(&str, u8); 8] = [
     ("monster_apache", AIR),

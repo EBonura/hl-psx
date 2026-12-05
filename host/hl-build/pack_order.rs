@@ -33,6 +33,7 @@
 //! grows by the copies. An actor carried in that the candidates did not foresee, and the
 //! player's own weapon models, keep reading the shared chunk.
 
+use super::kits;
 use super::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -218,6 +219,8 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
         .filter(|&&id| id < VIEWMODEL_FIRST)
         .map(|&id| id / 2)
         .collect();
+    let kit_table = fs::read_to_string(repository.join("game/kits.txt"))?;
+    let map_names = super::maps();
     let mut plan = BTreeMap::new();
     for room in rooms {
         let world = repository.join(format!("data/rooms/room_{}.psxc", 2 * room));
@@ -228,6 +231,13 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
             )
         })?;
         let mut cluster = Cluster::default();
+        // The map's code kit leads: the load reads it before the core bank (game/src/kit.rs).
+        let map = map_names.get(room as usize).copied().unwrap_or_default();
+        let kit = kits::kit_of_map(&kit_table, map);
+        let kit_chunk = kits::CHUNK_BASE + u32::from(kit);
+        if kit != kits::NONE && contents.ids.contains(&kit_chunk) {
+            cluster.head.push(room_alias(room, kit_chunk));
+        }
         if let Some(profile) = core_profile(room) {
             cluster.head.push(room_alias(room, profile));
         }
@@ -305,7 +315,7 @@ pub fn stage_room_clusters(repository: &Path, staged: &Path) -> Result<()> {
     let dir = staged.join("clusters");
     fs::create_dir_all(&dir)?;
     let mut files: BTreeMap<u32, std::path::PathBuf> = BTreeMap::new();
-    for family in ["modelpack", "sfx"] {
+    for family in ["modelpack", "sfx", "kits"] {
         for entry in fs::read_dir(staged.join(family))? {
             let path = entry?.path();
             if let Some(id) = id_of(&path, "chunk_") {
@@ -462,6 +472,7 @@ pub fn contents(repository: &Path, staged: &Path) -> Result<PackContents> {
         ("sfx", "chunk_"),
         ("voices", "chunk_"),
         ("sprites", "chunk_"),
+        ("kits", "chunk_"),
         ("clusters", "chunk_"),
     ] {
         let Ok(dir) = fs::read_dir(staged.join(family)) else {
