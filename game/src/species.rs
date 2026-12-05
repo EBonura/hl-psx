@@ -129,7 +129,8 @@ unsafe fn slave_arm_beam(m: &Map, movers: &[phys::Mover], pi: usize, right: bool
 /// five bursts. It holds its ground while it sees the enemy within 1,000 units.
 #[inline(never)]
 #[optimize(size)]
-pub(crate) unsafe fn tick_grunt(
+#[link_section = ".text.kit.grunt.tick_grunt"]
+unsafe fn tick_grunt_kit(
     m: &Map,
     movers: &[phys::Mover],
     sight: &[phys::Mover],
@@ -463,6 +464,7 @@ pub(crate) unsafe fn reset_tentacles() {
 /// the first time; `None` when all four are in use.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.tentacle.slot"]
 unsafe fn tentacle_slot(m: &Map, pi: usize) -> Option<&'static mut tentacle::Tentacle> {
     let slots = &mut *core::ptr::addr_of_mut!(TENTACLES);
     let mut free = tentacle::SLOTS;
@@ -502,10 +504,22 @@ pub(crate) unsafe fn tentacle_clip(pi: usize) -> Option<(usize, usize)> {
 /// A trigger used tentacle `pi` (`CTentacle::CommandUse`): on, it hears a
 /// noise where the activator stands; off, it dies; toggled, it thrashes at the
 /// engine.
+/// Its slot and thrash are in the tentacle code kit (crate::kit): a map without the kit has no
+/// tentacle to use.
 pub(crate) unsafe fn tentacle_use(m: &Map, pi: usize, use_type: u8, activator: [i32; 3]) {
     if use_type == map::USE_ON {
         crate::make_world_noise(activator, 1024);
-    } else if let Some(t) = tentacle_slot(m, pi) {
+    } else if crate::kit::loaded(crate::kit::kits::TENTACLE) {
+        tentacle_use_kit(m, pi, use_type);
+    }
+}
+
+/// `tentacle_use` off or toggled.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.kit.tentacle.use"]
+unsafe fn tentacle_use_kit(m: &Map, pi: usize, use_type: u8) {
+    if let Some(t) = tentacle_slot(m, pi) {
         if use_type == map::USE_OFF {
             t.die();
         } else if use_type == map::USE_TOGGLE {
@@ -528,6 +542,7 @@ impl tentacle::World for TentacleWorld {
     }
 
     #[inline(never)]
+    #[link_section = ".text.kit.tentacle.world_hear"]
     fn hear(&mut self, ear: [i32; 3]) -> Option<[i32; 3]> {
         // The player's own sound is weighed first, so it wins a tie.
         unsafe {
@@ -541,11 +556,13 @@ impl tentacle::World for TentacleWorld {
     }
 
     #[inline(never)]
+    #[link_section = ".text.kit.tentacle.world_yaw_of"]
     fn yaw_of(&mut self, dx: i32, dz: i32) -> u16 {
         yaw_from_vec(dx, dz)
     }
 
     #[inline(never)]
+    #[link_section = ".text.kit.tentacle.world_ticks"]
     fn ticks(&mut self, seq: u8) -> u16 {
         unsafe { script_clip_hold_ticks(self.pi, seq, 20) }
     }
@@ -555,6 +572,7 @@ impl tentacle::World for TentacleWorld {
     /// the taps at 0.4 volume; the song is te_sing1. All ATTN_NORM.
     #[inline(never)]
     #[optimize(size)]
+    #[link_section = ".text.kit.tentacle.world_sound"]
     fn sound(&mut self, what: u8, height: i32) {
         unsafe {
             let mut pos = PROP_POS[self.pi];
@@ -578,7 +596,8 @@ impl tentacle::World for TentacleWorld {
 /// tentacle's reach box.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn tick_tentacle(
+#[link_section = ".text.kit.tentacle.tick"]
+unsafe fn tick_tentacle_kit(
     m: &Map,
     pi: usize,
     player_pos: [i32; 3],
@@ -647,6 +666,20 @@ unsafe fn tick_tentacle(
     }
 }
 
+/// monster_tentacle's think (`tick_tentacle_kit`, tentacle code kit): a map without the kit has
+/// no tentacle among its actors.
+unsafe fn tick_tentacle(
+    m: &Map,
+    pi: usize,
+    player_pos: [i32; 3],
+    health: &mut u16,
+    armor: &mut u16,
+) {
+    if crate::kit::loaded(crate::kit::kits::TENTACLE) {
+        tick_tentacle_kit(m, pi, player_pos, health, armor);
+    }
+}
+
 static mut LEECHES: [leech::Swim; leech::SLOTS] = [leech::Swim::EMPTY; leech::SLOTS];
 
 /// A new map starts with no swimmer thinking.
@@ -665,7 +698,7 @@ struct LeechWorld<'a> {
 
 impl leech::World for LeechWorld<'_> {
     #[inline(never)]
-    #[link_section = ".text.overlay.2.species_leech_free_frac"]
+    #[link_section = ".text.kit.leech.free_frac"]
     fn free_frac(&mut self, from: [i32; 3], to: [i32; 3]) -> i32 {
         match phys::trace_line(self.m, self.movers, from, to) {
             Some(hit) => hit.frac,
@@ -674,7 +707,7 @@ impl leech::World for LeechWorld<'_> {
     }
 
     #[inline(never)]
-    #[link_section = ".text.overlay.2.species_leech_wet"]
+    #[link_section = ".text.kit.leech.wet"]
     fn wet(&mut self, p: [i32; 3]) -> bool {
         unsafe { water_touch(self.m, self.m.n_ents, p) }
     }
@@ -685,7 +718,7 @@ impl leech::World for LeechWorld<'_> {
     }
 
     #[inline(never)]
-    #[link_section = ".text.overlay.2.species_leech_look"]
+    #[link_section = ".text.kit.leech.look"]
     fn look(&mut self) -> Option<leech::Enemy> {
         let eye = self.eye?;
         let (dx, dz) = (eye[0] - self.pos[0], eye[2] - self.pos[2]);
@@ -700,7 +733,7 @@ impl leech::World for LeechWorld<'_> {
     }
 
     #[inline(never)]
-    #[link_section = ".text.overlay.2.species_leech_enemy"]
+    #[link_section = ".text.kit.leech.enemy"]
     fn enemy(&mut self) -> Option<leech::Enemy> {
         // FVisible: a leech never sees a player standing on dry land, and
         // Look only keeps enemies whose waterlevel is not zero.
@@ -717,7 +750,7 @@ impl leech::World for LeechWorld<'_> {
 /// forgets its mood.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.species_tick_leech"]
+#[link_section = ".text.kit.leech.tick_leech"]
 unsafe fn tick_leech_kit(
     m: &Map,
     movers: &[phys::Mover],
@@ -1082,7 +1115,7 @@ pub(crate) unsafe fn gonarch_child_died() {
 /// node and it owns her movement, 1 she waits at a node (for its delay or for
 /// the damage it asks) and fights where she stands, 2 the path is over (or
 /// she has none) and she hunts.
-#[link_section = ".text.overlay.2.species_gonarch_phase"]
+#[link_section = ".text.kit.gonarch.phase"]
 unsafe fn gonarch_phase(pi: usize) -> u8 {
     if BOSS_WALKER == u16::MAX || LOGIC_PROP_LINK[BOSS_WALKER as usize] as usize != pi {
         return 2;
@@ -1100,7 +1133,7 @@ unsafe fn gonarch_phase(pi: usize) -> u8 {
 /// state names which (`PROP_STATE_ATTACK` the mortar, 6 the slash, 7 the lay).
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.species_tick_gonarch"]
+#[link_section = ".text.kit.gonarch.tick_gonarch"]
 unsafe fn tick_gonarch_kit(
     m: &Map,
     movers: &[phys::Mover],
@@ -1226,7 +1259,7 @@ unsafe fn tick_gonarch_kit(
 /// player is flung forward and up.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.species_gonarch_slash"]
+#[link_section = ".text.kit.gonarch.slash"]
 unsafe fn gonarch_slash(
     pi: usize,
     pos: [i32; 3],
@@ -1261,7 +1294,7 @@ unsafe fn gonarch_slash(
 /// beside her or remade from a corpse that has lain five seconds.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.species_lay_baby"]
+#[link_section = ".text.kit.gonarch.lay_baby"]
 unsafe fn lay_baby(m: &Map, parent: usize, at: [i32; 3]) -> bool {
     let n = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let mut q = 0usize;
@@ -1302,7 +1335,7 @@ unsafe fn lay_baby(m: &Map, parent: usize, at: [i32; 3]) -> bool {
 /// the attack began.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.species_launch_mortar"]
+#[link_section = ".text.kit.gonarch.launch_mortar"]
 unsafe fn launch_mortar(pos: [i32; 3]) {
     let start = [
         pos[0],
@@ -1314,7 +1347,26 @@ unsafe fn launch_mortar(pos: [i32; 3]) {
     PROJECTILES[slot].remainder = [0; 3];
 }
 
-// Resident entry points: the leech and the Gonarch are in the AIR code kit (crate::kit), so each
+// Resident entry point: the human grunt is in its code kit (crate::kit), so the call goes in only
+// while that kit is in RAM. A map without the kit has no grunt among its actors, so skipping is
+// exact.
+/// monster_human_grunt's think (`tick_grunt_kit`).
+pub(crate) unsafe fn tick_grunt(
+    m: &Map,
+    movers: &[phys::Mover],
+    sight: &[phys::Mover],
+    pi: usize,
+    player_pos: [i32; 3],
+    health: &mut u16,
+    armor: &mut u16,
+    nprops: usize,
+) {
+    if crate::kit::loaded(crate::kit::kits::GRUNT) {
+        tick_grunt_kit(m, movers, sight, pi, player_pos, health, armor, nprops);
+    }
+}
+
+// Resident entry points: the leech and the Gonarch are in their code kits (crate::kit), so each
 // call goes in only while that kit is in RAM. A map without the kit places none of these
 // monsters, so skipping is exact.
 /// monster_leech's think (`tick_leech_kit`).
@@ -1327,7 +1379,7 @@ unsafe fn tick_leech(
     health: &mut u16,
     armor: &mut u16,
 ) {
-    if crate::kit::loaded(crate::kit::kits::AIR) {
+    if crate::kit::loaded(crate::kit::kits::LEECH) {
         tick_leech_kit(m, movers, pi, player_pos, in_player_pvs, health, armor);
     }
 }
@@ -1341,7 +1393,7 @@ pub(crate) unsafe fn tick_gonarch(
     health: &mut u16,
     armor: &mut u16,
 ) {
-    if crate::kit::loaded(crate::kit::kits::AIR) {
+    if crate::kit::loaded(crate::kit::kits::GONARCH) {
         tick_gonarch_kit(m, movers, pi, player_pos, health, armor);
     }
 }

@@ -90,7 +90,7 @@ pub(crate) unsafe fn reset() {
 /// Sine and cosine (q12) of an angle in 1/16 degree.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_sc"]
+#[link_section = ".text.kit.apache.sc"]
 fn sc(a: i32) -> (i32, i32) {
     let t = ((a * 32 / 45) & 0xfff) as u16; // 1/16 degree -> 4096ths
     (
@@ -103,7 +103,7 @@ fn sc(a: i32) -> (i32, i32) {
 /// [forward, right, up] in GoldSrc axes.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_aim_vectors"]
+#[link_section = ".text.kit.apache.aim_vectors"]
 fn aim_vectors(a: [i32; 3]) -> [[i32; 3]; 3] {
     let (sp, cp) = sc(-a[0]);
     let (sy, cy) = sc(a[1]);
@@ -127,7 +127,7 @@ fn aim_vectors(a: [i32; 3]) -> [[i32; 3]; 3] {
 /// `a . b >> 12`; one side is a q12 unit vector, the other under 2^17.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_dot"]
+#[link_section = ".text.kit.apache.dot"]
 fn dot(a: [i32; 3], b: [i32; 3]) -> i32 {
     (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) >> 12
 }
@@ -135,7 +135,7 @@ fn dot(a: [i32; 3], b: [i32; 3]) -> i32 {
 /// `a + b * s >> 12`.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_mad"]
+#[link_section = ".text.kit.apache.mad"]
 fn mad(a: [i32; 3], b: [i32; 3], s: i32) -> [i32; 3] {
     let mut r = a;
     for k in 0..3 {
@@ -147,7 +147,7 @@ fn mad(a: [i32; 3], b: [i32; 3], s: i32) -> [i32; 3] {
 /// `a - b`.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_sub"]
+#[link_section = ".text.kit.apache.sub"]
 fn sub(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -155,7 +155,7 @@ fn sub(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
 /// Unit (q12) direction of a vector (components under 2^14).
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_norm"]
+#[link_section = ".text.kit.apache.norm"]
 fn norm(v: [i32; 3]) -> [i32; 3] {
     let l = isqrt_i32(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).max(1);
     [v[0] * 4096 / l, v[1] * 4096 / l, v[2] * 4096 / l]
@@ -164,7 +164,7 @@ fn norm(v: [i32; 3]) -> [i32; 3] {
 /// A x16 vector in whole units.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_whole"]
+#[link_section = ".text.kit.apache.whole"]
 fn whole(v: [i32; 3]) -> [i32; 3] {
     [v[0] / D, v[1] / D, v[2] / D]
 }
@@ -172,7 +172,7 @@ fn whole(v: [i32; 3]) -> [i32; 3] {
 /// The apache's runtime-axes position in whole units.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_at"]
+#[link_section = ".text.kit.apache.at"]
 fn at(a: &Apache) -> [i32; 3] {
     hl(whole(a.pos))
 }
@@ -187,7 +187,7 @@ fn hl(p: [i32; 3]) -> [i32; 3] {
 /// The path_corner `k` of the cooked chain: (position, forward of its angles).
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_corner"]
+#[link_section = ".text.kit.apache.corner"]
 unsafe fn corner(m: &Map, k: usize) -> ([i32; 3], [i32; 3]) {
     let fa = AP.aux as usize + k * 3;
     let (a, b, c) = (m.logic_aux(fa), m.logic_aux(fa + 1), m.logic_aux(fa + 2));
@@ -206,7 +206,7 @@ unsafe fn corner(m: &Map, k: usize) -> ([i32; 3], [i32; 3]) {
 /// Bind the map's apache (CApache::Spawn).
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_init"]
+#[link_section = ".text.kit.apache.init"]
 unsafe fn init_kit(li: usize, rec: map::LogicEnt, pi: usize) {
     let a = ap();
     a.li = li as u16;
@@ -267,7 +267,7 @@ pub(crate) fn scale_damage(dmg: u8, blast: bool) -> u8 {
 /// other tick.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_tick"]
+#[link_section = ".text.kit.apache.tick"]
 unsafe fn tick_kit(m: &Map, movers: &[phys::Mover]) {
     let a = ap();
     if a.li == u16::MAX {
@@ -353,7 +353,7 @@ unsafe fn tick_kit(m: &Map, movers: &[phys::Mover]) {
 /// CApache::DyingThink.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_dying"]
+#[link_section = ".text.kit.apache.dying"]
 unsafe fn dying(m: &Map, pi: usize, now: u16) {
     let o = PROP_POS[pi];
     if !time_reached(now, AP.next_rocket) {
@@ -377,7 +377,7 @@ unsafe fn dying(m: &Map, pi: usize, now: u16) {
 /// CApache::HuntThink.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_hunt"]
+#[link_section = ".text.kit.apache.hunt"]
 unsafe fn hunt(m: &Map, movers: &[phys::Mover], now: u16) {
     let a = ap();
     let origin = whole(a.pos);
@@ -476,7 +476,7 @@ unsafe fn hunt(m: &Map, movers: &[phys::Mover], now: u16) {
 /// CApache::Flight, per 0.1 s think.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_flight"]
+#[link_section = ".text.kit.apache.flight"]
 unsafe fn flight(a: &mut Apache, want: [i32; 3]) {
     // Aim ahead by `s` seconds of angular velocity, tilted 5 degrees down.
     #[optimize(size)]
@@ -555,7 +555,7 @@ unsafe fn flight(a: &mut Apache, want: [i32; 3]) {
 /// the 4 degree cone when it is within 0.98 of it.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.apache_fire_gun"]
+#[link_section = ".text.kit.apache.fire_gun"]
 unsafe fn fire_gun(m: &Map, movers: &[phys::Mover], a: &mut Apache) -> bool {
     let v = aim_vectors(a.ang);
     // Gun pivot: attachment 2 of apache.mdl, 97 ahead and 145 below.
@@ -609,18 +609,18 @@ unsafe fn fire_gun(m: &Map, movers: &[phys::Mover], a: &mut Apache) -> bool {
     true
 }
 
-// Resident entry points: the bodies above are in the AIR code kit (crate::kit), so each call goes in
+// Resident entry points: the bodies above are in the apache code kit (crate::kit), so each call goes in
 // only while that kit is in RAM. A map without the kit places none of these, so skipping is exact.
 /// Bind the map's apache (CApache::Spawn).
 pub(crate) unsafe fn init(li: usize, rec: map::LogicEnt, pi: usize) {
-    if crate::kit::loaded(crate::kit::kits::AIR) {
+    if crate::kit::loaded(crate::kit::kits::APACHE) {
         init_kit(li, rec, pi);
     }
 }
 
 /// Per-tick flight and a think every other tick.
 pub(crate) unsafe fn tick(m: &Map, movers: &[phys::Mover]) {
-    if crate::kit::loaded(crate::kit::kits::AIR) {
+    if crate::kit::loaded(crate::kit::kits::APACHE) {
         tick_kit(m, movers);
     }
 }

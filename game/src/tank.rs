@@ -97,7 +97,7 @@ fn angle_dist(a: i32, b: i32) -> i32 {
 /// UTIL_MakeVectors(pev->angles) as world rows [forward, right, up].
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_vectors"]
+#[link_section = ".text.kit.tank.vectors"]
 fn vectors(ang: [i16; 2]) -> [[i32; 3]; 3] {
     let y = ang[0] as u16;
     let p = (-(ang[1] as i32)) as u16; // pitch up
@@ -119,7 +119,7 @@ fn vectors(ang: [i16; 2]) -> [[i32; 3]; 3] {
 /// CFuncTank::BarrelPosition.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_barrel"]
+#[link_section = ".text.kit.tank.barrel"]
 unsafe fn barrel(t: &Tank) -> [i32; 3] {
     let v = vectors(t.ang);
     let mut p = ENT_CACHE[t.ei as usize].origin;
@@ -134,7 +134,7 @@ unsafe fn barrel(t: &Tank) -> [i32; 3] {
 /// A gun's round: bullet_damage, else FireBullets' skill.cfg value for its
 /// BULLET_MONSTER_9MM/MP5/12MM (model types 1, 8 and 21 carry them).
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_round_damage"]
+#[link_section = ".text.kit.tank.round_damage"]
 fn round_damage(t: &Tank) -> u8 {
     if t.damage != 0 {
         return t.damage.min(255) as u8;
@@ -146,7 +146,7 @@ fn round_damage(t: &Tank) -> u8 {
 /// after a second.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_tanks_init"]
+#[link_section = ".text.kit.tank.tanks_init"]
 unsafe fn tanks_init_kit(m: &Map, now: u16) {
     TANK_COUNT = 0;
     for li in 0..m.n_logic.min(MAX_LOGIC) {
@@ -209,7 +209,7 @@ unsafe fn tanks_init_kit(m: &Map, now: u16) {
 
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_slot"]
+#[link_section = ".text.kit.tank.slot"]
 unsafe fn slot(li: usize) -> Option<&'static mut Tank> {
     TANKS[..TANK_COUNT].iter_mut().find(|t| t.li as usize == li)
 }
@@ -218,7 +218,7 @@ unsafe fn slot(li: usize) -> Option<&'static mut Tank> {
 /// TankActivate / TankDeactivate (a dying gunner's TriggerTarget stops it).
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_tank_use"]
+#[link_section = ".text.kit.tank.tank_use"]
 unsafe fn tank_use_kit(li: usize, use_type: u8, now: u16) {
     let Some(t) = slot(li) else { return };
     let on = t.flags & ON != 0;
@@ -233,7 +233,7 @@ unsafe fn tank_use_kit(li: usize, use_type: u8, now: u16) {
 /// Does `from -> end` reach the player's box before the world?
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_ray_hits_player"]
+#[link_section = ".text.kit.tank.ray_hits_player"]
 unsafe fn ray_hits_player(m: &Map, movers: &[phys::Mover], from: [i32; 3], end: [i32; 3]) -> bool {
     let p = LOGIC_PLAYER_POS;
     let h = PLAYER_HULL_HALF_HEIGHT;
@@ -253,7 +253,7 @@ unsafe fn ray_hits_player(m: &Map, movers: &[phys::Mover], from: [i32; 3], end: 
 /// hitscan; the AI's rounds are tested against the player.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_fire"]
+#[link_section = ".text.kit.tank.fire"]
 unsafe fn fire(m: &Map, movers: &[phys::Mover], t: &Tank, count: i32, player: bool) {
     let spread = [0, 102, 205, 410, 1024][((t.kind >> 2) & 7).min(4) as usize];
     let v = vectors(t.ang);
@@ -334,7 +334,7 @@ unsafe fn fire(m: &Map, movers: &[phys::Mover], t: &Tank, count: i32, player: bo
 /// the cooker packs retained angles: reflected q8 turns per Euler axis.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_pose"]
+#[link_section = ".text.kit.tank.pose"]
 unsafe fn pose(t: &Tank) {
     let ei = t.ei as usize;
     let q8 = |a: i16| ((-(a as i32) + 8) >> 4) as u32 & 0xff;
@@ -351,7 +351,7 @@ unsafe fn pose(t: &Tank) {
 /// direction, which the mounted tank mirrors.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_tick_tanks"]
+#[link_section = ".text.kit.tank.tick_tanks"]
 unsafe fn tick_tanks_kit(m: &Map, movers: &[phys::Mover], view: [i32; 3], now: u16) {
     TANK_FIRE_CD = TANK_FIRE_CD.saturating_sub(256);
     for i in 0..TANK_COUNT {
@@ -367,7 +367,7 @@ unsafe fn tick_tanks_kit(m: &Map, movers: &[phys::Mover], view: [i32; 3], now: u
 
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_think"]
+#[link_section = ".text.kit.tank.think"]
 unsafe fn think(m: &Map, movers: &[phys::Mover], view: [i32; 3], now: u16, t: &mut Tank) {
     let controlled = MOUNTED_TANK == t.li as i32;
     // MOVETYPE_PUSH integrates the avelocity set by the last think.
@@ -480,7 +480,7 @@ unsafe fn think(m: &Map, movers: &[phys::Mover], view: [i32; 3], now: u16, t: &m
 /// permitting (CFuncTank::StartControl).
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_tank_try_control"]
+#[link_section = ".text.kit.tank.tank_try_control"]
 unsafe fn tank_try_control_kit(m: &Map, nlogic: usize, p: [i32; 3]) -> bool {
     for t in TANKS[..TANK_COUNT].iter() {
         let mut k = map::TANK_AUX_COUNT as usize;
@@ -520,7 +520,7 @@ pub(crate) unsafe fn tank_still_controlled(p: [i32; 3]) -> bool {
 /// the wait in 1/256 ticks.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.tank_tank_player_fire"]
+#[link_section = ".text.kit.tank.tank_player_fire"]
 unsafe fn tank_player_fire_kit(m: &Map, movers: &[phys::Mover]) -> bool {
     let Some(t) = slot(MOUNTED_TANK as usize) else {
         return false;
@@ -536,11 +536,11 @@ unsafe fn tank_player_fire_kit(m: &Map, movers: &[phys::Mover]) -> bool {
     true
 }
 
-// Resident entry points: the bodies above are in the AIR code kit (crate::kit), so each call goes in
+// Resident entry points: the bodies above are in the tank code kit (crate::kit), so each call goes in
 // only while that kit is in RAM. A map without the kit places none of these, so skipping is exact.
 /// Bind the map's func_tank family; none without the kit.
 pub(crate) unsafe fn tanks_init(m: &Map, now: u16) {
-    if crate::kit::loaded(crate::kit::kits::AIR) {
+    if crate::kit::loaded(crate::kit::kits::TANK) {
         tanks_init_kit(m, now);
     } else {
         TANK_COUNT = 0;
@@ -549,24 +549,24 @@ pub(crate) unsafe fn tanks_init(m: &Map, now: u16) {
 
 /// A trigger's use of a tank.
 pub(crate) unsafe fn tank_use(li: usize, use_type: u8, now: u16) {
-    if crate::kit::loaded(crate::kit::kits::AIR) {
+    if crate::kit::loaded(crate::kit::kits::TANK) {
         tank_use_kit(li, use_type, now);
     }
 }
 
 /// Every tank's think.
 pub(crate) unsafe fn tick_tanks(m: &Map, movers: &[phys::Mover], view: [i32; 3], now: u16) {
-    if crate::kit::loaded(crate::kit::kits::AIR) {
+    if crate::kit::loaded(crate::kit::kits::TANK) {
         tick_tanks_kit(m, movers, view, now);
     }
 }
 
 /// The player's +use on a tank's controls: whether they took it.
 pub(crate) unsafe fn tank_try_control(m: &Map, nlogic: usize, p: [i32; 3]) -> bool {
-    crate::kit::loaded(crate::kit::kits::AIR) && tank_try_control_kit(m, nlogic, p)
+    crate::kit::loaded(crate::kit::kits::TANK) && tank_try_control_kit(m, nlogic, p)
 }
 
 /// The mounted player's fire: whether the tank fired.
 pub(crate) unsafe fn tank_player_fire(m: &Map, movers: &[phys::Mover]) -> bool {
-    crate::kit::loaded(crate::kit::kits::AIR) && tank_player_fire_kit(m, movers)
+    crate::kit::loaded(crate::kit::kits::TANK) && tank_player_fire_kit(m, movers)
 }

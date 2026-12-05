@@ -539,6 +539,7 @@ impl Tentacle {
     /// sequence has ended, picks the next. Returns true when its death has
     /// played out and the prop should go.
     #[optimize(size)]
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.tentacle.tick")]
     pub fn tick<W: World>(
         &mut self,
         origin: [i32; 3],
@@ -558,6 +559,7 @@ impl Tentacle {
         false
     }
 
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.tentacle.advance")]
     fn advance<W: World>(&mut self, w: &mut W) {
         let ticks = if self.seq == PIT {
             STILL_TICKS
@@ -594,6 +596,7 @@ impl Tentacle {
         }
     }
 
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.tentacle.think")]
     fn think<W: World>(&mut self, origin: [i32; 3], health: &mut u8, w: &mut W) {
         if self.thrash {
             // DieThink: deaf, it heads for the engine at 1.5 speed, then loops
@@ -707,6 +710,7 @@ impl Tentacle {
     /// Start the next sequence on the way to the goal, at the authored speed
     /// give or take a fifth.
     #[optimize(size)]
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.tentacle.next")]
     fn next<W: World>(&mut self, w: &mut W) {
         let (seq, dir) = find_transition(self.seq, self.dir, self.goal);
         self.seq = seq;

@@ -1,37 +1,70 @@
-# The code kit of each map (shared/kits.rs): 2 = armour, aircraft, water and the Gonarch (apache, osprey,
-# func_tank family, leech, bigmomma), 3 = Xen giants (gargantua, nihilanth). hl-build checks this table against
-# the cook's entity report and the monsters that can follow the player through each changelevel: a map that
-# places or can receive a kit's class must name that kit, and only one kit fits a map.
-c1a3b 2
-c1a3c 2
-c2a1 3
-c2a1a 2
-c2a2a 2
-c2a2b1 2
-c2a2d 2
-c2a2e 2
-c2a2f 2
-c2a2g 2
-c2a2h 2
-c2a3 2
-c2a3a 2
-c2a3b 2
-c2a4g 2
-c2a5 2
-c2a5a 2
-c2a5b 2
-c2a5c 2
-c2a5e 2
-c2a5f 2
-c2a5g 3
-c2a5w 2
-c2a5x 2
-c3a1 2
-c3a1a 2
-c3a1b 2
-c4a1 2
-c4a1b 3
-c4a2 2
-c4a2a 2
-c4a2b 2
-c4a3 3
+# The code kits each map loads (shared/kits.rs), as one image the cook composes for it. hl-build checks
+# this table against the cook's entity report, every map's cooked monsters and the monsters that can
+# follow the player through each changelevel: a map that places, makes or can receive a kit's class or
+# monster must name that kit, and two kits a map names must not share bytes.
+c0a0 seated
+c0a0e seated
+c1a0 seated
+c1a0a seated
+c1a0b seated
+c1a0d seated
+c1a0e seated
+c1a1b hound
+c1a1c hound
+c1a3 grunt
+c1a3a grunt
+c1a3b osprey grunt mortar
+c1a3c osprey grunt mortar
+c1a3d grunt
+c1a4 hound
+c1a4b hound
+c1a4i tentacle
+c2a1 garg grunt
+c2a1a leech grunt hound
+c2a1b grunt
+c2a2a leech grunt hound
+c2a2b1 tank grunt
+c2a2b2 grunt hound
+c2a2c grunt
+c2a2d tank grunt
+c2a2e tank grunt
+c2a2f tank grunt
+c2a2g tank grunt
+c2a2h tank grunt
+c2a3 leech grunt
+c2a3a leech flyer
+c2a3b leech flyer
+c2a3e grunt
+c2a4d grunt hound alien
+c2a4e grunt alien
+c2a4f grunt hound
+c2a4g apache grunt
+c2a5 apache grunt flyer
+c2a5a apache grunt
+c2a5b tank grunt
+c2a5c tank alien
+c2a5d grunt
+c2a5e osprey tank grunt alien
+c2a5f tank grunt alien
+c2a5g garg grunt mortar
+c2a5w apache grunt hound
+c2a5x apache grunt tentacle
+c3a1 leech grunt alien
+c3a1a tank leech grunt flyer
+c3a1b tank grunt alien
+c3a2 alien
+c3a2a alien
+c3a2c alien
+c3a2d flyer alien
+c3a2e alien
+c4a1 tank gonarch hound
+c4a1a flyer alien
+c4a1b garg tentacle flyer alien
+c4a1c flyer alien
+c4a1d flyer alien
+c4a1e flyer alien
+c4a2 gonarch
+c4a2a gonarch
+c4a2b gonarch
+c4a3 garg nihilanth flyer alien
+c5a1 grunt flyer alien

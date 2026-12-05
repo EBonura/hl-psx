@@ -21,6 +21,7 @@ pub(crate) unsafe fn reset() {
 /// (CMomentaryRotButton's ideal_yaw), if the map has one.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.mortar.controller"]
 unsafe fn controller(m: &Map, nlogic: usize, name: u16) -> Option<i32> {
     if name == 0 {
         return None;
@@ -37,10 +38,18 @@ unsafe fn controller(m: &Map, nlogic: usize, name: u16) -> Option<i32> {
     None
 }
 
-/// CFuncMortarField::FieldUse.
+/// CFuncMortarField::FieldUse (`field_use_kit`, in the mortar code kit, crate::kit: a map with a
+/// field loads it).
+pub(crate) unsafe fn field_use(m: &Map, nlogic: usize, rec: map::LogicEnt, now: u16) {
+    if crate::kit::loaded(crate::kit::kits::MORTAR) {
+        field_use_kit(m, nlogic, rec, now);
+    }
+}
+
 #[inline(never)]
 #[optimize(size)]
-pub(crate) unsafe fn field_use(m: &Map, nlogic: usize, rec: map::LogicEnt, now: u16) {
+#[link_section = ".text.kit.mortar.field_use"]
+unsafe fn field_use_kit(m: &Map, nlogic: usize, rec: map::LogicEnt, now: u16) {
     let (mn, mx) = (rec.mins, rec.maxs);
     let span = |a: i32, b: i32| a + (impact_rng().below((b - a).max(0) as u32 + 1) as i32);
     // Random spot in the field, at its top (HL x/y are runtime x/z).
@@ -103,6 +112,17 @@ pub(crate) unsafe fn tick(m: &Map, now: u16) {
     // The first call after the actor loop every frame: the last actor's kind
     // must not name the next unrelated hit (`hev::set_kind`).
     hev::set_kind(hev::Kind::Generic);
+    // Only a field's Use (mortar code kit) drops a shell.
+    if crate::kit::loaded(crate::kit::kits::MORTAR) {
+        tick_kit(m, now);
+    }
+}
+
+/// `tick`'s shells.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.kit.mortar.tick"]
+unsafe fn tick_kit(m: &Map, now: u16) {
     for s in 0..MAX_SHELLS {
         if SHELL_AT[s] != 0 && time_reached(now, SHELL_AT[s]) {
             SHELL_AT[s] = 0;

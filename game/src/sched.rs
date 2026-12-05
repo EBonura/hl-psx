@@ -2581,6 +2581,8 @@ const HOUND_STARTLE_VOLUME: i32 = 128;
 /// The actor's state before this think (the hunting cry counts the run from it).
 static mut HOUND_WAS: u8 = 0;
 
+/// Its functions are in the houndeye code kit (crate::kit): `hooks` picks them only for a
+/// houndeye, and a map with one loads the kit.
 static HOUND_HOOKS: Hooks = Hooks {
     sp: &HOUNDEYE,
     pre: hound_pre,
@@ -2650,6 +2652,7 @@ unsafe fn squad_mate(pi: usize, q: usize) -> bool {
 }
 
 /// The blast's pack: every living houndeye within 1,024 units (itself included), 1 to 4.
+#[link_section = ".text.kit.hound.hound_pack"]
 unsafe fn hound_pack(cx: &Ctx) -> i32 {
     let pos = PROP_POS[cx.pi];
     let mut n = 0;
@@ -2734,6 +2737,7 @@ unsafe fn squad_recruit(cx: &Ctx) {
 /// enemies, always; else a free one of the three attack slots.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.hound.hound_occupy_slot"]
 unsafe fn hound_occupy_slot(cx: &Ctx) -> bool {
     let pi = cx.pi;
     if !in_squad(pi) {
@@ -2766,6 +2770,7 @@ unsafe fn hound_occupy_slot(cx: &Ctx) -> bool {
 
 /// CHoundeye::PrescheduleThink's part the engine keeps: the first think forms the squad
 /// (StartMonster); a threat display ends when its rest is over.
+#[link_section = ".text.kit.hound.hound_pre"]
 unsafe fn hound_pre(cx: &mut Ctx) -> bool {
     let pi = cx.pi;
     HOUND_WAS = PROP_STATE[pi];
@@ -2781,6 +2786,7 @@ unsafe fn hound_pre(cx: &mut Ctx) -> bool {
 }
 
 /// Look (m_flDistLook); the alert cry at first sight.
+#[link_section = ".text.kit.hound.hound_sense"]
 unsafe fn hound_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     let pi = cx.pi;
     let had = PROP_AI_TARGET[pi] != PROP_TARGET_NONE;
@@ -2794,6 +2800,7 @@ unsafe fn hound_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
 }
 
 /// The blast within `HOUND_REACH` of the seen enemy once its rest is over.
+#[link_section = ".text.kit.hound.hound_attacks"]
 unsafe fn hound_attacks(cx: &mut Ctx) -> u32 {
     if cx.d2 <= HOUND_REACH * HOUND_REACH && prop_attack_cooldown(cx.pi) == 0 {
         C_CAN_RANGE_ATTACK1
@@ -2806,6 +2813,7 @@ unsafe fn hound_attacks(cx: &mut Ctx) -> u32 {
 /// growls at the clip's sound events (7, 17 and 34 of 46 frames at 37 fps, counted in the AI
 /// timer); on the run, the hunting cry at random (CHoundeye::PrescheduleThink's WarnSound: one
 /// 10 Hz think in five while it runs in combat, one 20 Hz tick in ten here).
+#[link_section = ".text.kit.hound.hound_hold"]
 unsafe fn hound_hold(cx: &Ctx) -> bool {
     let pi = cx.pi;
     if cx.visible && cx.d2 <= HOUND_REACH * HOUND_REACH {
@@ -2830,6 +2838,7 @@ unsafe fn hound_hold(cx: &Ctx) -> bool {
     false
 }
 
+#[link_section = ".text.kit.hound.hound_growl"]
 unsafe fn hound_growl(pi: usize, age: u8) {
     match age % 25 {
         2 | 8 => species::cue(SP::HE_GROWL, PROP_POS[pi]),
@@ -2838,6 +2847,7 @@ unsafe fn hound_growl(pi: usize, age: u8) {
     }
 }
 
+#[link_section = ".text.kit.hound.hound_clip"]
 fn hound_clip(what: u8) -> u8 {
     match what {
         ACT_CROUCH => HOUND_CLIP_GOTOSLEEP,
@@ -2850,6 +2860,7 @@ fn hound_clip(what: u8) -> u8 {
 
 /// CHoundeye::GetSchedule. The hop's roll and its look behind (a line 128 units straight back
 /// at mid height for the hull trace) and the slot are taken only where the SDK takes them.
+#[link_section = ".text.kit.hound.hound_get_schedule"]
 unsafe fn hound_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
     let live = st == ST_COMBAT && conds & C_ENEMY_DEAD == 0;
     let hurt = conds & (C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) != 0;
@@ -2864,6 +2875,7 @@ unsafe fn hound_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: b
 }
 
 /// CHoundeye::GetScheduleOfType: a sleeper wakes toward the sound that woke it.
+#[link_section = ".text.kit.hound.hound_of_type"]
 unsafe fn hound_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
     let pi = cx.pi;
     let asleep = TALK[pi] & HF_ASLEEP != 0;
@@ -2887,6 +2899,7 @@ unsafe fn hound_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
 }
 
 /// The level direction straight away from `aim`, in Q12.
+#[link_section = ".text.kit.hound.hound_back"]
 unsafe fn hound_back(pi: usize, aim: [i32; 3]) -> [i32; 3] {
     let pos = PROP_POS[pi];
     dir_q12([aim[0], pos[1], aim[2]], pos)
@@ -2899,6 +2912,7 @@ unsafe fn hound_back(pi: usize, aim: [i32; 3]) -> [i32; 3] {
 /// 19 ticks) with HOUND_AE_HOPBACK at frame 6 (200 u/s back, 0.3 g up); its airborne ticks are
 /// spent in prop_air_tick. The cover is the port's slide.
 #[optimize(size)]
+#[link_section = ".text.kit.hound.hound_task"]
 unsafe fn hound_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
     match op {

@@ -228,12 +228,12 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
             )
         })?;
         let mut cluster = Cluster::default();
-        // The map's code kit leads: the load reads it before the core bank (game/src/kit.rs).
+        // The map's kit image leads: the load reads it before the core bank (game/src/kit.rs).
+        // hl-build composes it for this room alone and stages it under its alias id.
         let map = map_names.get(room as usize).copied().unwrap_or_default();
-        let kit = kits::kit_of_map(&kit_table, map);
-        let kit_chunk = kits::CHUNK_BASE + u32::from(kit);
-        if kit != kits::NONE && contents.ids.contains(&kit_chunk) {
-            cluster.head.push(room_alias(room, kit_chunk));
+        let kit_image = room_alias(room, kits::CHUNK_BASE);
+        if kits::kits_of_map(&kit_table, map)? != kits::NONE && contents.ids.contains(&kit_image) {
+            cluster.head.push(kit_image);
         }
         if let Some(profile) = core_profile(room) {
             cluster.head.push(room_alias(room, profile));
@@ -326,6 +326,9 @@ pub fn stage_room_clusters(repository: &Path, staged: &Path) -> Result<()> {
             let Some(source) = alias_source(alias).filter(|_| alias >= ROOM_ALIAS_BASE) else {
                 continue;
             };
+            if source == kits::CHUNK_BASE {
+                continue; // a kit image is the room's own (stage_code_kits), not a copy
+            }
             let from = files
                 .get(&source)
                 .ok_or_else(|| format!("cluster copy of chunk {source}: no staged file"))?;

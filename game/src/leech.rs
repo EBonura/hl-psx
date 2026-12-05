@@ -90,7 +90,7 @@ impl Swim {
 
     #[optimize(size)]
     /// CLeech::Spawn plus Activate: idle for one to five seconds, then look.
-    #[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_spawn")]
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.spawn")]
     pub fn spawn<W: World>(prop: u8, pos: [i32; 3], w: &mut W) -> Self {
         let mut s = Self::EMPTY;
         s.prop = prop;
@@ -102,7 +102,7 @@ impl Swim {
     #[optimize(size)]
     /// RecalculateWaterlevel: the water column under and over the leech with
     /// its outer fifths trimmed off, and a random swimming height inside it.
-    #[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_recalculate_water")]
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.recalculate_water")]
     fn recalculate_water<W: World>(&mut self, pos: [i32; 3], w: &mut W) {
         let frac = w.free_frac(pos, [pos[0], pos[1] - 400, pos[2]]);
         // One unit above the floor that was hit, else the end of the probe.
@@ -115,7 +115,7 @@ impl Swim {
     }
 
     #[optimize(size)]
-    #[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_random_height")]
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.random_height")]
     fn random_height<W: World>(&self, w: &mut W) -> i16 {
         let (lo, hi) = (self.bottom.min(self.top), self.bottom.max(self.top));
         w.rand(lo as i32, hi as i32) as i16
@@ -123,7 +123,7 @@ impl Swim {
 
     #[optimize(size)]
     /// SwitchLeechState.
-    #[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_switch_state")]
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.switch_state")]
     fn switch_state<W: World>(&mut self, w: &mut W) {
         self.state_left = secs(w.rand(3, 6));
         if self.hunting {
@@ -137,7 +137,7 @@ impl Swim {
     #[optimize(size)]
     /// One 0.1 s think. `yaw` is the 12-bit heading (0 = +Z, 1024 = +X).
     /// The result is the displacement and turn to apply for this think.
-    #[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_think")]
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.think")]
     pub fn think<W: World>(&mut self, pos: [i32; 3], yaw: u16, wet: bool, w: &mut W) -> Motion {
         self.state_left -= THINK_TICKS as i16;
         self.water_left -= THINK_TICKS as i16;
@@ -270,7 +270,7 @@ impl Swim {
 
     #[optimize(size)]
     /// A bite landed: `m_stateTime -= 2`.
-    #[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_bit")]
+    #[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.bit")]
     pub fn bit(&mut self) {
         self.state_left -= secs(2);
     }
@@ -308,7 +308,7 @@ impl Motion {
 #[optimize(size)]
 /// Whether the prey is inside the front 240 degrees (`m_flFieldOfView -0.5`),
 /// judged on the horizontal plane.
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_in_view")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.in_view")]
 pub fn in_view(yaw: u16, dx: i32, dz: i32) -> bool {
     let f = flat_forward(yaw);
     let len = psx_math::int32::isqrt_i32(dx * dx + dz * dz).max(1);
@@ -318,7 +318,7 @@ pub fn in_view(yaw: u16, dx: i32, dz: i32) -> bool {
 #[optimize(size)]
 /// Whether a bite connects: the prey is within 25 degrees of straight ahead
 /// on the horizontal plane (dot > 0.9).
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_bite_connects")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.bite_connects")]
 pub fn bite_connects(yaw: u16, dx: i32, dz: i32) -> bool {
     let f = flat_forward(yaw);
     let len = psx_math::int32::isqrt_i32(dx * dx + dz * dz);
@@ -328,7 +328,7 @@ pub fn bite_connects(yaw: u16, dx: i32, dz: i32) -> bool {
 #[optimize(size)]
 /// UTIL_WaterLevel from the leech's origin: the first non-water height in the
 /// 400 units above, by bisection; the origin itself when it is already dry.
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_water_surface")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.water_surface")]
 fn water_surface<W: World>(pos: [i32; 3], w: &mut W) -> i32 {
     if !w.wet(pos) {
         return pos[1];
@@ -349,13 +349,13 @@ fn water_surface<W: World>(pos: [i32; 3], w: &mut W) -> i32 {
 }
 
 #[optimize(size)]
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_secs")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.secs")]
 fn secs(s: i32) -> i16 {
     (s * HZ) as i16
 }
 
 #[optimize(size)]
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_approach")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.approach")]
 fn approach(target: i32, value: i32, step: i32) -> i32 {
     if value < target {
         (value + step).min(target)
@@ -365,26 +365,26 @@ fn approach(target: i32, value: i32, step: i32) -> i32 {
 }
 
 #[optimize(size)]
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_length")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.length")]
 fn length(v: [i32; 3]) -> i32 {
     psx_math::int32::isqrt_i32(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
 }
 
 #[optimize(size)]
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_deg")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.deg")]
 fn deg(q12: i32) -> i32 {
     q12 * 360 / 4096
 }
 
 #[optimize(size)]
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_heading_deg")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.heading_deg")]
 fn heading_deg(dx: i32, dz: i32) -> i32 {
     deg(psx_math::atan2_q12(dx, dz) as i32)
 }
 
 #[optimize(size)]
 /// Shortest signed difference `target - current` in degrees, in (-180, 180].
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_angle_diff_deg")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.angle_diff_deg")]
 fn angle_diff_deg(target: i32, current: i32) -> i32 {
     let d = (target - current).rem_euclid(360);
     if d > 180 {
@@ -396,7 +396,7 @@ fn angle_diff_deg(target: i32, current: i32) -> i32 {
 
 #[optimize(size)]
 /// Horizontal forward (x, z) of a heading, Q12.
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.2.leech_flat_forward")]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.leech.flat_forward")]
 fn flat_forward(yaw: u16) -> [i32; 2] {
     [
         sincos::sin_q12(yaw),

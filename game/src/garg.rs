@@ -15,7 +15,7 @@ static mut PAIN_NEXT: u16 = 0;
 /// CGargantua::TraceAttack: a pain cry at most every 2.5 to 4 s.
 #[optimize(size)]
 #[inline(never)]
-#[link_section = ".text.overlay.3.garg_pain"]
+#[link_section = ".text.kit.garg.pain"]
 unsafe fn pain_kit(pi: usize) {
     if time_reached(SIM_NOW, PAIN_NEXT) {
         PAIN_NEXT = SIM_NOW.wrapping_add(50 + impact_rng().below(31) as u16);
@@ -96,7 +96,7 @@ pub(crate) unsafe fn reset() {
 /// Unit vector of a prop yaw (0 = +Z, 1024 = +X), q12.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.3.garg_forward"]
+#[link_section = ".text.kit.garg.forward"]
 fn forward(yaw: u16) -> [i32; 3] {
     [
         sincos::sin_q12(yaw & 0xfff),
@@ -108,7 +108,7 @@ fn forward(yaw: u16) -> [i32; 3] {
 /// `o + dir * len` for a q12 direction.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.3.garg_along"]
+#[link_section = ".text.kit.garg.along"]
 fn along(o: [i32; 3], dir: [i32; 3], len: i32) -> [i32; 3] {
     [
         o[0] + ((dir[0] * len) >> 12),
@@ -121,7 +121,7 @@ fn along(o: [i32; 3], dir: [i32; 3], len: i32) -> [i32; 3] {
 /// (x/z, and y), as a q12 fraction; None when it misses or they are dead.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.3.garg_player_frac"]
+#[link_section = ".text.kit.garg.player_frac"]
 unsafe fn player_frac(from: [i32; 3], to: [i32; 3], pad: i32) -> Option<i32> {
     let p = LOGIC_PLAYER_POS;
     let (w, h) = (16 + pad, LOGIC_PLAYER_HALF_HEIGHT + pad);
@@ -138,7 +138,7 @@ unsafe fn player_frac(from: [i32; 3], to: [i32; 3], pad: i32) -> Option<i32> {
 
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.3.garg_hurt_player"]
+#[link_section = ".text.kit.garg.hurt_player"]
 unsafe fn hurt_player(dmg: u16, from: [i32; 3], kind: hev::Kind) {
     PENDING_PLAYER_DAMAGE = PENDING_PLAYER_DAMAGE.saturating_add(dmg);
     hev::pend(kind);
@@ -184,7 +184,7 @@ pub(crate) unsafe fn shake(from: [i32; 3], amplitude: i32, ticks: u16, radius: i
 /// CGargantua's schedules, once per tick while the actor loop has it awake.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.3.garg_tick"]
+#[link_section = ".text.kit.garg.tick"]
 unsafe fn tick_kit(
     m: &Map,
     movers: &[phys::Mover],
@@ -310,7 +310,7 @@ unsafe fn tick_kit(
 /// from 64 up to 90 ahead and 27 down; what it meets takes the slash.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.3.garg_swipe"]
+#[link_section = ".text.kit.garg.swipe"]
 unsafe fn swipe(pi: usize, target: u8, f: [i32; 3]) {
     let pos = PROP_POS[pi];
     let from = [pos[0], pos[1] + 64, pos[2]];
@@ -342,7 +342,7 @@ unsafe fn swipe(pi: usize, target: u8, f: [i32; 3]) {
 /// 1024 (ignoring monsters) and send a CStomp that far.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.3.garg_stomp_attack"]
+#[link_section = ".text.kit.garg.stomp_attack"]
 unsafe fn stomp_attack(m: &Map, movers: &[phys::Mover], pi: usize, aim: [i32; 3], f: [i32; 3]) {
     let g = g();
     let pos = PROP_POS[pi];
@@ -380,7 +380,7 @@ unsafe fn stomp_attack(m: &Map, movers: &[phys::Mover], pi: usize, aim: [i32; 3]
 /// TASK_FLAME_SWEEP: FlameControls and FlameUpdate on every 10 Hz think.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.3.garg_flame_task"]
+#[link_section = ".text.kit.garg.flame_task"]
 unsafe fn flame_task(m: &Map, movers: &[phys::Mover], pi: usize, aim: [i32; 3], now: u16) {
     let g = g();
     if time_reached(now, g.flame_end) {
@@ -461,7 +461,7 @@ unsafe fn flame_task(m: &Map, movers: &[phys::Mover], pi: usize, aim: [i32; 3], 
 /// travelling stomp wave and the timed DeathEffect.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.3.garg_tick_world"]
+#[link_section = ".text.kit.garg.tick_world"]
 unsafe fn tick_world_kit() {
     let g = g();
     if g.pi == 0xff {
@@ -530,10 +530,10 @@ pub(crate) fn scale_damage(dmg: u8, heavy: bool) -> u8 {
     ((dmg as u32 * 255 + full / 2) / full).max(1) as u8
 }
 
-// Resident entry points: the bodies above are in the XEN code kit (crate::kit), so each call goes in
+// Resident entry points: the bodies above are in the garg code kit (crate::kit), so each call goes in
 // only while that kit is in RAM. A map without the kit places none of these, so skipping is exact./// CGargantua::TraceAttack: a pain cry at most every 2.5 to 4 s.
 pub(crate) unsafe fn pain(pi: usize) {
-    if crate::kit::loaded(crate::kit::kits::XEN) {
+    if crate::kit::loaded(crate::kit::kits::GARG) {
         pain_kit(pi);
     }
 }
@@ -547,14 +547,14 @@ pub(crate) unsafe fn tick(
     player_pos: [i32; 3],
     nprops: usize,
 ) {
-    if crate::kit::loaded(crate::kit::kits::XEN) {
+    if crate::kit::loaded(crate::kit::kits::GARG) {
         tick_kit(m, movers, sight_movers, pi, player_pos, nprops);
     }
 }
 
 /// The stomp wave and the timed DeathEffect.
 pub(crate) unsafe fn tick_world() {
-    if crate::kit::loaded(crate::kit::kits::XEN) {
+    if crate::kit::loaded(crate::kit::kits::GARG) {
         tick_world_kit();
     }
 }

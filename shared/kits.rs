@@ -1,74 +1,295 @@
 //! Code kits: game code only some maps run (late-game monsters and set pieces), linked as
-//! fixed-address overlays and read from the disc with the map that needs it. A kit runs at the
-//! world arena's head (the overlay host), and the map is staged after the kit's reserve, so a kit
-//! costs RAM only on the maps that load it. `game/kits.txt` names each map's kit; the cook's
-//! entity report checks it (hl-build), and the guest calls into a kit only while it is loaded.
+//! fixed-address overlays and read from the disc with the map that needs them. Every kit has a
+//! fixed place in the world arena's head (the overlay host): `offset` bytes in, with `slot` bytes
+//! for its code. A map loads the kits it needs (`game/kits.txt`) as one image the cook composes
+//! for it (each kit at its place, nothing else), and the map is staged after the image's
+//! reserve, so a kit costs RAM only on the maps that load it, and a map pays only for its own
+//! kits. Two kits one map loads never share bytes (the cook checks every map's set); kits no map
+//! loads together may share a place. The cook's entity report and the maps' cooked monsters
+//! check the table (hl-build), and the guest calls into a kit only while it is loaded.
+
+/// A set of kits: bit `i` is [`KITS`]`[i]`.
+pub type Set = u32;
 
 /// No kit: the map runs only resident code.
-pub const NONE: u8 = 0;
-/// Armour, aircraft, water and the Gonarch: monster_apache, monster_osprey, the func_tank family,
-/// monster_leech (c3a1a has tanks and leeches) and monster_bigmomma (she can follow the player back
-/// into c4a1, which has laser tanks) (`.text.overlay.2.*`).
-pub const AIR: u8 = 2;
-/// Xen giants: monster_gargantua and monster_nihilanth (`.text.overlay.3.*`).
-pub const XEN: u8 = 3;
+pub const NONE: Set = 0;
 
-/// Bytes of the world arena's head a kit reserves: its overlay padded to whole sectors (the
-/// core reads whole sectors). The link fails if a kit outgrows its reserve; the model audit
-/// takes the reserve from the pool of every map that loads the kit.
-pub const fn reserve_bytes(kit: u8) -> usize {
-    match kit {
-        AIR => 16 * 2048,
-        XEN => 8 * 2048,
-        _ => 0,
+/// One code kit: its code is the link's `.text.kit.<name>.*` (and `.rodata.kit.<name>.*`).
+pub struct Kit {
+    /// Its name in `game/kits.txt` and in its link sections.
+    pub name: &'static str,
+    /// Bytes from the overlay host's start to its first byte.
+    pub offset: usize,
+    /// Bytes its code may take from `offset` (the link fails if it outgrows them).
+    pub slot: usize,
+    /// The entity classes whose code it holds: a map that places one needs the kit.
+    pub classes: &'static [&'static str],
+    /// The cooked monster types whose code it holds: a map with one among its actors, or one
+    /// that can arrive with the player, needs the kit.
+    pub types: &'static [u8],
+}
+
+/// Every kit, by bit. The places come from a search over the maps' sets (each map's kits apart,
+/// the tightest maps' kits lowest); a slot is the kit's linked size plus 64 bytes, rounded up to 128.
+pub const KITS: [Kit; 14] = [
+    // AH-64 (monster_apache): flight, guns and rockets.
+    Kit {
+        name: "apache",
+        offset: 7296,
+        slot: 8576,
+        classes: &["monster_apache"],
+        types: &[23],
+    },
+    // V-22 (monster_osprey): path flight, grunt resupply and crash.
+    Kit {
+        name: "osprey",
+        offset: 2176,
+        slot: 4736,
+        classes: &["monster_osprey"],
+        types: &[61],
+    },
+    // The func_tank family: mounted guns, lasers, rockets and mortars.
+    Kit {
+        name: "tank",
+        offset: 8832,
+        slot: 6656,
+        classes: &["func_tank", "func_tanklaser", "func_tankrocket", "func_tankmortar"],
+        types: &[],
+    },
+    // monster_leech: its swim and bite.
+    Kit {
+        name: "leech",
+        offset: 22144,
+        slot: 5248,
+        classes: &["monster_leech"],
+        types: &[13],
+    },
+    // The Gonarch (monster_bigmomma): combat, her node walk (info_bigmomma: she follows the
+    // player into c4a2a and c4a2b), laying and her mortar glob.
+    Kit {
+        name: "gonarch",
+        offset: 15488,
+        slot: 6400,
+        classes: &["monster_bigmomma", "info_bigmomma"],
+        types: &[18],
+    },
+    // monster_gargantua.
+    Kit {
+        name: "garg",
+        offset: 8832,
+        slot: 6912,
+        classes: &["monster_gargantua"],
+        types: &[16],
+    },
+    // monster_nihilanth.
+    Kit {
+        name: "nihilanth",
+        offset: 15744,
+        slot: 8192,
+        classes: &["monster_nihilanth"],
+        types: &[17],
+    },
+    // monster_human_grunt's think and its grenades.
+    Kit {
+        name: "grunt",
+        offset: 15872,
+        slot: 6272,
+        classes: &[],
+        types: &[8],
+    },
+    // monster_tentacle: its think, its hearing and its Use.
+    Kit {
+        name: "tentacle",
+        offset: 0,
+        slot: 4992,
+        classes: &[],
+        types: &[50],
+    },
+    // monster_houndeye: its schedule hooks and its sonic blast.
+    Kit {
+        name: "hound",
+        offset: 0,
+        slot: 7040,
+        classes: &[],
+        types: &[6],
+    },
+    // monster_sitting_scientist's think and idle talk.
+    Kit {
+        name: "seated",
+        offset: 0,
+        slot: 2304,
+        classes: &[],
+        types: &[25],
+    },
+    // The free movers' local move (monster_alien_controller and the ichthyosaur).
+    Kit {
+        name: "flyer",
+        offset: 4992,
+        slot: 2304,
+        classes: &[],
+        types: &[11, 19],
+    },
+    // The alien grunt's and the controller's attacks.
+    Kit {
+        name: "alien",
+        offset: 7296,
+        slot: 1536,
+        classes: &[],
+        types: &[10, 11],
+    },
+    // func_mortar_field: its Use and its shells.
+    Kit {
+        name: "mortar",
+        offset: 0,
+        slot: 2176,
+        classes: &["func_mortar_field"],
+        types: &[],
+    },
+];
+
+/// Bit of the kit named `name` (a const: an unknown name fails the build).
+pub const fn bit(name: &str) -> Set {
+    match index_of(name) {
+        Some(index) => 1 << index,
+        None => panic!("no such code kit"),
     }
 }
 
-/// WORLD.PAK chunk id of kit `kit`'s code: `CHUNK_BASE + kit` (hl-build copies it into each of
-/// the kit's maps' room clusters). Inside the room-alias range (1000..3100), uncompressed (below 3000).
-pub const CHUNK_BASE: u32 = 2990;
-
-/// The entity classes whose code is in each kit.
-pub const CLASSES: [(&str, u8); 11] = [
-    ("monster_apache", AIR),
-    ("monster_osprey", AIR),
-    ("func_tank", AIR),
-    ("func_tanklaser", AIR),
-    ("func_tankrocket", AIR),
-    ("func_tankmortar", AIR),
-    ("monster_leech", AIR),
-    ("monster_gargantua", XEN),
-    ("monster_nihilanth", XEN),
-    ("monster_bigmomma", AIR),
-    // Her nodes: she follows the player into c4a2a and c4a2b and walks them there.
-    ("info_bigmomma", AIR),
-];
-
-/// The kit of entity class `class`, or [`NONE`].
-pub fn kit_of_class(class: &str) -> u8 {
+/// [`KITS`] index of the kit named `name`.
+pub const fn index_of(name: &str) -> Option<usize> {
     let mut index = 0;
-    while index < CLASSES.len() {
-        if CLASSES[index].0 == class {
-            return CLASSES[index].1;
+    while index < KITS.len() {
+        if str_eq(KITS[index].name, name) {
+            return Some(index);
         }
         index += 1;
     }
-    NONE
+    None
 }
 
-/// The kit `table` (the text of `game/kits.txt`: `<map> <kit>` lines, `#` comments) gives
-/// `map`, or [`NONE`] when the map is not listed.
-pub fn kit_of_map(table: &str, map: &str) -> u8 {
-    for line in table.lines() {
-        let line = line.split('#').next().unwrap_or("");
-        let mut words = line.split_whitespace();
-        if let (Some(name), Some(kit)) = (words.next(), words.next()) {
-            if name == map {
-                return kit.parse().unwrap_or(NONE);
+const fn str_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < a.len() {
+        if a[index] != b[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+pub const APACHE: Set = bit("apache");
+pub const OSPREY: Set = bit("osprey");
+pub const TANK: Set = bit("tank");
+pub const LEECH: Set = bit("leech");
+pub const GONARCH: Set = bit("gonarch");
+pub const GARG: Set = bit("garg");
+pub const NIHILANTH: Set = bit("nihilanth");
+pub const GRUNT: Set = bit("grunt");
+pub const TENTACLE: Set = bit("tentacle");
+pub const HOUND: Set = bit("hound");
+pub const SEATED: Set = bit("seated");
+pub const FLYER: Set = bit("flyer");
+pub const ALIEN: Set = bit("alien");
+pub const MORTAR: Set = bit("mortar");
+
+/// Bytes of the world arena's head the kits in `set` reserve: the end of the last one's slot,
+/// padded to whole sectors (the core reads whole sectors). The model audit takes it from the
+/// pool of every map that loads the set.
+pub const fn reserve_bytes(set: Set) -> usize {
+    let mut end = 0;
+    let mut index = 0;
+    while index < KITS.len() {
+        if set & (1 << index) != 0 && KITS[index].offset + KITS[index].slot > end {
+            end = KITS[index].offset + KITS[index].slot;
+        }
+        index += 1;
+    }
+    end.div_ceil(2048) * 2048
+}
+
+/// The first two kits of `set` whose slots share bytes, if any.
+pub fn overlap(set: Set) -> Option<(&'static str, &'static str)> {
+    for (a, first) in KITS.iter().enumerate() {
+        for (b, second) in KITS.iter().enumerate().skip(a + 1) {
+            if set & (1 << a) != 0
+                && set & (1 << b) != 0
+                && first.offset < second.offset + second.slot
+                && second.offset < first.offset + first.slot
+            {
+                return Some((first.name, second.name));
             }
         }
     }
-    NONE
+    None
+}
+
+/// WORLD.PAK chunk id of a map's kit image: each kit map's room cluster leads with its own copy
+/// (`room_alias(room, CHUNK_BASE)`), composed by hl-build from the map's kits. Inside the
+/// room-alias range (1000..3100), uncompressed (below 3000).
+pub const CHUNK_BASE: u32 = 2990;
+
+/// The kits whose code an entity class needs.
+pub fn kits_of_class(class: &str) -> Set {
+    let mut set = NONE;
+    for (index, kit) in KITS.iter().enumerate() {
+        if kit.classes.contains(&class) {
+            set |= 1 << index;
+        }
+    }
+    set
+}
+
+/// The kits whose code a cooked monster type needs.
+pub fn kits_of_type(ty: u8) -> Set {
+    let mut set = NONE;
+    for (index, kit) in KITS.iter().enumerate() {
+        if kit.types.contains(&ty) {
+            set |= 1 << index;
+        }
+    }
+    set
+}
+
+/// The names in a set, for messages.
+#[cfg(not(target_arch = "mips"))]
+pub fn names(set: Set) -> String {
+    let mut out = String::new();
+    for (index, kit) in KITS.iter().enumerate() {
+        if set & (1 << index) != 0 {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(kit.name);
+        }
+    }
+    out
+}
+
+/// The kits `table` (the text of `game/kits.txt`: `<map> <kit>...` lines, `#` comments) gives
+/// `map`, or an error naming a kit the table does not know.
+#[cfg(not(target_arch = "mips"))]
+pub fn kits_of_map(table: &str, map: &str) -> Result<Set, String> {
+    for line in table.lines() {
+        let line = line.split('#').next().unwrap_or("");
+        let mut words = line.split_whitespace();
+        if words.next() != Some(map) {
+            continue;
+        }
+        let mut set = NONE;
+        for name in words {
+            match index_of(name) {
+                Some(index) => set |= 1 << index,
+                None => return Err(format!("game/kits.txt: {map} names unknown kit {name}")),
+            }
+        }
+        return Ok(set);
+    }
+    Ok(NONE)
 }
 
 #[cfg(test)]
@@ -77,20 +298,26 @@ mod tests {
 
     #[test]
     fn table_lines_and_comments() {
-        let table = "# comment\nc2a5 2\nc4a3 3 # nihilanth\n\n";
-        assert_eq!(kit_of_map(table, "c2a5"), AIR);
-        assert_eq!(kit_of_map(table, "c4a3"), XEN);
-        assert_eq!(kit_of_map(table, "c1a2"), NONE);
+        let table = "# comment\nc2a5 apache tank\nc4a3 garg nihilanth # boss\n\n";
+        assert_eq!(kits_of_map(table, "c2a5"), Ok(APACHE | TANK));
+        assert_eq!(kits_of_map(table, "c4a3"), Ok(GARG | NIHILANTH));
+        assert_eq!(kits_of_map(table, "c1a2"), Ok(NONE));
+        assert!(kits_of_map("c1a2 nothing\n", "c1a2").is_err());
     }
 
     #[test]
-    fn reserves_are_whole_sectors() {
-        for kit in [AIR, XEN] {
-            assert!(reserve_bytes(kit) > 0);
-            assert_eq!(reserve_bytes(kit) % 2048, 0);
-        }
+    fn reserves_are_whole_sectors_and_cover_every_slot() {
         assert_eq!(reserve_bytes(NONE), 0);
-        assert_eq!(kit_of_class("func_tank"), AIR);
-        assert_eq!(kit_of_class("monster_zombie"), NONE);
+        for (index, kit) in KITS.iter().enumerate() {
+            let reserve = reserve_bytes(1 << index);
+            assert_eq!(reserve % 2048, 0);
+            assert!(reserve >= kit.offset + kit.slot);
+            assert_eq!(kit.offset % 4, 0);
+        }
+        assert_eq!(kits_of_class("func_tank"), TANK);
+        assert_eq!(kits_of_class("monster_zombie"), NONE);
+        assert_eq!(kits_of_type(16), GARG);
+        assert_eq!(overlap(APACHE | TANK), Some(("apache", "tank")));
+        assert_eq!(overlap(GARG | NIHILANTH), None);
     }
 }

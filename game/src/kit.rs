@@ -1,10 +1,11 @@
 //! Code kits (`shared/kits.rs`): late-game monster and set-piece code that no early map runs,
-//! linked as fixed-address overlays (`.text.overlay.2.*` for AIR, `.text.overlay.3.*` for XEN) and
-//! read during the load of a map that needs one. A kit is a WORLD.PAK chunk (`kits::CHUNK_BASE +
-//! kit`) with a copy in each of its maps' room clusters, so the map load reads it in the same
-//! sweep as the room's other chunks. It runs at the overlay host's start (`__overlay_vma`: the
-//! world arena's head on a console build), and the map is staged after the kit's reserve
-//! (`base_words`), so the kit costs RAM only on the maps that load it.
+//! linked as fixed-address overlays (`.text.kit.<name>.*`, each kit at its own place in the
+//! overlay host) and read during the load of a map that needs some. A map's kits arrive as one
+//! image the cook composed for it, a WORLD.PAK chunk (`kits::CHUNK_BASE`) copied into its room
+//! cluster, so the map load reads it in the same sweep as the room's other chunks. It runs at
+//! the overlay host's start (`__overlay_vma`: the world arena's head on a console build), and
+//! the map is staged after the image's reserve (`base_words`), so the kits cost RAM only on the
+//! maps that load them.
 //!
 //! Every call into a kit goes through a resident wrapper in its module that calls in only while
 //! [`loaded`] says the kit is in RAM: on any other map the wrapper does what the module would do
@@ -19,23 +20,20 @@ include!(concat!(env!("OUT_DIR"), "/kits.rs"));
 extern "C" {
     /// Where every overlay runs (psoxide-overlay.ld): only its address is taken.
     static __overlay_vma: u32;
-    /// The kits' linked sizes in bytes (psoxide-overlay.ld): only their addresses are taken.
-    static __overlay_2_bytes: u32;
-    static __overlay_3_bytes: u32;
 }
 
-/// The kit in the overlay host, or `kits::NONE`.
-static mut LOADED: u8 = kits::NONE;
+/// The kits in the overlay host, or `kits::NONE`.
+static mut LOADED: kits::Set = kits::NONE;
 /// Arena words before the staged map: the current map's kit reserve.
 static mut BASE_WORDS: usize = 0;
-/// The kit the map being loaded needs (`begin_map`), read by `load`.
-static mut WANTED: u8 = kits::NONE;
+/// The kits the map being loaded needs (`begin_map`), read by `load`.
+static mut WANTED: kits::Set = kits::NONE;
 
-/// Whether `kit`'s code is in RAM.
+/// Whether `kit`'s code (a [`kits::Set`] of one kit) is in RAM.
 #[inline(always)]
-pub fn loaded(kit: u8) -> bool {
+pub fn loaded(kit: kits::Set) -> bool {
     // SAFETY: single-threaded; written only by the load path below.
-    unsafe { LOADED == kit }
+    unsafe { LOADED & kit != 0 }
 }
 
 /// Arena words the current map's kit reserves ahead of the staged map.
@@ -46,11 +44,20 @@ pub fn base_words() -> usize {
 }
 
 /// At the start of map `index`'s load, before its first write to the arena: forget the last
-/// map's kit and stage the map after this map's kit reserve.
+/// map's kits and stage the map after this map's kit reserve.
 pub fn begin_map(index: usize) {
-    let kit = KIT_OF_MAP.get(index).copied().unwrap_or(kits::NONE);
+    let set = KIT_SET_OF_MAP.get(index).copied().unwrap_or(0) as usize;
+    let kit = KIT_SETS[set];
+    let reserve_words = KIT_RESERVE_SECTORS[set] as usize * 2048 / 4;
     // SAFETY: single-threaded, between maps: nothing runs kit code during a load.
     unsafe {
+        if KITS_RESIDENT {
+            // The profile-collecting build links every kit into the resident image.
+            LOADED = kit;
+            WANTED = kits::NONE;
+            BASE_WORDS = 0;
+            return;
+        }
         LOADED = kits::NONE;
         WANTED = kit;
         // A development build hosts its overlays apart from the arena (main.rs), so its map
@@ -58,33 +65,39 @@ pub fn begin_map(index: usize) {
         BASE_WORDS = if cfg!(feature = "devkit-ram") {
             0
         } else {
-            kits::reserve_bytes(kit) / 4
+            reserve_words
         };
     }
 }
 
-/// Read the loading map's kit (if it has one) into the overlay host with `read`, the load's
-/// chunk reader (it takes the room cluster's copy first). A failed or short read leaves the kit
-/// unloaded and its monsters inert; the reserve stays, as the cook's audit sized the map with it.
+/// Read the loading map's kit image (if it has kits) into the overlay host with `read`, the
+/// load's chunk reader (it takes the room cluster's copy). A failed or short read leaves the kits
+/// unloaded and their monsters inert; the reserve stays, as the cook's audit sized the map with it.
 pub fn load(read: impl FnOnce(u32, &mut [u32]) -> Option<usize>) {
     // SAFETY: single-threaded, inside a map load; the host's first reserve words belong to the
-    // kit (the map is staged after them, the title menu is not running).
+    // kits (the map is staged after them, the title menu is not running).
     unsafe {
-        let kit = WANTED;
-        if kit == kits::NONE {
+        let set = WANTED;
+        if set == kits::NONE {
             return;
         }
-        let linked = if kit == kits::AIR {
-            core::ptr::addr_of!(__overlay_2_bytes) as usize
-        } else {
-            core::ptr::addr_of!(__overlay_3_bytes) as usize
-        };
+        // The image runs to the end of its last kit (hl-build composes it so).
+        let ends = kit_ends();
+        let mut linked = 0;
+        let mut index = 0;
+        while index < ends.len() {
+            if set & (1 << index) != 0 && ends[index] > linked {
+                linked = ends[index];
+            }
+            index += 1;
+        }
         let host = core::ptr::addr_of!(__overlay_vma) as *mut u32;
-        let dst = core::slice::from_raw_parts_mut(host, kits::reserve_bytes(kit) / 4);
-        if read(kits::CHUNK_BASE + kit as u32, dst) == Some(linked) {
+        // The image's whole sectors: inside the map's reserve (the link keeps each kit in its slot).
+        let dst = core::slice::from_raw_parts_mut(host, linked.next_multiple_of(2048) / 4);
+        if read(kits::CHUNK_BASE, dst) == Some(linked) {
             // The words were written as data: the CPU must fetch them as code.
             psx_rt::cache::flush_instruction_cache();
-            LOADED = kit;
+            LOADED = set;
         }
     }
 }

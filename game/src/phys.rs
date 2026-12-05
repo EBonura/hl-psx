@@ -1581,6 +1581,7 @@ pub fn human_hull_line_clear(map: &Map, from: [i32; 3], to: [i32; 3]) -> bool {
 #[optimize(size)]
 /// Controller CheckLocalMove sweeps hull 2 at origin + 32, without a floor
 /// settle. Legacy maps use bounded conservative standing-hull corner sweeps.
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.flyer.line_clear")]
 pub fn controller_world_line_clear(map: &Map, from: [i32; 3], to: [i32; 3]) -> bool {
     let center = |p: [i32; 3]| [p[0], p[1] + 32, p[2]];
     let a = center(from);

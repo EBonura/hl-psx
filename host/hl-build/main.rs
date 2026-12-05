@@ -2520,15 +2520,19 @@ fn compile_game(
     }
     if let GuestProfile::Collect(reserve) | GuestProfile::CollectElf(reserve) = profile {
         command.env("HLPSX_STACK_RESERVE", format!("{reserve:#x}"));
+        // Its unprofiled code outgrows the kits' slots, and its tapes visit kit maps: the kits
+        // link into its resident image (game/build.rs).
+        command.env("HLPSX_KITS_RESIDENT", "1");
         // The collect build only replays the profiling tapes; an explicit
         // HLPSX_COLLECT_MAPS in the environment wins.
         if env::var_os("HLPSX_COLLECT_MAPS").is_none() {
             command.env("HLPSX_COLLECT_MAPS", PGO_COLLECT_MAPS);
         }
     } else {
-        // Reduced pools are for the collect build only: no other build, the
+        // Reduced pools and resident kits are for the collect build only: no other build, the
         // shipping one included, may inherit them.
         command.env_remove("HLPSX_COLLECT_MAPS");
+        command.env_remove("HLPSX_KITS_RESIDENT");
         // Measurement only: `HLPSX_BENCH_MAPS=6,7` sizes the map pools for those
         // maps so a telemetry build that overflows RAM on the fleet-worst pools
         // still links for an A/B frame-cost run (same code, smaller arena). The
@@ -2607,7 +2611,11 @@ fn compile_game(
             hazard_tool(psoxide, "psx-exe").arg(&elf).arg(&exe),
             "write hl-psx.exe from the link's ELF (psx-exe)",
         )?;
-        write_overlays(psoxide, &elf)?;
+        write_overlays(
+            psoxide,
+            &elf,
+            matches!(profile, GuestProfile::Collect(_)),
+        )?;
         // Reroute the R3000 load-delay hazards LLVM's delay-slot filler leaves
         // behind (loads in delay slots consumed one instruction later, including
         // the ones a `jr ra` or `jalr` slot hands to code the image cannot see)
@@ -2805,13 +2813,33 @@ static DIAG_BUILD: AtomicBool = AtomicBool::new(false);
 
 /// The overlays of the link (game/build.rs, psoxide-overlay.ld), which run at the world arena's
 /// start and are not in the EXE: the title menu (menu.rs's pre-play code, `.overlay.1`) and the
-/// code kits (`shared/kits.rs`, `.overlay.2` and `.overlay.3`). `psx-exe --overlay` writes each
-/// beside the ELF (`OVERLAY_FILES`), and its manifest option (`load=0x...`) as `<file>.load`.
+/// code kits (`shared/kits.rs`, `.overlay.kit.<name>`, game/build.rs). `psx-exe --overlay` writes
+/// each beside the ELF (`menu.ovl`, `kit-<name>.ovl`), and its manifest option (`load=0x...`) as
+/// `<file>.load`.
 /// Their code never passes the EXE's hazard patcher, so each must scan clean as linked
 /// (`hazard-scan --raw`, `check-mfc0 --raw`).
-fn write_overlays(psoxide: &Path, elf: &Path) -> Result<()> {
-    for (section, file) in OVERLAY_FILES {
-        write_overlay(psoxide, elf, section, file)?;
+/// Beside the EXE of a link whose code kits are resident (the collect build): the disc then
+/// stages no kit image.
+const KITS_RESIDENT_MARK: &str = "kits-resident";
+
+fn write_overlays(psoxide: &Path, elf: &Path, kits_resident: bool) -> Result<()> {
+    write_overlay(psoxide, elf, ".overlay.1", MENU_OVERLAY_FILE)?;
+    let mark = elf.with_file_name(KITS_RESIDENT_MARK);
+    for kit in &kits::KITS {
+        let file = elf.with_file_name(format!("kit-{}.ovl", kit.name));
+        if kits_resident {
+            if file.exists() {
+                fs::remove_file(&file)?;
+            }
+            continue;
+        }
+        let section = format!(".overlay.kit.{}", kit.name);
+        write_overlay(psoxide, elf, &section, &format!("kit-{}.ovl", kit.name))?;
+    }
+    if kits_resident {
+        fs::write(&mark, "the code kits are in this link's resident image\n")?;
+    } else if mark.exists() {
+        fs::remove_file(&mark)?;
     }
     Ok(())
 }
@@ -2856,31 +2884,63 @@ fn write_overlay(psoxide: &Path, elf: &Path, section: &str, file: &str) -> Resul
     Ok(())
 }
 
-/// The code kits of the link (`write_overlays`) as WORLD.PAK chunks `kits::CHUNK_BASE + kit` in
-/// `staged/kits`, raw (ids below 3000 are stored uncompressed). pack_order.rs copies each into the
-/// room clusters of the maps that need it (game/kits.txt), where the map load reads it.
-fn stage_code_kits(exe: &Path, staged: &Path) -> Result<()> {
+/// Each kit map's kit image (`shared/kits.rs`, game/kits.txt) as a WORLD.PAK chunk in
+/// `staged/kits`: the map's kits from the link (`write_overlays`), each at its place from the
+/// host's start, zeros between them, ending with the last one. Staged under the room's alias of
+/// `kits::CHUNK_BASE`, raw (ids below 3000 are stored uncompressed), it leads the room's cluster
+/// (pack_order.rs), where the map load reads it.
+fn stage_code_kits(repository: &Path, exe: &Path, staged: &Path) -> Result<()> {
     let dir = staged.join("kits");
-    fs::create_dir_all(&dir)?;
-    for (kit, file) in [(kits::AIR, "kit2.ovl"), (kits::XEN, "kit3.ovl")] {
-        let from = exe.with_file_name(file);
-        let chunk = dir.join(format!("chunk_{}.bin", kits::CHUNK_BASE + u32::from(kit)));
-        fs::copy(&from, &chunk)
-            .map_err(|error| format!("code kit {} ({error}): compile it first", from.display()))?;
+    if exe.with_file_name(KITS_RESIDENT_MARK).exists() {
+        println!("code kits: resident in this link, no kit images staged");
+        if dir.exists() {
+            fs::remove_dir_all(&dir)?;
+        }
+        fs::create_dir_all(&dir)?;
+        return Ok(());
     }
+    fs::create_dir_all(&dir)?;
+    let table = fs::read_to_string(repository.join("game/kits.txt"))?;
+    let mut code = Vec::new();
+    for kit in &kits::KITS {
+        let from = exe.with_file_name(format!("kit-{}.ovl", kit.name));
+        let bytes = fs::read(&from)
+            .map_err(|error| format!("code kit {} ({error}): compile it first", from.display()))?;
+        if bytes.len() > kit.slot {
+            return Err(format!("code kit {} outgrew its slot", from.display()).into());
+        }
+        code.push(bytes);
+    }
+    let (mut images, mut total) = (0usize, 0usize);
+    for (room, map) in maps().iter().enumerate() {
+        let set = kits::kits_of_map(&table, map)?;
+        if set == kits::NONE {
+            continue;
+        }
+        let end = (0..kits::KITS.len())
+            .filter(|&index| set & (1 << index) != 0)
+            .map(|index| kits::KITS[index].offset + code[index].len())
+            .max()
+            .unwrap_or(0);
+        let mut image = vec![0u8; end];
+        for (index, kit) in kits::KITS.iter().enumerate() {
+            if set & (1 << index) != 0 {
+                let bytes = &code[index];
+                image[kit.offset..kit.offset + bytes.len()].copy_from_slice(bytes);
+            }
+        }
+        let alias = pack_order::room_alias(room as u32, kits::CHUNK_BASE);
+        fs::write(dir.join(format!("chunk_{alias}.bin")), &image)?;
+        images += 1;
+        total += image.len();
+    }
+    println!("code kits: {images} map images, {total} bytes staged");
     Ok(())
 }
 
 /// The title menu overlay's file beside the link's ELF and EXE.
 const MENU_OVERLAY_FILE: &str = "menu.ovl";
 
-/// Each overlay section of the link and its file beside the ELF: the title menu, then the code
-/// kits, which `stage_code_kits` puts in WORLD.PAK (kit.rs reads them with the map).
-const OVERLAY_FILES: [(&str, &str); 3] = [
-    (".overlay.1", MENU_OVERLAY_FILE),
-    (".overlay.2", "kit2.ovl"),
-    (".overlay.3", "kit3.ovl"),
-];
 
 /// WORLD.PAK's first sectors MENU.OVL's read carries on into (its `tail=`): the pack header the
 /// menu's art lookup reads next comes from RAM (cdstream.rs, `core::TAIL`). They load right after
@@ -2995,7 +3055,7 @@ fn pack_disc_into(
     fs::create_dir_all(dist)?;
     let image = dist.join("hl-psx.bin");
     let staged_pack = stage_world_pack(repository)?;
-    stage_code_kits(exe, &staged_pack)?;
+    stage_code_kits(repository, exe, &staged_pack)?;
     pack_order::stage_room_clusters(repository, &staged_pack)?;
     let movie = intro.then(|| intro::cooked(repository)).flatten();
     if intro && movie.is_none() {

@@ -1192,6 +1192,7 @@ pub static HOUNDEYE: Species = Species {
 /// with 128 units clear behind it) or to cover; a blast it can make takes an attack slot of
 /// its squad (`slot`: OccupySlot(bits_SLOTS_HOUND_ATTACK)), else it grows agitated. Else
 /// CSquadMonster's (CBaseMonster's).
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.hound.hound_schedule")]
 pub fn hound_schedule(state: u8, conds: u32, mem: u8, ahead: bool, hop: bool, slot: bool) -> u8 {
     let has = |c: u32| conds & c != 0;
     if state == ST_COMBAT && !has(C_ENEMY_DEAD) {
@@ -1230,6 +1231,7 @@ pub struct HoundView {
 /// CHoundeye::GetScheduleOfType: a sleeping houndeye wakes first (in a hurry at a loud
 /// sound or a new enemy); an idle stand may become a sleep; a failure in combat is a threat
 /// display (waiting for the player's PVS when he has gone). Else the fixed picks.
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.hound.hound_schedule_of_type")]
 pub fn hound_schedule_of_type(ty: u8, v: HoundView, roll15: u8, conds: u32) -> u8 {
     if v.asleep {
         let urgent = if conds & C_HEAR_SOUND != 0 {

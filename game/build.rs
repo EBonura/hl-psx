@@ -2022,13 +2022,7 @@ fn main() {
             &menu_ld,
             format!(
                 "ASSERT(((__overlay_1_bytes + 0x7FF) & ~0x7FF) <= {MENU_OVERLAY_BYTES:#x}, \
-                 \"the title menu overlay, padded to sectors, outgrew MENU_OVERLAY_BYTES (game/build.rs)\")\n\
-                 ASSERT(((__overlay_2_bytes + 0x7FF) & ~0x7FF) <= {air:#x}, \
-                 \"the AIR code kit, padded to sectors, outgrew its reserve (shared/kits.rs)\")\n\
-                 ASSERT(((__overlay_3_bytes + 0x7FF) & ~0x7FF) <= {xen:#x}, \
-                 \"the XEN code kit, padded to sectors, outgrew its reserve (shared/kits.rs)\")\n",
-                air = kits::reserve_bytes(kits::AIR),
-                xen = kits::reserve_bytes(kits::XEN),
+                 \"the title menu overlay, padded to sectors, outgrew MENU_OVERLAY_BYTES (game/build.rs)\")\n"
             ),
         )
         .expect("write the menu overlay script");
@@ -2036,6 +2030,13 @@ fn main() {
         let overlay_ld = ld.with_file_name("psoxide-overlay.ld");
         println!("cargo:rerun-if-changed={}", overlay_ld.display());
         println!("cargo:rustc-link-arg=-T{}", overlay_ld.display());
+        // The code kits (shared/kits.rs) after it: they run at its `__overlay_vma`. A resident-kit
+        // link leaves them in .text (psoxide.ld takes every `.text.*`).
+        if !kits_resident() {
+            let kit_ld = out_dir.join("kit-overlay.ld");
+            fs::write(&kit_ld, kit_link_script()).expect("write the code kit script");
+            println!("cargo:rustc-link-arg=-T{}", kit_ld.display());
+        }
     }
     fs::write(
         out_dir.join("menu_overlay.rs"),
@@ -2156,8 +2157,63 @@ fn main() {
     fs::write(out_dir.join("room_budget.rs"), budget).expect("write generated room budget");
 }
 
-/// `kits.rs`: the code kit of every campaign map (`game/kits.txt`, by map-list order), which
-/// `kit::enter_map` reads before the map's first staging write.
+/// The code kits' link script (shared/kits.rs): each kit is an overlay member running `offset`
+/// bytes into the host (`__overlay_vma`, psoxide-overlay.ld), one OVERLAY per place, so ld.lld
+/// allows the kits over the host and over each other. `__kit_<i>_end` is where kit `i` ends from
+/// the host's start (read by kit.rs to check a map's image). `psx-exe --overlay` writes each
+/// member as it runs; hl-build composes a map's image from its kits' members. The load addresses
+/// only keep the members' file bytes apart in the ELF (nothing loads from them). NOCROSSREFS: no
+/// kit refers to another, as a map may load one without the other. The link fails if a kit
+/// outgrows its slot, except in a PGO collect build (`collect`): its code is not yet laid out by
+/// the profile, so a kit can be larger there, and it only replays maps without kits
+/// (`write_kit_table` checks), so no map of it loads two kits that could meet.
+/// `HLPSX_KITS_RESIDENT` (hl-build sets it for the profile-collecting build only): the kits link
+/// into the resident image and every map runs its kits from there, with no kit image read and no
+/// reserve. The collect build's unprofiled code is larger than the slots the shipping build's
+/// kits are sized for, and its tapes visit maps with kits.
+fn kits_resident() -> bool {
+    println!("cargo:rerun-if-env-changed=HLPSX_KITS_RESIDENT");
+    env::var_os("HLPSX_KITS_RESIDENT").is_some_and(|value| !value.is_empty())
+}
+
+fn kit_link_script() -> String {
+    let mut offsets: Vec<usize> = kits::KITS.iter().map(|kit| kit.offset).collect();
+    offsets.sort_unstable();
+    offsets.dedup();
+    let mut overlays = String::new();
+    for (place, &offset) in offsets.iter().enumerate() {
+        overlays.push_str(&format!(
+            "    OVERLAY __overlay_vma + {offset:#x} : AT({lma:#x}) {{\n",
+            lma = 0x0060_0000 + place * 0x2_0000
+        ));
+        for kit in kits::KITS.iter().filter(|kit| kit.offset == offset) {
+            let name = kit.name;
+            overlays.push_str(&format!(
+                "        .overlay.kit.{name} {{ *(.text.kit.{name}.* .rodata.kit.{name}.*) }}\n"
+            ));
+        }
+        overlays.push_str("    }\n");
+    }
+    let mut symbols = String::new();
+    let mut asserts = String::new();
+    let mut sections = String::new();
+    for (index, kit) in kits::KITS.iter().enumerate() {
+        let name = kit.name;
+        symbols.push_str(&format!(
+            "    __kit_{index}_end = {offset:#x} + SIZEOF(.overlay.kit.{name});\n",
+            offset = kit.offset
+        ));
+        asserts.push_str(&format!(
+            "ASSERT(__kit_{index}_end <= {end:#x}, \"the {name} code kit outgrew its slot (shared/kits.rs)\")\n",
+            end = kit.offset + kit.slot
+        ));
+        sections.push_str(&format!(" .overlay.kit.{name}"));
+    }
+    format!("SECTIONS {{\n{overlays}{symbols}}}\nINSERT BEFORE .bss;\nNOCROSSREFS({sections} )\n{asserts}")
+}
+
+/// `kits.rs`: the code kits of every campaign map (`game/kits.txt`, by map-list order), which
+/// `kit::begin_map` reads before the map's first staging write, and the kits' linked ends.
 fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
     let table_path = repo.join("game/kits.txt");
     let map_list = repo.join("host/hl-content/map-list.txt");
@@ -2165,27 +2221,67 @@ fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
     println!("cargo:rerun-if-changed={}", map_list.display());
     let table = fs::read_to_string(&table_path).expect("read game/kits.txt");
     let maps = fs::read_to_string(map_list).expect("read campaign map list");
-    let kits: Vec<u8> = maps
+    let sets: Vec<u32> = maps
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|map| kits::kit_of_map(&table, map))
+        .map(|map| {
+            let set = kits::kits_of_map(&table, map).unwrap_or_else(|error| panic!("{error}"));
+            if let Some((a, b)) = kits::overlap(set) {
+                panic!("game/kits.txt: {map} loads {a} and {b}, whose slots share bytes (shared/kits.rs)");
+            }
+            set
+        })
         .collect();
-    for (line, kit) in table.lines().filter_map(|line| {
-        let mut words = line.split('#').next()?.split_whitespace();
-        Some((words.next()?, words.next()?))
-    }) {
-        assert!(
-            kit.parse::<u8>().is_ok_and(|kit| kits::reserve_bytes(kit) > 0),
-            "game/kits.txt: {line} names unknown kit {kit}"
-        );
+    // The distinct sets, the empty one first: each map keeps a byte (its set's index).
+    let mut distinct = vec![kits::NONE];
+    for &set in &sets {
+        if !distinct.contains(&set) {
+            distinct.push(set);
+        }
+    }
+    let set_of_map: Vec<u8> = sets
+        .iter()
+        .map(|set| distinct.iter().position(|d| d == set).expect("listed") as u8)
+        .collect();
+    let sectors: Vec<u8> = distinct
+        .iter()
+        .map(|&set| u8::try_from(kits::reserve_bytes(set) / 2048).expect("a kit reserve under 255 sectors"))
+        .collect();
+    let resident = kits_resident();
+    let mut externs = String::new();
+    let mut ends = String::new();
+    for index in 0..kits::KITS.len() {
+        if resident {
+            ends.push_str("        0,\n");
+        } else {
+            externs.push_str(&format!("    static __kit_{index}_end: u32;\n"));
+            ends.push_str(&format!("        core::ptr::addr_of!(__kit_{index}_end) as usize,\n"));
+        }
     }
     fs::write(
         out_dir.join("kits.rs"),
         format!(
-            "/// The code kit of each map, by map index (game/kits.txt).\n\
-             pub const KIT_OF_MAP: [u8; {}] = {kits:?};\n",
-            kits.len()
+            "/// The kits are linked into the resident image (`HLPSX_KITS_RESIDENT`, the collect build).\n\
+             pub const KITS_RESIDENT: bool = {resident};\n\
+             /// Each map's set of code kits (game/kits.txt), by map index: an index into `KIT_SETS`.\n\
+             pub const KIT_SET_OF_MAP: [u8; {}] = {set_of_map:?};\n\
+             /// The distinct sets of kits maps load (`kits::Set`), the empty one first.\n\
+             pub const KIT_SETS: [u32; {}] = {distinct:?};\n\
+             /// Sectors of the world arena's head each set reserves (`kits::reserve_bytes`).\n\
+             pub const KIT_RESERVE_SECTORS: [u8; {}] = {sectors:?};\n\
+             extern \"C\" {{\n\
+             // Where each kit ends, from the host's start (kit-overlay.ld): only the addresses are taken.\n\
+             {externs}}}\n\
+             /// Where each kit ends, in bytes from the host's start.\n\
+             pub fn kit_ends() -> [usize; {}] {{\n\
+             #[allow(unused_unsafe)]\n\
+             // SAFETY: link-time symbols; only their addresses are read.\n\
+             unsafe {{ [\n{ends}    ] }}\n}}\n",
+            sets.len(),
+            distinct.len(),
+            distinct.len(),
+            kits::KITS.len(),
         ),
     )
     .expect("write the kit table");

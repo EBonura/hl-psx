@@ -11253,7 +11253,9 @@ unsafe fn script_human_chord_clear(
     goal: [i32; 3],
 ) -> bool {
     if prop_free_mover(PROP_KIND[pi]) {
-        return phys::controller_world_line_clear(m, start, goal)
+        // In the flyer code kit (crate::kit): a map with a free mover loads it.
+        return crate::kit::loaded(crate::kit::kits::FLYER)
+            && phys::controller_world_line_clear(m, start, goal)
             && phys::actor_line_clear_movers(
                 m,
                 movers,
@@ -18434,7 +18436,8 @@ unsafe fn nav_flee_goal(m: &Map, threat: [i32; 3], pos: [i32; 3]) -> Option<[i32
 
 #[optimize(size)]
 #[inline(never)]
-unsafe fn prop_controller_move_towards(
+#[link_section = ".text.kit.flyer.move_towards"]
+unsafe fn prop_controller_move_towards_kit(
     m: &Map,
     movers: &[phys::Mover],
     pi: usize,
@@ -18568,7 +18571,9 @@ unsafe fn prop_move_towards_point(
     }
     let speed = speed * 2;
     if prop_free_mover(PROP_KIND[pi]) {
-        return prop_controller_move_towards(m, movers, pi, goal, speed);
+        // In the flyer code kit (crate::kit): a map with a free mover loads it.
+        return crate::kit::loaded(crate::kit::kits::FLYER)
+            && prop_controller_move_towards_kit(m, movers, pi, goal, speed);
     }
     let pos = PROP_POS[pi];
     // Flanking spread (cheap separation): fan hostile combat AI sideways so a
@@ -18998,7 +19003,7 @@ const BIGMOMMA_PROGRESS: i32 = 8;
 /// depleting a node's health (NodeReach set it) advances to the next node.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.main_boss_walker_damage"]
+#[link_section = ".text.kit.gonarch.boss_walker_damage"]
 unsafe fn boss_walker_damage_kit(dmg: u8) {
     let w = BOSS_WALKER as usize;
     if LOGIC_STATE[w] == LOGIC_STATE_TOP {
@@ -19022,7 +19027,7 @@ unsafe fn boss_walker_damage_kit(dmg: u8) {
 /// node the path is finished and the boss becomes mortal.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.main_tick_boss_walker"]
+#[link_section = ".text.kit.gonarch.tick_boss_walker"]
 unsafe fn tick_boss_walker_kit(m: &Map, movers: &[phys::Mover]) {
     let w = BOSS_WALKER as usize;
     let pi = LOGIC_PROP_LINK[w] as usize;
@@ -19121,16 +19126,16 @@ unsafe fn tick_boss_walker_kit(m: &Map, movers: &[phys::Mover]) {
     }
 }
 
-// Resident entry points: the node walker is in the AIR code kit (crate::kit), so each call goes
+// Resident entry points: the node walker is in the gonarch code kit (crate::kit), so each call goes
 // in only while that kit is in RAM. A map without the kit binds no walker, so skipping is exact.
 unsafe fn boss_walker_damage(dmg: u8) {
-    if kit::loaded(kit::kits::AIR) {
+    if kit::loaded(kit::kits::GONARCH) {
         boss_walker_damage_kit(dmg);
     }
 }
 
 unsafe fn tick_boss_walker(m: &Map, movers: &[phys::Mover]) {
-    if kit::loaded(kit::kits::AIR) {
+    if kit::loaded(kit::kits::GONARCH) {
         tick_boss_walker_kit(m, movers);
     }
 }
@@ -21154,7 +21159,8 @@ unsafe fn find_actor_target(
 /// or 1000 u/s) four ticks apart in volleys of four, a pause between.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn tick_alien_attack(
+#[link_section = ".text.kit.alien.tick"]
+unsafe fn tick_alien_attack_kit(
     pi: usize,
     ty: u8,
     pos: [i32; 3],
@@ -21269,6 +21275,7 @@ unsafe fn turret_spin_down(pi: usize) {
 /// Ranged + turret AI. Acquire a target, face it, and fire a hitscan shot every
 /// `atk_cooldown` ticks while it is within `atk_range` and in line of sight.
 /// Movers (`can_move`) close to range first; turrets (`!can_move`) hold still.
+#[link_section = ".text.kit.grunt.grunt_grenade_plan"]
 unsafe fn grunt_grenade_plan(
     m: &Map,
     movers: &[phys::Mover],
@@ -21317,6 +21324,7 @@ unsafe fn grunt_grenade_plan(
     Some(plan)
 }
 
+#[link_section = ".text.kit.grunt.advance_grunt_grenade"]
 unsafe fn advance_grunt_grenade(pi: usize) -> bool {
     let step = hecu_grenades::action_step(
         &mut PROP_STATE[pi],
@@ -21356,6 +21364,7 @@ unsafe fn advance_grunt_grenade(pi: usize) -> bool {
     }
 }
 
+#[link_section = ".text.kit.grunt.try_grunt_grenade"]
 unsafe fn try_grunt_grenade(
     m: &Map,
     movers: &[phys::Mover],
@@ -21532,7 +21541,10 @@ unsafe fn tick_shooter(
             }
         }
         if matches!(ty, 10 | 11) {
-            tick_alien_attack(pi, ty, pos, aim, d2, target, health, armor);
+            // In the alien attack code kit (crate::kit): a map with either loads it.
+            if crate::kit::loaded(crate::kit::kits::ALIEN) {
+                tick_alien_attack_kit(pi, ty, pos, aim, d2, target, health, armor);
+            }
             return;
         }
         if prop_attack_cooldown(pi) == 0 && (can_move || turret_aim::can_fire(aim_err)) {
@@ -21911,6 +21923,7 @@ unsafe fn seat_look_side(pi: usize, at: [i32; 3]) -> u8 {
 /// sequence ends), else an idle statement, each one time in two.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.seated.idle_speak"]
 unsafe fn seated_try_idle_speak(
     m: &Map,
     sight_movers: &[phys::Mover],
@@ -21969,7 +21982,8 @@ unsafe fn seated_try_idle_speak(
 /// It never stands up.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn tick_seated(
+#[link_section = ".text.kit.seated.tick"]
+unsafe fn tick_seated_kit(
     m: &Map,
     sight_movers: &[phys::Mover],
     pi: usize,
@@ -23145,7 +23159,10 @@ unsafe fn tick_props(
             continue;
         }
         if ty == PROP_TYPE_SITTING_SCI {
-            tick_seated(m, movers, pi, player_pos, map_index, in_player_pvs);
+            // In the seated scientist code kit (crate::kit): a map with one loads it.
+            if crate::kit::loaded(crate::kit::kits::SEATED) {
+                tick_seated_kit(m, movers, pi, player_pos, map_index, in_player_pvs);
+            }
             pi += 1;
             continue;
         }
@@ -26757,6 +26774,7 @@ unsafe fn spawn_projectile_dir(
 }
 
 /// Authored enemy grenades reserve a free slot rather than evict a live charge.
+#[link_section = ".text.kit.grunt.spawn_grunt_grenade"]
 unsafe fn spawn_grunt_grenade(
     origin: [i32; 3],
     velocity: [i16; 3],
@@ -27113,6 +27131,7 @@ unsafe fn blast_sees(
 /// blast circles are coloured by `pack`.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.hound.houndeye_blast"]
 unsafe fn houndeye_blast(m: &Map, pi: usize, radius: i32, dmg: u8, pack: i32) {
     let src = prop_target(PROP_KIND[pi], PROP_POS[pi]);
     let falloff = |d: i32, full: i32| (full * (radius - d).max(0) / radius).clamp(0, 255) as u8;
@@ -27533,7 +27552,7 @@ static mut DMG_ACID: bool = false;
 /// or an actor that is not her brood.
 #[inline(never)]
 #[optimize(size)]
-#[link_section = ".text.overlay.2.main_tick_mortar"]
+#[link_section = ".text.kit.gonarch.tick_mortar"]
 unsafe fn tick_mortar_kit(m: &Map, movers: &[phys::Mover], i: usize) {
     let p = PROJECTILES[i];
     let mut vel = p.vel;
@@ -27590,10 +27609,10 @@ unsafe fn tick_mortar_kit(m: &Map, movers: &[phys::Mover], i: usize) {
     }
 }
 
-/// A mortar glob's flight (`tick_mortar_kit`, AIR code kit): only the Gonarch launches one, so
+/// A mortar glob's flight (`tick_mortar_kit`, gonarch code kit): only the Gonarch launches one, so
 /// a map without the kit has none.
 unsafe fn tick_mortar(m: &Map, movers: &[phys::Mover], i: usize) {
-    if kit::loaded(kit::kits::AIR) {
+    if kit::loaded(kit::kits::GONARCH) {
         tick_mortar_kit(m, movers, i);
     } else {
         PROJECTILES[i].active = false;

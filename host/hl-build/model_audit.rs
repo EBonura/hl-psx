@@ -114,12 +114,20 @@ fn map_pool_budgets(repository: &Path, maps: &[&str], model_pool_words: usize) -
         .collect()
 }
 
-/// Arena words each map's code kit reserves ahead of its staged map (`shared/kits.rs`, by
-/// game/kits.txt): the map is staged after the kit and its model pool starts later by as much.
-/// The table is checked against the cook's entity report: a map that places a kit's class must
-/// name that kit, and a map's world must still fit the staging window after the kit.
+/// Arena words each map's code kits reserve ahead of its staged map (`shared/kits.rs`, by
+/// game/kits.txt): the map is staged after its kit image and its model pool starts later by as
+/// much. The table is checked against the cook: a map that places a kit's entity class, has a
+/// kit's monster among its cooked actors (placed or a monstermaker's stock) or can receive one
+/// with the player (hl-content's carry candidates) must name that kit; a map's kits must not
+/// share bytes; and a map's world must still fit the staging window after its kits.
 fn kit_words(repository: &Path, maps: &[&str]) -> Result<Vec<usize>> {
     let table = fs::read_to_string(repository.join("game/kits.txt"))?;
+    let sets = maps
+        .iter()
+        .map(|&map| kits::kits_of_map(&table, map))
+        .collect::<std::result::Result<Vec<_>, String>>()?;
+    let index_of = |map: &str| maps.iter().position(|&m| m == map);
+    let mut needed = vec![kits::NONE; maps.len()];
     let coverage = fs::read_to_string(repository.join(".hlpsx/reports/entity-coverage.csv"))
         .map_err(|error| format!("code kit audit needs the cook's entity report ({error})"))?;
     for line in coverage.lines().skip(1) {
@@ -127,25 +135,53 @@ fn kit_words(repository: &Path, maps: &[&str]) -> Result<Vec<usize>> {
         let (Some(map), Some(class)) = (fields.next(), fields.next()) else {
             continue;
         };
-        let kit = kits::kit_of_class(class);
-        if kit != kits::NONE && kits::kit_of_map(&table, map) != kit {
-            return Err(format!(
-                "{map} places {class}, whose code is in kit {kit}: name it in game/kits.txt"
-            )
-            .into());
+        if let Some(index) = index_of(map) {
+            needed[index] |= kits::kits_of_class(class);
         }
     }
     let rooms = repository.join("data/rooms");
+    for (index, need) in needed.iter_mut().enumerate() {
+        for ty in map_actor_types(&rooms.join(format!("room_{}.psxc", index * 2)))? {
+            *need |= kits::kits_of_type(ty);
+        }
+    }
+    let candidates = repository.join("data/modelpack/carry_candidates.txt");
+    let carried = fs::read_to_string(&candidates)
+        .map_err(|error| format!("code kit audit needs {} ({error})", candidates.display()))?;
+    for line in carried.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let fields: Vec<&str> = line.split('|').collect();
+        if let (Some(room), Some(ty)) = (
+            fields.first().and_then(|v| v.parse::<usize>().ok()),
+            fields.get(2).and_then(|v| v.parse::<u8>().ok()),
+        ) {
+            if let Some(need) = needed.get_mut(room) {
+                *need |= kits::kits_of_type(ty);
+            }
+        }
+    }
+    for (index, &map) in maps.iter().enumerate() {
+        let missing = needed[index] & !sets[index];
+        if missing != kits::NONE {
+            return Err(format!(
+                "{map} needs code kit(s) {} (placed, made or carried in): name them in game/kits.txt",
+                kits::names(missing)
+            )
+            .into());
+        }
+        if let Some((a, b)) = kits::overlap(sets[index]) {
+            return Err(format!("{map} loads kits {a} and {b}, whose slots share bytes").into());
+        }
+    }
     let staging_words = room_staging_words(&rooms)?;
     maps.iter()
         .enumerate()
         .map(|(index, &map)| {
-            let words = kits::reserve_bytes(kits::kit_of_map(&table, map)) / 4;
+            let words = kits::reserve_bytes(sets[index]) / 4;
             let world = fs::metadata(rooms.join(format!("room_{}.psxc", index * 2)))?.len();
             let world_words = (world as usize).div_ceil(4);
             if words + world_words > staging_words {
                 return Err(format!(
-                    "{map}: world {} B after its code kit's {} B outgrows the {} B staging window",
+                    "{map}: world {} B after its code kits' {} B outgrows the {} B staging window",
                     world_words * 4,
                     words * 4,
                     staging_words * 4
@@ -1638,9 +1674,13 @@ fn transition_rows(
                     continue;
                 }
                 let class = entity.get("classname").map(String::as_str).unwrap_or("");
-                let kit = kits::kit_of_class(class);
-                if kit != kits::NONE && kits::kit_of_map(kit_table, destination) != kit {
-                    kit_misses.push(format!("{class} {source}->{destination} needs kit {kit}"));
+                let kit = kits::kits_of_class(class) | kits::kits_of_type(ty);
+                let has = kits::kits_of_map(kit_table, destination)?;
+                if kit & !has != kits::NONE {
+                    kit_misses.push(format!(
+                        "{class} {source}->{destination} needs kit(s) {}",
+                        kits::names(kit & !has)
+                    ));
                 }
                 let origin = parse_vec3(entity.get("origin").map(String::as_str).unwrap_or(""))
                     .unwrap_or([0.0; 3]);
