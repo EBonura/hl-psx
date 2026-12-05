@@ -252,6 +252,20 @@ fn write_reference_checkpoint(out_dir: &std::path::Path) {
         .expect("write generated reference checkpoint");
 }
 
+// Room face section, as `hl_format::map` defines it: 12-byte face records,
+// then the 8-byte wide bounds records; the header's face count word holds the
+// face count in its low half and the wide count in its high half.
+const FACE_RECORD_SIZE: usize = 12;
+const WIDE_FACE_BOUNDS_RECORD_SIZE: usize = 8;
+
+fn face_count(word: u32) -> usize {
+    (word & 0xffff) as usize
+}
+
+fn faces_section_size(word: u32) -> usize {
+    face_count(word) * FACE_RECORD_SIZE + (word >> 16) as usize * WIDE_FACE_BOUNDS_RECORD_SIZE
+}
+
 fn rd_u32(d: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_le_bytes([
         *d.get(o)?,
@@ -350,9 +364,9 @@ fn cooked_line_clear(data: &[u8], p1: [i32; 3], p2: [i32; 3]) -> bool {
     let n_planes = rd_u32(data, bsp).unwrap_or(0) as usize;
     let n_groups = rd_u32(data, bsp + 4).unwrap_or(0) as usize;
     let n_nodes = rd_u32(data, bsp + 8).unwrap_or(0) as usize;
-    let n_faces = rd_u32(data, 16).unwrap_or(0) as usize;
+    let face_counts = rd_u32(data, 16).unwrap_or(0);
     let planes = bsp + 24;
-    let nodes = planes + n_planes * 10 + n_groups * 2 + n_faces * 16;
+    let nodes = planes + n_planes * 10 + n_groups * 2 + faces_section_size(face_counts);
     n_nodes > 0 && recurse(data, planes, nodes, n_nodes, 0, p1, p2, 0)
 }
 
@@ -685,7 +699,7 @@ fn scan_room_budget(
         }
         max_verts = max_verts.max(rd_u32(&data, 4).unwrap_or(0) as usize);
         let n_texs = rd_u32(&data, 12).unwrap_or(0) as usize;
-        let n_faces = rd_u32(&data, 16).unwrap_or(0) as usize;
+        let n_faces = face_count(rd_u32(&data, 16).unwrap_or(0));
         let bsp_off = rd_u32(&data, 20).unwrap_or(0) as usize;
         let ent_off = rd_u32(&data, 28).unwrap_or(0) as usize;
         max_texs = max_texs.max(n_texs);
@@ -714,11 +728,11 @@ fn scan_room_budget(
             let faces_off = bsp_off + 24 + n_planes * 10 + n_face_groups * 2;
             let mut max_group = 0usize;
             for face in 0..n_faces {
-                let o = faces_off + face * 16 + 4; // FaceRec is 16 bytes
-                                                   // FaceRec's high four plane-group bits now carry the compact
-                                                   // dynamic-lightstyle slot. Runtime group lookup masks the same
-                                                   // 12-bit id; budget scanning must not treat style 15 as sixty
-                                                   // thousand authored plane groups.
+                let o = faces_off + face * FACE_RECORD_SIZE + 4;
+                // FaceRec's high four plane-group bits now carry the compact
+                // dynamic-lightstyle slot. Runtime group lookup masks the same
+                // 12-bit id; budget scanning must not treat style 15 as sixty
+                // thousand authored plane groups.
                 let group = rd_u16(&data, o).unwrap_or(0) & 0x0fff;
                 max_group = max_group.max(group as usize);
             }
@@ -935,7 +949,8 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
         |o: usize| u32::from_le_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]) as usize;
     let u16_at = |o: usize| u16::from_le_bytes([data[o], data[o + 1]]) as usize;
     let align4 = |x: usize| (x + 3) & !3;
-    let n_faces = u32_at(16);
+    let face_counts = u32_at(16) as u32;
+    let n_faces = face_count(face_counts);
     let bsp = u32_at(20);
     let planes = u32_at(bsp);
     let n_groups = u32_at(bsp + 4);
@@ -946,7 +961,7 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
     let total_leaves = counts & 0xffff;
     let world = counts >> 16;
     let faces_off = bsp + 24 + planes * 10 + n_groups * 2;
-    let leaves_off = faces_off + n_faces * 16 + nodes * 6;
+    let leaves_off = faces_off + faces_section_size(face_counts) + nodes * 6;
     let marks_off = align4(leaves_off + total_leaves * 8);
     let vis = &data[align4(marks_off + n_marks * 2)..][..vis_len];
     let width = world.div_ceil(8);
@@ -983,7 +998,7 @@ fn room_pvs_capacity(data: &[u8]) -> (usize, usize) {
         }
         rows.push(row);
     }
-    let group_of = |face: usize| u16_at(faces_off + face * 16 + 4) & 0x0fff;
+    let group_of = |face: usize| u16_at(faces_off + face * FACE_RECORD_SIZE + 4) & 0x0fff;
     let mut face_seen = vec![0u32; n_faces.div_ceil(32)];
     let mut group_seen = vec![0u32; n_groups.max(4096).div_ceil(32)];
     let (mut faces_a, mut faces_b) = (0usize, 0usize);

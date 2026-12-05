@@ -32,10 +32,14 @@
 //!       HLMC/D leaf_counts = n_leaves | (n_visleaves << 16)
 //!     PlaneRec[10B] × n_planes = i16 Q14 normal[3], i32 dist_q5
 //!     FaceGroup[2B] × n_face_groups = signed plane reference
-//!     FaceRec[16B] × n_faces
-//!       FaceRec = u16 first, u16 count, u16 plane_group, i16 center[3],
-//!                 u16 radius, u8 tex, u8 flags
+//!     FaceRec[12B] × n_faces | WideBounds[8B] × n_wide
+//!       FaceRec = u16 first, u16 count, u16 plane_group, u8 bounds[4],
+//!                 u8 tex, u8 flags
 //!                 (bit0: loop; bit1: liquid; bit4: native patch records)
+//!       bounds = i8 centre offset[3] from the face's reference vertex,
+//!                u8 radius; radius 0 = u16 index into WideBounds
+//!                (i16 center[3], u16 radius). n_faces | n_wide << 16 is
+//!                the header's face count word.
 //!       loop face: (first,count) = loopvert range; raw face: = tri range
 //!       patch face: first = loopvert start, count = fixed four-corner records
 //!         (bit15 on record corner 3 marks a triangle fallback)
@@ -336,6 +340,7 @@ pub struct Map {
     planes_off: usize,
     face_groups_off: usize,
     faces_off: usize,
+    wide_bounds_off: usize,
     nodes_off: usize,
     leaves_off: usize,
     marks_off: usize,
@@ -729,7 +734,8 @@ impl Map {
         let n_verts = rd_u32(data, cooked::HEADER_VERT_COUNT_OFFSET) as usize;
         let n_tris = rd_u32(data, cooked::HEADER_TRI_COUNT_OFFSET) as usize;
         let n_texs = rd_u32(data, cooked::HEADER_TEXTURE_COUNT_OFFSET) as usize;
-        let n_faces = rd_u32(data, cooked::HEADER_FACE_COUNT_OFFSET) as usize;
+        let face_counts = rd_u32(data, cooked::HEADER_FACE_COUNT_OFFSET);
+        let n_faces = cooked::face_count(face_counts);
         let bsp_off = rd_u32(data, cooked::HEADER_BSP_OFFSET) as usize;
         let clip_off = rd_u32(data, cooked::HEADER_CLIP_OFFSET) as usize;
         let ent_off = rd_u32(data, cooked::HEADER_ENTITY_OFFSET) as usize;
@@ -783,7 +789,8 @@ impl Map {
         let planes_off = bsp_off + 24;
         let face_groups_off = planes_off + n_planes * PLANE_SZ;
         let faces_off = face_groups_off + n_face_groups * FACE_GROUP_SZ;
-        let nodes_off = faces_off + n_faces * FACE_SZ;
+        let wide_bounds_off = faces_off + n_faces * FACE_SZ;
+        let nodes_off = faces_off + cooked::faces_section_size(face_counts);
         let leaves_off = nodes_off + n_nodes * NODE_SZ;
         // The cook 4-aligns before the mark array (leaves are 8 B but the BSP
         // region start parity varies per map); reading unaligned here shifted
@@ -904,6 +911,7 @@ impl Map {
             planes_off,
             face_groups_off,
             faces_off,
+            wide_bounds_off,
             nodes_off,
             leaves_off,
             marks_off,
@@ -1972,9 +1980,9 @@ impl Map {
                 }
                 *mark_word |= mark_bit;
                 // SAFETY: a marked face id indexes a record of the faces section (the
-                // cooker emits only valid marks); records are 16 bytes at an even offset.
+                // cooker emits only valid marks); records are 12 bytes at an even offset.
                 let rec = unsafe { base.add(self.faces_off + face * FACE_SZ).cast::<u16>() };
-                let (first, raw_count, packed_group, cx, cy, cz, radius, tex_flags) = unsafe {
+                let (first, raw_count, packed_group, bounds_lo, bounds_hi, tex_flags) = unsafe {
                     (
                         rec.read(),
                         rec.add(1).read(),
@@ -1982,8 +1990,6 @@ impl Map {
                         rec.add(3).read(),
                         rec.add(4).read(),
                         rec.add(5).read(),
-                        rec.add(6).read(),
-                        rec.add(7).read(),
                     )
                 };
                 let count = raw_count & cooked::FACE_COUNT_MASK;
@@ -2023,6 +2029,8 @@ impl Map {
                     out.animated_textures[tex_index >> 5] |= 1u32 << (tex_index & 31);
                 }
                 if entry < record_count {
+                    let (center, radius) =
+                        self.decode_face_bounds(first, flags, bounds_lo, bounds_hi);
                     // Cutout-backed (0x40), liquid (2), coplanar backdrop (8) and a
                     // lightstyle plane all send a face down the generic emit path.
                     let special = flags & (0x40 | 2 | 8) != 0
@@ -2036,8 +2044,8 @@ impl Map {
                             } else {
                                 0
                             },
-                        center: [cx as i16, cy as i16, cz as i16],
-                        radius,
+                        center: [center[0] as i16, center[1] as i16, center[2] as i16],
+                        radius: radius as u16,
                         tex: tex as u8,
                         // loop 1, liquid 2, refined 4, backdrop 8, patch 0x10 move up three bits.
                         meta: (flags & 0x1f) << 3,
@@ -2195,7 +2203,8 @@ impl Map {
         unsafe {
             let p = self.data.as_ptr().add(o);
             let packed_group = u16::from_le_bytes([p.add(4).read(), p.add(5).read()]);
-            (((packed_group >> 13) as u8) & 7) | ((p.add(15).read() >> 4) & 8)
+            (((packed_group >> 13) as u8) & 7)
+                | ((p.add(cooked::FACE_FLAGS_OFFSET).read() >> 4) & 8)
         }
     }
 
@@ -2302,15 +2311,51 @@ impl Map {
             .map_or(MATERIAL_CONCRETE, |(_, material)| material)
     }
 
-    #[inline]
-    /// (center, radius): the face's frustum-cull bounding sphere.
+    /// (center, radius): the face's frustum-cull bounding sphere, exactly as
+    /// the cook measured it.
+    #[inline(never)]
     pub fn face_bounds(&self, f: usize) -> ([i32; 3], i32) {
-        let o = self.faces_off + f * FACE_SZ + 6;
-        let p = unsafe { self.data.as_ptr().add(o) };
-        let h = |n: usize| unsafe { u16::from_le_bytes([p.add(n).read(), p.add(n + 1).read()]) };
+        let o = self.faces_off + f * FACE_SZ;
+        let first = rd_u16_aligned(self.data, o);
+        let lo = rd_u16_aligned(self.data, o + cooked::FACE_BOUNDS_OFFSET);
+        let hi = rd_u16_aligned(self.data, o + cooked::FACE_BOUNDS_OFFSET + 2);
+        let flags = unsafe { self.data.as_ptr().add(o + cooked::FACE_FLAGS_OFFSET).read() };
+        self.decode_face_bounds(first, flags, lo, hi)
+    }
+
+    /// The sphere from a face record's `first`, flags and two bounds halfwords:
+    /// a centre offset from the face's reference vertex (its first loop vertex,
+    /// or the first corner of its first raw triangle), or a wide record.
+    #[inline(always)]
+    fn decode_face_bounds(&self, first: u16, flags: u8, lo: u16, hi: u16) -> ([i32; 3], i32) {
+        let radius = cooked::face_bounds_radius(hi);
+        if radius == 0 {
+            return self.wide_face_bounds(lo as usize);
+        }
+        let first = first as usize;
+        let index = if flags & cooked::FACE_FLAGS_LOOP_POOL != 0 {
+            rd_u16_aligned(self.data, self.loopvert_o(first))
+        } else {
+            rd_u16_aligned(self.data, self.tri_off + first * TRI_SZ)
+        } & cooked::LOOPVERT_INDEX_MASK;
+        let v = self.vert(index as usize);
         (
-            [h(0) as i16 as i32, h(2) as i16 as i32, h(4) as i16 as i32],
-            h(6) as i32,
+            cooked::face_bounds_center(lo, hi, [v.x as i32, v.y as i32, v.z as i32]),
+            radius,
+        )
+    }
+
+    /// A face sphere too large for the short form: `i16 center[3] | u16 radius`.
+    #[inline(never)]
+    fn wide_face_bounds(&self, index: usize) -> ([i32; 3], i32) {
+        let o = self.wide_bounds_off + index * cooked::WIDE_FACE_BOUNDS_RECORD_SIZE;
+        (
+            [
+                rd_i16_aligned(self.data, o) as i32,
+                rd_i16_aligned(self.data, o + 2) as i32,
+                rd_i16_aligned(self.data, o + 4) as i32,
+            ],
+            rd_u16_aligned(self.data, o + 6) as i32,
         )
     }
 
@@ -2329,7 +2374,7 @@ impl Map {
         unsafe {
             self.data
                 .as_ptr()
-                .add(self.faces_off + f * FACE_SZ + 15)
+                .add(self.faces_off + f * FACE_SZ + cooked::FACE_FLAGS_OFFSET)
                 .read()
                 & 1
                 != 0
@@ -2344,7 +2389,7 @@ impl Map {
         unsafe {
             self.data
                 .as_ptr()
-                .add(self.faces_off + f * FACE_SZ + 15)
+                .add(self.faces_off + f * FACE_SZ + cooked::FACE_FLAGS_OFFSET)
                 .read()
                 & 0x10
                 != 0
@@ -2360,7 +2405,7 @@ impl Map {
         unsafe {
             self.data
                 .as_ptr()
-                .add(self.faces_off + f * FACE_SZ + 15)
+                .add(self.faces_off + f * FACE_SZ + cooked::FACE_FLAGS_OFFSET)
                 .read()
                 & 0x40
                 != 0
@@ -2375,7 +2420,7 @@ impl Map {
         unsafe {
             self.data
                 .as_ptr()
-                .add(self.faces_off + f * FACE_SZ + 15)
+                .add(self.faces_off + f * FACE_SZ + cooked::FACE_FLAGS_OFFSET)
                 .read()
                 & 4
                 != 0
@@ -2390,7 +2435,7 @@ impl Map {
         unsafe {
             self.data
                 .as_ptr()
-                .add(self.faces_off + f * FACE_SZ + 15)
+                .add(self.faces_off + f * FACE_SZ + cooked::FACE_FLAGS_OFFSET)
                 .read()
                 & 8
                 != 0
@@ -2404,7 +2449,7 @@ impl Map {
         unsafe {
             self.data
                 .as_ptr()
-                .add(self.faces_off + f * FACE_SZ + 15)
+                .add(self.faces_off + f * FACE_SZ + cooked::FACE_FLAGS_OFFSET)
                 .read()
                 & 2
                 != 0
@@ -2428,7 +2473,7 @@ impl Map {
         unsafe {
             self.data
                 .as_ptr()
-                .add(self.faces_off + f * FACE_SZ + 14)
+                .add(self.faces_off + f * FACE_SZ + cooked::FACE_TEX_OFFSET)
                 .read() as usize
         }
     }

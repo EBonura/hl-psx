@@ -272,7 +272,23 @@ pub mod map {
     pub const FACE_GROUP_RECORD_SIZE: usize = 2;
     pub const NODE_RECORD_SIZE: usize = 6;
     pub const LEAF_RECORD_SIZE: usize = 8;
-    pub const FACE_RECORD_SIZE: usize = 16;
+    /// FaceRec = u16 first | u16 count | u16 plane_group | u8 bounds[4] |
+    /// u8 tex | u8 flags. `bounds` holds the face's bounding sphere exactly:
+    /// the centre as three signed byte offsets from the face's reference
+    /// vertex, then the radius in whole units. A face whose offsets or radius
+    /// do not fit a byte stores radius byte 0 and, in its first two bytes, an
+    /// index into the wide bounds table (`i16 center[3] | u16 radius`) that
+    /// follows the face records.
+    pub const FACE_RECORD_SIZE: usize = 12;
+    pub const FACE_BOUNDS_OFFSET: usize = 6;
+    pub const FACE_TEX_OFFSET: usize = 10;
+    pub const FACE_FLAGS_OFFSET: usize = 11;
+    pub const WIDE_FACE_BOUNDS_RECORD_SIZE: usize = 8;
+    /// Face flags whose `first` indexes the loop-vertex pool (loop and native
+    /// patch faces). The reference vertex is that loop vertex's index; other
+    /// faces use the first corner of their first raw triangle. Both indices
+    /// are masked with `LOOPVERT_INDEX_MASK`.
+    pub const FACE_FLAGS_LOOP_POOL: u8 = 0x01 | 0x10;
     pub const TRI_RECORD_SIZE: usize = 16;
     pub const LOOP_VERTEX_RECORD_SIZE: usize = 5;
     pub const CLIPNODE_RECORD_SIZE: usize = 6;
@@ -375,6 +391,81 @@ pub mod map {
     #[inline(always)]
     pub const fn leaf_liquid(packed: u16) -> u8 {
         (packed >> LEAF_LIQUID_SHIFT) as u8
+    }
+
+    /// The header's face count word: face records in the low half, wide
+    /// bounds records in the high half.
+    #[inline(always)]
+    pub const fn pack_face_counts(faces: usize, wide_bounds: usize) -> Option<u32> {
+        if faces > u16::MAX as usize || wide_bounds > u16::MAX as usize {
+            None
+        } else {
+            Some(faces as u32 | (wide_bounds as u32) << 16)
+        }
+    }
+
+    #[inline(always)]
+    pub const fn face_count(word: u32) -> usize {
+        (word & 0xffff) as usize
+    }
+
+    #[inline(always)]
+    pub const fn wide_face_bounds_count(word: u32) -> usize {
+        (word >> 16) as usize
+    }
+
+    /// Bytes of the face records plus the wide bounds table after them.
+    #[inline(always)]
+    pub const fn faces_section_size(word: u32) -> usize {
+        face_count(word) * FACE_RECORD_SIZE
+            + wide_face_bounds_count(word) * WIDE_FACE_BOUNDS_RECORD_SIZE
+    }
+
+    /// The four bounds bytes of a face whose sphere fits the short form, or
+    /// None when it needs a wide record.
+    pub const fn encode_face_bounds(
+        center: [i16; 3],
+        radius: u16,
+        reference: [i16; 3],
+    ) -> Option<[u8; 4]> {
+        if radius == 0 || radius > u8::MAX as u16 {
+            return None;
+        }
+        let mut out = [0u8; 4];
+        let mut axis = 0;
+        while axis < 3 {
+            let delta = center[axis] as i32 - reference[axis] as i32;
+            if delta < i8::MIN as i32 || delta > i8::MAX as i32 {
+                return None;
+            }
+            out[axis] = delta as i8 as u8;
+            axis += 1;
+        }
+        out[3] = radius as u8;
+        Some(out)
+    }
+
+    /// The four bounds bytes that point at wide record `index`.
+    pub const fn wide_face_bounds(index: u16) -> [u8; 4] {
+        [index as u8, (index >> 8) as u8, 0, 0]
+    }
+
+    /// Radius from the second bounds halfword; 0 marks a wide record whose
+    /// index is the first halfword.
+    #[inline(always)]
+    pub const fn face_bounds_radius(hi: u16) -> i32 {
+        (hi >> 8) as i32
+    }
+
+    /// Centre of a short-form sphere from both bounds halfwords and the
+    /// reference vertex.
+    #[inline(always)]
+    pub const fn face_bounds_center(lo: u16, hi: u16, reference: [i32; 3]) -> [i32; 3] {
+        [
+            reference[0] + lo as u8 as i8 as i32,
+            reference[1] + (lo >> 8) as u8 as i8 as i32,
+            reference[2] + hi as u8 as i8 as i32,
+        ]
     }
 }
 
@@ -1285,6 +1376,45 @@ mod tests {
         }
         assert!(map::pack_leaf_mark_count(map::LEAF_MARK_COUNT_MASK + 1, 0).is_none());
         assert!(map::pack_leaf_mark_count(0, map::LEAF_LIQUID_LAVA + 1).is_none());
+    }
+
+    #[test]
+    fn face_bounds_round_trip_exactly_or_go_wide() {
+        let halves = |b: [u8; 4]| {
+            (
+                u16::from_le_bytes([b[0], b[1]]),
+                u16::from_le_bytes([b[2], b[3]]),
+            )
+        };
+        let reference = [-3000i16, 12, 7000];
+        for (center, radius) in [
+            ([-3000i16, 12, 7000], 7u16),
+            ([-3128, 139, 6873], 255),
+            ([-2873, -116, 7127], 1),
+        ] {
+            let (lo, hi) = halves(map::encode_face_bounds(center, radius, reference).unwrap());
+            assert_eq!(map::face_bounds_radius(hi), radius as i32);
+            let reference = reference.map(i32::from);
+            assert_eq!(
+                map::face_bounds_center(lo, hi, reference),
+                center.map(i32::from)
+            );
+        }
+        assert!(map::encode_face_bounds([-3129, 12, 7000], 9, reference).is_none());
+        assert!(map::encode_face_bounds([-3000, 140, 7000], 9, reference).is_none());
+        assert!(map::encode_face_bounds([-3000, 12, 7000], 256, reference).is_none());
+        assert!(map::encode_face_bounds([-3000, 12, 7000], 0, reference).is_none());
+        let (lo, hi) = halves(map::wide_face_bounds(0x1234));
+        assert_eq!((lo, map::face_bounds_radius(hi)), (0x1234, 0));
+    }
+
+    #[test]
+    fn face_count_word_holds_both_counts() {
+        let word = map::pack_face_counts(7423, 21).unwrap();
+        assert_eq!(map::face_count(word), 7423);
+        assert_eq!(map::wide_face_bounds_count(word), 21);
+        assert_eq!(map::faces_section_size(word), 7423 * 12 + 21 * 8);
+        assert!(map::pack_face_counts(65536, 0).is_none());
     }
 
     #[test]
