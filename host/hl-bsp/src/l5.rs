@@ -707,6 +707,10 @@ pub fn room_budget(map: &str) -> Option<RoomBudget> {
             section: 48 + 248,
             lights: false,
         }),
+        "c1a2" => Some(RoomBudget {
+            section: usize::MAX,
+            lights: false,
+        }),
         _ => None,
     }
 }
