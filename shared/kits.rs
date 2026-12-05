@@ -2,9 +2,9 @@
 //! fixed-address overlays and read from the disc with the map that needs them. Every kit has a
 //! fixed place in the world arena's head (the overlay host): `offset` bytes in, with `slot` bytes
 //! for its code. A map loads the kits it needs (`game/kits.txt`) as one image the cook composes
-//! for it (each kit at its place, nothing else), and the map is staged after the image's
-//! reserve, so a kit costs RAM only on the maps that load it, and a map pays only for its own
-//! kits. Two kits one map loads never share bytes (the cook checks every map's set); kits no map
+//! for it (each kit at its place, nothing else) at the end of its texture chunk, and the map is
+//! staged after the image's reserve, so a kit costs RAM only on the maps that load it, and a map
+//! pays only for its own kits. Two kits one map loads never share bytes (the cook checks every map's set); kits no map
 //! loads together may share a place. The cook's entity report and the maps' cooked monsters
 //! check the table (hl-build), and the guest calls into a kit only while it is loaded.
 
@@ -213,8 +213,8 @@ pub const fn reserve_bytes(set: Set) -> usize {
     end.div_ceil(2048) * 2048
 }
 
-/// Bytes from the host's start to the sector that holds the first byte of the first kit in
-/// `set`: the map's kit image starts there, so it carries no sectors of zeros ahead of its kits.
+/// Bytes from the host's start to the first kit in `set` (a multiple of 128, as every offset is):
+/// the map's kit image starts there, so it carries no zeros ahead of its kits.
 pub const fn start_bytes(set: Set) -> usize {
     let mut start = usize::MAX;
     let mut index = 0;
@@ -227,7 +227,7 @@ pub const fn start_bytes(set: Set) -> usize {
     if start == usize::MAX {
         0
     } else {
-        start / 2048 * 2048
+        start
     }
 }
 
@@ -247,10 +247,16 @@ pub fn overlap(set: Set) -> Option<(&'static str, &'static str)> {
     None
 }
 
-/// WORLD.PAK chunk id of a map's kit image: each kit map's room cluster leads with its own copy
-/// (`room_alias(room, CHUNK_BASE)`), composed by hl-build from the map's kits. Inside the
-/// room-alias range (1000..3100), uncompressed (below 3000).
-pub const CHUNK_BASE: u32 = 2990;
+/// Marks a kit image at the end of a texture chunk: a kit map's texture chunk is its textures,
+/// zeros to a word boundary, this word and the image (hl-build `code_kit_images`), so the map load
+/// reads the kits with the textures in one command.
+pub const TAIL_MAGIC: [u8; 4] = *b"HLKT";
+
+/// Bytes a kit image of `image` bytes adds to a texture chunk of `texture` bytes: the padding to a
+/// word boundary, [`TAIL_MAGIC`] and the image.
+pub const fn texture_tail(texture: usize, image: usize) -> usize {
+    texture.next_multiple_of(4) - texture + TAIL_MAGIC.len() + image
+}
 
 /// The kits whose code an entity class needs.
 pub fn kits_of_class(class: &str) -> Set {
@@ -332,13 +338,15 @@ mod tests {
             assert_eq!(reserve % 2048, 0);
             assert!(reserve >= kit.offset + kit.slot);
             assert!(start_bytes(1 << index) <= kit.offset);
-            assert_eq!(start_bytes(1 << index) % 2048, 0);
-            assert_eq!(kit.offset % 4, 0);
+            assert_eq!(start_bytes(1 << index) % 128, 0);
+            assert_eq!(kit.offset % 128, 0);
         }
         assert_eq!(kits_of_class("func_tank"), TANK);
         assert_eq!(kits_of_class("monster_zombie"), NONE);
         assert_eq!(kits_of_type(16), GARG);
         assert_eq!(overlap(APACHE | TANK), Some(("apache", "tank")));
         assert_eq!(overlap(GARG | NIHILANTH), None);
+        assert_eq!(texture_tail(8, 100), 104);
+        assert_eq!(texture_tail(9, 100), 107);
     }
 }

@@ -375,11 +375,10 @@ mod tests {
 
     #[test]
     fn the_slice_rule_matches_the_cluster_layout() {
-        use super::super::{kits, pack_order};
+        use super::super::pack_order;
         assert_eq!(pack_order::ROOM_ALIAS_BASE, ALIAS_BASE);
         assert_eq!(pack_order::ROOM_ALIAS_STRIDE, ALIAS_STRIDE);
         assert_eq!(pack_order::room_alias(5, 1300), alias(5, 1300));
-        assert_eq!(kits::CHUNK_BASE, hl_format::pack_slice::HEAD_SOURCE_FIRST);
     }
 
     #[test]

@@ -40091,13 +40091,6 @@ fn play(
         unsafe { load_shared_textures(&mut stream_chunks, &mut stream_bytes, &mut stream_sectors) };
     loadmark::mark(loadmark::at::SHARED);
 
-    // The map's code kit (kit.rs): its copy leads the room's cluster, ahead of the core bank.
-    kit::load(|id, dst| {
-        let load = load_streamed_chunk(id, dst)?;
-        account_streamed_chunk(load, &mut stream_chunks, &mut stream_bytes, &mut stream_sectors);
-        Some(load.raw_len)
-    });
-
     // The core bank goes before the room's textures: the textures, voices, sprites
     // and world that follow lie one after the other on the disc (pack_order.rs), so
     // reading the bank between them cost a seek out and one back.
@@ -40142,7 +40135,8 @@ fn play(
     loadmark::mark(loadmark::at::CORE);
     diag_hex(0x0100, "WORLDT", texture_chunk_id, world_chunk_id);
     let tex_load = load_streamed_chunk(texture_chunk_id, unsafe { map_buf() });
-    let tex_len = tex_load.map_or(0, |load| load.raw_len);
+    // A kit map's code kits ride at the end of its texture chunk (kit.rs).
+    let tex_len = tex_load.map_or(0, |load| kit::take(unsafe { map_buf() }, load.raw_len));
     if let Some(load) = tex_load {
         account_streamed_chunk(
             load,

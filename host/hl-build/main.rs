@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -1164,6 +1164,7 @@ fn stage_pack_family(
     destination: &Path,
     rooms: bool,
     model_chunks: bool,
+    kit_images: &BTreeMap<u32, Vec<u8>>,
     report: &mut String,
 ) -> Result<PackFamilyStats> {
     fs::create_dir_all(destination)?;
@@ -1181,7 +1182,14 @@ fn stage_pack_family(
         let Some(chunk_id) = pack_chunk_id(&path, rooms)? else {
             continue;
         };
-        let raw = fs::read(&path)?;
+        let mut raw = fs::read(&path)?;
+        if let Some(image) = kit_images.get(&chunk_id).filter(|_| rooms) {
+            // A kit map's texture chunk carries its kit image (`code_kit_images`).
+            let pad = kits::texture_tail(raw.len(), image.len()) - kits::TAIL_MAGIC.len() - image.len();
+            raw.extend(std::iter::repeat_n(0u8, pad));
+            raw.extend_from_slice(&kits::TAIL_MAGIC);
+            raw.extend_from_slice(image);
+        }
         // Selected viewmodels always stage at word zero in their private
         // pool. Other model payloads must decode in exactly their raw length;
         // that conservative rule is safe at every possible shared-pool offset.
@@ -1223,7 +1231,7 @@ fn stage_pack_family(
 /// Build a local, disposable WORLD.PAK source tree. This keeps compression in
 /// the Rust-only hl-psx pipeline and avoids modifying source/cooked assets or
 /// relying on mkisopsx's older room-only policy.
-fn stage_world_pack(repository: &Path) -> Result<PathBuf> {
+fn stage_world_pack(repository: &Path, kit_images: &BTreeMap<u32, Vec<u8>>) -> Result<PathBuf> {
     let staging = repository.join(".hlpsx/world-pack");
     if staging.exists() {
         fs::remove_dir_all(&staging)?;
@@ -1252,6 +1260,7 @@ fn stage_world_pack(repository: &Path) -> Result<PathBuf> {
             &staging.join(family),
             rooms,
             model_chunks,
+            kit_images,
             &mut report,
         )?;
         let saved = stats.raw_sectors.saturating_sub(stats.stored_sectors);
@@ -2884,23 +2893,18 @@ fn write_overlay(psoxide: &Path, elf: &Path, section: &str, file: &str) -> Resul
     Ok(())
 }
 
-/// Each kit map's kit image (`shared/kits.rs`, game/kits.txt) as a WORLD.PAK chunk in
-/// `staged/kits`: the map's kits from the link (`write_overlays`), each at its place from the
-/// host's start, zeros between them, from the sector of the first one (`kits::start_bytes`) to
-/// the end of the last one. Staged under the room's alias of
-/// `kits::CHUNK_BASE`, raw (ids below 3000 are stored uncompressed), it leads the room's cluster
-/// (pack_order.rs), where the map load reads it.
-fn stage_code_kits(repository: &Path, exe: &Path, staged: &Path) -> Result<()> {
-    let dir = staged.join("kits");
+/// Each kit map's kit image (`shared/kits.rs`, game/kits.txt), by its room's texture chunk id:
+/// the map's kits from the link (`write_overlays`), each at its place from the host's start, zeros
+/// between them, from the sector of the first one (`kits::start_bytes`) to the end of the last
+/// one. `stage_world_pack` appends it to the room's texture chunk (`kits::texture_tail`), so the
+/// map load reads it with the textures in one command (game/src/kit.rs). None for a link whose
+/// kits are resident (the collect build).
+fn code_kit_images(repository: &Path, exe: &Path) -> Result<BTreeMap<u32, Vec<u8>>> {
+    let mut images = BTreeMap::new();
     if exe.with_file_name(KITS_RESIDENT_MARK).exists() {
-        println!("code kits: resident in this link, no kit images staged");
-        if dir.exists() {
-            fs::remove_dir_all(&dir)?;
-        }
-        fs::create_dir_all(&dir)?;
-        return Ok(());
+        println!("code kits: resident in this link, no kit images");
+        return Ok(images);
     }
-    fs::create_dir_all(&dir)?;
     let table = fs::read_to_string(repository.join("game/kits.txt"))?;
     let mut code = Vec::new();
     for kit in &kits::KITS {
@@ -2912,7 +2916,9 @@ fn stage_code_kits(repository: &Path, exe: &Path, staged: &Path) -> Result<()> {
         }
         code.push(bytes);
     }
-    let (mut images, mut total) = (0usize, 0usize);
+    let rooms = repository.join("data/rooms");
+    let staging_bytes = model_audit::room_staging_words(&rooms)? * 4;
+    let mut total = 0usize;
     for (room, map) in maps().iter().enumerate() {
         let set = kits::kits_of_map(&table, map)?;
         if set == kits::NONE {
@@ -2932,13 +2938,23 @@ fn stage_code_kits(repository: &Path, exe: &Path, staged: &Path) -> Result<()> {
                 image[at..at + bytes.len()].copy_from_slice(bytes);
             }
         }
-        let alias = pack_order::room_alias(room as u32, kits::CHUNK_BASE);
-        fs::write(dir.join(format!("chunk_{alias}.bin")), &image)?;
-        images += 1;
+        // The texture chunk lands after the map's kit reserve: with its kit tail it must still fit.
+        let texture = 2 * room as u32 + 1;
+        let texture_bytes = fs::metadata(rooms.join(format!("room_{texture}.psxc")))?.len() as usize;
+        let tail = kits::texture_tail(texture_bytes, image.len());
+        if kits::reserve_bytes(set) + texture_bytes + tail > staging_bytes {
+            return Err(format!(
+                "{map}: texture chunk {texture_bytes} B and its kit image {} B outgrow the staging \
+                 window after the kit reserve",
+                image.len()
+            )
+            .into());
+        }
         total += image.len();
+        images.insert(texture, image);
     }
-    println!("code kits: {images} map images, {total} bytes staged");
-    Ok(())
+    println!("code kits: {} map images, {total} bytes, in their texture chunks", images.len());
+    Ok(images)
 }
 
 /// The title menu overlay's file beside the link's ELF and EXE.
@@ -3057,8 +3073,8 @@ fn pack_disc_into(
     verify_cook_manifest(repository, psoxide)?;
     fs::create_dir_all(dist)?;
     let image = dist.join("hl-psx.bin");
-    let staged_pack = stage_world_pack(repository)?;
-    stage_code_kits(repository, exe, &staged_pack)?;
+    let kit_images = code_kit_images(repository, exe)?;
+    let staged_pack = stage_world_pack(repository, &kit_images)?;
     pack_order::stage_room_clusters(repository, &staged_pack)?;
     let movie = intro.then(|| intro::cooked(repository)).flatten();
     if intro && movie.is_none() {
@@ -3104,7 +3120,7 @@ fn pack_disc_into(
     if DIAG_BUILD.load(Ordering::Relaxed) {
         command.arg("--diag");
     }
-    for directory in ["modelpack", "sfx", "voices", "sprites", "kits", "clusters"] {
+    for directory in ["modelpack", "sfx", "voices", "sprites", "clusters"] {
         command
             .arg("--world-pack-extra-dir")
             .arg(staged_pack.join(directory));

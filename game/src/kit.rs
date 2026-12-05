@@ -1,8 +1,8 @@
 //! Code kits (`shared/kits.rs`): late-game monster and set-piece code that no early map runs,
 //! linked as fixed-address overlays (`.text.kit.<name>.*`, each kit at its own place in the
 //! overlay host) and read during the load of a map that needs some. A map's kits arrive as one
-//! image the cook composed for it, a WORLD.PAK chunk (`kits::CHUNK_BASE`) copied into its room
-//! cluster, so the map load reads it in the same sweep as the room's other chunks. It runs at
+//! image the cook composed for it at the end of the room's texture chunk, so the map load reads
+//! them in the same command as the textures and copies them into place. It runs at
 //! the overlay host's start (`__overlay_vma`: the world arena's head on a console build), and
 //! the map is staged after the image's reserve (`base_words`), so the kits cost RAM only on the
 //! maps that load them.
@@ -62,7 +62,7 @@ pub fn begin_map(index: usize) {
         }
         LOADED = kits::NONE;
         WANTED = kit;
-        START_BYTES = KIT_START_SECTORS[set] as usize * 2048;
+        START_BYTES = KIT_START_BLOCKS[set] as usize * 128;
         // A development build hosts its overlays apart from the arena (main.rs), so its map
         // stays at the arena's start.
         BASE_WORDS = if cfg!(feature = "devkit-ram") {
@@ -73,18 +73,19 @@ pub fn begin_map(index: usize) {
     }
 }
 
-/// Read the loading map's kit image (if it has kits) into the overlay host with `read`, the
-/// load's chunk reader (it takes the room cluster's copy). A failed or short read leaves the kits
-/// unloaded and their monsters inert; the reserve stays, as the cook's audit sized the map with it.
-pub fn load(read: impl FnOnce(u32, &mut [u32]) -> Option<usize>) {
+/// Take the loading map's kit image (if it has kits) from the end of its texture chunk, `chunk`
+/// (`raw_len` bytes, as the load read it), into the overlay host, and return the texture part's
+/// length. A chunk without the image (`kits::TAIL_MAGIC`) leaves the kits unloaded and their
+/// monsters inert; the reserve stays, as the cook's audit sized the map with it.
+pub fn take(chunk: &[u32], raw_len: usize) -> usize {
     // SAFETY: single-threaded, inside a map load; the host's first reserve words belong to the
-    // kits (the map is staged after them, the title menu is not running).
+    // kits (the map and its texture chunk are staged after them, the title menu is not running).
     unsafe {
         let set = WANTED;
         if set == kits::NONE {
-            return;
+            return raw_len;
         }
-        // The image runs to the end of its last kit (hl-build composes it so).
+        // The image runs from the sector of its first kit to the end of its last one.
         let ends = kit_ends();
         let mut linked = 0;
         let mut index = 0;
@@ -94,19 +95,22 @@ pub fn load(read: impl FnOnce(u32, &mut [u32]) -> Option<usize>) {
             }
             index += 1;
         }
-        // The image runs from the sector of its first kit (hl-build composes it so).
         let start = START_BYTES;
-        let host = core::ptr::addr_of!(__overlay_vma) as *mut u32;
-        // The image's whole sectors: inside the map's reserve (the link keeps each kit in its slot).
-        let dst = core::slice::from_raw_parts_mut(
-            host.add(start / 4),
-            (linked - start).next_multiple_of(2048) / 4,
-        );
-        if read(kits::CHUNK_BASE, dst) == Some(linked - start) {
-            // The words were written as data: the CPU must fetch them as code.
-            psx_rt::cache::flush_instruction_cache();
-            LOADED = set;
+        let image = linked - start;
+        let magic = u32::from_le_bytes(kits::TAIL_MAGIC);
+        if raw_len % 4 != 0 || raw_len < image + 4 || chunk.len() * 4 < raw_len {
+            return raw_len;
         }
+        let at = (raw_len - image) / 4;
+        if chunk[at - 1] != magic {
+            return raw_len;
+        }
+        let host = (core::ptr::addr_of!(__overlay_vma) as *mut u32).add(start / 4);
+        core::ptr::copy_nonoverlapping(chunk.as_ptr().add(at), host, image / 4);
+        // The words were written as data: the CPU must fetch them as code.
+        psx_rt::cache::flush_instruction_cache();
+        LOADED = set;
+        (at - 1) * 4
     }
 }
 

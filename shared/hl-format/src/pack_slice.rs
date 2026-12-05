@@ -24,7 +24,7 @@
 /// Rows the game's resident pack table holds: the rows outside every slice, then the slice of
 /// the room being loaded. hl-build refuses a pack whose resident rows plus its largest slice
 /// do not fit.
-pub const TABLE_ROWS: usize = 656;
+pub const TABLE_ROWS: usize = 592;
 /// One row: chunk id, sector offset, byte size.
 pub const ROW_BYTES: usize = 12;
 /// The trailer that ends a part.
@@ -46,8 +46,8 @@ pub const ALIAS_STRIDE: u32 = 4096;
 /// The first shared chunk id a room may copy.
 pub const ALIAS_SOURCE_FIRST: u32 = 1000;
 /// The first shared chunk whose copy leads its room's cluster, read before the room's texture
-/// chunk: the code kits (`shared/kits.rs` CHUNK_BASE), then the sound banks. Those copies stay
-/// resident; copies of the chunks below it (the glock and the actor models) follow the world.
+/// chunk: the sound banks. Those copies stay resident; copies of the chunks below it (the glock
+/// and the actor models) follow the world.
 pub const HEAD_SOURCE_FIRST: u32 = 2990;
 /// Voice chunks: `VOICE_BASE + room`.
 pub const VOICE_BASE: u32 = 3100;

@@ -11,9 +11,6 @@ pub use psx_goldsrc::chunk_stream::{ChunkLoad, StreamPump};
 #[cfg(target_arch = "mips")]
 mod table {
     pub use hl_format::pack_slice::{Lookup, Table};
-
-    // The kit copies lead their room's cluster and stay resident.
-    const _: () = assert!(crate::kit::kits::CHUNK_BASE == hl_format::pack_slice::HEAD_SOURCE_FIRST);
 }
 
 #[cfg(target_arch = "mips")]

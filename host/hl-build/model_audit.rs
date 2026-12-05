@@ -199,7 +199,7 @@ fn world_base_words(bytes: usize) -> usize {
     bytes.div_ceil(4).next_multiple_of(4)
 }
 
-fn room_staging_words(rooms: &Path) -> Result<usize> {
+pub(crate) fn room_staging_words(rooms: &Path) -> Result<usize> {
     let largest = fs::read_dir(rooms)?
         .flatten()
         .filter_map(|entry| {
