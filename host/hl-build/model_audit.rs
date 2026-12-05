@@ -107,7 +107,7 @@ fn map_pool_budgets(repository: &Path, maps: &[&str], model_pool_words: usize) -
                 fs::metadata(rooms.join(format!("room_{}.psxc", index * 2)))?.len() as usize;
             Ok(
                 staging_words + model_pool_words + room_budget::FACE_REGION_WORDS
-                    - world.div_ceil(4).min(staging_words)
+                    - world_base_words(world).min(staging_words)
                     - kit_words[index],
             )
         })
@@ -155,6 +155,12 @@ fn kit_words(repository: &Path, maps: &[&str]) -> Result<Vec<usize>> {
             Ok(words)
         })
         .collect()
+}
+
+/// Words from the kit's end to the model pool's start for a world chunk of `bytes`: main.rs
+/// starts the pool (`MODEL_BASE_WORDS`) on a 16-byte boundary after the staged map.
+fn world_base_words(bytes: usize) -> usize {
+    bytes.div_ceil(4).next_multiple_of(4)
 }
 
 fn room_staging_words(rooms: &Path) -> Result<usize> {
@@ -1056,8 +1062,18 @@ fn simulate(
                 };
                 if let Some(reason) = reason {
                     if (78..=107).contains(&ty) {
-                        // Its pieces stay material chunks on this map.
-                        gib_drops.push(format!("T{ty}:{reason}"));
+                        // A gib model the slot, face-run or texture limits leave out keeps its
+                        // pieces as material chunks on this map. One that only RAM leaves out
+                        // means the cook outgrew the arena: that fails like any other model.
+                        let ram_only = slots < MAX_LOADED_MODELS
+                            && transient_end + face_words + block_words > pool_words
+                            && runs + model_runs <= POOL_FACE_RUN_CAP
+                            && textures + model_textures <= POOL_TEX_SLOTS;
+                        if ram_only {
+                            drops.push(format!("T{ty}:{reason}"));
+                        } else {
+                            gib_drops.push(format!("T{ty}:{reason}"));
+                        }
                         continue;
                     }
                     // Optional or not, a model that does not fit is a failure: the player
@@ -1790,10 +1806,13 @@ fn audit_weapon_cache_tail(
             return Err(format!("{}: audit destination is not in map registry", row.label).into());
         };
         let world = fs::metadata(rooms.join(format!("room_{}.psxc", index * 2)))?.len() as usize;
-        let world_words = world.div_ceil(4);
-        let combined_words = map_pool_words.saturating_sub(world_words + kit_words[index])
-            + (model_pool_words + room_budget::FACE_REGION_WORDS)
-                .saturating_sub(row.resident_words + row.face_words);
+        let world_words = world_base_words(world);
+        // The runtime's tail (main.rs `vm_tail_capacity_words`): the whole arena less the kit,
+        // the world, the resident models and the face blocks in use. Models start where the
+        // map ends, so a roster larger than the pool's own share runs on into the window's
+        // spare words; summing the two parts separately would count those words twice.
+        let combined_words = (map_pool_words + model_pool_words + room_budget::FACE_REGION_WORDS)
+            .saturating_sub(world_words + kit_words[index] + row.resident_words + row.face_words);
         if combined_words < required_words {
             return Err(format!(
                 "{}: weapon cache needs {} B but combined resident tails provide {} B",
@@ -2483,6 +2502,8 @@ mod tests {
             "const MAX_WEAPON_TRIS: usize = 1152;",
             "const VM_TAIL_GUARD_WORDS: usize = 0;",
             "const VM_SORT_RECORD_WORDS: usize = MAX_WEAPON_TRIS;",
+            "ARENA_WORDS.saturating_sub(FACE_USED_WORDS + MODEL_BASE_WORDS + MODEL_RESIDENT_WORDS)",
+            "MODEL_BASE_WORDS = kit::base_words() + map_len.div_ceil(4).next_multiple_of(4);",
         ] {
             assert!(main.contains(declaration), "runtime drift: {declaration}");
         }

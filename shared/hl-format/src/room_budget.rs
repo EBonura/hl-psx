@@ -17,7 +17,13 @@
 /// stream took the shared packet arena in every frame (tails of 2,282 to 5,025
 /// words never beat its remainder), no actor triangle dropped, and the weapon
 /// cache keeps 24,884 B at c2a4e (hl-fix review/actor-peak/REPORT.md).
-pub const INSTALLED_MAP_WORDS_FLOOR: usize = 172_024;
+/// 2026-12-05: 512 words lower once the compact room records shrank every room.
+/// The audit now takes the weapon-cache tail over the whole arena, as the runtime
+/// does (a roster larger than the pool's share runs on into the window's spare
+/// words), and c1a2b sets the limit: its tail keeps 72 B over the cache. c1a2a
+/// is next at 19,716 B, then c2a5f at 28,108 B. (c4a1b's retail tail was
+/// already short of the cache before this step.)
+pub const INSTALLED_MAP_WORDS_FLOOR: usize = 171_512;
 
 pub const fn map_staging_words(max_room_bytes: usize) -> usize {
     let cooked_words = max_room_bytes.div_ceil(4);
@@ -67,7 +73,8 @@ mod tests {
     #[test]
     fn staging_keeps_installed_capacity_and_grows_for_larger_rooms() {
         assert_eq!(map_staging_words(659_072), INSTALLED_MAP_WORDS_FLOOR);
-        assert_eq!(map_staging_words(688_096), INSTALLED_MAP_WORDS_FLOOR);
+        assert_eq!(map_staging_words(686_048), INSTALLED_MAP_WORDS_FLOOR);
+        assert_eq!(map_staging_words(686_052), 171_513);
         assert_eq!(map_staging_words(800_001), 200_001);
     }
 }
