@@ -429,7 +429,7 @@ fn recurse_node_trace(
             tr.allsolid = false;
             return false;
         }
-        let nd = map.node(num as usize);
+        let nd = map.node_inline(num as usize);
         let t1 = dot_q5(nd.n, p1).wrapping_sub(nd.dist_q5);
         let t2 = dot_q5(nd.n, p2).wrapping_sub(nd.dist_q5);
         let back_start = t1 < 0;

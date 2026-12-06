@@ -1941,8 +1941,16 @@ impl Map {
 
     // ---- BSP / PVS ----
 
-    #[inline]
+    /// Out of line, as it always compiled: one shared copy for its callers.
+    #[inline(never)]
     pub fn node(&self, i: usize) -> Node {
+        self.node_inline(i)
+    }
+
+    /// [`Self::node`]'s body, always inlined: for the hull-0 trace recursion, where a
+    /// call would return the node through a stack slot in every one of its frames.
+    #[inline(always)]
+    pub fn node_inline(&self, i: usize) -> Node {
         let o = self.nodes_off + i * NODE_SZ;
         // Render-node plane references are remapped and cook-validated by
         // hl-bsp, just like clipnodes. Decode the compact plane in place so
