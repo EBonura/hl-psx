@@ -144,7 +144,11 @@ static mut SKY_CLUT: u16 = 0;
 // the held weapon -- fixing the "switched weapon shows the glock model" fallback.
 static mut VM_CP: Option<(TextureWindowAtlas<PAGES>, ClutRowAllocator<CLUT_ROWS>)> = None;
 
-/// Snapshot the allocators (call after all non-viewmodel textures are resident).
+/// Snapshot the allocators (call after all non-viewmodel textures are resident). Out of line
+/// in the load overlay: the copy goes through a 3 KB stack temporary, which inlined into the
+/// load's frame would sit under every trace the load's spawn snaps make.
+#[inline(never)]
+#[link_section = ".text.overlay.load.vm_checkpoint"]
 pub fn vm_checkpoint() {
     unsafe { VM_CP = Some((ATLAS, CLUTS)) };
 }
