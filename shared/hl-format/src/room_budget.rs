@@ -27,7 +27,10 @@
 /// models. c4a1b sets the limit: its weapon-cache tail keeps 40 B. c2a4e is next
 /// at 25,560 B, then c1a2b at 39,116 B. Every map whose tail is small grew by
 /// more than the cut; the maps whose tail shrank keep at least 192 KB.
-pub const INSTALLED_MAP_WORDS_FLOOR: usize = 169_848;
+/// 2026-12-06: 940 words lower once the viewmodels packed their keys too (every
+/// map's weapon cache needs 3,772 B less). c4a1b sets the limit again at 52 B;
+/// c1a2b is next at 4,312 B.
+pub const INSTALLED_MAP_WORDS_FLOOR: usize = 168_908;
 
 pub const fn map_staging_words(max_room_bytes: usize) -> usize {
     let cooked_words = max_room_bytes.div_ceil(4);
@@ -77,8 +80,8 @@ mod tests {
     #[test]
     fn staging_keeps_installed_capacity_and_grows_for_larger_rooms() {
         assert_eq!(map_staging_words(659_072), INSTALLED_MAP_WORDS_FLOOR);
-        assert_eq!(map_staging_words(679_392), INSTALLED_MAP_WORDS_FLOOR);
-        assert_eq!(map_staging_words(679_396), 169_849);
+        assert_eq!(map_staging_words(675_632), INSTALLED_MAP_WORDS_FLOOR);
+        assert_eq!(map_staging_words(675_636), 168_909);
         assert_eq!(map_staging_words(800_001), 200_001);
     }
 }
