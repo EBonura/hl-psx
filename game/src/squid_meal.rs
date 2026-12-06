@@ -39,7 +39,9 @@ pub struct Meal {
     pub ticks: u16,
     /// The tick the squid is hungry again (`m_flHungryTime`).
     pub hungry_at: u16,
-    pub food: [i32; 3],
+    /// The food's position. World coordinates fit an i16 (GoldSrc's +-4096 bounds, as
+    /// mapsnap stores them): 12 bytes a meal instead of 20.
+    food: [i16; 3],
 }
 
 impl Meal {
@@ -49,6 +51,11 @@ impl Meal {
         hungry_at: 0,
         food: [0; 3],
     };
+
+    /// Where the food is.
+    pub const fn food(&self) -> [i32; 3] {
+        [self.food[0] as i32, self.food[1] as i32, self.food[2] as i32]
+    }
 }
 
 /// Whether tick `now` has reached `at`, across the u16 wrap (within half the range).
@@ -66,7 +73,7 @@ pub const fn step(m: Meal, now: u16, scent: Option<([i32; 3], bool)>, at_food: b
                 phase: if seen { Phase::Walk } else { Phase::Sniff },
                 ticks: 0,
                 hungry_at: now.wrapping_add(SET_OFF_TICKS),
-                food,
+                food: [food[0] as i16, food[1] as i16, food[2] as i16],
             },
             _ => m,
         },
@@ -106,7 +113,7 @@ mod tests {
     fn a_seen_carcass_is_walked_to_and_eaten_then_the_squid_is_full() {
         let food = [100, 0, 0];
         let mut m = step(Meal::NONE, 10, Some((food, true)), false);
-        assert_eq!((m.phase, m.food), (Phase::Walk, food));
+        assert_eq!((m.phase, m.food()), (Phase::Walk, food));
         m = step(m, 11, Some((food, true)), true);
         assert_eq!(m.phase, Phase::Eat);
         let mut now = 11;

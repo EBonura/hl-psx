@@ -992,7 +992,7 @@ pub(crate) unsafe fn squid_forage(
     } else {
         None
     };
-    let at_food = dist2_xz(PROP_POS[pi], meal.food) <= squid_meal::REACH * squid_meal::REACH;
+    let at_food = dist2_xz(PROP_POS[pi], meal.food()) <= squid_meal::REACH * squid_meal::REACH;
     let next = squid_meal::step(meal, SIM_NOW, scent, at_food);
     SQUID_MEAL[pi] = next;
     #[cfg(feature = "interaction-probe")]
@@ -1000,17 +1000,17 @@ pub(crate) unsafe fn squid_forage(
         crate::reference_trace::probe_vals(
             SIM_NOW as u32,
             "meal",
-            &[pi as i32, next.phase as i32, next.food[0], next.food[2]],
+            &[pi as i32, next.phase as i32, next.food()[0], next.food()[2]],
         );
     }
     match next.phase {
         squid_meal::Phase::Walk => {
             PROP_STATE[pi] = PROP_STATE_MOVE;
-            prop_move_towards_point(m, movers, pi, next.food, squid_meal::WALK_SPEED);
+            prop_move_towards_point(m, movers, pi, next.food(), squid_meal::WALK_SPEED);
         }
         squid_meal::Phase::Sniff | squid_meal::Phase::Eat => {
             PROP_STATE[pi] = PROP_STATE_IDLE;
-            prop_face_point(pi, next.food);
+            prop_face_point(pi, next.food());
         }
         squid_meal::Phase::None => {}
     }
