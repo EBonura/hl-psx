@@ -286,6 +286,14 @@ pub fn verify(bin: &Path) -> Result<()> {
     let mut entries = BTreeMap::new();
     for index in 0..header.chunk_count as usize {
         let entry = psx_pack::parse_entry(&table, index).ok_or("pack slices: short pack table")?;
+        if !hl_format::pack_slice::row_fits(entry.chunk_id, entry.sector_offset, entry.byte_size) {
+            return Err(format!(
+                "pack slices: chunk {} (sector {}, {} bytes) does not fit the game's RAM pack row \
+                 (hl_format::pack_slice::row_fits)",
+                entry.chunk_id, entry.sector_offset, entry.byte_size
+            )
+            .into());
+        }
         entries.insert(entry.chunk_id, entry);
     }
     let resident = entries

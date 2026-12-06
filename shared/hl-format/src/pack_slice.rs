@@ -24,7 +24,7 @@
 /// Rows the game's resident pack table holds: the rows outside every slice, then the slice of
 /// the room being loaded. hl-build refuses a pack whose resident rows plus its largest slice
 /// do not fit.
-pub const TABLE_ROWS: usize = 592;
+pub const TABLE_ROWS: usize = 586;
 /// One row: chunk id, sector offset, byte size.
 pub const ROW_BYTES: usize = 12;
 /// The trailer that ends a part.
@@ -177,12 +177,45 @@ pub enum Lookup {
     Unknown,
 }
 
-/// One row, as the SDK's cached entries: id, sector offset, byte size.
+/// Largest chunk id a RAM row holds (the room aliases reach about 1.5 M).
+pub const ROW_ID_MAX: u32 = (1 << 21) - 1;
+/// Largest sector offset a RAM row holds (2 GiB of pack).
+pub const ROW_SECTOR_MAX: u32 = (1 << 20) - 1;
+/// Largest byte size a RAM row holds.
+pub const ROW_BYTES_MAX: u32 = (1 << 23) - 1;
+
+/// Whether a pack entry fits a RAM row; hl-build refuses a disc with one that does not.
+pub const fn row_fits(id: u32, sector: u32, bytes: u32) -> bool {
+    id <= ROW_ID_MAX && sector <= ROW_SECTOR_MAX && bytes <= ROW_BYTES_MAX
+}
+
+/// One row in two words: `a` is the chunk id (21 bits) under the byte size's top 11 bits, `b`
+/// the sector offset (20 bits) under its low 12 bits ([`row_fits`]).
 #[derive(Clone, Copy)]
 struct Row {
-    id: u32,
-    sector: u32,
-    bytes: u32,
+    a: u32,
+    b: u32,
+}
+
+impl Row {
+    const fn new(id: u32, sector: u32, bytes: u32) -> Self {
+        Self {
+            a: id | (bytes >> 12) << 21,
+            b: sector | (bytes & 0xfff) << 20,
+        }
+    }
+
+    fn id(self) -> u32 {
+        self.a & ROW_ID_MAX
+    }
+
+    fn sector(self) -> u32 {
+        self.b & ROW_SECTOR_MAX
+    }
+
+    fn bytes(self) -> u32 {
+        (self.a >> 21) << 12 | self.b >> 20
+    }
 }
 
 /// The game's resident pack table: the rows outside every slice, read with the pack's head, then
@@ -207,11 +240,7 @@ pub struct Table {
 impl Table {
     pub const fn new() -> Self {
         Self {
-            rows: [Row {
-                id: 0,
-                sector: 0,
-                bytes: 0,
-            }; TABLE_ROWS],
+            rows: [Row { a: 0, b: 0 }; TABLE_ROWS],
             resident: 0,
             len: 0,
             filled: false,
@@ -245,11 +274,11 @@ impl Table {
         if slice_room(id).is_some() {
             return;
         }
-        if self.resident == TABLE_ROWS {
+        if self.resident == TABLE_ROWS || !row_fits(id, sector, bytes) {
             self.overflow = true;
             return;
         }
-        self.rows[self.resident] = Row { id, sector, bytes };
+        self.rows[self.resident] = Row::new(id, sector, bytes);
         self.resident += 1;
     }
 
@@ -265,8 +294,8 @@ impl Table {
         let mut index = 0;
         while index < self.len {
             let row = self.rows[index];
-            if row.id == id {
-                return Lookup::Found(row.sector, row.bytes);
+            if row.id() == id {
+                return Lookup::Found(row.sector(), row.bytes());
             }
             index += 1;
         }
@@ -313,11 +342,10 @@ impl Table {
         let mut index = 0;
         while index < part.count && self.len < TABLE_ROWS {
             let (id, sector, size) = part_row(bytes, part, index);
-            self.rows[self.len] = Row {
-                id,
-                sector: base + sector,
-                bytes: size,
-            };
+            if !row_fits(id, base + sector, size) {
+                break;
+            }
+            self.rows[self.len] = Row::new(id, base + sector, size);
             self.len += 1;
             index += 1;
         }
@@ -423,6 +451,29 @@ mod tests {
         assert_eq!(carrier_room(15), Some(7));
         assert_eq!(carrier_room(14), Some(7));
         assert_eq!(carrier_room(alias(7, 1000)), None);
+    }
+
+    #[test]
+    fn rows_keep_every_field_to_the_limits() {
+        for (id, sector, bytes) in [
+            (0, 0, 0),
+            (ROW_ID_MAX, ROW_SECTOR_MAX, ROW_BYTES_MAX),
+            (ALIAS_BASE + 103 * ALIAS_STRIDE + 2999, 48_537, 530_078),
+            (1, ROW_SECTOR_MAX, 0xfff),
+            (ROW_ID_MAX, 0, 0x1000),
+        ] {
+            let row = Row::new(id, sector, bytes);
+            assert_eq!((row.id(), row.sector(), row.bytes()), (id, sector, bytes));
+        }
+        assert!(!row_fits(ROW_ID_MAX + 1, 0, 0));
+        assert!(!row_fits(0, ROW_SECTOR_MAX + 1, 0));
+        assert!(!row_fits(0, 0, ROW_BYTES_MAX + 1));
+        // An entry past a row's range is kept out, and a miss is then no proof of absence.
+        let mut table = Table::new();
+        table.begin_fill();
+        table.offer(5, ROW_SECTOR_MAX + 1, 1);
+        table.end_fill();
+        assert_eq!(table.lookup(5), Lookup::Unknown);
     }
 
     #[test]
