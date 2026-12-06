@@ -274,6 +274,14 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
         for ty in types {
             models(ty, &mut cluster.tail);
         }
+        // The player's own tripmine and snark models stream on every room from the one each
+        // weapon first turns up in, after every other type (`stream_map_models`): copied after
+        // the room's own models, they cost a short hop instead of two seeks to the shared chunks.
+        for ty in super::model_audit::weapon_model_types(room as usize) {
+            if !placed.contains(&ty) {
+                models(ty, &mut cluster.tail);
+            }
+        }
         for ty in arrivals {
             models(ty, &mut cluster.arrivals);
         }

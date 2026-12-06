@@ -159,15 +159,20 @@ fn kit_words(repository: &Path, maps: &[&str]) -> Result<Vec<usize>> {
             }
         }
     }
+    let missing: Vec<String> = maps
+        .iter()
+        .enumerate()
+        .filter(|&(index, _)| needed[index] & !sets[index] != kits::NONE)
+        .map(|(index, map)| format!("{map} {}", kits::names(needed[index] & !sets[index])))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "maps need code kit(s) (placed, made or carried in): name them in game/kits.txt: {}",
+            missing.join(", ")
+        )
+        .into());
+    }
     for (index, &map) in maps.iter().enumerate() {
-        let missing = needed[index] & !sets[index];
-        if missing != kits::NONE {
-            return Err(format!(
-                "{map} needs code kit(s) {} (placed, made or carried in): name them in game/kits.txt",
-                kits::names(missing)
-            )
-            .into());
-        }
         if let Some((a, b)) = kits::overlap(sets[index]) {
             return Err(format!("{map} loads kits {a} and {b}, whose slots share bytes").into());
         }
@@ -1730,6 +1735,11 @@ fn transition_rows(
 /// The tripmine (type 57) and snark (type 58) models the runtime keeps on every
 /// room from the one where each weapon first turns up (`stream_map_models`),
 /// read from the game's own map table so the two cannot drift.
+/// The model types of [`weapon_actors`] (the room clusters copy them).
+pub(crate) fn weapon_model_types(room: usize) -> Vec<u8> {
+    weapon_actors(room).into_iter().map(|actor| actor.ty).collect()
+}
+
 fn weapon_actors(room: usize) -> Vec<Actor> {
     const CATALOG: &str = include_str!("../../game/src/map_catalog.rs");
     let (Some(order), Some(first)) = (
