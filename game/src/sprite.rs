@@ -87,6 +87,7 @@ pub unsafe fn reset() {
 /// doing so can exceed the MIPS-I PC16 branch span in diagnostic builds.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.load_pack"]
 pub unsafe fn load_pack(data: &[u8]) {
     reset();
     if data.len() < 8 || &data[0..4] != b"HSPR" {

@@ -314,6 +314,7 @@ fn block_at(chunk: &[u8]) -> Option<usize> {
 
 /// SPU RAM the chunk's suit block takes (0 when it has none), so the room
 /// effect's workspace can stay clear of it.
+#[link_section = ".text.overlay.load.spu_bytes"]
 pub fn spu_bytes(chunk: &[u8]) -> u32 {
     block_at(chunk).map_or(0, |at| rd_u32(chunk, at + 8))
 }
@@ -339,6 +340,7 @@ pub unsafe fn unload() {
 /// Serialized with every other user of the SPU voices and RAM.
 #[inline(never)]
 #[cfg_attr(target_arch = "mips", optimize(size))]
+#[link_section = ".text.overlay.load.load"]
 pub unsafe fn load(spu: &mut Spu, chunk: &[u8], base: u32) {
     unload();
     let Some(at) = block_at(chunk) else { return };

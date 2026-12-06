@@ -22,6 +22,7 @@ pub unsafe fn clear() {
 /// Read the (slot, bank id) aux pairs the cooker stored on MAP_FLAGS.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.bind"]
 pub unsafe fn bind(m: &crate::map::Map, rec: crate::map::LogicEnt) {
     let mut k = 0usize;
     while k < rec.aux_count as usize {

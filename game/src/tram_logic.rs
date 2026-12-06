@@ -422,6 +422,7 @@ pub const SEGMENT_LIMIT: u32 = 3 << 13;
 /// truncated toward zero. `None` for a zero-length segment or one beyond
 /// `SEGMENT_LIMIT`.
 #[inline(never)]
+#[link_section = ".text.overlay.load.project_onto_segment"]
 pub fn project_onto_segment(
     a: [i32; 3],
     b: [i32; 3],

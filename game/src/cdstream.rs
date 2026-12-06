@@ -21,7 +21,7 @@ mod table {
 
 #[cfg(target_arch = "mips")]
 mod target {
-    use psx_goldsrc::chunk_stream::{decompress_in_place, CachedStreamer, PacketArena};
+    use psx_goldsrc::chunk_stream::{CachedStreamer, PacketArena};
     struct Arena;
     // The SDK's own table cache holds no rows: a pack has more chunks than that, so every
     // lookup the persistent entries miss comes to `CoreReader::find_entry`, which answers from
@@ -65,12 +65,18 @@ mod target {
         dst: &mut [u32],
         split: fn(&[u32], usize) -> usize,
     ) -> Option<super::ChunkLoad> {
-        let stored_len = unsafe { owner().load_chunk(id, dst) }?;
-        // SAFETY: the words viewed as their own bytes; `load_chunk` wrote `stored_len` of them.
-        let stored = unsafe { core::slice::from_raw_parts(dst.as_ptr().cast::<u8>(), stored_len) };
-        let own_len = split(dst, super::core::table().take_part(id, stored));
+        // The stored bytes land at the end of `dst`, where the in-place decode reads them from,
+        // so they are not moved there first.
+        let (at, stored_len) = unsafe { owner().load_chunk_at_end(id, dst) }?;
+        let words = &dst[at / 4..];
+        // SAFETY: the words viewed as their own bytes; the read wrote `stored_len` of them.
+        let stored = unsafe { core::slice::from_raw_parts(words.as_ptr().cast::<u8>(), stored_len) };
+        let own_len = split(words, super::core::table().take_part(id, stored));
         // SAFETY: nothing else touches `dst` while it decodes.
-        let raw_len = unsafe { decompress_in_place(dst, own_len) };
+        let raw_len = unsafe {
+            let bytes = core::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<u8>(), dst.len() * 4);
+            psx_pack::decompress_hlzc_staged(bytes, at, own_len).unwrap_or(0)
+        };
         (raw_len != 0).then_some(super::ChunkLoad {
             stored_len,
             raw_len,

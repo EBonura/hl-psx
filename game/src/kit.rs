@@ -38,6 +38,13 @@ pub fn loaded(kit: kits::Set) -> bool {
     unsafe { LOADED & kit != 0 }
 }
 
+/// Whether this link keeps the kits and the load overlay in its resident image (the profile
+/// collecting build): nothing is read for them.
+#[inline(always)]
+pub fn resident() -> bool {
+    KITS_RESIDENT
+}
+
 /// Arena words the current map's kit reserves ahead of the staged map.
 #[inline(always)]
 pub fn base_words() -> usize {

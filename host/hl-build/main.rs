@@ -1165,6 +1165,7 @@ fn stage_pack_family(
     rooms: bool,
     model_chunks: bool,
     kit_images: &BTreeMap<u32, Vec<u8>>,
+    load_image: Option<&[u8]>,
     report: &mut String,
 ) -> Result<PackFamilyStats> {
     fs::create_dir_all(destination)?;
@@ -1202,6 +1203,18 @@ fn stage_pack_family(
             stored.extend_from_slice(&(texture as u32).to_le_bytes());
             stored.extend_from_slice(&kits::TAIL_MAGIC);
         }
+        if let Some(image) = load_image.filter(|_| rooms && chunk_id < 1000 && chunk_id % 2 == 1) {
+            // Every room's texture chunk carries the load overlay on its very end
+            // (`load_overlay_image`, `kits::LOAD_TAIL_MAGIC`).
+            let inner = stored.len();
+            stored.resize(inner.next_multiple_of(4), 0);
+            stored.extend_from_slice(image);
+            stored.resize(stored.len().next_multiple_of(4), 0);
+            stored.extend_from_slice(&(image.len() as u32).to_le_bytes());
+            stored.extend_from_slice(&(inner as u32).to_le_bytes());
+            stored.extend_from_slice(&kits::LOAD_TAIL_MAGIC);
+            debug_assert_eq!(stored.len(), inner + kits::load_tail(inner, image.len()));
+        }
         let file_name = path
             .file_name()
             .ok_or_else(|| format!("{} has no file name", path.display()))?;
@@ -1234,7 +1247,11 @@ fn stage_pack_family(
 /// Build a local, disposable WORLD.PAK source tree. This keeps compression in
 /// the Rust-only hl-psx pipeline and avoids modifying source/cooked assets or
 /// relying on mkisopsx's older room-only policy.
-fn stage_world_pack(repository: &Path, kit_images: &BTreeMap<u32, Vec<u8>>) -> Result<PathBuf> {
+fn stage_world_pack(
+    repository: &Path,
+    kit_images: &BTreeMap<u32, Vec<u8>>,
+    load_image: Option<&[u8]>,
+) -> Result<PathBuf> {
     let staging = repository.join(".hlpsx/world-pack");
     if staging.exists() {
         fs::remove_dir_all(&staging)?;
@@ -1264,6 +1281,7 @@ fn stage_world_pack(repository: &Path, kit_images: &BTreeMap<u32, Vec<u8>>) -> R
             rooms,
             model_chunks,
             kit_images,
+            load_image,
             &mut report,
         )?;
         let saved = stats.raw_sectors.saturating_sub(stats.stored_sectors);
@@ -2836,6 +2854,14 @@ const KITS_RESIDENT_MARK: &str = "kits-resident";
 
 fn write_overlays(psoxide: &Path, elf: &Path, kits_resident: bool) -> Result<()> {
     write_overlay(psoxide, elf, ".overlay.1", MENU_OVERLAY_FILE)?;
+    let load = elf.with_file_name(LOAD_OVERLAY_FILE);
+    if kits_resident {
+        if load.exists() {
+            fs::remove_file(&load)?;
+        }
+    } else {
+        write_overlay(psoxide, elf, ".overlay.load", LOAD_OVERLAY_FILE)?;
+    }
     let mark = elf.with_file_name(KITS_RESIDENT_MARK);
     for kit in &kits::KITS {
         let file = elf.with_file_name(format!("kit-{}.ovl", kit.name));
@@ -2903,7 +2929,11 @@ fn write_overlay(psoxide: &Path, elf: &Path, section: &str, file: &str) -> Resul
 /// (`kits::texture_tail`), so the map load reads it with the textures in one command
 /// (game/src/kit.rs). None for a link whose
 /// kits are resident (the collect build).
-fn code_kit_images(repository: &Path, exe: &Path) -> Result<BTreeMap<u32, Vec<u8>>> {
+fn code_kit_images(
+    repository: &Path,
+    exe: &Path,
+    load_image_bytes: usize,
+) -> Result<BTreeMap<u32, Vec<u8>>> {
     let mut images = BTreeMap::new();
     if exe.with_file_name(KITS_RESIDENT_MARK).exists() {
         println!("code kits: resident in this link, no kit images");
@@ -2945,11 +2975,13 @@ fn code_kit_images(repository: &Path, exe: &Path) -> Result<BTreeMap<u32, Vec<u8
         // The texture chunk lands after the map's kit reserve: with its kit tail it must still fit.
         let texture = 2 * room as u32 + 1;
         let texture_bytes = fs::metadata(rooms.join(format!("room_{texture}.psxc")))?.len() as usize;
+        // The load overlay rides after the kit image (`stage_pack_family`).
         let tail = kits::texture_tail(texture_bytes, image.len());
+        let tail = tail + kits::load_tail(texture_bytes + tail, load_image_bytes);
         if kits::reserve_bytes(set) + texture_bytes + tail > staging_bytes {
             return Err(format!(
-                "{map}: texture chunk {texture_bytes} B and its kit image {} B outgrow the staging \
-                 window after the kit reserve",
+                "{map}: texture chunk {texture_bytes} B, its kit image {} B and the load overlay \
+                 outgrow the staging window after the kit reserve",
                 image.len()
             )
             .into());
@@ -2959,6 +2991,34 @@ fn code_kit_images(repository: &Path, exe: &Path) -> Result<BTreeMap<u32, Vec<u8
     }
     println!("code kits: {} map images, {total} bytes, in their texture chunks", images.len());
     Ok(images)
+}
+
+/// The load overlay's file beside the link's ELF and EXE (game/src/loadovl.rs).
+const LOAD_OVERLAY_FILE: &str = "load.ovl";
+
+/// The load overlay's image as every room's texture chunk carries it (`stage_pack_family`): the
+/// overlay's file (`write_overlays`) stored as the pack stores a chunk, LZ4-framed when that
+/// saves a sector. The game decodes it in place inside the packet scratch, which the link keeps
+/// at least the padded file plus 1 KB (game/build.rs), so the decode is verified here at that
+/// margin. None for a link whose kits are resident (the collect build): its code is in .text.
+fn load_overlay_image(exe: &Path) -> Result<Option<Vec<u8>>> {
+    if exe.with_file_name(KITS_RESIDENT_MARK).exists() {
+        println!("load overlay: resident in this link, no image");
+        return Ok(None);
+    }
+    let from = exe.with_file_name(LOAD_OVERLAY_FILE);
+    let raw = fs::read(&from)
+        .map_err(|error| format!("load overlay {} ({error}): compile it first", from.display()))?;
+    let (stored, outcome) = encode_world_pack_chunk(&raw, Some(raw.len() + 0x400));
+    if outcome == CompressionOutcome::UnsafeInPlace {
+        return Err(format!("load overlay {}: its LZ4 frame does not decode in place", from.display()).into());
+    }
+    println!(
+        "load overlay: {} bytes, {} stored, on every room's texture chunk",
+        raw.len(),
+        stored.len()
+    );
+    Ok(Some(stored))
 }
 
 /// The title menu overlay's file beside the link's ELF and EXE.
@@ -3077,8 +3137,9 @@ fn pack_disc_into(
     verify_cook_manifest(repository, psoxide)?;
     fs::create_dir_all(dist)?;
     let image = dist.join("hl-psx.bin");
-    let kit_images = code_kit_images(repository, exe)?;
-    let staged_pack = stage_world_pack(repository, &kit_images)?;
+    let load_image = load_overlay_image(exe)?;
+    let kit_images = code_kit_images(repository, exe, load_image.as_ref().map_or(0, Vec::len))?;
+    let staged_pack = stage_world_pack(repository, &kit_images, load_image.as_deref())?;
     pack_order::stage_room_clusters(repository, &staged_pack)?;
     let movie = intro.then(|| intro::cooked(repository)).flatten();
     if intro && movie.is_none() {

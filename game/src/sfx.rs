@@ -379,6 +379,7 @@ pub unsafe fn init_from_pack(pack: &[u8]) -> usize {
 }
 
 #[inline]
+#[link_section = ".text.overlay.load.load_dialogue_pack"]
 pub unsafe fn load_dialogue_pack(pack: &[u8]) -> usize {
     let dialogue_end = if pack.is_empty() {
         ROOM_CORE_END

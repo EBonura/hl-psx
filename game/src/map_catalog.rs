@@ -151,6 +151,7 @@ pub const WEAPON_FIRST_MAP: [usize; 14] = [
 
 /// Standalone diagnostics include pickups in the selected map. Chapter
 /// arrivals keep their separate, strict-before policy; earned saves bypass both.
+#[link_section = ".text.overlay.load.diagnostic_has_weapon"]
 pub const fn diagnostic_has_weapon(room: usize, first_room: usize) -> bool {
     room < CAMPAIGN_MAP_COUNT
         && first_room < CAMPAIGN_MAP_COUNT

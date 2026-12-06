@@ -2047,6 +2047,10 @@ fn main() {
             fs::write(&kit_ld, kit_link_script()).expect("write the code kit script");
             println!("cargo:rustc-link-arg=-T{}", kit_ld.display());
         }
+        // The load overlay (loadovl.rs) over the packet scratch, or in .text on a resident link.
+        let load_ld = out_dir.join("load-overlay.ld");
+        fs::write(&load_ld, load_link_script(kits_resident())).expect("write the load overlay script");
+        println!("cargo:rustc-link-arg=-T{}", load_ld.display());
     }
     fs::write(
         out_dir.join("menu_overlay.rs"),
@@ -2222,6 +2226,34 @@ fn kit_link_script() -> String {
         sections.push_str(&format!(" .overlay.kit.{name}"));
     }
     format!("SECTIONS {{\n{overlays}{symbols}}}\nINSERT BEFORE .bss;\nNOCROSSREFS({sections} )\n{asserts}")
+}
+
+/// The load overlay's link script (game/src/loadovl.rs): the code a map load alone runs
+/// (`.text.overlay.load.*`) runs over the packet scratch (`.bss.load_host`), both members of one
+/// OVERLAY so that ld.lld allows the overlap. It goes right after the world arena's overlays
+/// (psoxide-overlay.ld's `__overlay_end`) and ends at `__overlay_tail_end`, where psoxide.ld
+/// then starts `.bss`; `_start` zeroes it with the rest.
+/// The load address only keeps the section's file bytes apart in the ELF (a physical alias
+/// past every kit's). `psx-exe --overlay .overlay.load` writes the image hl-build puts on every
+/// room's texture chunk. The image, padded to a sector as psx-exe writes it, must decode in
+/// place inside the host with a margin of 1 KB (hl-build verifies the decode at that margin).
+/// A resident link (the collect build) leaves the code in .text and only defines the size.
+fn load_link_script(resident: bool) -> String {
+    if resident {
+        return "__load_overlay_bytes = 0;\n".to_string();
+    }
+    "SECTIONS {\n\
+     \x20   OVERLAY __overlay_end : NOCROSSREFS AT(0x00780000) {\n\
+     \x20       .overlay.loadhost { *(.bss.load_host .bss.load_host.*) }\n\
+     \x20       .overlay.load { *(.text.overlay.load.* .rodata.overlay.load.*) }\n\
+     \x20   }\n\
+     \x20   __overlay_tail_end = .;\n\
+     \x20   __load_overlay_bytes = SIZEOF(.overlay.load);\n\
+     }\n\
+     INSERT BEFORE .bss;\n\
+     ASSERT(((SIZEOF(.overlay.load) + 0x7FF) & ~0x7FF) + 0x400 <= SIZEOF(.overlay.loadhost), \
+     \"the load overlay, padded to a sector, outgrew the packet scratch it runs in (game/build.rs)\")\n"
+        .to_string()
 }
 
 /// `kits.rs`: the code kits of every campaign map (`game/kits.txt`, by map-list order), which

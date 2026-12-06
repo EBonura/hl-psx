@@ -253,6 +253,7 @@ pub unsafe fn on_break(m: &Map, nlogic: usize, brush: u16) {
 
 /// Map start: the breakables whose global id is already dead are gone.
 #[optimize(size)]
+#[link_section = ".text.overlay.load.remove_dead"]
 pub unsafe fn remove_dead(m: &Map, nlogic: usize, nents: usize) {
     let mut li = 0;
     while li < nlogic {

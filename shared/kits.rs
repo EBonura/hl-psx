@@ -254,6 +254,17 @@ pub fn overlap(set: Set) -> Option<(&'static str, &'static str)> {
 /// textures decode, so they cost no decode time.
 pub const TAIL_MAGIC: [u8; 4] = *b"HLKT";
 
+/// Marks the load overlay's image at the very end of a room's stored texture chunk, after any
+/// kit image (game/src/loadovl.rs): the stored bytes before it, zeros to a word boundary, the
+/// image as the pack stores a chunk, zeros to a word boundary, the image's length and the length
+/// before it (u32 each), then this word. Every room's texture chunk has one.
+pub const LOAD_TAIL_MAGIC: [u8; 4] = *b"HLLO";
+
+/// Bytes a load overlay image of `image` stored bytes adds to `stored` bytes before it.
+pub const fn load_tail(stored: usize, image: usize) -> usize {
+    stored.next_multiple_of(4) - stored + image.next_multiple_of(4) + 8 + LOAD_TAIL_MAGIC.len()
+}
+
 /// Bytes a kit image of `image` bytes adds to a stored texture chunk of `texture` bytes: the
 /// padding to a word boundary, the image, the stored length and [`TAIL_MAGIC`].
 pub const fn texture_tail(texture: usize, image: usize) -> usize {

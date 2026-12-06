@@ -135,6 +135,7 @@ mod player_rules;
 mod save;
 mod scientist_logic;
 mod loadmark;
+mod loadovl;
 mod scratchpad;
 mod segments;
 mod setpiece_logic;
@@ -1633,8 +1634,26 @@ const ZERO_QUAD_PACKET: QuadTexturedGouraud = QuadTexturedGouraud {
 // every link) live in psx-rt's `HAZARD_TRAMPOLINES` since PSoXide 15d286c5;
 // this crate no longer defines its own, which the demo disc's runtime pin
 // linked twice.
+// Between a load's texture read and the first gameplay frame nothing draws through the packet
+// scratch (the loading strip goes through the driver), so the load overlay runs there
+// (loadovl.rs): its own section is the host the link lays the overlay over.
+#[link_section = ".bss.load_host"]
 static mut PRIMITIVE_PACKETS: PrimitivePacketScratch<MAX_RENDER_PACKETS> =
     PrimitivePacketScratch::ZERO;
+
+/// The split for a room's texture chunk: the load overlay off its end, then the code kits.
+fn take_texture_tails(chunk: &[u32], len: usize) -> usize {
+    // SAFETY: inside a map load, before any packet is drawn: the scratch is the overlay's.
+    let inner = unsafe {
+        loadovl::take(
+            chunk,
+            len,
+            core::ptr::addr_of_mut!(PRIMITIVE_PACKETS).cast::<u8>(),
+            core::mem::size_of::<PrimitivePacketScratch<MAX_RENDER_PACKETS>>(),
+        )
+    };
+    kit::take(chunk, inner)
+}
 // The rider-relative tram view is normally unchanged while the car moves: the
 // camera and car translate/yaw together. Keep the last exact packet stream and
 // relink it until the composite view key changes (free-look/step).
@@ -3286,6 +3305,7 @@ static mut TEX_ANIM_TENTH: u16 = u16::MAX;
 /// Per-map animated-texture setup: identity display tables and the
 /// chain-member mask (walked once from the cooked chain section).
 #[optimize(size)]
+#[link_section = ".text.overlay.load.tex_anim_init"]
 unsafe fn tex_anim_init(m: &Map) {
     #[cfg(feature = "emulator-telemetry")]
     telemetry::debug_log(if m.n_tex_anim == 0 {
@@ -5331,12 +5351,22 @@ unsafe fn model_visible_bodies(
     }
 }
 
+/// `Model::render_face_run_count` kept out of line: inlined into `stream_map_models`, its loop
+/// left a load in a branch slot whose target reads it, which the load overlay (not hazard
+/// patched) may not carry.
+#[inline(never)]
+#[link_section = ".text.overlay.load.model_face_runs"]
+fn model_face_runs(md: &Model, visible_bodies: u8) -> usize {
+    md.render_face_run_count(visible_bodies)
+}
+
 /// Stream the model types this map places (distinct prop kinds) into the shared
 /// pool: geometry into MODEL_BUF after the viewmodel, render faces into the
 /// per-model blocks at the top of the arena, textures into VRAM (POOL_TEX). `TYPE_TO_SLOT` maps a type id to
 /// its `LOADED_MODELS` entry; types that don't fit the buffers are skipped (the
 /// prop simply doesn't render).
 #[optimize(size)]
+#[link_section = ".text.overlay.load.stream_map_models"]
 unsafe fn stream_map_models(
     weapon_len: usize,
     carry_count: u8,
@@ -5533,7 +5563,7 @@ unsafe fn stream_map_models(
         let visible_bodies =
             model_visible_bodies(ty, nprops, ncarry, carry_variant, md.has_body_masks());
         let model_faces = md.render_face_count(visible_bodies);
-        let model_runs = md.render_face_run_count(visible_bodies);
+        let model_runs = model_face_runs(&md, visible_bodies);
         let compact_body_textures = md.has_body_masks();
         let used_textures = if compact_body_textures {
             md.render_texture_mask(visible_bodies)
@@ -6109,6 +6139,7 @@ fn tram_pos_ext(
 /// Ride transfer seats the arriving map's car where the landmark put the
 /// player. 16-sample projection per segment: no runtime i64 division (the
 /// known PSX-target miscompile), plenty of accuracy for seating a train.
+#[link_section = ".text.overlay.load.tram_seek_nearest"]
 fn tram_seek_nearest(m: &Map, pos: [i32; 3]) -> (usize, i32) {
     let (mut best_seg, mut best_dist) = (0usize, 0i32);
     let mut best_d2 = Wide::MAX;
@@ -6706,6 +6737,7 @@ unsafe fn set_global(hash: u16, on: bool) {
 /// or restored from a save) are final.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.logic_fire_global_autos"]
 unsafe fn logic_fire_global_autos(m: &Map, nlogic: usize) {
     let mut li = 0usize;
     while li < nlogic {
@@ -6733,6 +6765,7 @@ unsafe fn logic_fire_global_autos(m: &Map, nlogic: usize) {
 /// in place, otherwise the ones without.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.logic_refire_autos"]
 unsafe fn logic_refire_autos(m: &Map, nlogic: usize, now: u16, globals: bool) {
     const SF_AUTO_FIREONCE: u16 = 1;
     let mut li = 0usize;
@@ -10047,6 +10080,7 @@ unsafe fn snapshot_transition_doors(
 
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.restore_transition_doors"]
 unsafe fn restore_transition_doors(m: &Map, nlogic: usize, landmark: Option<[i32; 3]>) {
     let count = door_transition::take_count(&mut *core::ptr::addr_of_mut!(DOOR_CARRY_COUNT));
     let Some(landmark) = landmark else {
@@ -10152,6 +10186,7 @@ unsafe fn snapshot_transition_pushables(
 
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.restore_transition_pushables"]
 unsafe fn restore_transition_pushables(m: &Map, nlogic: usize, landmark: Option<[i32; 3]>) {
     // Clear even without a landmark/match, so restart/manual load cannot
     // replay transient state left by an earlier natural transition.
@@ -10205,6 +10240,7 @@ unsafe fn restore_transition_pushables(m: &Map, nlogic: usize, landmark: Option<
 
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.restore_transition_actors"]
 unsafe fn restore_transition_actors(
     m: &Map,
     destination_landmark: Option<[i32; 3]>,
@@ -10347,6 +10383,7 @@ unsafe fn restore_transition_actors(
 
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.restore_transition_trains"]
 unsafe fn restore_transition_trains(
     m: &Map,
     nlogic: usize,
@@ -10806,6 +10843,7 @@ unsafe fn logic_check_multisources(m: &Map, nlogic: usize, _nents: usize, _now: 
 /// Manual saves retain the acquired suit, but do not serialize map-local
 /// multisource inputs. Restore only exact inputs registered to the authored
 /// suit pickup; actors, doors and output chains still run through normal use.
+#[link_section = ".text.overlay.load.logic_restore_saved_suit"]
 unsafe fn logic_restore_saved_suit(m: &Map, nlogic: usize, nents: usize, suit: bool) {
     if !suit {
         return;
@@ -11866,6 +11904,7 @@ unsafe fn script_tick_studio_events(m: &Map, pi: usize, idle: bool) {
 /// present. It possesses the actor and moves it to the mark, but holds the idle
 /// clip until Use advances m_startTime. Encode that ownership in the existing
 /// script-mode high bit; no new actor array is required.
+#[link_section = ".text.overlay.load.script_prime_idle_actor"]
 unsafe fn script_prime_idle_actor(m: &Map, li: usize, rec: map::LogicEnt, pi: usize) {
     script_assign_actor(m, li, rec, pi, 0);
     PROP_SCRIPT_MODE[pi] = scientist_logic::script_primed_mode(PROP_SCRIPT_MODE[pi]);
@@ -15319,6 +15358,7 @@ unsafe fn prop_mouth_open(pi: usize, now: u16, map_index: u16) -> u8 {
 
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.init_logic_state"]
 unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
     ROOM_LISTENER = env_sound::Listener::NEW;
     // A new map starts with no dynamic light.
@@ -18841,6 +18881,7 @@ unsafe fn release_loot(
 /// not spawn (dormant stock, a transition fallback) stays inert.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.init_monster_trigger"]
 unsafe fn init_monster_trigger(li: usize, rec: map::LogicEnt) {
     if (MONSTER_TRIGGER_FIRST as usize) > li {
         MONSTER_TRIGGER_FIRST = li as u16;
@@ -20446,6 +20487,7 @@ unsafe fn train_direction_code(m: &Map, li: usize, seg: usize) -> u8 {
 /// brush back to an unrelated copied segment. Teleport edges are not continuous
 /// positions and therefore do not participate in projection.
 #[inline(never)]
+#[link_section = ".text.overlay.load.train_seek_position"]
 unsafe fn train_seek_position(
     m: &Map,
     li: usize,
@@ -20557,6 +20599,7 @@ unsafe fn train_set_offset(rec: map::LogicEnt, t: usize, pos: [i32; 3]) {
 /// (HL spawns func_trains there); untargeted trains run immediately.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.init_trains"]
 unsafe fn init_trains(m: &Map, nlogic: usize, nents: usize) {
     TRAIN_COUNT = 0;
     for e in (*core::ptr::addr_of_mut!(ENT_TRAIN_SLOT)).iter_mut() {
@@ -22588,6 +22631,7 @@ unsafe fn scientist_heal_tick(pi: usize, left: u8, player_pos: [i32; 3], health:
 // also keeps MIPS PC-relative branches within their 16-bit reach.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.init_prop_state"]
 unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
     TALKING_PROP = TALKING_PROP_NONE;
     TALKING_UNTIL = 0;
@@ -22816,6 +22860,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
 // restore from leaving the hot paths blind to carried humans/headcrabs/items.
 #[optimize(size)]
 #[inline(never)]
+#[link_section = ".text.overlay.load.rebuild_prop_hotlists"]
 unsafe fn rebuild_prop_hotlists() {
     // Read inside the cold function. Passing PROP_COUNT through the surrounding
     // giant play() load block was miscompiled as the pre-init zero by the
@@ -23825,6 +23870,7 @@ impl Arsenal {
     /// a full clip and ~3 magazines of reserve so the loadout is immediately
     /// usable (and testable). A late chapter thus hands you every weapon.
     #[optimize(size)]
+    #[link_section = ".text.overlay.load.give_chapter_loadout"]
     fn give_chapter_loadout(&mut self, room_id: usize) {
         self.give_loadout(|first_map| map_catalog::diagnostic_has_weapon(room_id, first_map));
     }
@@ -23833,6 +23879,7 @@ impl Arsenal {
     /// weapon first found in a map played before it. Pickups in the arrival
     /// map itself are still lying there.
     #[optimize(size)]
+    #[link_section = ".text.overlay.load.give_arrival_loadout"]
     fn give_arrival_loadout(&mut self, room_id: usize) {
         let rank = menu::play_rank(room_id);
         self.give_loadout(|first_map| menu::play_rank(first_map) < rank);
@@ -24334,6 +24381,7 @@ fn project_world_point(p: [i32; 3], rot: &Mat3I16, base_t: [i32; 3]) -> Option<(
 }
 
 #[optimize(size)]
+#[link_section = ".text.overlay.load.clear_combat_fx"]
 unsafe fn clear_combat_fx() {
     clear_projectiles();
     PENDING_PLAYER_DAMAGE = 0;
@@ -38447,6 +38495,7 @@ fn pack_face_normal(n: [i8; 3]) -> u16 {
 /// (cooked without normals): the draw then keeps one flat shade.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.bake_face_normals"]
 unsafe fn bake_face_normals(md: &Model, out: *mut u16, faces: usize, visible_bodies: u8) -> bool {
     let mut any = false;
     let (mut t, mut k) = (0usize, 0usize);
@@ -39764,6 +39813,7 @@ unsafe fn trace_sim_tick(m: &Map, state: reference_trace::TickState) {
 // makes that already-large MIPS function sensitive to PC16 branch span.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.init_room_logic"]
 unsafe fn init_room_logic(
     m: &Map,
     nlogic: usize,
@@ -40118,6 +40168,7 @@ fn play(
     draw_next_loading_screen(fb);
     // Stage the map after its code kit's reserve (read below, with the room's chunks).
     kit::begin_map(launch.room_id as usize);
+    loadovl::begin_map();
 
     let mut stream_bytes = 0u32;
     let mut stream_chunks = 0u32;
@@ -40176,8 +40227,9 @@ fn play(
 
     loadmark::mark(loadmark::at::CORE);
     diag_hex(0x0100, "WORLDT", texture_chunk_id, world_chunk_id);
-    // A kit map's code kits ride uncompressed at the end of its texture chunk (kit.rs).
-    let tex_load = load_streamed_chunk_split(texture_chunk_id, unsafe { map_buf() }, kit::take);
+    // The load overlay (loadovl.rs) and a kit map's code kits (kit.rs) ride at the end of its
+    // texture chunk.
+    let tex_load = load_streamed_chunk_split(texture_chunk_id, unsafe { map_buf() }, take_texture_tails);
     let tex_len = tex_load.map_or(0, |load| load.raw_len);
     if let Some(load) = tex_load {
         account_streamed_chunk(
@@ -40187,7 +40239,8 @@ fn play(
             &mut stream_sectors,
         );
     }
-    if tex_len == 0 {
+    // Without the load overlay (its tail missing or damaged) the rest of the load has no code.
+    if tex_len == 0 || !loadovl::ready() {
         telemetry::counter(telemetry::counter::CD_WORLD_PACK_CHUNKS, 0);
         telemetry::counter(telemetry::counter::CD_WORLD_PACK_BYTES, 0);
         telemetry::counter(telemetry::counter::CD_WORLD_PACK_SECTORS, 0);
