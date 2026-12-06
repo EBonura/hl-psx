@@ -17457,16 +17457,6 @@ const HMD_FLAG_HITBOXES: u16 = 1 << 4;
 const HMD_FLAG_FRAME_TIMES: u16 = 1 << 5;
 const HMD_FLAG_ALIGNED_MODEL_DATA: u16 = 1 << 6;
 const HMD_FLAG_VERTEX_SOA: u16 = 1 << 7;
-/// Production HMA1 options at `tolerance`. Viewmodels keep unpacked keys: the
-/// viewmodel post-pass (psoxide-vmcook) replays their poses with its own copy of
-/// the HMA1 decoder, which reads only the unpacked forms.
-fn hma1_opts(tolerance: f64, packed: bool) -> psx_anim_cook::Opts {
-    psx_anim_cook::Opts {
-        packed,
-        ..psx_anim_cook::production_opts(tolerance)
-    }
-}
-
 /// `psx_anim_cook::encode_within` with the ladder starting no finer than
 /// `floor`: the smallest rung at or above it whose unpacked size fits
 /// `max_bytes`, or the loosest rung when none does. The unpacked size keeps the
@@ -17477,11 +17467,11 @@ fn hma1_encode_within(
     bones: &[usize],
     max_bytes: usize,
     floor: f64,
-    packed: bool,
 ) -> (psx_anim_cook::Encoded, f64) {
     let mut last = None;
     for tolerance in HMA1_TOLERANCE_LADDER.into_iter().filter(|t| *t >= floor) {
-        let encoded = psx_anim_cook::encode(sk, clips, bones, hma1_opts(tolerance, packed));
+        let encoded =
+            psx_anim_cook::encode(sk, clips, bones, psx_anim_cook::production_opts(tolerance));
         if encoded.legacy_len <= max_bytes {
             return (encoded, tolerance);
         }
@@ -19661,7 +19651,7 @@ fn cook_mdl(
             .and_then(|v| v.parse::<f64>().ok())
         {
             Some(tol) => (
-                psx_anim_cook::encode(&sk, &refs, &bones, hma1_opts(tol, !camera_locked)),
+                psx_anim_cook::encode(&sk, &refs, &bones, psx_anim_cook::production_opts(tol)),
                 tol,
             ),
             None => hma1_encode_within(
@@ -19674,7 +19664,6 @@ fn cook_mdl(
                 } else {
                     HMA1_NPC_MIN_TOLERANCE
                 },
-                !camera_locked,
             ),
         };
         eprintln!(
