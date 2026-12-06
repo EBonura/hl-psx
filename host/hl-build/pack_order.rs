@@ -185,9 +185,10 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
             ) else {
                 continue;
             };
-            if f.get(4).map(|v| v.trim()) != Some("1") {
-                variant_of.insert((map, ty), chunk);
-            }
+            // Every row, incoming-only ones too: the game's variant index (game/build.rs
+            // `scan_model_variant_index`) takes them all, so the load reads the variant
+            // whenever the type streams on that map.
+            variant_of.insert((map, ty), chunk);
         }
     }
     // Room -> model types that may arrive with the player (hl-content's carry candidates,
