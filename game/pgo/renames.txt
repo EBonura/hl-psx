@@ -30,3 +30,7 @@ hl_psx::brush_angles_q8=psx_goldsrc::emit::words::brush_angles_q8
 hl_psx::platrot_world_to_local=psx_goldsrc::emit::words::platrot_world_to_local
 # the split walk is a StackEntry run by ScratchpadStack::call (no closure, no shim)
 hl_psx::split_walk_entry=<hl_psx::SplitWalk as psx_rt::scratchpad::StackEntry>::enter
+# psx_asset::hma1: the decoder from before packed keys runs clips without them as decode_unpacked
+<psx_asset::hma1::Model>::decode_with=<psx_asset::hma1::Model>::decode_unpacked
+<psx_asset::hma1::Model>::decode_with::{closure#0} @psx_asset=<psx_asset::hma1::Model>::decode_unpacked::{closure#0} @psx_asset
+<psx_asset::hma1::Model>::decode_with::{closure#1} @psx_asset=<psx_asset::hma1::Model>::decode_unpacked::{closure#1} @psx_asset
