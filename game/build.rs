@@ -2237,6 +2237,12 @@ fn kit_link_script() -> String {
 /// past every kit's). `psx-exe --overlay .overlay.load` writes the image hl-build puts on every
 /// room's texture chunk. The image, padded to a sector as psx-exe writes it, must decode in
 /// place inside the host with a margin of 1 KB (hl-build verifies the decode at that margin).
+/// Library functions only the load calls join it by their v0-mangled names (in .text.* or, as
+/// PGO cold code, .text.unlikely.*): the voice pack and PVS checks, the gameplay text atlas upload,
+/// the display flip and presenter the loading strip sets up, and the pack table's persistent rows.
+/// (The face-run count of a streamed model stays resident: its code has a load-delay hazard,
+/// which the image's patcher fixes and an overlay must not carry.) Only the load may call them:
+/// a resident caller elsewhere would run over drawn packets.
 /// A resident link (the collect build) leaves the code in .text and only defines the size.
 fn load_link_script(resident: bool) -> String {
     if resident {
@@ -2245,7 +2251,15 @@ fn load_link_script(resident: bool) -> String {
     "SECTIONS {\n\
      \x20   OVERLAY __overlay_end : NOCROSSREFS AT(0x00780000) {\n\
      \x20       .overlay.loadhost { *(.bss.load_host .bss.load_host.*) }\n\
-     \x20       .overlay.load { *(.text.overlay.load.* .rodata.overlay.load.*) }\n\
+     \x20       .overlay.load {\n\
+     \x20           *(.text.overlay.load.* .rodata.overlay.load.*)\n\
+     \x20           *(.text*._R*11psx_goldsrc4hsfx*18load_dialogue_pack*)\n\
+     \x20           *(.text*._R*9hl_format8pvs_pair8validate .text*._R*9hl_format8pvs_pair13validate_room*)\n\
+     \x20           *(.text*._R*6hltext21upload_gameplay_atlas)\n\
+     \x20           *(.text*._R*7psx_gpu3gpu*17set_display_start)\n\
+     \x20           *(.text*._R*7psx_gpu7display*12DoubleBuffer4swap .text*._R*6psx_rt7present*9Presenter3new)\n\
+     \x20           *(.text*._R*12chunk_stream*24prime_persistent_entries*)\n\
+     \x20       }\n\
      \x20   }\n\
      \x20   __overlay_tail_end = .;\n\
      \x20   __load_overlay_bytes = SIZEOF(.overlay.load);\n\
