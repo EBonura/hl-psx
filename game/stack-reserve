@@ -6,12 +6,12 @@
 # and fails when a watermark comes within that margin, and it relinks the
 # shipping image as an ELF and bounds every call chain statically (recursion
 # taken to the depth of the campaign's deepest BSP trees, c2a4a: 84 levels of
-# 136 B). The static bound is the one that sets this number: 17,352 B on
-# 2026-12-06 (the clip-hull trace recursion; the title menu's font upload no
-# longer takes a 16 KiB buffer, since the SDK uploads an atlas a line at a
-# time), plus the 48 B above main: 17,400 * 1.25 = 21,750 rounds up to
-# 22 KiB. The emulator
+# 136 B). The static bound is the one that sets this number: 16,968 B on
+# 2026-12-06 (the clip-hull trace recursion under an impact mark from a
+# monster's tick; tick_props' mover shortlist moved off the stack, and the
+# title menu's font upload no longer takes a 16 KiB buffer), plus the 48 B
+# above main: 17,016 * 1.25 = 21,270 rounds up to 21 KiB. The emulator
 # watermark over the campaign maps is about 10 KB, but a trace down the deepest
 # tree nests 85 frames, which no walk is certain to hit.
 # HLPSX_STACK_RESERVE overrides it for a build that is only profiled.
-22528
+21504

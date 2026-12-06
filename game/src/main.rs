@@ -23026,6 +23026,10 @@ unsafe fn cooked_death(pi: usize, v: u8) -> u8 {
     }
 }
 
+/// tick_props' per-prop shortlist of nearby mover poses (see there).
+static mut PROP_NEAR_MOVERS: [core::mem::MaybeUninit<phys::Mover>; 8] =
+    [const { core::mem::MaybeUninit::uninit() }; 8];
+
 #[optimize(size)]
 #[inline(never)]
 unsafe fn tick_props(
@@ -23188,12 +23192,16 @@ unsafe fn tick_props(
         // Never hand every brush entity to every actor trace: c1a2 has 70 props
         // and 169 movers, and the former O(props x movers x step probes) path
         // reduced the game to ~0.3 fps. The same staggered broadphase used by
-        // floor probes retains at most eight nearby mover slots. Materialize
-        // their current poses on the stack (320 bytes, zero persistent RAM), so
-        // doors/enclosures remain solid without restoring the frame killer.
+        // floor probes retains at most eight nearby mover slots. Their current
+        // poses are copied into PROP_NEAR_MOVERS, so doors/enclosures remain
+        // solid without restoring the frame killer. A static rather than a
+        // local: tick_props sits on the deepest stack chain (down to the
+        // clip-hull trace recursion under impact marks), so its 384 bytes on
+        // the stack cost a whole KiB of stack reserve. tick_props is called
+        // only from play's tick, never re-entered.
         // Only the gathered prefix is ever read, so the slots start
         // uninitialised: `[NO_MOVER; 8]` cost eight 48-byte copies per prop.
-        let mut pm_storage = [const { core::mem::MaybeUninit::<phys::Mover>::uninit() }; 8];
+        let pm_storage = &mut *core::ptr::addr_of_mut!(PROP_NEAR_MOVERS);
         let near_count = PROP_NEAR_COUNT[pi];
         let mut pm_count = 0usize;
         if near_count != 0xFF {
