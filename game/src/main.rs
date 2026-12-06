@@ -40198,6 +40198,106 @@ unsafe fn play_entry_arsenal(launch: &RoomLaunch, chapter_arrival: bool, weapon:
 
 /// A loaded save's state over the map's normal start, then the map-wide fix-ups every entry
 /// makes (removed weapon boxes, the dead, the global autos). Load overlay code (loadovl.rs).
+/// The car and rider on arrival by a carried tram ride: where on this map's path the car continues
+/// (or the approach leg it drives first), its offset from the reference waypoint, and the rider's
+/// position. Load-only, so it runs from the load overlay.
+#[derive(Clone, Copy)]
+struct TramArrival {
+    seg: usize,
+    seg_dist: i32,
+    pre_from: [i32; 3],
+    pre_total: i32,
+    pre_left: i32,
+    ride_off: [i32; 3],
+    pos: [i32; 3],
+}
+
+#[inline(never)]
+#[link_section = ".text.overlay.load.play_tram_arrival"]
+fn play_tram_arrival(
+    m: &Map,
+    launch_ride_seat: [i32; 3],
+    player_pos: [i32; 3],
+    tram_ref: [i32; 3],
+    #[cfg(feature = "emulator-telemetry")] tram_speed: i32,
+) -> TramArrival {
+    let mut a = TramArrival {
+        seg: m.tram_start,
+        seg_dist: 0,
+        pre_from: [0; 3],
+        pre_total: 0,
+        pre_left: 0,
+        ride_off: [0; 3],
+        pos: player_pos,
+    };
+    let seat = [
+        launch_ride_seat[0].clamp(-120, 120),
+        launch_ride_seat[1].clamp(30, 70),
+        launch_ride_seat[2].clamp(-120, 120),
+    ];
+    let car = [
+        player_pos[0] - seat[0],
+        player_pos[1] - seat[1],
+        player_pos[2] - seat[2],
+    ];
+    let (s, d) = tram_seek_nearest(m, car);
+    let on_path = tram_path_pos(m, s, d);
+    // A train transferred a few units before waypoint zero projects to
+    // exactly (0,0). Keep that authored cross-BSP overlap as the existing
+    // approach leg instead of snapping it forward to the waypoint.
+    let short_upstream = m.tram_start == 0
+        && m.n_way >= 2
+        && s == 0
+        && d == 0
+        && tram_logic::is_upstream_of_first(car, m.waypoint(0), m.waypoint(1));
+    if dist2_3(car, on_path) <= TRAM_CARRY_RADIUS2 && !short_upstream {
+        a.seg = s;
+        a.seg_dist = d;
+    } else {
+        a.pre_from = car;
+        a.pre_total = seg_len(car, tram_ref).max(1);
+        a.pre_left = a.pre_total;
+    }
+    let tp = tram_pos_ext(
+        m,
+        a.seg,
+        a.seg_dist,
+        a.pre_from,
+        a.pre_total,
+        a.pre_left,
+    );
+    a.ride_off = [
+        tp[0] - tram_ref[0],
+        tp[1] - tram_ref[1],
+        tp[2] - tram_ref[2],
+    ];
+    // Re-place the rider once the car has snapped onto this map's path.
+    // The seat above only estimated where the car was; the snap then moved
+    // it, and leaving the rider at his transferred world position folded
+    // that snap distance into his seat. c0a0a landed him ten units past
+    // the end of the aisle floor, so he rode the whole map airborne --
+    // no ground entity, no footsteps, and nothing to stand on.
+    a.pos = [tp[0] + seat[0], tp[1] + seat[1], tp[2] + seat[2]];
+    #[cfg(feature = "emulator-telemetry")]
+    debug_line(
+        "tram arrive",
+        &[
+            ("seg=", a.seg as i32),
+            ("dist=", a.seg_dist),
+            ("pre=", a.pre_left),
+            ("nway=", m.n_way as i32),
+            ("spd=", tram_speed),
+            ("py=", a.pos[1]),
+            ("sx=", launch_ride_seat[0]),
+            ("sy=", launch_ride_seat[1]),
+            ("sz=", launch_ride_seat[2]),
+            ("cx=", car[0]),
+            ("cz=", car[2]),
+        ],
+    );
+    a
+}
+
 #[inline(never)]
 #[link_section = ".text.overlay.load.play_restore_entry"]
 #[allow(clippy::too_many_arguments)]
@@ -41135,72 +41235,21 @@ fn play(
         // the rider sagged below the floor (no pitch on our car yet), and an
         // out-of-body seat re-ejects them on arrival. The snap happens behind
         // the loading screen.
-        let seat = [
-            launch_ride_seat[0].clamp(-120, 120),
-            launch_ride_seat[1].clamp(30, 70),
-            launch_ride_seat[2].clamp(-120, 120),
-        ];
-        let car = [
-            player.pos[0] - seat[0],
-            player.pos[1] - seat[1],
-            player.pos[2] - seat[2],
-        ];
-        player.pos = [car[0] + seat[0], car[1] + seat[1], car[2] + seat[2]];
-        let (s, d) = tram_seek_nearest(&m, car);
-        let on_path = tram_path_pos(&m, s, d);
-        // A train transferred a few units before waypoint zero projects to
-        // exactly (0,0). Keep that authored cross-BSP overlap as the existing
-        // approach leg instead of snapping it forward to the waypoint.
-        let short_upstream = m.tram_start == 0
-            && m.n_way >= 2
-            && s == 0
-            && d == 0
-            && tram_logic::is_upstream_of_first(car, m.waypoint(0), m.waypoint(1));
-        if dist2_3(car, on_path) <= TRAM_CARRY_RADIUS2 && !short_upstream {
-            tram_seg = s;
-            tram_seg_dist = d;
-        } else {
-            tram_pre_from = car;
-            tram_pre_total = seg_len(car, tram_ref).max(1);
-            tram_pre_left = tram_pre_total;
-        }
-        let tp = tram_pos_ext(
+        let arrival = play_tram_arrival(
             &m,
-            tram_seg,
-            tram_seg_dist,
-            tram_pre_from,
-            tram_pre_total,
-            tram_pre_left,
+            launch_ride_seat,
+            player.pos,
+            tram_ref,
+            #[cfg(feature = "emulator-telemetry")]
+            tram_speed,
         );
-        ride_off = [
-            tp[0] - tram_ref[0],
-            tp[1] - tram_ref[1],
-            tp[2] - tram_ref[2],
-        ];
-        // Re-place the rider once the car has snapped onto this map's path.
-        // The seat above only estimated where the car was; the snap then moved
-        // it, and leaving the rider at his transferred world position folded
-        // that snap distance into his seat. c0a0a landed him ten units past
-        // the end of the aisle floor, so he rode the whole map airborne --
-        // no ground entity, no footsteps, and nothing to stand on.
-        player.pos = [tp[0] + seat[0], tp[1] + seat[1], tp[2] + seat[2]];
-        #[cfg(feature = "emulator-telemetry")]
-        debug_line(
-            "tram arrive",
-            &[
-                ("seg=", tram_seg as i32),
-                ("dist=", tram_seg_dist),
-                ("pre=", tram_pre_left),
-                ("nway=", m.n_way as i32),
-                ("spd=", tram_speed),
-                ("py=", player.pos[1]),
-                ("sx=", launch_ride_seat[0]),
-                ("sy=", launch_ride_seat[1]),
-                ("sz=", launch_ride_seat[2]),
-                ("cx=", car[0]),
-                ("cz=", car[2]),
-            ],
-        );
+        tram_seg = arrival.seg;
+        tram_seg_dist = arrival.seg_dist;
+        tram_pre_from = arrival.pre_from;
+        tram_pre_total = arrival.pre_total;
+        tram_pre_left = arrival.pre_left;
+        ride_off = arrival.ride_off;
+        player.pos = arrival.pos;
     }
     if !tram_controller_carried {
         tram_target_yaw_q28 = tram_desired_yaw_q28(
