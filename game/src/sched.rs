@@ -310,6 +310,7 @@ unsafe fn enemy_on_ground(target: u8) -> bool {
 
 /// CBaseMonster::CheckMeleeAttack1: within 64 units, facing within cosine 0.7, the enemy on the
 /// ground.
+#[link_section = ".text.kit.zombie.base_melee1"]
 unsafe fn base_melee1(cx: &Ctx) -> bool {
     cx.d2 <= 64 * 64 && enemy_dot(cx) >= 2867 && enemy_on_ground(cx.target)
 }
@@ -427,6 +428,7 @@ unsafe fn never_hold(_: &Ctx) -> bool {
     false
 }
 
+#[link_section = ".text.kit.crab.crab_hold"]
 unsafe fn crab_hold(cx: &Ctx) -> bool {
     cx.d2 <= HEADCRAB_STOP_RANGE * HEADCRAB_STOP_RANGE
 }
@@ -2097,11 +2099,13 @@ unsafe fn sci_talk(cx: &mut Ctx) -> bool {
 
 // ---- monster_zombie ----
 
+#[link_section = ".text.kit.zombie.zombie_sense"]
 unsafe fn zombie_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, senses::LOOK_DISTANCE)
 }
 
 /// CZombie keeps CBaseMonster::CheckMeleeAttack1.
+#[link_section = ".text.kit.zombie.zombie_attacks"]
 unsafe fn zombie_attacks(cx: &mut Ctx) -> u32 {
     if base_melee1(cx) {
         C_CAN_MELEE_ATTACK1
@@ -2116,6 +2120,7 @@ unsafe fn zombie_attacks(cx: &mut Ctx) -> u32 {
 /// both-arms swing at +11) and the bouts are its attack-to-attack spacing of 40 to 60 ticks.
 /// `done` counts the ticks after the one that set the bout, so a claw at +N is `done == N - 1`.
 #[optimize(size)]
+#[link_section = ".text.kit.zombie.zombie_task"]
 unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
     if !started {
@@ -2208,12 +2213,14 @@ unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
 
 // ---- monster_headcrab, monster_babycrab ----
 
+#[link_section = ".text.kit.crab.crab_sense"]
 unsafe fn crab_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     species::acquire_crab(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops)
 }
 
 /// CHeadCrab::CheckRangeAttack1: within 256 units (a baby crab 180) of the seen enemy and
 /// facing it within cosine 0.65; the port also waits out its measured attack spacing.
+#[link_section = ".text.kit.crab.crab_attacks"]
 unsafe fn crab_attacks(cx: &mut Ctx) -> u32 {
     let pi = cx.pi;
     let reach2 = if PROP_KIND[pi] == 59 {
@@ -2232,6 +2239,7 @@ unsafe fn crab_attacks(cx: &mut Ctx) -> u32 {
 /// TASK_RANGE_ATTACK1's start (CHeadCrab::StartTask): the attack cry and the leap at the
 /// enemy. The flight and the bite run in `crab_pre`.
 #[optimize(size)]
+#[link_section = ".text.kit.crab.crab_task"]
 unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
     if started {
@@ -2258,6 +2266,7 @@ unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
 /// what it meets in the air. The flight is the toss's, not the schedule's, so it takes the
 /// whole think until it lands; then RANGE_ATTACK1 is complete.
 #[optimize(size)]
+#[link_section = ".text.kit.crab.crab_pre"]
 unsafe fn crab_pre(cx: &mut Ctx) -> bool {
     let pi = cx.pi;
     if PROP_STATE[pi] != PROP_STATE_ATTACK || PROP_AI_TIMER[pi] == 0 {
@@ -2320,6 +2329,7 @@ unsafe fn crab_pre(cx: &mut Ctx) -> bool {
 
 /// Look for an enemy (m_flDistLook); with none, the meal (squid_meal) goes on, and an enemy
 /// breaks it.
+#[link_section = ".text.kit.squid.squid_sense"]
 unsafe fn squid_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     let pi = cx.pi;
     let seen = species::acquire(cx.m, cx.sight, pi, cx.player_pos, cx.nprops, senses::LOOK_DISTANCE);
@@ -2333,12 +2343,14 @@ unsafe fn squid_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
 }
 
 /// A meal in progress takes the think (its walk, sniff and eat run in squid_meal).
+#[link_section = ".text.kit.squid.squid_busy"]
 unsafe fn squid_busy(cx: &mut Ctx) -> bool {
     cx.target == PROP_TARGET_NONE
         && species::SQUID_MEAL[cx.pi].phase != squid_meal::Phase::None
 }
 
 /// The hop (suprisedhop) and the dance (seecrab) follow the meal clips in the roster.
+#[link_section = ".text.kit.squid.squid_clip"]
 fn squid_clip(what: u8) -> u8 {
     match what {
         T_SQUID_HOPTURN => 11,
@@ -2347,6 +2359,7 @@ fn squid_clip(what: u8) -> u8 {
     }
 }
 
+#[link_section = ".text.kit.squid.squid_get_schedule"]
 unsafe fn squid_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
     let pi = cx.pi;
     let t = cx.target;
@@ -2366,6 +2379,7 @@ unsafe fn squid_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: b
 /// whip when it would kill) within 64 units of the seen enemy, else a spit within 784 units,
 /// not from a run beyond 512, when the last spit's wait is over (it sets the next: half a
 /// second standing, five seconds on the move).
+#[link_section = ".text.kit.squid.squid_attacks"]
 unsafe fn squid_attacks(cx: &mut Ctx) -> u32 {
     let pi = cx.pi;
     let t = PROP_AI_TIMER[pi];
@@ -2408,6 +2422,7 @@ unsafe fn squid_attacks(cx: &mut Ctx) -> u32 {
 /// The spit (RANGE_ATTACK1, 30 ticks), the whip (MELEE_ATTACK1) and the bite
 /// (MELEE_ATTACK2, both with the attack growl), run by species::squid_bout_tick.
 #[optimize(size)]
+#[link_section = ".text.kit.squid.squid_task"]
 unsafe fn squid_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
     if !started {
@@ -2442,6 +2457,7 @@ unsafe fn squid_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
 /// hulls meet: the crab's 24-unit box (half-width 12) against the player's 32-unit one (half-width
 /// 16, 72 tall around its origin) overlaps within 28 units on both floor axes and in height. Other
 /// targets keep a 40-unit reach on the floor.
+#[link_section = ".text.kit.crab.crab_leap_touches"]
 unsafe fn crab_leap_touches(pi: usize, target: u8, aim: [i32; 3], player_pos: [i32; 3]) -> bool {
     let pos = PROP_POS[pi];
     if target != PROP_TARGET_PLAYER {

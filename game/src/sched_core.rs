@@ -1116,6 +1116,7 @@ pub static BULLSQUID: Species = Species {
 /// CBullsquid::GetSchedule: a hurt alert squid hops round; in combat a first sight of a
 /// headcrab (`sees_crab`: a new hated enemy and the dance not yet done) makes it dance, and
 /// it spits, whips, bites or chases, never flinching. Everything else is CBaseMonster's.
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.squid.squid_schedule")]
 pub fn squid_schedule(state: u8, conds: u32, mem: u8, ahead: bool, sees_crab: bool) -> u8 {
     let has = |c: u32| conds & c != 0;
     match state {

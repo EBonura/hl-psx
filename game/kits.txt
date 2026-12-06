@@ -3,70 +3,99 @@
 # follow the player through each changelevel: a map that places, makes or can receive a kit's class or
 # monster must name that kit, and two kits a map names must not share bytes.
 c0a0 seated
+c0a0a push
+c0a0c push
+c0a0d push
 c0a0e seated
-c1a0 seated
+c1a0 seated push
 c1a0a seated
 c1a0b seated
-c1a0c seated
+c1a0c seated zombie crab
 c1a0d seated
-c1a0e seated
-c1a1b hound
-c1a1c hound
-c1a3 grunt
-c1a3a grunt
-c1a3b osprey grunt mortar
-c1a3c osprey grunt mortar
-c1a3d grunt
-c1a4 hound
-c1a4b hound
-c1a4i tentacle
-c2a1 garg grunt
-c2a1a leech grunt hound
-c2a1b grunt
-c2a2a leech grunt hound
-c2a2b1 tank grunt
-c2a2b2 grunt hound
-c2a2c grunt
-c2a2d tank grunt
-c2a2e tank grunt
+c1a0e seated push squid crab
+c1a1 zombie crab
+c1a1a zombie crab
+c1a1b hound push zombie crab
+c1a1c hound push squid zombie crab
+c1a1f push zombie crab
+c1a2 push roach zombie crab
+c1a2a roach zombie crab
+c1a2b push squid zombie crab
+c1a2c push roach squid zombie crab
+c1a2d push zombie crab
+c1a3 grunt push roach zombie crab
+c1a3a grunt push roach
+c1a3b osprey grunt mortar roach
+c1a3c osprey grunt mortar push roach
+c1a3d grunt push roach
+c1a4 hound push squid zombie crab
+c1a4b hound squid zombie crab
+c1a4d squid zombie crab
+c1a4e roach zombie crab
+c1a4f push squid zombie
+c1a4g push zombie
+c1a4i tentacle zombie
+c1a4j push crab
+c1a4k squid
+c2a1 garg grunt push roach crab
+c2a1a leech grunt hound squid zombie crab
+c2a1b grunt push roach squid crab
+c2a2a leech grunt hound push squid crab
+c2a2b1 tank grunt push roach crab
+c2a2b2 grunt hound push roach squid crab
+c2a2c grunt push roach crab
+c2a2d tank grunt push squid crab
+c2a2e tank grunt crab
 c2a2f tank grunt
-c2a2g tank grunt
-c2a2h tank grunt
-c2a3 leech grunt
+c2a2g tank grunt push zombie
+c2a2h tank grunt push
+c2a3 leech grunt push zombie
 c2a3a leech flyer
-c2a3b leech flyer
-c2a3d grunt
+c2a3b leech flyer push squid crab
+c2a3c push crab
+c2a3d grunt push
 c2a3e grunt
-c2a4d grunt hound alien
-c2a4e grunt alien
-c2a4f grunt hound
+c2a4 crab
+c2a4a push roach crab
+c2a4b push roach squid
+c2a4c squid crab
+c2a4d grunt hound alien crab
+c2a4e grunt alien squid crab
+c2a4f grunt hound push squid
 c2a4g apache grunt
-c2a5 apache grunt flyer
-c2a5a apache grunt
-c2a5b tank grunt
-c2a5c tank alien
-c2a5d grunt
-c2a5e osprey tank grunt alien
-c2a5f tank grunt alien
+c2a5 apache grunt flyer push
+c2a5a apache grunt roach crab
+c2a5b tank grunt push
+c2a5c tank alien push
+c2a5d grunt push crab
+c2a5e osprey tank grunt alien push
+c2a5f tank grunt alien push crab
 c2a5g garg grunt mortar
-c2a5w apache grunt hound
-c2a5x apache grunt tentacle
-c3a1 leech grunt alien
-c3a1a tank leech grunt flyer
+c2a5w apache grunt hound crab
+c2a5x apache grunt tentacle roach crab
+c3a1 leech grunt alien push
+c3a1a tank leech grunt flyer push roach crab
 c3a1b tank grunt alien
-c3a2 alien
-c3a2a alien
-c3a2c alien
-c3a2d flyer alien
-c3a2e alien
-c4a1 tank gonarch hound
-c4a1a flyer alien
+c3a2 alien push squid crab
+c3a2a alien crab
+c3a2c alien crab
+c3a2d flyer alien crab
+c3a2e alien push squid crab
+c4a1 tank gonarch hound crab
+c4a1a flyer alien squid crab
 c4a1b garg tentacle flyer alien
 c4a1c flyer alien
 c4a1d flyer alien
 c4a1e flyer alien
-c4a2 gonarch
-c4a2a gonarch
-c4a2b gonarch
+c4a2 gonarch crab
+c4a2a gonarch crab
+c4a2b gonarch crab
 c4a3 garg nihilanth flyer alien
 c5a1 grunt flyer alien
+t0a0 roach
+t0a0a push roach
+t0a0b push roach
+t0a0b1 push roach
+t0a0b2 roach
+t0a0c roach
+t0a0d push

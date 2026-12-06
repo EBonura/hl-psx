@@ -2,7 +2,8 @@
 //! fixed-address overlays and read from the disc with the map that needs them. Every kit has a
 //! fixed place in the world arena's head (the overlay host): `offset` bytes in, with `slot` bytes
 //! for its code. A map loads the kits it needs (`game/kits.txt`) as one image the cook composes
-//! for it (each kit at its place, nothing else) at the end of its texture chunk, and the map is
+//! for it (its kits' code back to back, nothing else) at the end of its texture chunk; the load
+//! copies each kit to its place, and the map is
 //! staged after the image's reserve, so a kit costs RAM only on the maps that load it, and a map
 //! pays only for its own kits. Two kits one map loads never share bytes (the cook checks every map's set); kits no map
 //! loads together may share a place. The cook's entity report and the maps' cooked monsters
@@ -30,13 +31,14 @@ pub struct Kit {
 }
 
 /// Every kit, by bit. The places come from a search over the maps' sets (each map's kits apart,
-/// the tightest maps' kits lowest); a slot is the larger of the kit's retail and development
-/// linked sizes plus 64 bytes, rounded up to 128.
-pub const KITS: [Kit; 14] = [
+/// the reserve growth weighed against each map's headroom, c4a1b's kits as before; a map reads
+/// only its own kits' code, so a place costs no load time); a slot is the larger of the kit's
+/// retail and development linked sizes plus 64 bytes, rounded up to 128.
+pub const KITS: [Kit; 19] = [
     // AH-64 (monster_apache): flight, guns and rockets.
     Kit {
         name: "apache",
-        offset: 7552,
+        offset: 40192,
         slot: 8576,
         classes: &["monster_apache"],
         types: &[23],
@@ -44,7 +46,7 @@ pub const KITS: [Kit; 14] = [
     // V-22 (monster_osprey): path flight, grunt resupply and crash.
     Kit {
         name: "osprey",
-        offset: 2176,
+        offset: 9216,
         slot: 4736,
         classes: &["monster_osprey"],
         types: &[61],
@@ -52,7 +54,7 @@ pub const KITS: [Kit; 14] = [
     // The func_tank family: mounted guns, lasers, rockets and mortars.
     Kit {
         name: "tank",
-        offset: 9088,
+        offset: 40320,
         slot: 6784,
         classes: &["func_tank", "func_tanklaser", "func_tankrocket", "func_tankmortar"],
         types: &[],
@@ -60,7 +62,7 @@ pub const KITS: [Kit; 14] = [
     // monster_leech: its swim and bite.
     Kit {
         name: "leech",
-        offset: 22528,
+        offset: 47744,
         slot: 5248,
         classes: &["monster_leech"],
         types: &[13],
@@ -69,7 +71,7 @@ pub const KITS: [Kit; 14] = [
     // player into c4a2a and c4a2b), laying and her mortar glob.
     Kit {
         name: "gonarch",
-        offset: 15872,
+        offset: 10752,
         slot: 6528,
         classes: &["monster_bigmomma", "info_bigmomma"],
         types: &[18],
@@ -85,7 +87,7 @@ pub const KITS: [Kit; 14] = [
     // monster_nihilanth.
     Kit {
         name: "nihilanth",
-        offset: 16128,
+        offset: 17792,
         slot: 8320,
         classes: &["monster_nihilanth"],
         types: &[17],
@@ -146,6 +148,46 @@ pub const KITS: [Kit; 14] = [
         classes: &["func_mortar_field"],
         types: &[],
     },
+    // func_pushable: its push, sweep, float, support and carry over a changelevel.
+    Kit {
+        name: "push",
+        offset: 24704,
+        slot: 10112,
+        classes: &["func_pushable"],
+        types: &[],
+    },
+    // monster_cockroach's think.
+    Kit {
+        name: "roach",
+        offset: 34944,
+        slot: 5248,
+        classes: &["monster_cockroach"],
+        types: &[14],
+    },
+    // monster_bullchicken: its schedule hooks, its meal and its spit.
+    Kit {
+        name: "squid",
+        offset: 9856,
+        slot: 4736,
+        classes: &["monster_bullchicken"],
+        types: &[7],
+    },
+    // monster_zombie's schedule hooks (the vent zombie's too).
+    Kit {
+        name: "zombie",
+        offset: 8064,
+        slot: 1536,
+        classes: &["monster_zombie"],
+        types: &[5, 55],
+    },
+    // The headcrab's and the baby headcrab's schedule hooks and leap.
+    Kit {
+        name: "crab",
+        offset: 22528,
+        slot: 2176,
+        classes: &["monster_headcrab", "monster_babycrab"],
+        types: &[2, 59],
+    },
 ];
 
 /// Bit of the kit named `name` (a const: an unknown name fails the build).
@@ -197,6 +239,11 @@ pub const SEATED: Set = bit("seated");
 pub const FLYER: Set = bit("flyer");
 pub const ALIEN: Set = bit("alien");
 pub const MORTAR: Set = bit("mortar");
+pub const PUSH: Set = bit("push");
+pub const ROACH: Set = bit("roach");
+pub const SQUID: Set = bit("squid");
+pub const ZOMBIE: Set = bit("zombie");
+pub const CRAB: Set = bit("crab");
 
 /// Bytes of the world arena's head the kits in `set` reserve: the end of the last one's slot,
 /// padded to whole sectors (the core reads whole sectors). The model audit takes it from the
@@ -213,22 +260,11 @@ pub const fn reserve_bytes(set: Set) -> usize {
     end.div_ceil(2048) * 2048
 }
 
-/// Bytes from the host's start to the first kit in `set` (a multiple of 128, as every offset is):
-/// the map's kit image starts there, so it carries no zeros ahead of its kits.
-pub const fn start_bytes(set: Set) -> usize {
-    let mut start = usize::MAX;
-    let mut index = 0;
-    while index < KITS.len() {
-        if set & (1 << index) != 0 && KITS[index].offset < start {
-            start = KITS[index].offset;
-        }
-        index += 1;
-    }
-    if start == usize::MAX {
-        0
-    } else {
-        start
-    }
+/// Bytes a kit's piece takes in a map's kit image: its linked length (`linked_end` less its
+/// `offset`) to a word. A map's image is its kits' pieces back to back in [`KITS`] order, with
+/// nothing between them, so a map reads only its own kits' code whatever their places.
+pub const fn piece_bytes(offset: usize, linked_end: usize) -> usize {
+    (linked_end - offset).next_multiple_of(4)
 }
 
 /// The first two kits of `set` whose slots share bytes, if any.
@@ -350,8 +386,6 @@ mod tests {
             let reserve = reserve_bytes(1 << index);
             assert_eq!(reserve % 2048, 0);
             assert!(reserve >= kit.offset + kit.slot);
-            assert!(start_bytes(1 << index) <= kit.offset);
-            assert_eq!(start_bytes(1 << index) % 128, 0);
             assert_eq!(kit.offset % 128, 0);
         }
         assert_eq!(kits_of_class("func_tank"), TANK);

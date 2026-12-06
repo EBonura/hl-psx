@@ -928,6 +928,7 @@ pub(crate) static mut SQUID_MEAL: [squid_meal::Meal; LIVE_PROPS] =
 /// the squid's view cone and sight.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.squid.nearest_carcass"]
 unsafe fn nearest_carcass(
     m: &Map,
     sight: &[phys::Mover],
@@ -977,6 +978,7 @@ unsafe fn nearest_carcass(
 /// A bullsquid with no enemy: its meal (SCHED_SQUID_EAT, SCHED_SQUID_SNIFF_AND_EAT).
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.squid.squid_forage"]
 pub(crate) unsafe fn squid_forage(
     m: &Map,
     movers: &[phys::Mover],
@@ -1030,6 +1032,7 @@ pub(crate) unsafe fn squid_meal_clip(pi: usize) -> Option<usize> {
 /// no bout runs.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.squid.squid_bout_tick"]
 pub(crate) unsafe fn squid_bout_tick(
     m: &Map,
     pi: usize,

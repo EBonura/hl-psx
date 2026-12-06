@@ -1460,6 +1460,7 @@ pub fn trace_submodel_line(
 /// Unlike ordinary rays, a start point already touching/quantized into the
 /// supporting solid is a valid hit. Generic gameplay traces intentionally
 /// treat startsolid as clear, so pushables need this narrow support query.
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.push.trace_down_support")]
 pub fn trace_down_support(
     map: &Map,
     movers: &[Mover],

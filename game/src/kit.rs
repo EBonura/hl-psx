@@ -28,8 +28,6 @@ static mut LOADED: kits::Set = kits::NONE;
 static mut BASE_WORDS: usize = 0;
 /// The kits the map being loaded needs (`begin_map`), read by `load`.
 static mut WANTED: kits::Set = kits::NONE;
-/// Bytes from the host's start to the loading map's kit image (`kits::start_bytes`).
-static mut START_BYTES: usize = 0;
 
 /// Whether `kit`'s code (a [`kits::Set`] of one kit) is in RAM.
 #[inline(always)]
@@ -69,7 +67,6 @@ pub fn begin_map(index: usize) {
         }
         LOADED = kits::NONE;
         WANTED = kit;
-        START_BYTES = KIT_START_BLOCKS[set] as usize * 128;
         // A development build hosts its overlays apart from the arena (main.rs), so its map
         // stays at the arena's start.
         BASE_WORDS = if cfg!(feature = "devkit-ram") {
@@ -93,18 +90,16 @@ pub fn take(chunk: &[u32], len: usize) -> usize {
         if set == kits::NONE {
             return len;
         }
-        // The image runs from the sector of its first kit to the end of its last one.
+        // The image is the set's kits back to back (`kits::piece_bytes`), each copied to its place.
         let ends = kit_ends();
-        let mut linked = 0;
+        let mut image = 0;
         let mut index = 0;
         while index < ends.len() {
-            if set & (1 << index) != 0 && ends[index] > linked {
-                linked = ends[index];
+            if set & (1 << index) != 0 {
+                image += kits::piece_bytes(KIT_OFFSETS[index] as usize, ends[index]);
             }
             index += 1;
         }
-        let start = START_BYTES;
-        let image = linked - start;
         let magic = u32::from_le_bytes(kits::TAIL_MAGIC);
         if len % 4 != 0 || len < image + 8 || chunk.len() * 4 < len {
             return len;
@@ -115,8 +110,19 @@ pub fn take(chunk: &[u32], len: usize) -> usize {
         if chunk[end - 1] != magic || texture > at * 4 || at * 4 - texture >= 4 {
             return len;
         }
-        let host = (core::ptr::addr_of!(__overlay_vma) as *mut u32).add(start / 4);
-        core::ptr::copy_nonoverlapping(chunk.as_ptr().add(at), host, image / 4);
+        let host = core::ptr::addr_of!(__overlay_vma) as *mut u32;
+        let mut from = at;
+        let mut index = 0;
+        while index < ends.len() {
+            if set & (1 << index) != 0 {
+                let offset = KIT_OFFSETS[index] as usize;
+                let words = kits::piece_bytes(offset, ends[index]) / 4;
+                let place = host.add(offset / 4);
+                core::ptr::copy_nonoverlapping(chunk.as_ptr().add(from), place, words);
+                from += words;
+            }
+            index += 1;
+        }
         // The words were written as data: the CPU must fetch them as code.
         psx_rt::cache::flush_instruction_cache();
         LOADED = set;

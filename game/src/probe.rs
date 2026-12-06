@@ -824,6 +824,8 @@ pub unsafe fn step(
                                 core::ptr::addr_of_mut!(crate::MOVERS).cast::<crate::phys::Mover>(),
                                 crate::MOVER_COUNT.min(crate::MAX_ENTS + 1),
                             );
+                            // The pushable code is a kit: in RAM on any map with one.
+                            assert!(crate::kit::loaded(crate::kit::kits::PUSH));
                             crate::pushable_publish_offset(
                                 m,
                                 movers,

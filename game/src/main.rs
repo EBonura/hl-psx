@@ -8020,6 +8020,7 @@ fn pushable_buoyancy(e: map::Ent) -> i32 {
 /// units per tick. None when the bottom sample is dry (an ordinary fall).
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.push.pushable_float_step"]
 unsafe fn pushable_float_step(m: &Map, nents: usize, e: map::Ent, vy: i32) -> Option<i32> {
     let c = pushable_world_center(e, e.origin);
     let h = pushable_half_extents(e)[1];
@@ -8162,6 +8163,7 @@ fn platrot_local_i32(p: [i16; 3]) -> [i32; 3] {
 /// Publish one cart translation to render, collision, PVS and actor LOS in the
 /// same simulation tick. Kept out of `play` for MIPS branch-span safety.
 #[inline(never)]
+#[link_section = ".text.kit.push.pushable_publish_offset"]
 unsafe fn pushable_publish_offset(m: &Map, movers: &mut [phys::Mover], ei: usize, next: [i32; 3]) {
     let e = ENT_CACHE[ei];
     let prev = e.origin;
@@ -8196,6 +8198,7 @@ unsafe fn pushable_publish_offset(m: &Map, movers: &mut [phys::Mover], ei: usize
 /// Self collision is disabled only for this cold query; mover/world support is
 /// encoded back into ENT_PHASE without another array.
 #[inline(never)]
+#[link_section = ".text.kit.push.pushable_detect_support"]
 unsafe fn pushable_detect_support(
     m: &Map,
     movers: &mut [phys::Mover],
@@ -8225,6 +8228,7 @@ unsafe fn pushable_detect_support(
 /// publication path at every support probe site. Pushables are a cold path, so
 /// one small outlined call also saves more resident code than it costs.
 #[inline(never)]
+#[link_section = ".text.kit.push.pushable_apply_settle"]
 unsafe fn pushable_apply_settle(
     m: &Map,
     movers: &mut [phys::Mover],
@@ -8244,6 +8248,7 @@ unsafe fn pushable_apply_settle(
 /// wall or another mover even though the cart's own hull is translated.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.push.pushable_sweep_fraction"]
 unsafe fn pushable_sweep_fraction(
     m: &Map,
     movers: &mut [phys::Mover],
@@ -8338,6 +8343,7 @@ fn pushable_player_overlap(e: map::Ent, player: &phys::Player) -> bool {
 /// centred candidate; physical overlap is deliberately not required. This is
 /// what lets the cart follow the first backward step instead of losing contact.
 #[inline(never)]
+#[link_section = ".text.kit.push.pushable_use_target"]
 unsafe fn pushable_use_target(
     nents: usize,
     player_pos: [i32; 3],
@@ -8403,6 +8409,7 @@ fn pushable_wish(fwd: i32, strafe: i32, yaw: u16, max_speed: i32) -> (i32, i32) 
 /// GoldSrc trigger flag 4 accepts func_pushable even when flag 2 rejects the
 /// player. This is a cold moved-cart pass, independent of the player hotlist.
 #[inline(never)]
+#[link_section = ".text.kit.push.pushable_touch_triggers"]
 unsafe fn pushable_touch_triggers(m: &Map, nlogic: usize, nents: usize, ei: usize, now: u16) {
     let e = ENT_CACHE[ei];
     let c = pushable_world_center(e, e.origin);
@@ -8492,6 +8499,7 @@ unsafe fn touch_triggers_box(
 /// publishes ENT_PREV_OFF. This is the sample-cart/lift parent relationship:
 /// no target link or extra resident array is involved.
 #[inline(never)]
+#[link_section = ".text.kit.push.carry_pushables_on_support"]
 unsafe fn carry_pushables_on_support(m: &Map, movers: &mut [phys::Mover], nents: usize) {
     let mut ei = 0usize;
     while ei < nents {
@@ -8531,6 +8539,7 @@ unsafe fn carry_pushables_on_support(m: &Map, movers: &mut [phys::Mover], nents:
 /// Player/cart contact, swept planar motion, gravity/support and PUSHABLES
 /// trigger dispatch. All heavy work stays outlined from the fixed-update loop.
 #[inline(never)]
+#[link_section = ".text.kit.push.tick_pushables"]
 unsafe fn tick_pushables(
     m: &Map,
     nlogic: usize,
@@ -9766,7 +9775,10 @@ unsafe fn snapshot_transition_actors(m: &Map, nlogic: usize, landmark: LandmarkN
         VIS_ROW_LEAF = -1;
     }
     snapshot_transition_doors(m, nlogic, landmark_id, landmark_origin, use_pvs);
-    snapshot_transition_pushables(m, nlogic, landmark_id, landmark_origin, use_pvs);
+    // A map without the pushable kit has no pushable to carry.
+    if kit::loaded(kit::kits::PUSH) {
+        snapshot_transition_pushables(m, nlogic, landmark_id, landmark_origin, use_pvs);
+    }
 
     let mut carried = 0usize;
     let mut pi = 0usize;
@@ -10127,6 +10139,7 @@ unsafe fn restore_transition_doors(m: &Map, nlogic: usize, landmark: Option<[i32
 
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.push.snapshot_transition_pushables"]
 unsafe fn snapshot_transition_pushables(
     m: &Map,
     nlogic: usize,
@@ -19788,6 +19801,7 @@ unsafe fn actor_rand(pi: usize, salt: u32, n: u32) -> u32 {
 
 /// GETENTITYILLUM at the roach.
 #[inline(never)]
+#[link_section = ".text.kit.roach.roach_light"]
 unsafe fn roach_light(m: &Map, pi: usize, think: u32) -> u8 {
     let pos = PROP_POS[pi];
     let at = ROACH_LIGHT_AT[pi];
@@ -19802,6 +19816,7 @@ unsafe fn roach_light(m: &Map, pi: usize, think: u32) -> u8 {
 
 /// Look(150): anything alive within 150 units that the roach fears, through walls.
 #[inline(never)]
+#[link_section = ".text.kit.roach.roach_sees_fear"]
 unsafe fn roach_sees_fear(pi: usize, nprops: usize) -> bool {
     let pos = PROP_POS[pi];
     let r = roach::LOOK_RANGE;
@@ -19834,6 +19849,7 @@ unsafe fn roach_sees_fear(pi: usize, nprops: usize) -> bool {
 /// PickNewDest: run off to a random point 256 to 511 units away (at least 128 on the
 /// flat), one time in ten with the skitter.
 #[inline(never)]
+#[link_section = ".text.kit.roach.roach_pick"]
 unsafe fn roach_pick(movers: &[phys::Mover], pi: usize, mode: u8) {
     ROACH_MODE[pi] = mode;
     let pos = PROP_POS[pi];
@@ -19863,6 +19879,7 @@ unsafe fn roach_pick(movers: &[phys::Mover], pi: usize, mode: u8) {
 /// Move: walk toward the point for the time since the last think, probing the path
 /// one step in eight; arriving, settle on the light there.
 #[inline(never)]
+#[link_section = ".text.kit.roach.roach_move"]
 unsafe fn roach_move(m: &Map, movers: &[phys::Mover], pi: usize, ticks: u16, think: u32) {
     let pos = PROP_POS[pi];
     let goal = ROACH_GOAL[pi];
@@ -19896,6 +19913,7 @@ unsafe fn roach_move(m: &Map, movers: &[phys::Mover], pi: usize, ticks: u16, thi
 /// CRoach::Touch (squashed by the moving player, leaving a smear) and MonsterThink.
 #[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.kit.roach.tick_roach"]
 unsafe fn tick_roach(
     m: &Map,
     movers: &[phys::Mover],
@@ -23097,7 +23115,10 @@ unsafe fn tick_props(
         }
 
         if ty == PROP_TYPE_ROACH {
-            tick_roach(m, movers, pi, nprops, player_pvs_current);
+            // The roach's think is a kit (crate::kit): a map with a roach loads it.
+            if kit::loaded(kit::kits::ROACH) {
+                tick_roach(m, movers, pi, nprops, player_pvs_current);
+            }
             pi += 1;
             continue;
         }
@@ -40485,6 +40506,8 @@ fn play(
             ENT_PHASE[ei] = 0;
             has_pushables |= e.kind == ENT_KIND_PUSHABLE;
         }
+        // The pushable code is a kit (crate::kit): a map with a func_pushable loads it.
+        has_pushables &= kit::loaded(kit::kits::PUSH);
         ENT_SOLID_COUNT = nents_early;
         WATER_ENT_N = 0;
         STATIC_LIQUID_STATE = [0; STATIC_LIQUID_MEMO];

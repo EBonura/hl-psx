@@ -2200,7 +2200,7 @@ fn kit_link_script() -> String {
     for (place, &offset) in offsets.iter().enumerate() {
         overlays.push_str(&format!(
             "    OVERLAY __overlay_vma + {offset:#x} : AT({lma:#x}) {{\n",
-            lma = 0x0060_0000 + place * 0x2_0000
+            lma = 0x0060_0000 + place * 0x1_0000
         ));
         for kit in kits::KITS.iter().filter(|kit| kit.offset == offset) {
             let name = kit.name;
@@ -2293,9 +2293,9 @@ fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
         .map(|&set| u8::try_from(kits::reserve_bytes(set) / 2048).expect("a kit reserve under 255 sectors"))
         .collect();
     let resident = kits_resident();
-    let starts: Vec<u8> = distinct
+    let offsets: Vec<u16> = kits::KITS
         .iter()
-        .map(|&set| u8::try_from(kits::start_bytes(set) / 128).expect("a kit start under 32 KiB"))
+        .map(|kit| u16::try_from(kit.offset).expect("a kit place under 64 KiB"))
         .collect();
     let mut externs = String::new();
     let mut ends = String::new();
@@ -2318,8 +2318,8 @@ fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
              pub const KIT_SETS: [u32; {}] = {distinct:?};\n\
              /// Sectors of the world arena's head each set reserves (`kits::reserve_bytes`).\n\
              pub const KIT_RESERVE_SECTORS: [u8; {}] = {sectors:?};\n\
-             /// Where each set's image starts in the host, in 128-byte units (`kits::start_bytes`).\n\
-             pub const KIT_START_BLOCKS: [u8; {}] = {starts:?};\n\
+             /// Each kit's place, in bytes from the host's start (`kits::KITS`, kept out of the image).\n\
+             pub const KIT_OFFSETS: [u16; {}] = {offsets:?};\n\
              extern \"C\" {{\n\
              // Where each kit ends, from the host's start (kit-overlay.ld): only the addresses are taken.\n\
              {externs}}}\n\
@@ -2331,7 +2331,7 @@ fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
             sets.len(),
             distinct.len(),
             distinct.len(),
-            distinct.len(),
+            kits::KITS.len(),
             kits::KITS.len(),
         ),
     )

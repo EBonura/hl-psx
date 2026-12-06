@@ -2923,9 +2923,9 @@ fn write_overlay(psoxide: &Path, elf: &Path, section: &str, file: &str) -> Resul
 }
 
 /// Each kit map's kit image (`shared/kits.rs`, game/kits.txt), by its room's texture chunk id:
-/// the map's kits from the link (`write_overlays`), each at its place from the host's start, zeros
-/// between them, from the sector of the first one (`kits::start_bytes`) to the end of the last
-/// one. `stage_world_pack` appends it uncompressed to the room's stored texture chunk
+/// the map's kits from the link (`write_overlays`) back to back in table order, each padded to a
+/// word (`kits::piece_bytes`); the game copies each to its place. `stage_world_pack` appends it
+/// uncompressed to the room's stored texture chunk
 /// (`kits::texture_tail`), so the map load reads it with the textures in one command
 /// (game/src/kit.rs). None for a link whose
 /// kits are resident (the collect build).
@@ -2958,18 +2958,14 @@ fn code_kit_images(
         if set == kits::NONE {
             continue;
         }
-        let end = (0..kits::KITS.len())
-            .filter(|&index| set & (1 << index) != 0)
-            .map(|index| kits::KITS[index].offset + code[index].len())
-            .max()
-            .unwrap_or(0);
-        let start = kits::start_bytes(set);
-        let mut image = vec![0u8; end - start];
+        // The set's kits back to back, each to a word (`kits::piece_bytes`); the load copies
+        // each to its place.
+        let mut image = Vec::new();
         for (index, kit) in kits::KITS.iter().enumerate() {
             if set & (1 << index) != 0 {
                 let bytes = &code[index];
-                let at = kit.offset - start;
-                image[at..at + bytes.len()].copy_from_slice(bytes);
+                image.extend_from_slice(bytes);
+                image.resize(image.len() + kits::piece_bytes(kit.offset, kit.offset + bytes.len()) - bytes.len(), 0);
             }
         }
         // The texture chunk lands after the map's kit reserve: with its kit tail it must still fit.
