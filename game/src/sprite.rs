@@ -58,6 +58,7 @@ static mut EXPL_SLOTS: [TexSlot; RES_FRAMES] = [EMPTY_SLOT; RES_FRAMES];
 static mut WPN_DEFS: [SpriteDef; WPN_SPRITES] = [EMPTY_DEF; WPN_SPRITES];
 
 /// Reset the sprite tables (called each map load before the pack streams).
+#[link_section = ".text.overlay.load.sprite_reset"]
 pub unsafe fn reset() {
     // Clear only the live prefix from the previous map. Runtime bounds keep the
     // MIPS build as two compact loops; iterating whole fixed arrays caused LLVM

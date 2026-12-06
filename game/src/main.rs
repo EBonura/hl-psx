@@ -5237,6 +5237,7 @@ unsafe fn vm_switch_pump() -> VmSwitchPump {
 /// Reset the viewmodel pool and preload only the glock (the spawn weapon + the
 /// fallback). Every other weapon streams in on first switch, so a map load
 /// streams one viewmodel instead of all 14. Returns whether the glock loaded.
+#[link_section = ".text.overlay.load.load_resident_viewmodels"]
 unsafe fn load_resident_viewmodels(
     stream_chunks: &mut u32,
     stream_bytes: &mut u32,
@@ -40154,122 +40155,162 @@ unsafe fn emit_pvs_walk(
     opaque_stream_ready
 }
 
-fn play(
+/// The arsenal a map starts with: the changelevel carry, or a fresh start's loadout (and the
+/// cross-map state a fresh start clears). Load overlay code (loadovl.rs).
+#[inline(never)]
+#[link_section = ".text.overlay.load.play_entry_arsenal"]
+unsafe fn play_entry_arsenal(launch: &RoomLaunch, chapter_arrival: bool, weapon: &mut Arsenal) {
+    if launch.preserve_view && CARRY_VALID {
+        weapon.owned = CARRY_OWNED;
+        weapon.clip = CARRY_CLIPS;
+        weapon.ammo = CARRY_AMMO;
+        let cur = CARRY_CURRENT as usize;
+        if cur < N_WEAPONS && weapon.owns(cur) {
+            weapon.current = cur;
+        }
+        phys::set_longjump(logic_state::carry_longjump(launch.carry_count));
+    } else {
+        CARRY_VALID = false;
+        mapsnap::reset_dead();
+        GLOBAL_COUNT = 0; // fresh menu launch: clear cross-map global state
+        (*core::ptr::addr_of_mut!(DEAD_GLOBALS)).clear();
+        // Fresh start: no module yet, unless a chapter start is past the
+        // map that hands it out.
+        phys::set_longjump(
+            chapter_arrival
+                && menu::play_rank(launch.room_id as usize) > menu::play_rank(LONGJUMP_ROOM),
+        );
+        if DEBUG_ALL_WEAPONS
+            && launch.pitch != DEBUG_SAVED_VIEW_PITCH_SENTINEL
+            && launch.pitch != DEBUG_ENTRY_VIEW_PITCH_SENTINEL
+        {
+            weapon.give_all_debug();
+            weapon.current = DEBUG_GALLERY_WEAPON as usize;
+        } else if chapter_arrival {
+            // Chapter start: what a playthrough has collected on arrival.
+            weapon.give_arrival_loadout(launch.room_id as usize);
+        } else if launch.suit_equipped {
+            // Mid-campaign chapter select: the arsenal earned by this chapter.
+            weapon.give_chapter_loadout(launch.room_id as usize);
+        }
+    }
+}
+
+/// A loaded save's state over the map's normal start, then the map-wide fix-ups every entry
+/// makes (removed weapon boxes, the dead, the global autos). Load overlay code (loadovl.rs).
+#[inline(never)]
+#[link_section = ".text.overlay.load.play_restore_entry"]
+#[allow(clippy::too_many_arguments)]
+unsafe fn play_restore_entry(
+    m: &Map,
+    nlogic: usize,
+    nents: usize,
+    room_id: u16,
+    progress_restored: bool,
+    sim_frame_no: u32,
+    player: &mut phys::Player,
+    weapon: &mut Arsenal,
+    mut s: EntryState,
+) -> EntryState {
+    mapsnap::note_entry();
+    if PENDING_RESTORE_ACTIVE && PENDING_RESTORE.room_id == room_id {
+        let cp = PENDING_RESTORE;
+        PENDING_RESTORE_ACTIVE = false;
+        // The chaptertitle env_message fires once per map (SF_MESSAGE_ONCE)
+        // and is not restored with a save, so a loaded game shows no title.
+        CHAPTER_TITLE_ID = 0;
+        if cp.has_pos {
+            player.pos = cp.pos;
+            player.vel = [0; 3];
+            player.crouch = cp.crouch;
+            s.yaw = cp.yaw & 0xFFF;
+            s.pitch = cp.pitch;
+        }
+        s.health = cp.health.max(1);
+        s.armor = cp.armor.min(HEV_MAX_ARMOR);
+        s.suit_equipped = cp.suit;
+        weapon.owned = cp.owned;
+        weapon.clip = cp.clips;
+        weapon.ammo = cp.ammo;
+        if (cp.current as usize) < N_WEAPONS && weapon.owns(cp.current as usize) {
+            weapon.current = cp.current as usize;
+        }
+        phys::set_longjump(cp.longjump);
+        phys::set_gravity_scale(cp.gravity as i32);
+        LEVEL_ENTRY_GRAVITY = cp.gravity as i32;
+        GLOBAL_HASH = cp.global_hash;
+        WEAPONBOX_REMOVED = cp.weaponbox_removed;
+        GLOBAL_ON = cp.global_on;
+        GLOBAL_COUNT =
+            (cp.global_count as usize).min((*core::ptr::addr_of!(GLOBAL_HASH)).len());
+        logic_restore_saved_suit(m, nlogic, nents, cp.suit);
+        s.pending_vm_switch = true;
+    } else {
+        PENDING_RESTORE_ACTIVE = false;
+    }
+    let mut li = 0;
+    while li < nlogic {
+        let rec = m.logic(li);
+        if rec.kind == map::LOGIC_WEAPONBOX
+            && weaponbox::is_removed(WEAPONBOX_REMOVED, room_id, rec.arg0)
+        {
+            logic_remove_entity(li, rec, nents);
+        }
+        li += 1;
+    }
+    mapsnap::remove_dead(m, nlogic, nents);
+    if !progress_restored {
+        logic_fire_global_autos(m, nlogic);
+    } else {
+        // A restored map has long since fired its triggers, but the
+        // repeating autos think again.
+        logic_refire_autos(m, nlogic, sim_frame_no as u16, true);
+    }
+    s
+}
+
+/// The view and player scalars [`play_restore_entry`] may replace, passed by value so they stay
+/// in registers in `play`.
+#[derive(Clone, Copy)]
+struct EntryState {
+    yaw: u16,
+    pitch: i16,
+    health: u16,
+    armor: u16,
+    suit_equipped: bool,
+    pending_vm_switch: bool,
+}
+
+/// What [`play_load_world`] leaves for the gameplay loop.
+struct LoadedWorld {
+    m: Map,
+    nents: usize,
+    nlogic: usize,
+    has_pushables: bool,
+    landmark_found: Option<[i32; 3]>,
+}
+
+/// The world half of a room load, after the texture chunk has put the load overlay in place:
+/// the textures, voices, sprites, world and models, and the map state they set up. It runs from
+/// the overlay (loadovl.rs), so none of it is resident. `None` when a chunk is missing or
+/// damaged; the load has then been ended and `play` returns to the menu.
+#[inline(never)]
+#[link_section = ".text.overlay.load.play_load_world"]
+#[allow(clippy::too_many_arguments)]
+fn play_load_world(
     fb: &mut DoubleBuffer,
-    launch: RoomLaunch,
-    keep_frame: bool,
+    launch: &RoomLaunch,
+    world_chunk_id: u32,
+    tex_len: usize,
+    mut stream_chunks: u32,
+    mut stream_bytes: u32,
+    mut stream_sectors: u32,
+    #[cfg(any(feature = "semantic-input", feature = "route-follow", feature = "reference-trace"))]
+    map_name: &'static str,
     #[cfg(feature = "semantic-input")] semantic_player: &mut semantic_input::Player<'static>,
-    #[cfg(feature = "semantic-input")] semantic_checkpoint_pending: &mut bool,
     #[cfg(feature = "route-follow")] follow_route: route_follow::Route,
     #[cfg(feature = "route-follow")] follower: &mut route_follow::Follower,
-) -> PlayExit {
-    settings::apply_all(); // honour the options menu's screen offset + volumes
-    loadmark::begin();
-    unsafe {
-        // A charger voice is map-local. End it before any WORLD.PAK streaming
-        // even if the previous room changed level while +use was still held.
-        sfx::charger_stop();
-        CHANGE_REQUEST_ACTIVE = 0;
-        TRAINING_COMPLETE_REQUEST = false;
-        // The remembered footstep surface belongs to the map it was read in.
-        STEP_LAST_MATERIAL = map::MATERIAL_CONCRETE;
-    }
-    telemetry::frame_begin(0);
-    telemetry::task_begin(telemetry::task::FIXED_UPDATE);
-    let texture_chunk_id = room_texture_chunk_id(launch.room_id as u32);
-    let world_chunk_id = room_world_chunk_id(launch.room_id as u32);
-    unsafe { LOAD_ALIAS_ROOM = launch.room_id as u32 };
-    let map_name = menu::MAPS
-        .get(launch.room_id as usize)
-        .copied()
-        .unwrap_or("unknown");
-    unsafe { FAR_WIDE_MAP = map_name == "c0a0b" };
-    set_far(false);
-    begin_loading(fb);
-    draw_next_loading_screen(fb);
-    // Stage the map after its code kit's reserve (read below, with the room's chunks).
-    kit::begin_map(launch.room_id as usize);
-    loadovl::begin_map();
-
-    let mut stream_bytes = 0u32;
-    let mut stream_chunks = 0u32;
-    let mut stream_sectors = 0u32;
-    // The map-independent textures go first in VRAM, so they land in the same atlas
-    // windows on every map: the HUD sheet (a fixed page outside the allocator), the
-    // explosion and weapon sprites and the decal sheet. Only the title menu writes over
-    // that VRAM, so after the first map of a session they are still there and the load
-    // only allocates their windows again (`sprite::reserve_resident` checks each lands
-    // where its pixels are); otherwise it reads the three chunks, which lie one after
-    // the other on the disc, and uploads them before the room's textures.
-    let hud_mat =
-        unsafe { load_shared_textures(&mut stream_chunks, &mut stream_bytes, &mut stream_sectors) };
-    loadmark::mark(loadmark::at::SHARED);
-
-    // The core bank goes before the room's textures: the textures, voices, sprites
-    // and world that follow lie one after the other on the disc (pack_order.rs), so
-    // reading the bank between them cost a seek out and one back.
-    // These dialogue-heavy maps cannot emit most of the complete campaign
-    // combat bank. Fixed-id profiles reclaim that SPU RAM without changing any
-    // SFX call sites. Hazard Course upgrades to its weapon profile exactly
-    // when the weapon section begins; other chapters restore the full bank.
-    let profile = if (launch.room_id as usize) < sfx::CORE_TABLE_MAPS {
-        unsafe { CORE_SFX_PROFILE[launch.room_id as usize] }
-    } else {
-        0
-    };
-    let wanted_sfx = if profile != 0 {
-        profile as u32
-    } else if (6..=11).contains(&launch.room_id)
-        || (menu::TRAINING_START_ROOM as u16..=menu::TRAINING_START_ROOM as u16 + 1)
-            .contains(&launch.room_id)
-    {
-        sfx::CHUNK_ID_LIGHT
-    } else if launch.room_id >= menu::TRAINING_START_ROOM as u16 + 2 {
-        sfx::CHUNK_ID_TRAINING_WEAPONS
-    } else {
-        sfx::CHUNK_ID
-    };
-    if unsafe { ACTIVE_SFX_CHUNK } != wanted_sfx {
-        let n = unsafe {
-            load_accounted_map_chunk(
-                wanted_sfx,
-                &mut stream_chunks,
-                &mut stream_bytes,
-                &mut stream_sectors,
-            )
-        }
-        .map(|load| load.raw_len)
-        .unwrap_or(0);
-        let blob = unsafe { streamed_map_bytes(n) };
-        if n >= 8 && unsafe { sfx::init_from_pack(blob) } > 0 {
-            unsafe { ACTIVE_SFX_CHUNK = wanted_sfx };
-        }
-    }
-
-    loadmark::mark(loadmark::at::CORE);
-    diag_hex(0x0100, "WORLDT", texture_chunk_id, world_chunk_id);
-    // The load overlay (loadovl.rs) and a kit map's code kits (kit.rs) ride at the end of its
-    // texture chunk.
-    let tex_load = load_streamed_chunk_split(texture_chunk_id, unsafe { map_buf() }, take_texture_tails);
-    let tex_len = tex_load.map_or(0, |load| load.raw_len);
-    if let Some(load) = tex_load {
-        account_streamed_chunk(
-            load,
-            &mut stream_chunks,
-            &mut stream_bytes,
-            &mut stream_sectors,
-        );
-    }
-    // Without the load overlay (its tail missing or damaged) the rest of the load has no code.
-    if tex_len == 0 || !loadovl::ready() {
-        telemetry::counter(telemetry::counter::CD_WORLD_PACK_CHUNKS, 0);
-        telemetry::counter(telemetry::counter::CD_WORLD_PACK_BYTES, 0);
-        telemetry::counter(telemetry::counter::CD_WORLD_PACK_SECTORS, 0);
-        telemetry::counter(telemetry::counter::CD_WORLD_PACK_STATUS, 0);
-        telemetry::task_end(telemetry::task::FIXED_UPDATE);
-        end_loading();
-        return PlayExit::BackToMenu;
-    }
+) -> Option<LoadedWorld> {
 
     draw_next_loading_screen(fb);
     loadmark::mark(loadmark::at::TEX_READ);
@@ -40291,7 +40332,7 @@ fn play(
             telemetry::counter(telemetry::counter::CD_WORLD_PACK_STATUS, 0);
             telemetry::task_end(telemetry::task::FIXED_UPDATE);
             end_loading();
-            return PlayExit::BackToMenu;
+            return None;
         }
     };
     telemetry::stage_end(telemetry::stage::VRAM_UPLOAD);
@@ -40369,7 +40410,7 @@ fn play(
         telemetry::counter(telemetry::counter::CD_WORLD_PACK_STATUS, 0);
         telemetry::task_end(telemetry::task::FIXED_UPDATE);
         end_loading();
-        return PlayExit::BackToMenu;
+        return None;
     }
     unsafe {
         // Hand the arena above this map to the model pool. 16-byte alignment
@@ -40397,7 +40438,7 @@ fn play(
         telemetry::counter(telemetry::counter::CD_WORLD_PACK_STATUS, 0);
         telemetry::task_end(telemetry::task::FIXED_UPDATE);
         end_loading();
-        return PlayExit::BackToMenu;
+        return None;
     }
     telemetry::counter(
         telemetry::counter::ROOM_TEXTURE_UPLOADS,
@@ -40436,7 +40477,7 @@ fn play(
         telemetry::counter(telemetry::counter::CD_WORLD_PACK_STATUS, 0);
         telemetry::task_end(telemetry::task::FIXED_UPDATE);
         end_loading();
-        return PlayExit::BackToMenu;
+        return None;
     }
     // The strip stays alive through the model streams that follow (six more
     // blocking chunk loads on the Hazard Course): `end_loading` runs just before
@@ -40570,6 +40611,152 @@ fn play(
     telemetry::counter(telemetry::counter::CD_WORLD_PACK_STATUS, 1);
     telemetry::task_end(telemetry::task::FIXED_UPDATE);
     loadmark::mark(loadmark::at::LOADED);
+    Some(LoadedWorld { m, nents, nlogic, has_pushables, landmark_found })
+}
+
+fn play(
+    fb: &mut DoubleBuffer,
+    launch: RoomLaunch,
+    keep_frame: bool,
+    #[cfg(feature = "semantic-input")] semantic_player: &mut semantic_input::Player<'static>,
+    #[cfg(feature = "semantic-input")] semantic_checkpoint_pending: &mut bool,
+    #[cfg(feature = "route-follow")] follow_route: route_follow::Route,
+    #[cfg(feature = "route-follow")] follower: &mut route_follow::Follower,
+) -> PlayExit {
+    settings::apply_all(); // honour the options menu's screen offset + volumes
+    loadmark::begin();
+    unsafe {
+        // A charger voice is map-local. End it before any WORLD.PAK streaming
+        // even if the previous room changed level while +use was still held.
+        sfx::charger_stop();
+        CHANGE_REQUEST_ACTIVE = 0;
+        TRAINING_COMPLETE_REQUEST = false;
+        // The remembered footstep surface belongs to the map it was read in.
+        STEP_LAST_MATERIAL = map::MATERIAL_CONCRETE;
+    }
+    telemetry::frame_begin(0);
+    telemetry::task_begin(telemetry::task::FIXED_UPDATE);
+    let texture_chunk_id = room_texture_chunk_id(launch.room_id as u32);
+    let world_chunk_id = room_world_chunk_id(launch.room_id as u32);
+    unsafe { LOAD_ALIAS_ROOM = launch.room_id as u32 };
+    let map_name = menu::MAPS
+        .get(launch.room_id as usize)
+        .copied()
+        .unwrap_or("unknown");
+    unsafe { FAR_WIDE_MAP = map_name == "c0a0b" };
+    set_far(false);
+    begin_loading(fb);
+    draw_next_loading_screen(fb);
+    // Stage the map after its code kit's reserve (read below, with the room's chunks).
+    kit::begin_map(launch.room_id as usize);
+    loadovl::begin_map();
+
+    let mut stream_bytes = 0u32;
+    let mut stream_chunks = 0u32;
+    let mut stream_sectors = 0u32;
+    // The map-independent textures go first in VRAM, so they land in the same atlas
+    // windows on every map: the HUD sheet (a fixed page outside the allocator), the
+    // explosion and weapon sprites and the decal sheet. Only the title menu writes over
+    // that VRAM, so after the first map of a session they are still there and the load
+    // only allocates their windows again (`sprite::reserve_resident` checks each lands
+    // where its pixels are); otherwise it reads the three chunks, which lie one after
+    // the other on the disc, and uploads them before the room's textures.
+    let hud_mat =
+        unsafe { load_shared_textures(&mut stream_chunks, &mut stream_bytes, &mut stream_sectors) };
+    loadmark::mark(loadmark::at::SHARED);
+
+    // The core bank goes before the room's textures: the textures, voices, sprites
+    // and world that follow lie one after the other on the disc (pack_order.rs), so
+    // reading the bank between them cost a seek out and one back.
+    // These dialogue-heavy maps cannot emit most of the complete campaign
+    // combat bank. Fixed-id profiles reclaim that SPU RAM without changing any
+    // SFX call sites. Hazard Course upgrades to its weapon profile exactly
+    // when the weapon section begins; other chapters restore the full bank.
+    let profile = if (launch.room_id as usize) < sfx::CORE_TABLE_MAPS {
+        unsafe { CORE_SFX_PROFILE[launch.room_id as usize] }
+    } else {
+        0
+    };
+    let wanted_sfx = if profile != 0 {
+        profile as u32
+    } else if (6..=11).contains(&launch.room_id)
+        || (menu::TRAINING_START_ROOM as u16..=menu::TRAINING_START_ROOM as u16 + 1)
+            .contains(&launch.room_id)
+    {
+        sfx::CHUNK_ID_LIGHT
+    } else if launch.room_id >= menu::TRAINING_START_ROOM as u16 + 2 {
+        sfx::CHUNK_ID_TRAINING_WEAPONS
+    } else {
+        sfx::CHUNK_ID
+    };
+    if unsafe { ACTIVE_SFX_CHUNK } != wanted_sfx {
+        let n = unsafe {
+            load_accounted_map_chunk(
+                wanted_sfx,
+                &mut stream_chunks,
+                &mut stream_bytes,
+                &mut stream_sectors,
+            )
+        }
+        .map(|load| load.raw_len)
+        .unwrap_or(0);
+        let blob = unsafe { streamed_map_bytes(n) };
+        if n >= 8 && unsafe { sfx::init_from_pack(blob) } > 0 {
+            unsafe { ACTIVE_SFX_CHUNK = wanted_sfx };
+        }
+    }
+
+    loadmark::mark(loadmark::at::CORE);
+    diag_hex(0x0100, "WORLDT", texture_chunk_id, world_chunk_id);
+    // The load overlay (loadovl.rs) and a kit map's code kits (kit.rs) ride at the end of its
+    // texture chunk.
+    let tex_load = load_streamed_chunk_split(texture_chunk_id, unsafe { map_buf() }, take_texture_tails);
+    let tex_len = tex_load.map_or(0, |load| load.raw_len);
+    if let Some(load) = tex_load {
+        account_streamed_chunk(
+            load,
+            &mut stream_chunks,
+            &mut stream_bytes,
+            &mut stream_sectors,
+        );
+    }
+    // Without the load overlay (its tail missing or damaged) the rest of the load has no code.
+    if tex_len == 0 || !loadovl::ready() {
+        telemetry::counter(telemetry::counter::CD_WORLD_PACK_CHUNKS, 0);
+        telemetry::counter(telemetry::counter::CD_WORLD_PACK_BYTES, 0);
+        telemetry::counter(telemetry::counter::CD_WORLD_PACK_SECTORS, 0);
+        telemetry::counter(telemetry::counter::CD_WORLD_PACK_STATUS, 0);
+        telemetry::task_end(telemetry::task::FIXED_UPDATE);
+        end_loading();
+        return PlayExit::BackToMenu;
+    }
+
+    let LoadedWorld {
+        m,
+        nents,
+        nlogic,
+        has_pushables,
+        landmark_found,
+    } = match play_load_world(
+        fb,
+        &launch,
+        world_chunk_id,
+        tex_len,
+        stream_chunks,
+        stream_bytes,
+        stream_sectors,
+        #[cfg(any(feature = "semantic-input", feature = "route-follow", feature = "reference-trace"))]
+        map_name,
+        #[cfg(feature = "semantic-input")]
+        semantic_player,
+        #[cfg(feature = "route-follow")]
+        follow_route,
+        #[cfg(feature = "route-follow")]
+        follower,
+    ) {
+        Some(w) => w,
+        None => return PlayExit::BackToMenu,
+    };
     let mut carried_velocity = [0i32; 3];
     let mut landmark_offset = [0i32; 3];
     let mut axis = 0usize;
@@ -40738,42 +40925,7 @@ fn play(
     // (CARRY_AMMO below), chapter-select seeds it in give_chapter_loadout. A
     // suitless fresh start (c1a0 before you find a gun) keeps empty hands + no
     // ammo -- seeding glock ammo here made the HUD show rounds you couldn't fire.
-    unsafe {
-        if launch.preserve_view && CARRY_VALID {
-            weapon.owned = CARRY_OWNED;
-            weapon.clip = CARRY_CLIPS;
-            weapon.ammo = CARRY_AMMO;
-            let cur = CARRY_CURRENT as usize;
-            if cur < N_WEAPONS && weapon.owns(cur) {
-                weapon.current = cur;
-            }
-            phys::set_longjump(logic_state::carry_longjump(launch.carry_count));
-        } else {
-            CARRY_VALID = false;
-            mapsnap::reset_dead();
-            GLOBAL_COUNT = 0; // fresh menu launch: clear cross-map global state
-            (*core::ptr::addr_of_mut!(DEAD_GLOBALS)).clear();
-            // Fresh start: no module yet, unless a chapter start is past the
-            // map that hands it out.
-            phys::set_longjump(
-                chapter_arrival
-                    && menu::play_rank(launch.room_id as usize) > menu::play_rank(LONGJUMP_ROOM),
-            );
-            if DEBUG_ALL_WEAPONS
-                && launch.pitch != DEBUG_SAVED_VIEW_PITCH_SENTINEL
-                && launch.pitch != DEBUG_ENTRY_VIEW_PITCH_SENTINEL
-            {
-                weapon.give_all_debug();
-                weapon.current = DEBUG_GALLERY_WEAPON as usize;
-            } else if chapter_arrival {
-                // Chapter start: what a playthrough has collected on arrival.
-                weapon.give_arrival_loadout(launch.room_id as usize);
-            } else if launch.suit_equipped {
-                // Mid-campaign chapter select: the arsenal earned by this chapter.
-                weapon.give_chapter_loadout(launch.room_id as usize);
-            }
-        }
-    }
+    unsafe { play_entry_arsenal(&launch, chapter_arrival, &mut weapon) };
     let mut viewmodel_anim = VM_ANIM_IDLE;
     let mut viewmodel_anim_start = sim_frame_no;
     let mut satchel_mode = SATCHEL_PACK;
@@ -40844,60 +40996,30 @@ fn play(
     // otherwise start with. It runs after the normal setup rather than instead
     // of it, so every map-local system is initialised exactly as usual first.
     unsafe {
-        mapsnap::note_entry();
-        if PENDING_RESTORE_ACTIVE && PENDING_RESTORE.room_id == launch.room_id {
-            let cp = PENDING_RESTORE;
-            PENDING_RESTORE_ACTIVE = false;
-            // The chaptertitle env_message fires once per map (SF_MESSAGE_ONCE)
-            // and is not restored with a save, so a loaded game shows no title.
-            CHAPTER_TITLE_ID = 0;
-            if cp.has_pos {
-                player.pos = cp.pos;
-                player.vel = [0; 3];
-                player.crouch = cp.crouch;
-                yaw = cp.yaw & 0xFFF;
-                pitch = cp.pitch;
-            }
-            health = cp.health.max(1);
-            armor = cp.armor.min(HEV_MAX_ARMOR);
-            suit_equipped = cp.suit;
-            weapon.owned = cp.owned;
-            weapon.clip = cp.clips;
-            weapon.ammo = cp.ammo;
-            if (cp.current as usize) < N_WEAPONS && weapon.owns(cp.current as usize) {
-                weapon.current = cp.current as usize;
-            }
-            phys::set_longjump(cp.longjump);
-            phys::set_gravity_scale(cp.gravity as i32);
-            LEVEL_ENTRY_GRAVITY = cp.gravity as i32;
-            GLOBAL_HASH = cp.global_hash;
-            WEAPONBOX_REMOVED = cp.weaponbox_removed;
-            GLOBAL_ON = cp.global_on;
-            GLOBAL_COUNT =
-                (cp.global_count as usize).min((*core::ptr::addr_of!(GLOBAL_HASH)).len());
-            logic_restore_saved_suit(&m, nlogic, nents, cp.suit);
-            pending_vm_switch = true;
-        } else {
-            PENDING_RESTORE_ACTIVE = false;
-        }
-        let mut li = 0;
-        while li < nlogic {
-            let rec = m.logic(li);
-            if rec.kind == map::LOGIC_WEAPONBOX
-                && weaponbox::is_removed(WEAPONBOX_REMOVED, launch.room_id, rec.arg0)
-            {
-                logic_remove_entity(li, rec, nents);
-            }
-            li += 1;
-        }
-        mapsnap::remove_dead(&m, nlogic, nents);
-        if !progress_restored {
-            logic_fire_global_autos(&m, nlogic);
-        } else {
-            // A restored map has long since fired its triggers, but the
-            // repeating autos think again.
-            logic_refire_autos(&m, nlogic, sim_frame_no as u16, true);
-        }
+        let e = play_restore_entry(
+            &m,
+            nlogic,
+            nents,
+            launch.room_id,
+            progress_restored,
+            sim_frame_no,
+            &mut player,
+            &mut weapon,
+            EntryState {
+                yaw,
+                pitch,
+                health,
+                armor,
+                suit_equipped,
+                pending_vm_switch,
+            },
+        );
+        yaw = e.yaw;
+        pitch = e.pitch;
+        health = e.health;
+        armor = e.armor;
+        suit_equipped = e.suit_equipped;
+        pending_vm_switch = e.pending_vm_switch;
     }
     let mut use_cooldown: u8 = 0;
     let mut use_was_held = false; // press edge: impulse objects react to the press only

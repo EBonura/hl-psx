@@ -747,7 +747,9 @@ mod tri_pair_tests {
 }
 
 impl Map {
+    /// Load overlay code (loadovl.rs): only the map load reads a header.
     #[optimize(size)]
+    #[link_section = ".text.overlay.load.map_load"]
     pub fn load(data: &'static [u8]) -> Map {
         let magic = rd_u32(data, cooked::HEADER_MAGIC_OFFSET);
         let n_verts = rd_u32(data, cooked::HEADER_VERT_COUNT_OFFSET) as usize;

@@ -303,6 +303,7 @@ fn rd_u32(d: &[u8], o: usize) -> u32 {
 }
 
 /// The block's offset: the chunk's last word, when it points at the magic.
+#[link_section = ".text.overlay.load.hev_block_at"]
 fn block_at(chunk: &[u8]) -> Option<usize> {
     let n = chunk.len();
     if n < 16 {
@@ -321,6 +322,7 @@ pub fn spu_bytes(chunk: &[u8]) -> u32 {
 
 /// Forget the previous map's words and sentences.
 #[inline(never)]
+#[link_section = ".text.overlay.load.hev_unload"]
 pub unsafe fn unload() {
     // The words are about to be overwritten; silence a sentence in flight.
     let voice = Voice::new(VOICE);
