@@ -306,9 +306,9 @@ fn point_contents(map: &Map, mut num: i16, p: [i32; 3]) -> i16 {
 fn recurse(
     map: &Map,
     mut num: i16,
-    p1f: i32,
+    mut p1f: i32,
     p2f: i32,
-    p1: [i32; 3],
+    mut p1: [i32; 3],
     p2: [i32; 3],
     tr: &mut Trace,
     mut depth: u8,
@@ -365,8 +365,14 @@ fn recurse(
             return true;
         }
         if point_contents(map, far, mid) != SOLID {
-            // Continue with the far half of the segment.
-            return recurse(map, far, midf, p2f, mid, p2, tr, depth + 1);
+            // Continue with the far half of the segment: the call this was,
+            // `recurse(map, far, midf, p2f, mid, p2, tr, depth + 1)`, is the
+            // last thing this level does, so it runs as the next iteration.
+            num = far;
+            p1f = midf;
+            p1 = mid;
+            depth += 1;
+            continue;
         }
         if tr.allsolid {
             // Still all solid at the far side: the whole query is over.
@@ -400,9 +406,9 @@ fn trace(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> Trace {
 fn recurse_node_trace(
     map: &Map,
     mut num: i32,
-    p1f: i32,
+    mut p1f: i32,
     p2f: i32,
-    p1: [i32; 3],
+    mut p1: [i32; 3],
     p2: [i32; 3],
     tr: &mut Trace,
     mut depth: u8,
@@ -445,7 +451,12 @@ fn recurse_node_trace(
             return true;
         }
         if !node_point_solid_from(map, far, mid) {
-            return recurse_node_trace(map, far, midf, p2f, mid, p2, tr, depth + 1);
+            // The far half, as `recurse`: a tail call, run as the next iteration.
+            num = far;
+            p1f = midf;
+            p1 = mid;
+            depth += 1;
+            continue;
         }
         if tr.allsolid {
             return true;
@@ -489,7 +500,7 @@ struct ClearTrace {
 fn recurse_clear(
     map: &Map,
     mut num: i16,
-    p1: [i32; 3],
+    mut p1: [i32; 3],
     p2: [i32; 3],
     tr: &mut ClearTrace,
     mut depth: u8,
@@ -535,7 +546,11 @@ fn recurse_clear(
             return true;
         }
         if point_contents(map, far, mid) != SOLID {
-            return recurse_clear(map, far, mid, p2, tr, depth + 1);
+            // The far half, as `recurse`: a tail call, run as the next iteration.
+            num = far;
+            p1 = mid;
+            depth += 1;
+            continue;
         }
         return true;
     }
