@@ -874,8 +874,10 @@ fn scan_room_budget(
         // guard covered an executable built against an older cook; it cost
         // 896 B of RAM (7 B a vertex: SCRATCH_XY, SCRATCH_Z, VERT_FRAME). The
         // weapon sound banks borrow SCRATCH_XY as staging (`load_weapon_bank`):
-        // the largest is 15 KB against its 43 KB.
-        round_up(max_verts, 32),
+        // the largest is 15 KB against its 43 KB. Exact: every table is indexed by
+        // a vertex of a cooked room, one entry at a time (RTPT batches cache each
+        // of their three results by index), so a round-up only held dead RAM.
+        max_verts,
         round_up(max_face_records + 32, 256),
         // PVS_GROUP_VIS stores one bit per group, so keep this divisible by 32
         // (no drift guard: this script reruns on every room change).
