@@ -30,9 +30,13 @@ commands = [
 collect = { "hl-psx.bin" = "dist/hl-psx.bin", "hl-psx.cue" = "dist/hl-psx.cue", "hl-psx.exe" = "game/target/mipsel-sony-psx/release/hl-psx.exe", "hl-psx.map" = ".hlpsx/hl-psx.map", "hl-intro.map" = ".hlpsx/intro/hl-intro.map", "hl-psx.order" = ".hlpsx/hl-psx.order", "hl-psx.order.placed" = ".hlpsx/hl-psx.order.placed" }
 disc = "hl-psx.cue"
 map = "hl-psx.map"
+exe = "hl-psx.exe"
 # The ordering file the ship link followed (game/pgo/hl-psx.layout placed on this code), with its
 # .placed sidecar: the build stage proves the link map followed it.
 order = "hl-psx.order"
+# The layout `psoxide-test layout` searches: HLPSX_NO_LAYOUT gives the unordered first link.
+layout_files = ["game/pgo/hl-psx.layout"]
+unordered_env = { HLPSX_NO_LAYOUT = "1" }
 
 # The probe disc (scripts/gate.sh's): the interaction probe from tests/probes/gate.txt, no intro,
 # rooms t0a0b (98) and c1a1b (14); the journeys in tests/probe-journeys.txt play it. It runs
@@ -68,6 +72,17 @@ until = { kind = "ram", sym = "hl_psx::SIM_NOW (.0)", size = 2, op = "ge", value
 max_polls = 2977
 offsets = [-48, -36, -24, -12, 0, 12, 24, 36]
 launch_args = ["--embedded-playtest", "--no-memcard"]
+
+# Traced by the layout search beside c4a3, never measured: map 0 (c0a0) entered from the title the
+# way scripts/pgo-rung-bench.sh does on the intro disc (Start twice past the movie, then
+# scripts/mapnav.sh 0 1100), over the same simulation ticks as c4a3.
+[[trace]]
+name = "c0a0"
+build = "ship"
+from = { kind = "ram", sym = "hl_psx::SIM_NOW (.0)", size = 2, op = "between", value = 300, value_hi = 400 }
+until = { kind = "ram", sym = "hl_psx::SIM_NOW (.0)", size = 2, op = "ge", value = 1300 }
+max_polls = 4600
+launch_args = ["--embedded-playtest", "--no-memcard", "--pad-pulses", "0x0008@100+8,0x0008@170+8,0x0040@1100+4,0x0040@1116+4,0x0040@1132+4,0x0040@1148+4,0x4000@1164+4,0x4000@1180+4,0x4000@1196+4"]
 
 [journeys]
 files = "tests/*.toml"
