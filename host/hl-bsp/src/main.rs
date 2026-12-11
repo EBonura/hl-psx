@@ -17085,6 +17085,22 @@ fn cook_pass(
     o.extend_from_slice(&(tex_anim_chains.len() as u16).to_le_bytes());
     let snapshot_id = hl_format::snapshot::identity(&o)
         .ok_or_else(|| format!("{}: map identity: a section runs past the cooked data", path))?;
+    // A save never fails for size: the map's worst capture must fit the
+    // runtime's capture limit.
+    let capture = hl_format::snapshot::capture_bound(&o).ok_or_else(|| {
+        format!(
+            "{}: capture bound: a section runs past the cooked data",
+            path
+        )
+    })?;
+    if capture > hl_format::snapshot::CAPACITY {
+        return Err(format!(
+            "{}: a capture of this map can take {} bytes, past the {}-byte limit (hl_format::snapshot::CAPACITY)",
+            path,
+            capture,
+            hl_format::snapshot::CAPACITY
+        ));
+    }
     o.extend_from_slice(&snapshot_id.to_le_bytes());
     for chain in &tex_anim_chains {
         o.push(chain.primary.len() as u8);
