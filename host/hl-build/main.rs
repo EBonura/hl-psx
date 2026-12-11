@@ -2513,6 +2513,15 @@ fn compile_game(
             // -profile-sample-accurate keeps the gain (+1.0% to poll 1500,
             // +2.8% to the tape end) at the unprofiled build's RAM.
             flags.push("-Cllvm-args=-profile-sample-accurate".to_string());
+            // MachineLICM hoists every cheap address computation (`lui`/`addiu` of a
+            // static) out of a loop, and in a loop body as large as `play`'s gameplay
+            // loop the register allocator then spills each one to the stack and reloads
+            // it on every use: about 290 instructions in the loop's preheader and their
+            // slots in play's frame. Sinking them back where they would spill keeps the
+            // two-instruction address next to its use. 2026-12-11, retail link at
+            // threshold 600: free RAM 168 -> 4,184 B, static stack bound 14,984 ->
+            // 14,384 B.
+            flags.push("-Cllvm-args=-sink-insts-to-avoid-spills".to_string());
             flags.push(format!(
                 "-Cllvm-args=-hot-callsite-threshold={hot_callsite_threshold}"
             ));
