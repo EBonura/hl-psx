@@ -366,7 +366,7 @@ fn hsfx(blobs: &[Vec<u8>]) -> Vec<u8> {
 /// Core ids whose sound moved to the suit voice block of each map's chunk.
 const RETIRED_TO_SUIT_VOICE: [&str; 3] = ["hev_bell", "hev_health_crit", "hev_near_death"];
 
-const SOUNDS: [(&str, &str); 89] = [
+const SOUNDS: [(&str, &str); 90] = [
     ("glock", "weapons/pl_gun3.wav"),
     ("mp5", "weapons/hks1.wav"),
     ("shotgun", "weapons/sbarrel1.wav"),
@@ -483,6 +483,9 @@ const SOUNDS: [(&str, &str); 89] = [
     ("grenade_hit", "weapons/grenade_hit1.wav"),
     ("satchel_bounce", "weapons/g_bounce2.wav"),
     ("grenade_pin", "weapons/gren_cock1.wav"),
+    // The HUD's selection click (cl_dll ammo.cpp: the attack that confirms a pick in
+    // the weapon menu); L1/R1 pick and confirm in one press.
+    ("wpn_select", "common/wpn_select.wav"),
 ];
 
 /// How long a sound may run, in milliseconds, where the original is longer than
@@ -600,6 +603,7 @@ fn resident_rate(id: &str, source_rate: u32) -> u32 {
             | "bullet_hit2"
             | "dry"
             | "flashlight"
+            | "wpn_select"
     ) {
         // These short, noisy/mechanical cues tolerate the same compact
         // rate as the charger beds. This saves enough resident SPU RAM for

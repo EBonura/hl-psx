@@ -41872,6 +41872,8 @@ fn play(
             let sw_prev = input_sample.held(semantic_input::ACTION_PREV_WEAPON);
             let sw_held = sw_next || sw_prev;
             if !dead && sw_held && !switch_prev && weapon.cycle(sw_next) {
+                // The weapon menu's confirming click (ammo.cpp wpn_select).
+                unsafe { sfx::play(sfx::WPN_SELECT) };
                 grenade_cooking = false;
                 zoom_aim = false; // CCrossbow::Holster restores the default FOV
                 pending_vm_switch = true;
