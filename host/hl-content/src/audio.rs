@@ -2388,6 +2388,7 @@ fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
 }
 
 /// One bank entry ready for allocation.
+#[derive(Clone)]
 struct Planned<'a> {
     entry: &'a MapAudioKey,
     source: Source,
@@ -3671,6 +3672,9 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // push the map's other sounds below their previous quality.
         // Set while the player's steps take the last resort (relaxed_floors).
         let relax = std::cell::Cell::new(false);
+        // The SPU the allocation may fill (below `budget` only while the room a
+        // moved core gave is held for the set-piece cues).
+        let alloc_budget = std::cell::Cell::new(budget);
         // Rates no sample may go above while it is set: the plan before the last resort
         // (a step that joins there is held at its lowest rate), so the relaxed floors
         // only take what the steps need and nothing is raised with it.
@@ -3759,7 +3763,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     MapAudioClass::OneShot,
                     MapAudioClass::Dialogue,
                 ] {
-                    if capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, budget).is_some() {
+                    if capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, alloc_budget.get()).is_some() {
                         break;
                     }
                     for (p, c) in planned.iter().zip(candidates.iter_mut()) {
@@ -3856,7 +3860,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             }
             let overhead = pack_overhead(planned.len());
             let mut floors: Vec<Option<usize>> = vec![None; planned.len()];
-            let mut steps = capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, budget);
+            let mut steps = capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, alloc_budget.get());
             let mut relaxed = Vec::new();
             while let Some(current) = steps.clone() {
                 let mut added = false;
@@ -3886,7 +3890,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         c.max_step = c.max_step.min(*f);
                     }
                 }
-                let mut result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, budget);
+                let mut result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, alloc_budget.get());
                 for class in [
                     MapAudioClass::Loop,
                     MapAudioClass::Chatter,
@@ -3903,7 +3907,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         }
                     }
                     relaxed.push(class);
-                    result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, budget);
+                    result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, alloc_budget.get());
                 }
                 steps = result;
             }
@@ -4069,7 +4073,28 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 relax.set(true);
                 base = allocate(&mut planned)?;
             }
-            let before = speech_rates(&planned, &base.1);
+            let mut before = speech_rates(&planned, &base.1);
+            // A map whose core moved to a smaller profile this cook (the tram's) gives
+            // the room it gained to its cues first: the dialogue rates held against
+            // them are those of a plan that leaves every pending cue its floor, so
+            // the extra room does not raise speech and then keep the cues out.
+            if reference_core_chunk(map_index) != resident_core_chunk(map_index) && !pending.is_empty() {
+                let reserve: usize = pending.iter().map(|c| c.bytes.last().copied().unwrap_or(0)).sum::<usize>()
+                    + pack_overhead(planned.len() + pending.len())
+                    - pack_overhead(planned.len());
+                alloc_budget.set(budget.saturating_sub(reserve));
+                let mut scratch = planned.clone();
+                let held = allocate(&mut scratch)?;
+                alloc_budget.set(budget);
+                if held.1.is_some() && scratch.len() == planned.len() {
+                    let held = speech_rates(&scratch, &held.1);
+                    for (key, rate) in &mut before {
+                        if let Some((_, r)) = held.iter().find(|(k, _)| k == key) {
+                            *rate = (*rate).min(*r);
+                        }
+                    }
+                }
+            }
             let relaxed_before = base.2.len();
             let mut retry = Vec::new();
             let mut joined_here = 0usize;
