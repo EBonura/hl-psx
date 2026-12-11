@@ -735,12 +735,7 @@ pub unsafe fn step(
             63 => crate::REVERT_REQUEST = true,
             32 => {
                 crate::mapsnap::keep_now(&crate::LIVE_CHECKPOINT);
-                crate::reference_trace::probe(
-                    now,
-                    "snap",
-                    "",
-                    crate::mapsnap::bytes().len() as i32,
-                );
+                crate::reference_trace::probe(now, "snap", "", crate::mapsnap::save_len() as i32);
             }
             33 => {
                 let id = name_id(m, cname);
@@ -763,24 +758,21 @@ pub unsafe fn step(
             }
             28 => {
                 let cp = crate::LIVE_CHECKPOINT;
-                crate::mapsnap::keep_now(&cp);
-                let target = crate::save::Target::choices(false)[0];
-                let r = crate::save::write(
-                    target,
-                    &cp,
-                    crate::mapsnap::bytes(),
-                    crate::mapsnap::tick(),
-                    crate::save_staging(),
-                );
-                let code = match r {
-                    crate::save::CardResult::Ok => 0,
-                    crate::save::CardResult::NoCard => 1,
-                    crate::save::CardResult::Failed => 2,
+                let code = if crate::mapsnap::keep_now(&cp) {
+                    crate::save::write(
+                        crate::save::Target::ALL[0],
+                        &cp,
+                        crate::mapsnap::card_bytes(),
+                        crate::save_staging(),
+                        true,
+                    ) as i32
+                } else {
+                    -1
                 };
                 crate::reference_trace::probe_vals(
                     now,
                     "savecard",
-                    &[code, crate::mapsnap::bytes().len() as i32],
+                    &[code, crate::mapsnap::card_bytes().len() as i32],
                 );
             }
             29 => {

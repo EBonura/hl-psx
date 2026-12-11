@@ -2326,7 +2326,7 @@ fn draw_pause_menu(sel: usize, status: &str) {
 /// What each save target currently holds, refreshed when the browser opens so
 /// the page can show contents without a card read per drawn frame.
 #[cfg(not(feature = "semantic-input"))]
-static mut SLOT_MAP: [u16; 4] = [u16::MAX; 4];
+static mut SLOT_MAP: [u16; 2] = [u16::MAX; 2];
 
 /// Read every target once and cache the map each holds (u16::MAX = nothing).
 #[cfg(not(feature = "semantic-input"))]
@@ -2392,10 +2392,8 @@ unsafe fn pause_option_row(i: usize) -> Row {
 
 #[cfg(not(feature = "semantic-input"))]
 unsafe fn save_slot_row(i: usize, loading: bool) -> Row {
-    let target = save::Target::choices(loading)[i];
-    let source = save::Target::ALL.iter().position(|t| *t == target).unwrap();
-    let held = SLOT_MAP[source];
-    let row = Row::new(target.label());
+    let held = SLOT_MAP[i];
+    let row = Row::new(save::Target::ALL[i].label());
     if (held as usize) < menu::MAPS.len() {
         row.with_detail(menu::MAPS[held as usize])
     } else {
@@ -2412,7 +2410,8 @@ unsafe fn save_slot_row(i: usize, loading: bool) -> Row {
 static mut LAST_SAVE_VBLANKS: u32 = 0;
 
 /// Draw a "SAVING" badge top-right, present it, then perform the blocking card
-/// write, then clear it.
+/// write, then clear it. None when the map's progress could not be captured:
+/// then nothing is written and the previous save point stays.
 ///
 /// The write cannot be animated: `Card::write` blocks until every frame is on
 /// the card, so a spinner would sit on one frame regardless. Showing the badge
@@ -2421,7 +2420,11 @@ static mut LAST_SAVE_VBLANKS: u32 = 0;
 #[cfg_attr(feature = "semantic-input", allow(dead_code))]
 #[inline(never)]
 #[optimize(size)]
-unsafe fn save_with_badge(target: save::Target, cp: &save::Checkpoint) -> save::CardResult {
+unsafe fn save_with_badge(
+    target: save::Target,
+    cp: &save::Checkpoint,
+    format: bool,
+) -> Option<save::CardResult> {
     use psx_font::TextSink;
     let text = hltext::SMALL_SINK;
     // Amber on a dark plate, top right of the menu's area, drawn straight onto
@@ -2433,20 +2436,29 @@ unsafe fn save_with_badge(target: save::Target, cp: &save::Checkpoint) -> save::
     interrupts::wait_vblank();
 
     let start = interrupts::vblank_count();
-    // The map's progress goes to the card with the checkpoint, and stays in RAM
-    // as the point a death reloads.
-    mapsnap::keep_now(cp);
-    let result = save::write(
-        target,
-        cp,
-        mapsnap::bytes(),
-        mapsnap::tick(),
-        save_staging(),
-    );
+    // The map's progress goes to the card with the checkpoint, with every
+    // visited map's, and stays in RAM as the point a death reloads.
+    if !mapsnap::keep_now(cp) {
+        return None;
+    }
+    let result = save::write(target, cp, mapsnap::card_bytes(), save_staging(), format);
     LAST_SAVE_VBLANKS = interrupts::vblank_count().wrapping_sub(start);
     #[cfg(feature = "emulator-telemetry")]
     debug_line("save cost", &[("vblanks=", LAST_SAVE_VBLANKS as i32)]);
-    result
+    Some(result)
+}
+
+/// The pause menu's line for a save's outcome.
+#[cfg(not(feature = "semantic-input"))]
+#[optimize(size)]
+fn save_status(result: Option<save::CardResult>) -> &'static str {
+    match result {
+        Some(save::CardResult::Ok) => "Game saved",
+        Some(save::CardResult::NoCard) => "No card in that port",
+        Some(save::CardResult::Full) => "Card full",
+        Some(save::CardResult::Failed | save::CardResult::Blank) => "Save failed",
+        None => "Can't save here",
+    }
 }
 
 /// One row of a pause page: a label, an optional trailing detail, and whether
@@ -2541,6 +2553,9 @@ enum PausePage {
     Slots {
         loading: bool,
     },
+    /// The save's card is not formatted: Cross formats it and saves, Circle
+    /// leaves it alone. The card is the save target at `slot_sel`.
+    Format,
 }
 
 /// Where the pause menu was left, kept across the re-render of the frame behind
@@ -2706,15 +2721,15 @@ fn run_pause_menu(fb: &mut DoubleBuffer) -> PauseExit {
         let (chapter_start, chapter_end) = menu::chapter_rooms(st.chapter_sel);
         let map_rows = chapter_end - chapter_start;
         let debug_rows = settings::DEBUG_LABELS.len();
+        let mut format_sel = 0usize;
         let (cursor, rows) = match st.page {
             PausePage::Root => (&mut st.sel, PAUSE_ITEMS.len()),
             PausePage::Options => (&mut st.options_sel, PAUSE_OPTION_ROWS),
             PausePage::Chapters => (&mut st.chapter_sel, menu::CHAPTERS.len()),
             PausePage::Maps => (&mut st.map_sel, map_rows),
             PausePage::Debug => (&mut st.debug_sel, debug_rows),
-            PausePage::Slots { loading } => {
-                (&mut st.slot_sel, save::Target::choices(loading).len())
-            }
+            PausePage::Slots { .. } => (&mut st.slot_sel, save::Target::ALL.len()),
+            PausePage::Format => (&mut format_sel, 1),
         };
         if up {
             *cursor = (*cursor + rows - 1) % rows;
@@ -2742,6 +2757,8 @@ fn run_pause_menu(fb: &mut DoubleBuffer) -> PauseExit {
             match st.page {
                 PausePage::Root => match st.sel {
                     0 => break PauseExit::Resume,
+                    // GoldSrc refuses to save with a dead player.
+                    1 if unsafe { !LIVE_CHECKPOINT.can_save() } => status = "Can't save while dead",
                     1 | 2 => unsafe {
                         let loading = st.sel == 2;
                         scan_save_targets();
@@ -2777,8 +2794,14 @@ fn run_pause_menu(fb: &mut DoubleBuffer) -> PauseExit {
                 // mis-press change a setting the player was only inspecting.
                 PausePage::Options => {}
                 PausePage::Debug => settings::debug_toggle(st.debug_sel),
+                PausePage::Format => unsafe {
+                    let cp = LIVE_CHECKPOINT;
+                    status =
+                        save_status(save_with_badge(save::Target::ALL[st.slot_sel], &cp, true));
+                    st.page = PausePage::Root;
+                },
                 PausePage::Slots { loading } => unsafe {
-                    let target = save::Target::choices(loading)[st.slot_sel];
+                    let target = save::Target::ALL[st.slot_sel];
                     if loading {
                         match save::read(target, save_staging()) {
                             Ok(cp) if (cp.room_id as usize) < menu::MAPS.len() => {
@@ -2795,12 +2818,14 @@ fn run_pause_menu(fb: &mut DoubleBuffer) -> PauseExit {
                         st.page = PausePage::Root;
                     } else {
                         let cp = LIVE_CHECKPOINT;
-                        status = match save_with_badge(target, &cp) {
-                            save::CardResult::Ok => "Game saved",
-                            save::CardResult::NoCard => "No card in that port",
-                            save::CardResult::Failed => "Save failed",
+                        let result = save_with_badge(target, &cp, false);
+                        // A blank card is formatted only once the player says so.
+                        st.page = if result == Some(save::CardResult::Blank) {
+                            PausePage::Format
+                        } else {
+                            status = save_status(result);
+                            PausePage::Root
                         };
-                        st.page = PausePage::Root;
                     }
                 },
             }
@@ -2832,10 +2857,14 @@ fn run_pause_menu(fb: &mut DoubleBuffer) -> PauseExit {
                 ),
                 PausePage::Slots { loading } => draw_pause_list(
                     if loading { "Load Game" } else { "Save Game" },
-                    save::Target::choices(loading).len(),
+                    save::Target::ALL.len(),
                     st.slot_sel,
                     &|i| unsafe { save_slot_row(i, loading) },
                 ),
+                PausePage::Format => draw_pause_list("The card is not formatted", 1, 0, &|_| {
+                    Row::new("Format it and save")
+                        .with_detail(save::Target::ALL[st.slot_sel].label())
+                }),
                 PausePage::Options => draw_pause_list(
                     "Configuration",
                     PAUSE_OPTION_ROWS,
@@ -6396,6 +6425,7 @@ static mut CHANGE_REQUEST_ACTIVE: u8 = 0;
 static mut LOGIC_TRAM_RIDING: u8 = 0;
 static mut LOGIC_TRAM_SEAT: [i32; 3] = [0; 3]; // rider offset from the car pivot
 #[derive(Clone, Copy)]
+#[repr(C)]
 struct TramDynamicsCarry {
     // Absolute turn angles in Q28; remaining camera fraction is Q16 low bits.
     actual_yaw_q28: i32,
@@ -6693,12 +6723,23 @@ unsafe fn arm_map_progress(cp: &save::Checkpoint) {
         cp.room_id,
         *cp,
         &save_staging()[at.min(end)..end],
-        cp.snap_tick,
+        if cp.snap_store {
+            None
+        } else {
+            Some(cp.snap_tick)
+        },
     );
 }
 
+/// A save file: the checkpoint and the whole progress store.
+const SAVE_STAGING_BYTES: usize = mapsnap::STORE_BYTES + 512;
+const _: () = assert!(SAVE_STAGING_BYTES <= MAX_VERTS * 4);
+
 unsafe fn save_staging() -> &'static mut [u8] {
-    core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(SCRATCH_XY).cast::<u8>(), 4096)
+    core::slice::from_raw_parts_mut(
+        core::ptr::addr_of_mut!(SCRATCH_XY).cast::<u8>(),
+        SAVE_STAGING_BYTES,
+    )
 }
 
 static mut CARRY_VALID: bool = false;
@@ -15138,7 +15179,10 @@ unsafe fn logic_touch_triggers(
                 }
                 // CTriggerSave::SaveTouch: the player, once, past its master;
                 // the trigger removes itself and the game autosaves. The save
-                // point lives in RAM only (manual saves are the card's).
+                // point lives in RAM until a manual save puts it on a card. A
+                // capture that does not fit keeps the previous point; the cook
+                // refuses a map whose capture bound exceeds the buffer, so it
+                // cannot happen on a shipped map.
                 map::LOGIC_TRIGGER_AUTOSAVE => {
                     if master_ok(m, nlogic, rec.arg1) {
                         LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
@@ -15149,7 +15193,7 @@ unsafe fn logic_touch_triggers(
                             now as u32,
                             "autosave",
                             "",
-                            mapsnap::bytes().len() as i32,
+                            mapsnap::save_len() as i32,
                         );
                     }
                 }
@@ -39974,6 +40018,11 @@ unsafe fn init_room_logic(
         // they stood, under whatever crossed the transition.
         mapsnap::apply_world(m, nlogic, nents);
         logic_refire_autos(m, nlogic, mapsnap::tick(), false);
+        // The player's train too, unless the player rode one in: the carried
+        // train is the one that crossed.
+        if !launch.riding {
+            mapsnap::apply_tram();
+        }
     }
     // Cache every multisource's initial master state before any auto script
     // can consult it. Refresh never fires outputs.
@@ -41323,7 +41372,12 @@ fn play(
     // through changelevels. Q28 preserves the sub-Q12 motion that its 16-bit
     // svc_addangle flooring turns into the opening ride's visible view drift.
     let carried_dynamics = unsafe { TRAM_DYNAMICS_CARRY };
-    let tram_controller_carried = launch.riding && carried_dynamics.meta & 0x20 != 0;
+    // A restored save point or a map walked back into brings the train back
+    // where its capture left it, with its rider and turn controller: retail
+    // saves CFuncTrackTrain like any entity and the player's ground entity.
+    let tram_restored = unsafe { mapsnap::TRAM.flags & mapsnap::TRAM_RESTORED != 0 };
+    let tram_controller_carried =
+        (launch.riding || tram_restored) && carried_dynamics.meta & 0x20 != 0;
     let authored_yaw_q28 = tram_authored_heading_q28(&m);
     let mut tram_actual_yaw_q28 = if tram_controller_carried {
         carried_dynamics.actual_yaw_q28
@@ -41375,6 +41429,28 @@ fn play(
         ride_off = arrival.ride_off;
         player.pos = arrival.pos;
     }
+    let restored_tram = unsafe { mapsnap::TRAM };
+    if tram_restored {
+        unsafe { mapsnap::TRAM.flags &= !mapsnap::TRAM_RESTORED };
+        let t = restored_tram;
+        tram_seg = (t.seg as usize).min(m.n_way.saturating_sub(1));
+        tram_seg_dist = t.seg_dist as i32;
+        tram_speed = t.speed as i32;
+        tram_speed_remainder = t.remainder as i32;
+        tram_pre_from = [
+            t.pre_from[0] as i32,
+            t.pre_from[1] as i32,
+            t.pre_from[2] as i32,
+        ];
+        tram_pre_total = t.pre_total;
+        tram_pre_left = t.pre_left;
+        tram_active = t.flags & mapsnap::TRAM_ACTIVE != 0;
+        tram_player_attached = t.flags & mapsnap::TRAM_ATTACHED != 0;
+        tram_controlling = t.flags & mapsnap::TRAM_CONTROLLING != 0;
+        tram_walked_off = t.flags & mapsnap::TRAM_WALKED_OFF != 0;
+        tram_player_left_stopped = t.flags & mapsnap::TRAM_LEFT_STOPPED != 0;
+        tram_drive_axis_prev = (t.flags >> 8) as u8 as i8;
+    }
     if !tram_controller_carried {
         tram_target_yaw_q28 = tram_desired_yaw_q28(
             &m,
@@ -41395,6 +41471,15 @@ fn play(
         tram_pre_left,
     );
     let mut tram_rider_local = tram_seat_to_local(player.pos, initial_tram_pos, prev_tram_yaw);
+    if tram_restored {
+        let r = restored_tram.rider;
+        tram_rider_local = [r[0] as i32, r[1] as i32, r[2] as i32];
+        ride_off = [
+            initial_tram_pos[0] - tram_ref[0],
+            initial_tram_pos[1] - tram_ref[1],
+            initial_tram_pos[2] - tram_ref[2],
+        ];
+    }
     if tram_player_attached {
         if launch.riding {
             tram_rider_local[2] = tram_logic::clamp_transfer_rider_local_z(tram_rider_local[2]);
@@ -41411,7 +41496,7 @@ fn play(
             // startspeed here. GoldSrc's global transition overlay supersedes
             // that spawn state; delayed trigger_auto commands arrive through
             // the ordinary per-tick command path below and remain effective.
-            if tram_logic::should_apply_spawn_startspeed(launch.riding) {
+            if tram_logic::should_apply_spawn_startspeed(launch.riding || tram_restored) {
                 let started =
                     tram_apply_command(use_type, speed, &mut tram_active, &mut tram_speed);
                 if started {
@@ -43246,6 +43331,35 @@ fn play(
                     snap_tick: 0,
                     snap_at: 0,
                     snap_len: 0,
+                    snap_store: false,
+                };
+                // The player's train beside the checkpoint, for a save point
+                // or a departure to keep (its turn controller is in
+                // TRAM_DYNAMICS_CARRY).
+                mapsnap::TRAM = mapsnap::TramSave {
+                    pre_total: tram_pre_total,
+                    pre_left: tram_pre_left,
+                    seg: tram_seg as u16,
+                    seg_dist: tram_seg_dist as i16,
+                    speed: tram_speed as i16,
+                    remainder: tram_speed_remainder as i16,
+                    pre_from: [
+                        tram_pre_from[0] as i16,
+                        tram_pre_from[1] as i16,
+                        tram_pre_from[2] as i16,
+                    ],
+                    rider: [
+                        tram_rider_local[0] as i16,
+                        tram_rider_local[1] as i16,
+                        tram_rider_local[2] as i16,
+                    ],
+                    flags: (m.n_way > 0 && m.tram_submodel > 0) as u16 * mapsnap::TRAM_PRESENT
+                        | tram_active as u16 * mapsnap::TRAM_ACTIVE
+                        | tram_player_attached as u16 * mapsnap::TRAM_ATTACHED
+                        | tram_controlling as u16 * mapsnap::TRAM_CONTROLLING
+                        | tram_walked_off as u16 * mapsnap::TRAM_WALKED_OFF
+                        | tram_player_left_stopped as u16 * mapsnap::TRAM_LEFT_STOPPED
+                        | (tram_drive_axis_prev as u8 as u16) << 8,
                 };
                 mapsnap::note_dims(nlogic, nents, sim_frame_no as u16);
                 let mut charger_pulse = 0u8;
