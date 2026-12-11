@@ -622,6 +622,13 @@ mod tests {
     fn footsteps_walk_slowly_and_quietly_run_fast_and_loud() {
         // standing still: silent
         assert_eq!(step_tick(0, true, false, 0, false, STEP_CONCRETE), (0, None));
+        // creeping at 50 u/s still steps: PM_ReduceTimers clamps flTimeStepSound
+        // to 0, so PM_UpdateStepSound's `speed >= velwalk || !flTimeStepSound`
+        // passes at any speed (only multiplayer's PM_PlayStepSound gates on speed)
+        assert_eq!(
+            step_tick(0, true, false, ups_to_q6(50), false, STEP_CONCRETE),
+            (8, Some(5))
+        );
         // walking at 150 u/s: step at once, quiet (1/0.2 = 5), then 8 ticks
         let (c, s) = step_tick(0, true, false, ups_to_q6(150), false, STEP_CONCRETE);
         assert_eq!((c, s), (8, Some(5)));
