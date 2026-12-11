@@ -3,7 +3,7 @@
   "components": {
     "sdk": {
       "repository": "EBonura/PSoXide",
-      "revision": "b5d26318717efbb87b22bc2f05f20da32ae77a43",
+      "revision": "e6edae7de0838a5cc48695ce753bded19842f193",
       "guest_tree": "0ef199503235c7511301ef97fad174651fb9ee0387c74456b27a749e8ab6109b",
       "paths": [
         "sdk",

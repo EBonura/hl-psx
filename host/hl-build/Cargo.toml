@@ -20,9 +20,9 @@ path = "main.rs"
 hl-format = { path = "../../shared/hl-format" }
 # Host SDK crates and the SDK component lock must resolve the same revision.
 # The build driver hydrates SDK, emulator and editor paths from components.lock.json.
-psoxide-link = { git = "https://github.com/EBonura/PSoXide.git", rev = "b5d26318717efbb87b22bc2f05f20da32ae77a43" }
-psx-library = { git = "https://github.com/EBonura/PSoXide.git", rev = "b5d26318717efbb87b22bc2f05f20da32ae77a43" }
-psx-pack = { git = "https://github.com/EBonura/PSoXide.git", rev = "b5d26318717efbb87b22bc2f05f20da32ae77a43" }
+psoxide-link = { git = "https://github.com/EBonura/PSoXide.git", rev = "e6edae7de0838a5cc48695ce753bded19842f193" }
+psx-library = { git = "https://github.com/EBonura/PSoXide.git", rev = "e6edae7de0838a5cc48695ce753bded19842f193" }
+psx-pack = { git = "https://github.com/EBonura/PSoXide.git", rev = "e6edae7de0838a5cc48695ce753bded19842f193" }
 lz4_flex = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
