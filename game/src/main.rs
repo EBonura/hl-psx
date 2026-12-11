@@ -40903,7 +40903,7 @@ fn play(
     };
     let wanted_sfx = if profile != 0 {
         profile as u32
-    } else if (6..=11).contains(&launch.room_id)
+    } else if launch.room_id <= 11
         || (menu::TRAINING_START_ROOM as u16..=menu::TRAINING_START_ROOM as u16 + 1)
             .contains(&launch.room_id)
     {

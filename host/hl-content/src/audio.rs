@@ -889,7 +889,22 @@ fn training_weapon_profile_keeps(id: usize) -> bool {
     light_profile_keeps(id) || matches!(id, 1 | 7 | 8 | 27 | 50 | 59 | 60 | 63 | 68)
 }
 
+/// The core profile a map loads. Black Mesa Inbound (0..=5) and Anomalous
+/// Materials (6..=11) come before the first weapon, so neither carries the
+/// combat bank.
 fn resident_core_chunk(map_index: usize) -> u32 {
+    if map_index <= 11 || (96..=97).contains(&map_index) {
+        3050
+    } else if map_index >= 98 {
+        3051
+    } else {
+        3000
+    }
+}
+
+/// The core the previous cooker loaded on a map, whose budget the no-regression
+/// reference is measured against (the tram maps then held the combat bank).
+fn reference_core_chunk(map_index: usize) -> u32 {
     if (6..=11).contains(&map_index) || (96..=97).contains(&map_index) {
         3050
     } else if map_index >= 98 {
@@ -2800,7 +2815,7 @@ fn minimum_pack_size(planned: &[Planned<'_>]) -> usize {
 /// impacts, the headcrab-family attack bark some leapers share) is always
 /// reachable, and so are Barney's sounds: a following guard can be carried
 /// through any number of changelevels.
-const CORE_EMITTERS: [(&[usize], &[&str]); 8] = [
+const CORE_EMITTERS: [(&[usize], &[&str]); 9] = [
     (&[30, 31], &["monster_headcrab"]),
     (&[20, 29], &["monster_zombie"]),
     (&[21, 36, 37], &["monster_houndeye"]),
@@ -2816,6 +2831,9 @@ const CORE_EMITTERS: [(&[usize], &[&str]); 8] = [
     ),
     (&[24, 47, 55], &["func_healthcharger"]),
     (&[48, 56], &["func_recharge"]),
+    // The suit's power-on line stands in for the full logon where the map's bank
+    // cannot hold it: only picking up the suit plays it (CItemSuit::MyTouch).
+    (&[44], &["item_suit"]),
 ];
 
 /// Chunk of the per-map core table the runtime reads at boot.
@@ -3803,7 +3821,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                             .any(|(tier, key)| *tier == 1 && key == &p.entry.key)
                 })
                 .collect();
-            let previous_core = previous_core[&resident_core_chunk(map_index)];
+            let previous_core = previous_core[&reference_core_chunk(map_index)];
             let base_budget = 512 * 1024 - 0x1010 - previous_core - 4096;
             let mut previous: Vec<Option<u32>> = vec![None; planned.len()];
             for (subset, only_setpieces) in [(&own, false), (&tier1, true)] {
@@ -4071,6 +4089,14 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     && base.1.is_some()
                     && floored_min <= budget
                     && planned.len() < RUNTIME_MAX_MAP_AUDIO;
+                // Why a cue stays out, for the cook report.
+                let mut refused = if after_gap {
+                    "the line before it is out"
+                } else if planned.len() >= RUNTIME_MAX_MAP_AUDIO {
+                    "the map has no sample slot left"
+                } else {
+                    "no room at the floors"
+                };
                 let cue = if fits {
                     let count = planned.len();
                     planned.push(cue);
@@ -4089,6 +4115,13 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         joined_here += 1;
                         continue;
                     }
+                    refused = if trial.1.is_none() {
+                        "no plan with it"
+                    } else if pass == 0 && trial.2.len() > relaxed_before {
+                        "it relaxes a no-regression floor"
+                    } else {
+                        "it lowers a dialogue line's rate"
+                    };
                     planned.pop().expect("trial cue")
                 } else {
                     cue
@@ -4101,7 +4134,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     // What it would take: its size at the lowest rate it may have.
                     let name = if is_late { &cue.entry.key } else { &cue.entry.wavs[0] };
                     setpiece_dropped.push(format!(
-                        "{name} ({why}, needs {} B at {} Hz)",
+                        "{name} ({why}, {refused}, needs {} B at {} Hz)",
                         cue.bytes.last().copied().unwrap_or(0),
                         cue.ladder.last().copied().unwrap_or(0)
                     ));
@@ -4924,6 +4957,7 @@ mod tests {
             .map(|s| s.to_string())
             .collect();
         let silenced = unreachable_core_ids(&classes);
+        assert!(silenced.contains(&44), "only the suit pickup speaks the power-on line");
         for kept in [24, 38, 39, 47, 55, 34, 35, 64, 0, 12, 19] {
             assert!(!silenced.contains(&kept), "id {kept} must stay");
         }
@@ -5089,7 +5123,9 @@ mod tests {
 
     #[test]
     fn resident_profiles_keep_stable_ids_at_chapter_boundaries() {
-        assert_eq!(resident_core_chunk(5), 3000);
+        assert_eq!(resident_core_chunk(0), 3050, "no weapon on the tram");
+        assert_eq!(resident_core_chunk(5), 3050);
+        assert_eq!(reference_core_chunk(5), 3000);
         assert_eq!(resident_core_chunk(6), 3050);
         assert_eq!(resident_core_chunk(11), 3050);
         assert_eq!(resident_core_chunk(12), 3000);
