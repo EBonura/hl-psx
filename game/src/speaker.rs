@@ -101,7 +101,13 @@ pub unsafe fn tick(m: &map::Map, now: u16) {
                 let id = if rec.aux_count != 0 {
                     let pick = crate::impact_rng().below(rec.aux_count as u32) as usize;
                     let id = m.logic_aux(rec.first_aux + pick).target as u8;
-                    crate::sfx::play_voice_authored(id, rec.origin, rec.flags, rec.sound1);
+                    crate::sfx::play_voice_authored(
+                        id,
+                        rec.origin,
+                        rec.flags,
+                        rec.sound1,
+                        crate::sfx::speech_owner_logic(s.li as usize),
+                    );
                     id
                 } else {
                     u8::MAX

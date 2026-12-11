@@ -12540,13 +12540,21 @@ unsafe fn logic_use_entity_step(
                 prop_client_push_set(speaker as usize, false);
             }
             if rec.spawnflags & SF_SENTENCE_SHUT_UP_FRIENDS != 0 && TALKING_PROP != speaker {
-                // ShutUpFriends: every friend's SentenceStop. The dialogue channel holds one
-                // line, so stopping it and its talker silences them all.
-                sfx::stop_dialogue();
+                // ShutUpFriends: every friend's SentenceStop. The talk gate lets one
+                // friend talk at a time, so stopping that talker silences them all.
+                if TALKING_PROP != TALKING_PROP_NONE {
+                    sfx::stop_speech(sfx::speech_owner_prop(TALKING_PROP as usize));
+                }
                 TALKING_PROP = TALKING_PROP_NONE;
                 TALKING_UNTIL = now;
             }
-            let ticks = sfx::play_voice_authored(rec.arg0 as u8, sound_pos, rec.flags, rec.sound1);
+            // The actor's own voice channel, else the sentence entity's.
+            let owner = if speaker != TALKING_PROP_NONE {
+                sfx::speech_owner_prop(speaker as usize)
+            } else {
+                sfx::speech_owner_logic(li)
+            };
+            let ticks = sfx::play_voice_authored(rec.arg0 as u8, sound_pos, rec.flags, rec.sound1, owner);
             if ticks != 0 && speaker != TALKING_PROP_NONE {
                 sfx::dialogue_pitch(talker_voice_pitch(speaker as usize));
                 TALKING_PROP = speaker;
@@ -12833,7 +12841,13 @@ unsafe fn logic_use_entity_quiet(
         }
         map::LOGIC_CDTRACK => cd_play(li, rec),
         map::LOGIC_AMBIENT => {
-            sfx::play_voice_authored(rec.arg0 as u8, rec.origin, rec.flags, rec.sound1);
+            sfx::play_voice_authored(
+                rec.arg0 as u8,
+                rec.origin,
+                rec.flags,
+                rec.sound1,
+                sfx::speech_owner_logic(li),
+            );
         }
         map::LOGIC_SPEAKER => speaker::use_speaker(li as u16, use_type, now),
         map::LOGIC_ENV_SHAKE => {
@@ -16988,7 +17002,7 @@ unsafe fn talker_voice_pitch(pi: usize) -> u8 {
 #[inline(never)]
 #[optimize(size)]
 unsafe fn talker_say(voice: u8, pi: usize) -> u16 {
-    let duration = sfx::play_voice_world(voice, PROP_POS[pi]);
+    let duration = sfx::play_voice_world(voice, PROP_POS[pi], sfx::speech_owner_prop(pi));
     if duration != 0 {
         sfx::dialogue_pitch(talker_voice_pitch(pi));
     }
@@ -19821,7 +19835,7 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         PROP_AI_TIMER[pi] = 0;
         // CTalkMonster::Killed: StopTalking. A speaker who dies mid-sentence goes quiet.
         if TALKING_PROP == pi as u8 && !time_reached(SIM_NOW, TALKING_UNTIL) {
-            sfx::stop_dialogue();
+            sfx::stop_speech(sfx::speech_owner_prop(pi));
             TALKING_PROP = TALKING_PROP_NONE;
             TALKING_UNTIL = SIM_NOW;
         }
@@ -23624,7 +23638,14 @@ unsafe fn collect_pickups(
                     if li != u16::MAX && (li as usize) < nlogic {
                         let voice = m.logic(li as usize).arg0;
                         if voice < u8::MAX as u16 {
-                            played_logon = sfx::play_voice(voice as u8, 1) != 0;
+                            // EMIT_SOUND_SUIT on the player: full volume, no falloff.
+                            played_logon = sfx::play_voice_authored(
+                                voice as u8,
+                                [0; 3],
+                                100,
+                                3,
+                                sfx::SPEECH_OWNER_PLAYER,
+                            ) != 0;
                         }
                     }
                     if !played_logon {

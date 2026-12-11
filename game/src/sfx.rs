@@ -411,11 +411,21 @@ pub unsafe fn load_dialogue_pack(pack: &[u8]) -> usize {
     ready
 }
 
-#[inline]
-pub unsafe fn play_voice(local_id: u8, den: u16) -> u16 {
-    trace(1, local_id, [0; 3]);
-    state().play_voice(local_id, den)
+/// Who says a line, so each speaker has its own channel (GoldSrc CHAN_VOICE):
+/// lines of different speakers overlap while speech voices are free, and a
+/// speaker's next line cuts its last.
+pub const fn speech_owner_prop(pi: usize) -> u16 {
+    pi as u16 & 0x7fff
 }
+
+/// A logic entity's own voice (an ambient sentence, a speaker, a sentence with
+/// no actor).
+pub const fn speech_owner_logic(li: usize) -> u16 {
+    0x8000 | (li as u16 & 0x3fff)
+}
+
+/// The player's suit.
+pub const SPEECH_OWNER_PLAYER: u16 = 0xc000;
 
 #[inline]
 pub unsafe fn play_voice_authored(
@@ -423,18 +433,16 @@ pub unsafe fn play_voice_authored(
     pos: [i32; 3],
     volume_percent: u8,
     packed_attenuation: u8,
+    owner: u16,
 ) -> u16 {
     trace(1, local_id, pos);
-    state().play_voice_authored(local_id, pos, volume_percent, packed_attenuation)
+    state().play_voice_owned(local_id, pos, volume_percent, packed_attenuation, owner)
 }
 
 #[inline]
 pub unsafe fn voice_ticks(local_id: u8) -> u16 {
     state().voice_ticks(local_id)
 }
-
-/// The SPU voice every dialogue line keys on (Hsfx's dialogue channel).
-const DIALOGUE_VOICE: u8 = 15;
 
 /// Retune the dialogue line just started to `percent` of its sample's rate
 /// (EMIT_SOUND_DYN's pitch). Call right after a `play_voice*` that returned a
@@ -444,23 +452,24 @@ pub unsafe fn dialogue_pitch(percent: u8) {
     if percent == 100 {
         return;
     }
-    let at = psx_hw::spu::voice::base(DIALOGUE_VOICE as u32);
+    let voice = state().speech_voice();
+    let at = psx_hw::spu::voice::base(voice as u32);
     let base = core::ptr::read_volatile((at + psx_hw::spu::voice::PITCH) as *const u16) as u32;
     let pitch = (base * percent as u32 / 100).clamp(1, 0x3fff);
-    psx_spu::Voice::new(DIALOGUE_VOICE).set_pitch(psx_spu::Pitch::raw(pitch as u16));
+    psx_spu::Voice::new(voice).set_pitch(psx_spu::Pitch::raw(pitch as u16));
 }
 
-/// Silence the dialogue channel: a speaker died mid-sentence (CTalkMonster::Killed
-/// calls StopTalking).
+/// Silence `owner`'s line: a speaker died mid-sentence (CTalkMonster::Killed
+/// calls StopTalking), or a friend is told to stop (ShutUpFriends).
 #[inline(never)]
-pub unsafe fn stop_dialogue() {
-    state().stop_dialogue()
+pub unsafe fn stop_speech(owner: u16) {
+    state().stop_speech(owner)
 }
 
 #[inline]
-pub unsafe fn play_voice_world(local_id: u8, pos: [i32; 3]) -> u16 {
+pub unsafe fn play_voice_world(local_id: u8, pos: [i32; 3], owner: u16) -> u16 {
     trace(1, local_id, pos);
-    state().play_voice_world(local_id, pos)
+    state().play_voice_world_owned(local_id, pos, owner)
 }
 
 #[inline]
