@@ -204,9 +204,9 @@ visits. It takes about four minutes. It also writes the profile and the
 inlining threshold it linked at to `game/pgo/`. The threshold comes from the SDK's
 `psoxide-pgo ladder`: it finds the highest thresholds on a 50-unit grid (1000 down to
 250) whose link keeps `game/ram-budget`'s floor and leaves a safe stack, meaning at
-least 24,580 B between `.bss` and the initial stack pointer (the deepest stack the
-shipping link can reach, 19,664 B by `cargo hl-build stack`, plus a 25% margin;
-`game/stack-reserve`, 25 KiB, alone covers it), then benches the four highest
+least 18,790 B between `.bss` and the initial stack pointer (the deepest stack the
+shipping link can reach, 15,032 B by `cargo hl-build stack`, plus a 25% margin;
+`game/stack-reserve`, 19 KiB, alone covers it), then benches the four highest
 distinct images with `scripts/pgo-rung-bench.sh` (an I-cache layout collected on each,
 then c0a0, c4a3 and the Hazard Course chain) and ships the best by geometric mean,
 ties going to more free RAM. A candidate more than 1% under the scores in

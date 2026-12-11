@@ -2219,11 +2219,12 @@ enum GuestProfile<'a> {
 ///
 /// The deepest stack the shipping link can reach: the static bound over every
 /// call chain with the recursion at the campaign's deepest BSP trees
-/// (`cargo hl-build stack`, stack_static.rs), 19,616 B below `main`'s entry
-/// plus the 48 B above it on 2026-10-15. The emulator watermark of the same
-/// image over eight maps is 9.8 KB at most; the bound is what the reserve has
-/// to cover because a trace down the deepest tree nests 85 frames of 136 B.
-const STACK_DEEPEST_MEASURED: u32 = 19_664;
+/// (`cargo hl-build stack`, stack_static.rs), 14,984 B below `main`'s entry
+/// plus the 48 B above it on 2026-12-06, the bound `game/stack-reserve` is sized
+/// from. The emulator watermark over the campaign maps is about 10 KB; the bound
+/// is what the reserve has to cover because a trace down the deepest tree nests
+/// 85 frames.
+const STACK_DEEPEST_MEASURED: u32 = 15_032;
 
 /// Margin kept over `STACK_DEEPEST_MEASURED`: a quarter.
 const STACK_MARGIN: u32 = STACK_DEEPEST_MEASURED / 4;
