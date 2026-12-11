@@ -12,4 +12,9 @@
 # 2026-10-16: 2048, the coordinator's floor for the monster work (L2): with the
 # 4096 floor the pack falls to PGO rung 60 (4,332 B free) and loses 3 to 6% fps;
 # at rung 125 it links with 2,316 B free.
-2048
+# 2026-12-11: 1024. The floor was headroom against an unproven stack depth. The
+# stack is now bounded by construction: the map-logic steps check a guard the
+# build derives from the stack reserve and the ELF's frame costs, the build
+# prices every map's deepest logic chain and fails if one would pass the guard,
+# and nothing allocates from the free gap at run time.
+1024

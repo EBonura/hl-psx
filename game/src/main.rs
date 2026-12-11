@@ -7498,15 +7498,54 @@ unsafe fn ladder_touch(
     None
 }
 
+/// The lowest stack address at which a map-logic step may open (shared/logic_nest.rs); hl-build writes
+/// it after the link from the ELF's frames and the stack reserve. `u32::MAX` (an image the build
+/// never priced) drops every step.
+#[no_mangle]
+static mut HLPSX_LOGIC_STACK_FLOOR: u32 = u32::MAX;
+/// Steps dropped at the floor (telemetry; the build proves no shipped map's chain reaches it,
+/// and the journeys hold it at 0).
+#[no_mangle]
+static mut HLPSX_LOGIC_NEST_DROPS: u32 = 0;
+
+/// Whether a map-logic step may open here; counts it dropped when the stack is at the floor.
+/// Always inlined into the step, so the local's address lies inside the step's own frame.
+#[inline(always)]
+unsafe fn logic_nest_enter() -> bool {
+    let marker = 0u32;
+    let here = core::ptr::addr_of!(marker) as u32;
+    if here < core::ptr::addr_of!(HLPSX_LOGIC_STACK_FLOOR).read_volatile() {
+        HLPSX_LOGIC_NEST_DROPS = HLPSX_LOGIC_NEST_DROPS.saturating_add(1);
+        return false;
+    }
+    true
+}
+
 /// Finish a breakable's Die() path. +Use reaches this directly even for
 /// trigger-only brushes; weapon damage applies its immunity check before here.
+/// One `logic_nest` step.
 #[optimize(size)]
 unsafe fn shatter_breakable(
     m: &Map,
     nlogic: usize,
     nents: usize,
     li: usize,
-    rec: map::LogicEnt,
+    rec: &map::LogicEnt,
+    now: u16,
+    depth: u8,
+) {
+    if logic_nest_enter() {
+        shatter_breakable_step(m, nlogic, nents, li, rec, now, depth);
+    }
+}
+
+#[inline(always)]
+unsafe fn shatter_breakable_step(
+    m: &Map,
+    nlogic: usize,
+    nents: usize,
+    li: usize,
+    rec: &map::LogicEnt,
     now: u16,
     depth: u8,
 ) {
@@ -7558,7 +7597,7 @@ unsafe fn shatter_breakable(
         };
         sfx::play_world(snd, sound_pos);
     }
-    spawn_breakable_shards(rec, sound_pos);
+    spawn_breakable_shards(*rec, sound_pos);
     release_loot(
         Some(m),
         map::BREAKABLE_LOOT_KEY | e.submodel.min(0x3fff) as u16,
@@ -7729,7 +7768,7 @@ unsafe fn logic_breakable_touch(
     }
     if rec.spawnflags & SF_BREAK_TOUCH != 0 {
         if logic_state::breakable_breaks_on_touch(PLAYER_APPROACH_SPEED, LOGIC_BREAK_HP[li]) {
-            shatter_breakable(m, nlogic, nents, li, rec, now, 0);
+            shatter_breakable(m, nlogic, nents, li, &rec, now, 0);
             return;
         }
     }
@@ -7807,7 +7846,7 @@ unsafe fn damage_brush_ent(
     );
     LOGIC_BREAK_HP[li] = hp;
     if hp == 0 {
-        shatter_breakable(m, nlogic, nents, li, rec, now, 0);
+        shatter_breakable(m, nlogic, nents, li, &rec, now, 0);
     } else {
         breakable_damage_sound(li, rec.arg1, ei);
     }
@@ -10722,12 +10761,12 @@ unsafe fn logic_sub_use_targets(
     nlogic: usize,
     nents: usize,
     li: usize,
-    rec: map::LogicEnt,
+    rec: &map::LogicEnt,
     now: u16,
     use_type: u8,
     depth: u8,
 ) {
-    let target = logic_current_target(li, rec);
+    let target = logic_current_target(li, *rec);
     if rec.delay_ticks > 0 {
         logic_enqueue_event(
             now.wrapping_add(rec.delay_ticks),
@@ -11138,7 +11177,7 @@ unsafe fn logic_activate_button(
     nlogic: usize,
     nents: usize,
     li: usize,
-    rec: map::LogicEnt,
+    rec: &map::LogicEnt,
     now: u16,
     depth: u8,
     from_touch: bool,
@@ -11149,7 +11188,7 @@ unsafe fn logic_activate_button(
     // Master lock: a mastered button is inert until its multisource is satisfied.
     if !master_ok(m, nlogic, rec.arg1) {
         if rec.sound1 != u8::MAX {
-            sfx::play_map_world(rec.sound1, logic_center(rec));
+            sfx::play_map_world(rec.sound1, logic_center(*rec));
         } else {
             sfx::play(sfx::DRY);
         }
@@ -11164,10 +11203,10 @@ unsafe fn logic_activate_button(
         return;
     }
     if rec.sound0 != u8::MAX {
-        sfx::play_map_world(rec.sound0, logic_center(rec));
+        sfx::play_map_world(rec.sound0, logic_center(*rec));
     }
     if rec.flags != u8::MAX {
-        sfx::play_map_world(rec.flags, logic_center(rec));
+        sfx::play_map_world(rec.flags, logic_center(*rec));
     }
     if (rec.spawnflags & SF_BUTTON_DONTMOVE) != 0 {
         logic_sub_use_targets(m, nlogic, nents, li, rec, now, map::USE_TOGGLE, depth + 1);
@@ -12269,7 +12308,7 @@ unsafe fn tick_scripted_actor(
                 m.n_logic.min(MAX_LOGIC),
                 m.n_ents.min(MAX_ENTS),
                 li,
-                rec,
+                &rec,
                 SIM_NOW,
                 map::USE_TOGGLE,
                 0,
@@ -12381,8 +12420,25 @@ unsafe fn script_find_owned_actor(li: usize) -> ScriptOwnedActor {
     ScriptOwnedActor::None
 }
 
+/// One `logic_nest` step.
 #[optimize(size)]
 unsafe fn logic_use_entity(
+    m: &Map,
+    nlogic: usize,
+    nents: usize,
+    li: usize,
+    use_type: u8,
+    now: u16,
+    depth: u8,
+    caller_li: u16,
+) {
+    if logic_nest_enter() {
+        logic_use_entity_step(m, nlogic, nents, li, use_type, now, depth, caller_li);
+    }
+}
+
+#[inline(always)]
+unsafe fn logic_use_entity_step(
     m: &Map,
     nlogic: usize,
     nents: usize,
@@ -12400,89 +12456,18 @@ unsafe fn logic_use_entity(
     }
     let rec = m.logic(li);
     match rec.kind {
-        map::LOGIC_ENV_BEVERAGE => {
-            let pi = LOGIC_PROP_LINK[li] as usize;
-            if pi < PROP_COUNT
-                && PROP_KIND[pi] == PROP_TYPE_SODACAN
-                && beverage::can_dispense(LOGIC_COUNTER[li], PROP_ACTIVE[pi] != 0)
-            {
-                LOGIC_COUNTER[li] -= 1;
-                LOGIC_NEXT[li] = now.wrapping_add(beverage::READY_TICKS);
-                PROP_ACTIVE[pi] = 1;
-                PROP_DORMANT[pi] = 0;
-                PROP_POS[pi] = rec.origin;
-                PROP_STATE[pi] = PROP_STATE_IDLE;
-                PROP_SCRIPT_GOAL[pi] = [0; 3]; // vertical toss velocity, no script owner
-                PROP_AI_TIMER[pi] = 0; // CanThink has not enabled touch yet
-                let skin = if rec.arg1 == 6 {
-                    (impact_rng().next_mixed() % 6) as u16
-                } else {
-                    rec.arg1.min(5)
-                };
-                PROP_YAW[pi] = prop_yaw_value(PROP_YAW[pi]) | (skin << PROP_BODY_SHIFT);
-                seed_prop_render_transform(pi);
-                PROP_OCC_VIS[pi] = PROP_OCC_VISIBLE | PROP_OCC_DIRTY;
-                #[cfg(feature = "reference-trace")]
-                reference_trace::beverage(
-                    now as u32,
-                    "spawn",
-                    li,
-                    LOGIC_COUNTER[li],
-                    skin as u8,
-                    PROP_POS[pi],
-                    LOGIC_PLAYER_HEALTH,
-                );
-            }
-        }
-        map::LOGIC_FUNC_DOOR => logic_activate_door_linked(m, nlogic, nents, li, rec, use_type),
-        map::LOGIC_TANK => tank_use(li, use_type, now),
-        map::LOGIC_MORTAR_FIELD => mortar::field_use(m, nlogic, rec, now),
         map::LOGIC_FUNC_BUTTON => {
-            logic_activate_button(m, nlogic, nents, li, rec, now, depth + 1, false)
+            logic_activate_button(m, nlogic, nents, li, &rec, now, depth + 1, false)
         }
         map::LOGIC_TRIGGER_RELAY => {
-            logic_sub_use_targets(m, nlogic, nents, li, rec, now, rec.use_type, depth + 1);
+            logic_sub_use_targets(m, nlogic, nents, li, &rec, now, rec.use_type, depth + 1);
             if (rec.spawnflags & SF_RELAY_FIREONCE) != 0 {
                 logic_remove_entity(li, rec, nents); // fires exactly once
             }
         }
         map::LOGIC_TRIGGER_AUTO => {
-            logic_sub_use_targets(m, nlogic, nents, li, rec, now, rec.use_type, depth + 1);
+            logic_sub_use_targets(m, nlogic, nents, li, &rec, now, rec.use_type, depth + 1);
             logic_remove_entity(li, rec, nents);
-        }
-        map::LOGIC_MULTI_MANAGER => {
-            let threaded = (rec.spawnflags & SF_MULTIMAN_THREAD) != 0;
-            if !logic_state::multi_manager_accepts_use(LOGIC_STATE[li] == LOGIC_STATE_TOP, threaded)
-            {
-                return;
-            }
-            // CMultiManager::ManagerUse does SetUse(NULL) until its last
-            // ManagerThink output. Reuse the existing state byte as that busy
-            // bit; threaded managers conceptually run in disposable clones.
-            if !threaded {
-                LOGIC_STATE[li] = LOGIC_STATE_TOP;
-            }
-            // A multi_manager never runs SUB_UseTargets, so its own
-            // `killtarget` key kills nothing (retail c1a1b's water_doormm
-            // authors one that would otherwise remove the flood currents).
-            let mut ai = 0usize;
-            let mut queued = false;
-            while ai < rec.aux_count {
-                let aux = m.logic_aux(rec.first_aux + ai);
-                queued |= logic_enqueue_event(
-                    now.wrapping_add(aux.delay_ticks),
-                    aux.target,
-                    0,
-                    map::USE_TOGGLE,
-                    li as u16,
-                );
-                ai += 1;
-            }
-            // Empty managers, or a saturated event queue, complete instead of
-            // remaining permanently disabled.
-            if !threaded && !queued {
-                LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
-            }
         }
         map::LOGIC_TRIGGER_COUNTER => {
             if LOGIC_COUNTER[li] > 0 {
@@ -12493,7 +12478,7 @@ unsafe fn logic_use_entity(
                         nlogic,
                         nents,
                         li,
-                        rec,
+                        &rec,
                         now,
                         map::USE_TOGGLE,
                         depth + 1,
@@ -12502,113 +12487,10 @@ unsafe fn logic_use_entity(
                 }
             }
         }
-        map::LOGIC_TRIGGER_CHANGETARGET => {
-            if let Some(target_li) = logic_find_by_targetname(m, nlogic, rec.target) {
-                LOGIC_TARGET[target_li] = rec.arg0;
-            }
-        }
-        // CFuncConveyor::Use reverses the belt whatever the use type.
-        map::LOGIC_TRIGGER_PUSH if logic_valid_brush(rec.brush, nents).is_some() => {
-            LOGIC_STATE[li] = if LOGIC_STATE[li] == LOGIC_STATE_TOP {
-                LOGIC_STATE_BOTTOM
-            } else {
-                LOGIC_STATE_TOP
-            };
-        }
-        // trigger_hurt and trigger_push share the START_OFF on/off toggle
-        // (TOP = off, BOTTOM = on): a fire on their targetname enables/disables.
-        map::LOGIC_TRIGGER_HURT | map::LOGIC_TRIGGER_PUSH | map::LOGIC_TRIGGER_MONSTERJUMP => {
-            match use_type {
-                map::USE_ON => LOGIC_STATE[li] = LOGIC_STATE_BOTTOM,
-                map::USE_OFF => LOGIC_STATE[li] = LOGIC_STATE_TOP,
-                _ => {
-                    LOGIC_STATE[li] = if LOGIC_STATE[li] == LOGIC_STATE_TOP {
-                        LOGIC_STATE_BOTTOM
-                    } else {
-                        LOGIC_STATE_TOP
-                    };
-                }
-            }
-        }
-        map::LOGIC_FUNC_TRACKTRAIN => {
-            if rec.arg1 != 0 && rec.arg1 == TRACKTRAIN_SUBMODEL {
-                logic_queue_tracktrain_command(rec, use_type);
-            } else {
-                logic_apply_brush_train_command(li, rec, use_type);
-            }
-        }
-        map::LOGIC_FUNC_GUNTARGET => {
-            let brush = rec.brush as usize;
-            let t = if brush < MAX_ENTS {
-                ENT_TRAIN_SLOT[brush] as usize
-            } else {
-                MAX_TRAINS
-            };
-            let active = t < TRAIN_COUNT && TRAIN_STATE[t] & TRAIN_ACTIVE_BIT != 0;
-            let enable = match use_type {
-                map::USE_ON => true,
-                map::USE_OFF => false,
-                _ => !active,
-            };
-            if enable {
-                LOGIC_BREAK_HP[li] = rec.arg0.max(1);
-            }
-            logic_apply_brush_train_command(
-                li,
-                rec,
-                if enable { map::USE_ON } else { map::USE_OFF },
-            );
-        }
-        // CBreakable::Use calls Die immediately. This is intentionally distinct
-        // from weapon damage: SF_BREAK_TRIGGER_ONLY blocks bullets but exists
-        // specifically so path corners/managers can shatter the brush.
-        map::LOGIC_FUNC_BREAKABLE => shatter_breakable(m, nlogic, nents, li, rec, now, depth + 1),
+        map::LOGIC_FUNC_BREAKABLE => shatter_breakable(m, nlogic, nents, li, &rec, now, depth + 1),
         // GoldSrc RotatingUse ignores USE_ON/OFF and looks only at current
         // angular velocity. This makes c1a2's relay-authored USE_OFF stop the
         // already-running fan while preserving ordinary toggle behavior.
-        map::LOGIC_FUNC_ROTATING => logic_use_rotating(nents, li, rec, now),
-        map::LOGIC_MAP_SOUND => logic_use_map_sound(li, rec, use_type),
-        // CPendulum likewise keys off its current angular speed rather than
-        // USE_ON/OFF: any fire toggles between Swing and a retained dead stop.
-        map::LOGIC_FUNC_PENDULUM => logic_use_pendulum(nents, li, rec, now),
-        map::LOGIC_SCRIPTED => {
-            // arg0 remains the exact monster targetname. flags optionally
-            // carries classname type+1 and wait_ticks carries m_flRadius.
-            let actor = match script_find_owned_actor(li) {
-                ScriptOwnedActor::Primed(pi) => Some(pi),
-                // `CCineMonster::Use` deliberately ignores a duplicate Use
-                // while this same sequence is already playing.
-                ScriptOwnedActor::Playing => return,
-                ScriptOwnedActor::None => script_find_actor(rec),
-            };
-            if let Some(pi) = actor {
-                LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
-                script_assign_actor(m, li, rec, pi, now);
-            } else {
-                // The selected actor may belong to another cinematic. GoldSrc
-                // leaves this scripted_sequence alive and retries CineThink in
-                // one second; dropping the one-shot Use breaks c0a0e's
-                // barnwalk3 -> entrymm chain.
-                LOGIC_STATE[li] = LOGIC_STATE_WAITING;
-                LOGIC_NEXT[li] = now.wrapping_add(scientist_logic::SCRIPT_RETRY_TICKS);
-            }
-        }
-        map::LOGIC_WEAPONSTRIP => {
-            WEAPONSTRIP_REQUEST = true;
-        }
-        map::LOGIC_ENV_MESSAGE => {
-            start_title(
-                rec.arg0,
-                m.logic_name(rec.arg0).len() as u16,
-                rec.arg1,
-                rec.speed,
-                hl_format::title::Style::unpack(rec.maxs),
-            );
-            if rec.flags & map::LOGIC_ENV_MESSAGE_ENDS_GAME != 0 {
-                ENDING_IN = TITLE_END + 1;
-            }
-        }
-        map::LOGIC_CDTRACK => cd_play(li, rec),
         map::LOGIC_SENTENCE => {
             if LOGIC_STATE[li] != LOGIC_STATE_BOTTOM {
                 return;
@@ -12678,8 +12560,274 @@ unsafe fn logic_use_entity(
                 // CTalkMonster::PlayScriptedSentence: the listener becomes the talk target.
                 sched::set_talk_target(speaker as usize, sentence_listener(m, rec));
             }
-            logic_sub_use_targets(m, nlogic, nents, li, rec, now, map::USE_TOGGLE, depth + 1);
+            logic_sub_use_targets(m, nlogic, nents, li, &rec, now, map::USE_TOGGLE, depth + 1);
         }
+        map::LOGIC_MULTISOURCE => {
+            // Registration aux stores exact source LogicRec indices. Unknown
+            // callers (player/world/synthetic paths) do not mutate the gate.
+            let mut member = u8::MAX;
+            let mut ai = 0usize;
+            while ai < rec.aux_count.min(32) {
+                if m.logic_aux(rec.first_aux + ai).target == caller_li {
+                    member = ai as u8;
+                    break;
+                }
+                ai += 1;
+            }
+            let toggled = logic_state::multisource_toggle(
+                logic_multisource_bits(li),
+                rec.aux_count.min(32) as u8,
+                member,
+                rec.arg1 != 0,
+                global_is_on(rec.arg1),
+            );
+            if !toggled.accepted {
+                return;
+            }
+            logic_multisource_store_bits(li, toggled.bits);
+            LOGIC_STATE[li] = if toggled.complete {
+                LOGIC_STATE_TOP
+            } else {
+                LOGIC_STATE_BOTTOM
+            };
+            if toggled.became_complete {
+                let output_use = if rec.arg1 != 0 {
+                    map::USE_ON
+                } else {
+                    map::USE_TOGGLE
+                };
+                logic_fire_targets(m, nlogic, nents, rec.target, output_use, now, 0, li as u16);
+            }
+        }
+        map::LOGIC_ENV_EXPLOSION => env_explode(m, rec.origin, rec.arg0, rec.spawnflags),
+        map::LOGIC_MONSTERMAKER => {
+            if LOGIC_STATE[li] == LOGIC_STATE_REMOVED {
+                return; // out of monsters: SetUse(NULL)
+            }
+            if rec.spawnflags & SF_MONSTERMAKER_CYCLIC != 0 {
+                // CyclicUse: one monster per fire.
+                maker_make(m, nlogic, nents, li, &rec, now, depth);
+            } else {
+                // ToggleUse: on starts MakerThink this frame, off stops it.
+                let on = LOGIC_STATE[li] == LOGIC_STATE_WAITING;
+                let want = match use_type {
+                    map::USE_ON => true,
+                    map::USE_OFF => false,
+                    _ => !on,
+                };
+                if want != on {
+                    if want {
+                        LOGIC_STATE[li] = LOGIC_STATE_WAITING;
+                        LOGIC_NEXT[li] = now;
+                    } else {
+                        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+                    }
+                }
+            }
+        }
+        map::LOGIC_TRIGGER_CHANGELEVEL => {
+            // ChangeLevelNow tests the transition volume first and only then
+            // fires the changelevel's own target.
+            if logic_request_changelevel(m, nlogic, rec) {
+                logic_sub_use_targets(m, nlogic, nents, li, &rec, now, use_type, depth + 1);
+            }
+        }
+        map::LOGIC_TRIGGER_ONCE | map::LOGIC_TRIGGER_MULTIPLE => {
+            logic_sub_use_targets(m, nlogic, nents, li, &rec, now, use_type, depth + 1)
+        }
+        _ => logic_use_entity_quiet(m, nlogic, nents, li, rec, use_type, now),
+    }
+}
+
+/// The kinds `logic_use_entity` handles that never use or break another entity: out of line,
+/// so the frame every nested map-logic step keeps on the stack holds only the kinds that do.
+#[inline(never)]
+#[optimize(size)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn logic_use_entity_quiet(
+    m: &Map,
+    nlogic: usize,
+    nents: usize,
+    li: usize,
+    rec: map::LogicEnt,
+    use_type: u8,
+    now: u16,
+) {
+    match rec.kind {
+        map::LOGIC_ENV_BEVERAGE => {
+            let pi = LOGIC_PROP_LINK[li] as usize;
+            if pi < PROP_COUNT
+                && PROP_KIND[pi] == PROP_TYPE_SODACAN
+                && beverage::can_dispense(LOGIC_COUNTER[li], PROP_ACTIVE[pi] != 0)
+            {
+                LOGIC_COUNTER[li] -= 1;
+                LOGIC_NEXT[li] = now.wrapping_add(beverage::READY_TICKS);
+                PROP_ACTIVE[pi] = 1;
+                PROP_DORMANT[pi] = 0;
+                PROP_POS[pi] = rec.origin;
+                PROP_STATE[pi] = PROP_STATE_IDLE;
+                PROP_SCRIPT_GOAL[pi] = [0; 3]; // vertical toss velocity, no script owner
+                PROP_AI_TIMER[pi] = 0; // CanThink has not enabled touch yet
+                let skin = if rec.arg1 == 6 {
+                    (impact_rng().next_mixed() % 6) as u16
+                } else {
+                    rec.arg1.min(5)
+                };
+                PROP_YAW[pi] = prop_yaw_value(PROP_YAW[pi]) | (skin << PROP_BODY_SHIFT);
+                seed_prop_render_transform(pi);
+                PROP_OCC_VIS[pi] = PROP_OCC_VISIBLE | PROP_OCC_DIRTY;
+                #[cfg(feature = "reference-trace")]
+                reference_trace::beverage(
+                    now as u32,
+                    "spawn",
+                    li,
+                    LOGIC_COUNTER[li],
+                    skin as u8,
+                    PROP_POS[pi],
+                    LOGIC_PLAYER_HEALTH,
+                );
+            }
+        }
+        map::LOGIC_FUNC_DOOR => logic_activate_door_linked(m, nlogic, nents, li, rec, use_type),
+        map::LOGIC_TANK => tank_use(li, use_type, now),
+        map::LOGIC_MORTAR_FIELD => mortar::field_use(m, nlogic, rec, now),
+        map::LOGIC_MULTI_MANAGER => {
+            let threaded = (rec.spawnflags & SF_MULTIMAN_THREAD) != 0;
+            if !logic_state::multi_manager_accepts_use(LOGIC_STATE[li] == LOGIC_STATE_TOP, threaded)
+            {
+                return;
+            }
+            // CMultiManager::ManagerUse does SetUse(NULL) until its last
+            // ManagerThink output. Reuse the existing state byte as that busy
+            // bit; threaded managers conceptually run in disposable clones.
+            if !threaded {
+                LOGIC_STATE[li] = LOGIC_STATE_TOP;
+            }
+            // A multi_manager never runs SUB_UseTargets, so its own
+            // `killtarget` key kills nothing (retail c1a1b's water_doormm
+            // authors one that would otherwise remove the flood currents).
+            let mut ai = 0usize;
+            let mut queued = false;
+            while ai < rec.aux_count {
+                let aux = m.logic_aux(rec.first_aux + ai);
+                queued |= logic_enqueue_event(
+                    now.wrapping_add(aux.delay_ticks),
+                    aux.target,
+                    0,
+                    map::USE_TOGGLE,
+                    li as u16,
+                );
+                ai += 1;
+            }
+            // Empty managers, or a saturated event queue, complete instead of
+            // remaining permanently disabled.
+            if !threaded && !queued {
+                LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+            }
+        }
+        map::LOGIC_TRIGGER_CHANGETARGET => {
+            if let Some(target_li) = logic_find_by_targetname(m, nlogic, rec.target) {
+                LOGIC_TARGET[target_li] = rec.arg0;
+            }
+        }
+        // CFuncConveyor::Use reverses the belt whatever the use type.
+        map::LOGIC_TRIGGER_PUSH if logic_valid_brush(rec.brush, nents).is_some() => {
+            LOGIC_STATE[li] = if LOGIC_STATE[li] == LOGIC_STATE_TOP {
+                LOGIC_STATE_BOTTOM
+            } else {
+                LOGIC_STATE_TOP
+            };
+        }
+        // trigger_hurt and trigger_push share the START_OFF on/off toggle
+        // (TOP = off, BOTTOM = on): a fire on their targetname enables/disables.
+        map::LOGIC_TRIGGER_HURT | map::LOGIC_TRIGGER_PUSH | map::LOGIC_TRIGGER_MONSTERJUMP => {
+            match use_type {
+                map::USE_ON => LOGIC_STATE[li] = LOGIC_STATE_BOTTOM,
+                map::USE_OFF => LOGIC_STATE[li] = LOGIC_STATE_TOP,
+                _ => {
+                    LOGIC_STATE[li] = if LOGIC_STATE[li] == LOGIC_STATE_TOP {
+                        LOGIC_STATE_BOTTOM
+                    } else {
+                        LOGIC_STATE_TOP
+                    };
+                }
+            }
+        }
+        map::LOGIC_FUNC_TRACKTRAIN => {
+            if rec.arg1 != 0 && rec.arg1 == TRACKTRAIN_SUBMODEL {
+                logic_queue_tracktrain_command(rec, use_type);
+            } else {
+                logic_apply_brush_train_command(li, rec, use_type);
+            }
+        }
+        map::LOGIC_FUNC_GUNTARGET => {
+            let brush = rec.brush as usize;
+            let t = if brush < MAX_ENTS {
+                ENT_TRAIN_SLOT[brush] as usize
+            } else {
+                MAX_TRAINS
+            };
+            let active = t < TRAIN_COUNT && TRAIN_STATE[t] & TRAIN_ACTIVE_BIT != 0;
+            let enable = match use_type {
+                map::USE_ON => true,
+                map::USE_OFF => false,
+                _ => !active,
+            };
+            if enable {
+                LOGIC_BREAK_HP[li] = rec.arg0.max(1);
+            }
+            logic_apply_brush_train_command(
+                li,
+                rec,
+                if enable { map::USE_ON } else { map::USE_OFF },
+            );
+        }
+        // CBreakable::Use calls Die immediately. This is intentionally distinct
+        // from weapon damage: SF_BREAK_TRIGGER_ONLY blocks bullets but exists
+        // specifically so path corners/managers can shatter the brush.
+        map::LOGIC_FUNC_ROTATING => logic_use_rotating(nents, li, rec, now),
+        map::LOGIC_MAP_SOUND => logic_use_map_sound(li, rec, use_type),
+        // CPendulum likewise keys off its current angular speed rather than
+        // USE_ON/OFF: any fire toggles between Swing and a retained dead stop.
+        map::LOGIC_FUNC_PENDULUM => logic_use_pendulum(nents, li, rec, now),
+        map::LOGIC_SCRIPTED => {
+            // arg0 remains the exact monster targetname. flags optionally
+            // carries classname type+1 and wait_ticks carries m_flRadius.
+            let actor = match script_find_owned_actor(li) {
+                ScriptOwnedActor::Primed(pi) => Some(pi),
+                // `CCineMonster::Use` deliberately ignores a duplicate Use
+                // while this same sequence is already playing.
+                ScriptOwnedActor::Playing => return,
+                ScriptOwnedActor::None => script_find_actor(rec),
+            };
+            if let Some(pi) = actor {
+                LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+                script_assign_actor(m, li, rec, pi, now);
+            } else {
+                // The selected actor may belong to another cinematic. GoldSrc
+                // leaves this scripted_sequence alive and retries CineThink in
+                // one second; dropping the one-shot Use breaks c0a0e's
+                // barnwalk3 -> entrymm chain.
+                LOGIC_STATE[li] = LOGIC_STATE_WAITING;
+                LOGIC_NEXT[li] = now.wrapping_add(scientist_logic::SCRIPT_RETRY_TICKS);
+            }
+        }
+        map::LOGIC_WEAPONSTRIP => {
+            WEAPONSTRIP_REQUEST = true;
+        }
+        map::LOGIC_ENV_MESSAGE => {
+            start_title(
+                rec.arg0,
+                m.logic_name(rec.arg0).len() as u16,
+                rec.arg1,
+                rec.speed,
+                hl_format::title::Style::unpack(rec.maxs),
+            );
+            if rec.flags & map::LOGIC_ENV_MESSAGE_ENDS_GAME != 0 {
+                ENDING_IN = TITLE_END + 1;
+            }
+        }
+        map::LOGIC_CDTRACK => cd_play(li, rec),
         map::LOGIC_AMBIENT => {
             sfx::play_voice_authored(rec.arg0 as u8, rec.origin, rec.flags, rec.sound1);
         }
@@ -12762,43 +12910,6 @@ unsafe fn logic_use_entity(
             // Re-evaluate multisources -- one may now be satisfied.
             logic_check_multisources(m, nlogic, nents, now);
         }
-        map::LOGIC_MULTISOURCE => {
-            // Registration aux stores exact source LogicRec indices. Unknown
-            // callers (player/world/synthetic paths) do not mutate the gate.
-            let mut member = u8::MAX;
-            let mut ai = 0usize;
-            while ai < rec.aux_count.min(32) {
-                if m.logic_aux(rec.first_aux + ai).target == caller_li {
-                    member = ai as u8;
-                    break;
-                }
-                ai += 1;
-            }
-            let toggled = logic_state::multisource_toggle(
-                logic_multisource_bits(li),
-                rec.aux_count.min(32) as u8,
-                member,
-                rec.arg1 != 0,
-                global_is_on(rec.arg1),
-            );
-            if !toggled.accepted {
-                return;
-            }
-            logic_multisource_store_bits(li, toggled.bits);
-            LOGIC_STATE[li] = if toggled.complete {
-                LOGIC_STATE_TOP
-            } else {
-                LOGIC_STATE_BOTTOM
-            };
-            if toggled.became_complete {
-                let output_use = if rec.arg1 != 0 {
-                    map::USE_ON
-                } else {
-                    map::USE_TOGGLE
-                };
-                logic_fire_targets(m, nlogic, nents, rec.target, output_use, now, 0, li as u16);
-            }
-        }
         map::LOGIC_INFODECAL => {
             logic_infodecal(m, rec);
             LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
@@ -12829,7 +12940,6 @@ unsafe fn logic_use_entity(
             }
         }
         map::LOGIC_ENV_BLOOD => logic_blood(m, rec),
-        map::LOGIC_ENV_EXPLOSION => env_explode(m, rec.origin, rec.arg0, rec.spawnflags),
         map::LOGIC_ENV_FADE => {
             if rec.arg1 & map::LOGIC_ENV_FADE_REVERT != 0 {
                 revert_saved_use(m, rec);
@@ -12893,38 +13003,6 @@ unsafe fn logic_use_entity(
             TRAINING_COMPLETE_REQUEST = true;
         }
         map::LOGIC_FUNC_TRAIN => logic_apply_brush_train_command(li, rec, use_type),
-        map::LOGIC_MONSTERMAKER => {
-            if LOGIC_STATE[li] == LOGIC_STATE_REMOVED {
-                return; // out of monsters: SetUse(NULL)
-            }
-            if rec.spawnflags & SF_MONSTERMAKER_CYCLIC != 0 {
-                // CyclicUse: one monster per fire.
-                maker_make(m, nlogic, nents, li, rec, now, depth);
-            } else {
-                // ToggleUse: on starts MakerThink this frame, off stops it.
-                let on = LOGIC_STATE[li] == LOGIC_STATE_WAITING;
-                let want = match use_type {
-                    map::USE_ON => true,
-                    map::USE_OFF => false,
-                    _ => !on,
-                };
-                if want != on {
-                    if want {
-                        LOGIC_STATE[li] = LOGIC_STATE_WAITING;
-                        LOGIC_NEXT[li] = now;
-                    } else {
-                        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
-                    }
-                }
-            }
-        }
-        map::LOGIC_TRIGGER_CHANGELEVEL => {
-            // ChangeLevelNow tests the transition volume first and only then
-            // fires the changelevel's own target.
-            if logic_request_changelevel(m, nlogic, rec) {
-                logic_sub_use_targets(m, nlogic, nents, li, rec, now, use_type, depth + 1);
-            }
-        }
         map::LOGIC_MONSTER_TRIGGER => {
             if rec.arg1 == map::AITRIGGER_COMMAND_TOUCH && use_type == map::USE_OFF {
                 monster_command_touch(m, nlogic, rec.target);
@@ -12935,9 +13013,6 @@ unsafe fn logic_use_entity(
             } else if rec.arg1 == map::AITRIGGER_COMMAND_TOUCH && use_type == map::USE_ON {
                 nihilanth::command_on();
             }
-        }
-        map::LOGIC_TRIGGER_ONCE | map::LOGIC_TRIGGER_MULTIPLE => {
-            logic_sub_use_targets(m, nlogic, nents, li, rec, now, use_type, depth + 1)
         }
         map::LOGIC_TRIGGER_CAMERA => camera_use(li, rec, use_type, now),
         _ => {}
@@ -12978,7 +13053,7 @@ unsafe fn maker_make(
     nlogic: usize,
     nents: usize,
     li: usize,
-    rec: map::LogicEnt,
+    rec: &map::LogicEnt,
     now: u16,
     depth: u8,
 ) {
@@ -13089,7 +13164,7 @@ unsafe fn maker_make(
         let slot =
             spawn_projectile_dir(PROJ_SNARK, skill_hit(Sk::SnarkPop), rec.origin, [0; 3], true);
         PROJECTILES[slot].vel = [0; 3];
-        maker_counted(m, nlogic, nents, li, rec, now, depth);
+        maker_counted(m, nlogic, nents, li, *rec, now, depth);
         return;
     }
     prop_nav_cache_invalidate(pi);
@@ -13133,7 +13208,7 @@ unsafe fn maker_make(
         };
         prop_set_pos_exact(m, pi, [p[0], y, p[2]]);
     }
-    maker_counted(m, nlogic, nents, li, rec, now, depth);
+    maker_counted(m, nlogic, nents, li, *rec, now, depth);
 }
 
 /// A maker's child is made: count it down and fire the target.
@@ -13208,7 +13283,7 @@ unsafe fn camera_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
     if time_reached(now, CAMERA_UNTIL) {
         CAMERA_LI = u16::MAX;
         CAMERA_LOCK = false;
-        logic_sub_use_targets(m, nlogic, nents, li, rec, now, map::USE_TOGGLE, 0);
+        logic_sub_use_targets(m, nlogic, nents, li, &rec, now, map::USE_TOGGLE, 0);
         return;
     }
     let mut goal = rec.mins;
@@ -14145,7 +14220,7 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
                     let rec = m.logic(li);
                     LOGIC_STATE[li] = LOGIC_STATE_WAITING;
                     LOGIC_NEXT[li] = now.wrapping_add(maker_delay(rec));
-                    maker_make(m, nlogic, nents, li, rec, now, 0);
+                    maker_make(m, nlogic, nents, li, &rec, now, 0);
                 } else if LOGIC_KIND[li] == map::LOGIC_SENTENCE && LOGIC_COUNTER[li] != 0 {
                     // FindThink again after a refused speaker.
                     LOGIC_COUNTER[li] = 0;
@@ -14201,7 +14276,7 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
                                 nlogic,
                                 nents,
                                 li,
-                                rec,
+                                &rec,
                                 now,
                                 map::USE_TOGGLE,
                                 0,
@@ -14238,7 +14313,7 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
                                     nlogic,
                                     nents,
                                     li,
-                                    rec,
+                                    &rec,
                                     now,
                                     map::USE_TOGGLE,
                                     0,
@@ -14882,7 +14957,7 @@ unsafe fn logic_hurt_touch(
     }
     if hurt_any {
         if fired {
-            logic_sub_use_targets(m, nlogic, nents, li, rec, now, map::USE_TOGGLE, 0);
+            logic_sub_use_targets(m, nlogic, nents, li, &rec, now, map::USE_TOGGLE, 0);
             if (rec.spawnflags & trigger_rules::SF_HURT_TARGET_ONCE) != 0 {
                 LOGIC_TARGET[li] = 0;
             }
@@ -14953,7 +15028,7 @@ unsafe fn logic_touch_triggers(
                     // A pressure plate's delayed Die() fires from here.
                     if LOGIC_STATE[li] == LOGIC_STATE_PRESSURE && time_reached(now, LOGIC_NEXT[li]) {
                         let rec = m.logic(li);
-                        shatter_breakable(m, nlogic, nents, li, rec, now, 0);
+                        shatter_breakable(m, nlogic, nents, li, &rec, now, 0);
                         scan += 1;
                         continue;
                     }
@@ -15080,7 +15155,7 @@ unsafe fn logic_touch_triggers(
                 }
                 map::LOGIC_FUNC_BUTTON => {
                     if (rec.spawnflags & SF_BUTTON_TOUCH_ONLY) != 0 {
-                        logic_activate_button(m, nlogic, nents, li, rec, now, 0, true);
+                        logic_activate_button(m, nlogic, nents, li, &rec, now, 0, true);
                     }
                 }
                 map::LOGIC_FUNC_DOOR => {
@@ -17422,6 +17497,24 @@ unsafe fn prop_set_pos_exact(m: &Map, pi: usize, pos: [i32; 3]) {
     if MONSTER_TOUCH {
         prop_touch_triggers(m, pi);
     }
+    prop_relink(m, pi, pos);
+}
+
+/// Place a dropped item at `pos` (grounded first, as `prop_set_pos`) without touching any
+/// trigger: CBaseTrigger::MultiTouch (dlls/triggers.cpp) reacts to clients, monsters
+/// (FL_MONSTER) and pushables only, and a breakable's or a monster's drop
+/// (CBaseEntity::Create, func_break.cpp Die) is an item.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn prop_place_item(m: &Map, pi: usize, pos: [i32; 3]) {
+    let pos = prop_grounded_pos(m, pi, pos);
+    PROP_POS[pi] = pos;
+    prop_relink(m, pi, pos);
+}
+
+/// File a prop that moved to `pos` under its leaf and mark its occlusion stale.
+#[inline(never)]
+unsafe fn prop_relink(m: &Map, pi: usize, pos: [i32; 3]) {
     PROP_OCC_VIS[pi] |= PROP_OCC_DIRTY;
     let mut leaf = camera_leaf(m, pos);
     // An origin snapped onto a sloped floor can land a unit or two inside it
@@ -18883,7 +18976,7 @@ unsafe fn release_loot(
             PROP_NEAR_COUNT[pi] = 0xFF;
             if let Some(m) = m {
                 // A breakable's centre is above the floor its item rests on.
-                prop_set_pos(m, &[], pi, PROP_POS[pi]);
+                prop_place_item(m, pi, PROP_POS[pi]);
             }
             released += 1;
         }
@@ -22333,7 +22426,7 @@ unsafe fn scientist_try_response(
     prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
     prop_client_push_set(pi, false);
     #[cfg(feature = "reference-trace")]
-    reference_trace::talk(SIM_NOW, "answer_started", pi, voice, duration, pos, pos);
+    reference_trace::talk(SIM_NOW, "answer_started", pi, voice, duration, PROP_POS[pi], PROP_POS[pi]);
     true
 }
 
@@ -23389,7 +23482,7 @@ unsafe fn consume_weapon_pickup(m: &Map, nlogic: usize, nents: usize, now: u16, 
     {
         let l = li as usize;
         let rec = m.logic(l);
-        logic_sub_use_targets(m, nlogic, nents, l, rec, now, map::USE_TOGGLE, 0);
+        logic_sub_use_targets(m, nlogic, nents, l, &rec, now, map::USE_TOGGLE, 0);
         logic_remove_entity(l, rec, nents);
     } else {
         PROP_ACTIVE[pi] = 0;
@@ -23503,7 +23596,7 @@ unsafe fn collect_pickups(
                         // c1a0d's HEV suit must satisfy `hevmaster1`, which
                         // starts the Barney retinal/airlock chain; silently
                         // deleting the item hard-locks the forward route.
-                        logic_sub_use_targets(m, nlogic, nents, l, rec, now, map::USE_TOGGLE, 0);
+                        logic_sub_use_targets(m, nlogic, nents, l, &rec, now, map::USE_TOGGLE, 0);
                         logic_remove_entity(l, rec, nents);
                     } else {
                         PROP_ACTIVE[pi] = 0;
@@ -23608,7 +23701,7 @@ unsafe fn collect_pickups(
                     if li != u16::MAX && (li as usize) < nlogic {
                         let l = li as usize;
                         let rec = m.logic(l);
-                        logic_sub_use_targets(m, nlogic, nents, l, rec, now, map::USE_TOGGLE, 0);
+                        logic_sub_use_targets(m, nlogic, nents, l, &rec, now, map::USE_TOGGLE, 0);
                         logic_remove_entity(l, rec, nents);
                     } else {
                         PROP_ACTIVE[pi] = 0;
@@ -25460,7 +25553,7 @@ unsafe fn shoot_buttons(m: &Map, eye: [i32; 3], end: [i32; 3], limit_frac: i32) 
             if rec.spawnflags & map::SF_BUTTON_SHOOTABLE != 0
                 && segment_box_frac(eye, end, rec.mins, rec.maxs).is_some_and(|f| f <= limit_frac)
             {
-                logic_activate_button(m, nlogic, m.n_ents.min(MAX_ENTS), li, rec, SIM_NOW, 0, true);
+                logic_activate_button(m, nlogic, m.n_ents.min(MAX_ENTS), li, &rec, SIM_NOW, 0, true);
             }
         }
         li += 1;
@@ -38967,13 +39060,18 @@ unsafe fn draw_viewmodel(
     submitted
 }
 
-/// Stack high-water probe (telemetry builds only): paint the free region
-/// between the statics and the live stack at boot, then report the lowest
-/// canary the stack ever clobbered. This measures the real stack need behind
-/// the linker's fixed safety reserve.
-#[cfg(feature = "emulator-telemetry")]
+/// Stack high-water probe: paint the free region between the statics and the live stack at
+/// boot, then find the lowest canary the stack ever clobbered. Every build measures at the start
+/// of each map load into `HLPSX_STACK_PEAK` (the retail journeys read it, against the static
+/// bound the stack reserve is sized from); telemetry builds also log it.
 mod stackprobe {
+    #[cfg(feature = "emulator-telemetry")]
     use psx_math::fmt::{i32_dec, I32_DEC_MAX};
+
+    /// The deepest the stack has been, in bytes below the link's RAM top, as of the last map
+    /// load (or the last `measure`).
+    #[no_mangle]
+    static mut HLPSX_STACK_PEAK: u32 = 0;
 
     const CANARY: u32 = 0x5AC4_57AC;
     extern "C" {
@@ -39006,14 +39104,31 @@ mod stackprobe {
         }
     }
 
-    /// Guest-debug-log one line: bytes never touched above the statics, and
-    /// the peak stack depth measured from the link's RAM top (`RAM_BASE + RAM_SIZE`).
-    pub fn report() {
+    /// The lowest word the stack has written (the first that lost its canary).
+    fn lowest_written() -> usize {
         let (lo, _) = region();
         let mut p = lo;
         while unsafe { (p as *const u32).read_volatile() } == CANARY {
             p += 4;
         }
+        p
+    }
+
+    /// Record the stack's high-water mark in `HLPSX_STACK_PEAK`.
+    #[inline(never)]
+    #[optimize(size)]
+    pub fn measure() {
+        let peak = (ram_top() - lowest_written()) as u32;
+        // SAFETY: single-threaded; only this writes it.
+        unsafe { HLPSX_STACK_PEAK = HLPSX_STACK_PEAK.max(peak) };
+    }
+
+    /// Guest-debug-log one line: bytes never touched above the statics, and
+    /// the peak stack depth measured from the link's RAM top (`RAM_BASE + RAM_SIZE`).
+    #[cfg(feature = "emulator-telemetry")]
+    pub fn report() {
+        let (lo, _) = region();
+        let p = lowest_written();
         let mut line = [0u8; 64];
         let mut n = 0;
         let mut push = |s: &[u8]| {
@@ -39043,7 +39158,6 @@ fn main() {
     // Hardware scratchpad sits outside BSS and has unspecified warm-boot
     // contents. Clear it before interrupts or a render cache can observe it.
     unsafe { scratchpad::clear() };
-    #[cfg(feature = "emulator-telemetry")]
     stackprobe::paint();
 
     let peripherals =
@@ -40755,6 +40869,8 @@ fn play(
     set_far(false);
     begin_loading(fb);
     draw_next_loading_screen(fb);
+    // The stack's deepest point over the map that just ended (retail journeys read it).
+    stackprobe::measure();
     // Stage the map after its code kit's reserve (read below, with the room's chunks).
     kit::begin_map(launch.room_id as usize);
     loadovl::begin_map();
@@ -41540,6 +41656,16 @@ fn play(
                     &mut weapon,
                 )
             };
+            // Test only (feature `chain-probe`): c2a2e's exploding crates, the deepest map-logic
+            // chain the shipped maps hold, set off by a blast at the first crateexpl3 point; the
+            // stack's depth is recorded right after (tests/logic-chain-c2a2e.toml).
+            #[cfg(feature = "chain-probe")]
+            if map_name == "c2a2e" && sim_frame_no == 120 {
+                unsafe {
+                    explode(&m, [-1604, -28, -1520], 150, combat_defs::blast_radius(150), true);
+                    stackprobe::measure();
+                }
+            }
             #[cfg(feature = "interaction-probe")]
             if let Some((room, chapter)) = unsafe { probe::take_goto() } {
                 return PlayExit::Chapter(if chapter {

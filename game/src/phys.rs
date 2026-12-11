@@ -246,8 +246,11 @@ pub fn inside_clip_hull(map: &Map, head: i16, p: [i32; 3]) -> bool {
     point_contents(map, head, p) == SOLID
 }
 
-/// Longest descent any trace walk follows before it gives up and fails open.
-const MAX_TRACE_DEPTH: u8 = 120;
+#[path = "../../shared/trace_depth.rs"]
+mod trace_depth;
+/// Longest descent any trace walk follows before it gives up and fails open; the cook refuses a
+/// map whose trees are deeper (shared/trace_depth.rs).
+const MAX_TRACE_DEPTH: u8 = trace_depth::MAX_TRACE_DEPTH;
 
 /// Where a sub-segment crosses a plane, from the signed distances (Q5) of its
 /// endpoints, as a Q12 fraction. `bias` is the back-off applied to the start
@@ -302,86 +305,185 @@ fn point_contents(map: &Map, mut num: i16, p: [i32; 3]) -> i16 {
     -1
 }
 
-#[optimize(size)]
-fn recurse(
-    map: &Map,
-    mut num: i16,
-    mut p1f: i32,
-    p2f: i32,
-    mut p1: [i32; 3],
-    p2: [i32; 3],
-    tr: &mut Trace,
-    mut depth: u8,
-) -> bool {
-    loop {
-        if depth > MAX_TRACE_DEPTH {
-            return false;
-        }
-        if num < 0 {
-            if num == SOLID {
-                tr.startsolid = true;
-            } else {
-                tr.allsolid = false;
-            }
-            return false;
-        }
-        if num as usize >= map.n_clip {
-            tr.allsolid = false;
-            return false;
-        }
-        let cn = map.clipnode(num as usize);
-        let t1 = plane_delta(&cn, p1);
-        let t2 = plane_delta(&cn, p2);
-        let back_start = t1 < 0;
-        let (near, far) = if back_start {
-            (cn.c1, cn.c0)
-        } else {
-            (cn.c0, cn.c1)
-        };
+/// Levels a trace walk can hold open: a level is pushed only on the way down, each
+/// child one deeper than its parent, and no walk goes past `MAX_TRACE_DEPTH`.
+const TRACE_LEVELS: usize = MAX_TRACE_DEPTH as usize + 1;
 
-        // An end point resting exactly on the plane, with solid just behind
-        // it, counts as contact one step short of the end.
-        if t2 == 0 && t1 != 0 && point_contents(map, far, p2) == SOLID {
-            if recurse(map, near, p1f, p2f, p1, p2, tr, depth + 1) {
-                return true;
+/// A level flag: the end point rests on the plane with solid behind it, so once the
+/// near side is walked the level reports contact one step short of the end.
+const LEVEL_ON_PLANE: u8 = 1;
+/// A level flag: the segment starts behind the plane (near is the back child).
+const LEVEL_BACK_START: u8 = 2;
+
+/// A level of a trace walk waiting for its near half to be walked. Its far child is
+/// read again from `node` and the level's own end is the end its parent handed it:
+/// the crossing point of the open split below it, or the walk's end (`level_end`).
+#[derive(Clone, Copy)]
+struct Level {
+    /// The level's node (clipnode or hull-0 node): its plane is the impact plane.
+    node: u16,
+    /// The level's depth.
+    depth: u8,
+    /// `LEVEL_ON_PLANE`, `LEVEL_BACK_START`.
+    flags: u8,
+    /// On the plane: the level's start fraction. Split: the crossing fraction (Q12).
+    f: i16,
+    /// Split: the crossing point, where the far half starts.
+    mid: [i32; 3],
+}
+
+/// The end fraction and point of the level `open` levels up: the crossing point of
+/// the nearest split below it, or `(end_f, end)` when there is none.
+#[inline(always)]
+fn level_end(
+    levels: &[core::mem::MaybeUninit<Level>],
+    mut open: usize,
+    end_f: i32,
+    end: [i32; 3],
+) -> (i32, [i32; 3]) {
+    while open > 0 {
+        open -= 1;
+        // SAFETY: every slot below the open count was written when it was pushed.
+        let lv = unsafe { levels.get_unchecked(open).assume_init_ref() };
+        if lv.flags & LEVEL_ON_PLANE == 0 {
+            return (lv.f as i32, lv.mid);
+        }
+    }
+    (end_f, end)
+}
+
+/// Push `lv` as open level `open`.
+#[inline(always)]
+fn push_level(levels: &mut [core::mem::MaybeUninit<Level>], open: &mut usize, lv: Level) {
+    // SAFETY: levels are pushed at strictly increasing depths no deeper than
+    // `MAX_TRACE_DEPTH`, so `open` stays below `TRACE_LEVELS`.
+    unsafe { levels.get_unchecked_mut(*open) }.write(lv);
+    *open += 1;
+}
+
+#[optimize(size)]
+/// The clip-hull trace (SV_RecursiveHullCheck), walked with its open levels in a
+/// fixed array instead of the call stack. A level that splits the segment walks
+/// its near half first and stays open; a level that ends the trace (contact, or
+/// solid on both sides) ends the whole query, and one that fails open hands back
+/// to the nearest open level, exactly where the recursive call it replaces
+/// returned `false`. Every result is the recursion's; the stack the walk takes no
+/// longer grows with the tree's depth (a trace under a nine-hop trigger chain
+/// nested both recursions).
+fn recurse(map: &Map, head: i16, start: [i32; 3], end: [i32; 3], tr: &mut Trace) {
+    let mut levels = [const { core::mem::MaybeUninit::<Level>::uninit() }; TRACE_LEVELS];
+    let mut open = 0usize;
+    let (mut num, mut depth) = (head, 0u8);
+    let (mut p1f, mut p2f, mut p1, mut p2) = (0i32, 4096i32, start, end);
+    loop {
+        // Walk down from `num` until the level fails open.
+        loop {
+            if depth > MAX_TRACE_DEPTH {
+                break;
             }
+            if num < 0 {
+                if num == SOLID {
+                    tr.startsolid = true;
+                } else {
+                    tr.allsolid = false;
+                }
+                break;
+            }
+            if num as usize >= map.n_clip {
+                tr.allsolid = false;
+                break;
+            }
+            let cn = map.clipnode(num as usize);
+            let t1 = plane_delta(&cn, p1);
+            let t2 = plane_delta(&cn, p2);
+            let back_start = t1 < 0;
+            let (near, far) = if back_start {
+                (cn.c1, cn.c0)
+            } else {
+                (cn.c0, cn.c1)
+            };
+            let side = if back_start { LEVEL_BACK_START } else { 0 };
+
+            // An end point resting exactly on the plane, with solid just behind
+            // it, counts as contact one step short of the end.
+            if t2 == 0 && t1 != 0 && point_contents(map, far, p2) == SOLID {
+                push_level(
+                    &mut levels,
+                    &mut open,
+                    Level {
+                        node: num as u16,
+                        depth,
+                        flags: LEVEL_ON_PLANE | side,
+                        f: p1f as i16,
+                        mid: p1,
+                    },
+                );
+                num = near;
+                depth += 1;
+                continue;
+            }
+
+            if (t1 >= 0) == (t2 >= 0) {
+                num = near;
+                depth += 1;
+                continue;
+            }
+
+            let f = crossing_frac(t1, t2, 1);
+            let midf = p1f + (((p2f - p1f) * f) >> 12);
+            let mid = lerp_q12(p1, p2, f);
+            push_level(
+                &mut levels,
+                &mut open,
+                Level {
+                    node: num as u16,
+                    depth,
+                    flags: side,
+                    f: midf as i16,
+                    mid,
+                },
+            );
+            num = near;
+            p2f = midf;
+            p2 = mid;
+            depth += 1;
+        }
+        // The walk failed open: resume the nearest open level after its near half.
+        if open == 0 {
+            return;
+        }
+        open -= 1;
+        // SAFETY: every slot below `open + 1` was written when it was pushed.
+        let lv = unsafe { levels.get_unchecked(open).assume_init_read() };
+        let cn = map.clipnode(lv.node as usize);
+        let back_start = lv.flags & LEVEL_BACK_START != 0;
+        let (level_f, level_end) = level_end(&levels, open, 4096, end);
+        if lv.flags & LEVEL_ON_PLANE != 0 {
             let n = plane_normal(&cn);
             tr.normal = if back_start { negated(n) } else { n };
-            tr.frac = (p2f - 1).max(p1f);
+            tr.frac = (level_f - 1).max(lv.f as i32);
             tr.allsolid = false;
-            return true;
+            return;
         }
-
-        if (t1 >= 0) == (t2 >= 0) {
-            num = near;
-            depth += 1;
-            continue;
-        }
-
-        let f = crossing_frac(t1, t2, 1);
-        let midf = p1f + (((p2f - p1f) * f) >> 12);
-        let mid = lerp_q12(p1, p2, f);
-        if recurse(map, near, p1f, midf, p1, mid, tr, depth + 1) {
-            return true;
-        }
-        if point_contents(map, far, mid) != SOLID {
-            // Continue with the far half of the segment: the call this was,
-            // `recurse(map, far, midf, p2f, mid, p2, tr, depth + 1)`, is the
-            // last thing this level does, so it runs as the next iteration.
+        let far = if back_start { cn.c0 } else { cn.c1 };
+        if point_contents(map, far, lv.mid) != SOLID {
+            // Continue with the far half of the segment.
             num = far;
-            p1f = midf;
-            p1 = mid;
-            depth += 1;
+            p1f = lv.f as i32;
+            p2f = level_f;
+            p1 = lv.mid;
+            p2 = level_end;
+            depth = lv.depth + 1;
             continue;
         }
         if tr.allsolid {
             // Still all solid at the far side: the whole query is over.
-            return true;
+            return;
         }
         let n = plane_normal(&cn);
         tr.normal = if back_start { negated(n) } else { n };
-        tr.frac = midf;
-        return true;
+        tr.frac = lv.f as i32;
+        return;
     }
 }
 
@@ -395,76 +497,95 @@ fn trace(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> Trace {
         startsolid: false,
         mover: -1,
     };
-    recurse(map, head as i16, 0, 4096, p1, p2, &mut tr, 0);
+    recurse(map, head as i16, p1, p2, &mut tr);
     tr
 }
 
 #[optimize(size)]
 /// Hull 0 is the render BSP node tree, not the pre-expanded clipnode tree used
 /// by hulls 1/3. Point rays walk it with node children ending in BSP leaves
-/// (leaf 0 is solid).
-fn recurse_node_trace(
-    map: &Map,
-    mut num: i32,
-    mut p1f: i32,
-    p2f: i32,
-    mut p1: [i32; 3],
-    p2: [i32; 3],
-    tr: &mut Trace,
-    mut depth: u8,
-) -> bool {
+/// (leaf 0 is solid). Its open levels are kept in a fixed array, as `recurse`.
+fn recurse_node_trace(map: &Map, head: i32, start: [i32; 3], end: [i32; 3], tr: &mut Trace) {
+    let mut levels = [const { core::mem::MaybeUninit::<Level>::uninit() }; TRACE_LEVELS];
+    let mut open = 0usize;
+    let (mut num, mut depth) = (head, 0u8);
+    let (mut p1f, mut p2f, mut p1, mut p2) = (0i32, 4096i32, start, end);
     loop {
-        if depth > MAX_TRACE_DEPTH {
-            return false;
-        }
-        if num < 0 {
-            if num == -1 {
-                tr.startsolid = true;
-            } else {
-                tr.allsolid = false;
+        // Walk down from `num` until the level fails open.
+        loop {
+            if depth > MAX_TRACE_DEPTH {
+                break;
             }
-            return false;
-        }
-        if num as usize >= map.n_nodes {
-            tr.allsolid = false;
-            return false;
-        }
-        let nd = map.node_inline(num as usize);
-        let t1 = dot_q5(nd.n, p1).wrapping_sub(nd.dist_q5);
-        let t2 = dot_q5(nd.n, p2).wrapping_sub(nd.dist_q5);
-        let back_start = t1 < 0;
-        let (near, far) = if back_start {
-            (nd.c1, nd.c0)
-        } else {
-            (nd.c0, nd.c1)
-        };
-        if (t1 >= 0) == (t2 >= 0) {
-            num = near;
-            depth += 1;
-            continue;
-        }
+            if num < 0 {
+                if num == -1 {
+                    tr.startsolid = true;
+                } else {
+                    tr.allsolid = false;
+                }
+                break;
+            }
+            if num as usize >= map.n_nodes {
+                tr.allsolid = false;
+                break;
+            }
+            let nd = map.node_inline(num as usize);
+            let t1 = dot_q5(nd.n, p1).wrapping_sub(nd.dist_q5);
+            let t2 = dot_q5(nd.n, p2).wrapping_sub(nd.dist_q5);
+            let back_start = t1 < 0;
+            let near = if back_start { nd.c1 } else { nd.c0 };
+            if (t1 >= 0) == (t2 >= 0) {
+                num = near;
+                depth += 1;
+                continue;
+            }
 
-        let f = crossing_frac(t1, t2, 0);
-        let midf = p1f + (((p2f - p1f) * f) >> 12);
-        let mid = lerp_q12(p1, p2, f);
-        if recurse_node_trace(map, near, p1f, midf, p1, mid, tr, depth + 1) {
-            return true;
-        }
-        if !node_point_solid_from(map, far, mid) {
-            // The far half, as `recurse`: a tail call, run as the next iteration.
-            num = far;
-            p1f = midf;
-            p1 = mid;
+            let f = crossing_frac(t1, t2, 0);
+            let midf = p1f + (((p2f - p1f) * f) >> 12);
+            let mid = lerp_q12(p1, p2, f);
+            push_level(
+                &mut levels,
+                &mut open,
+                Level {
+                    node: num as u16,
+                    depth,
+                    flags: if back_start { LEVEL_BACK_START } else { 0 },
+                    f: midf as i16,
+                    mid,
+                },
+            );
+            num = near;
+            p2f = midf;
+            p2 = mid;
             depth += 1;
+        }
+        // The walk failed open: resume the nearest open level after its near half.
+        if open == 0 {
+            return;
+        }
+        open -= 1;
+        // SAFETY: every slot below `open + 1` was written when it was pushed.
+        let lv = unsafe { levels.get_unchecked(open).assume_init_read() };
+        let nd = map.node_inline(lv.node as usize);
+        let back_start = lv.flags & LEVEL_BACK_START != 0;
+        let far = if back_start { nd.c0 } else { nd.c1 };
+        if !node_point_solid_from(map, far, lv.mid) {
+            // The far half, as `recurse`.
+            let (level_f, level_end) = level_end(&levels, open, 4096, end);
+            num = far;
+            p1f = lv.f as i32;
+            p2f = level_f;
+            p1 = lv.mid;
+            p2 = level_end;
+            depth = lv.depth + 1;
             continue;
         }
         if tr.allsolid {
-            return true;
+            return;
         }
         let n = plane_normal_q12(nd.n);
         tr.normal = if back_start { negated(n) } else { n };
-        tr.frac = midf;
-        return true;
+        tr.frac = lv.f as i32;
+        return;
     }
 }
 
@@ -482,7 +603,7 @@ fn trace_nodes(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> Trace {
         tr.allsolid = false;
         return tr;
     }
-    recurse_node_trace(map, head, 0, 4096, p1, p2, &mut tr, 0);
+    recurse_node_trace(map, head, p1, p2, &mut tr);
     tr
 }
 
@@ -496,63 +617,111 @@ struct ClearTrace {
 
 #[optimize(size)]
 /// Boolean twin of `recurse`. The split side, epsilon, midpoint rounding, bad
-/// data guards, and start-solid convention intentionally match it exactly.
+/// data guards, and start-solid convention intentionally match it exactly, and it
+/// keeps its open levels the same way. `true` when the segment is blocked, `false`
+/// when every level failed open.
 fn recurse_clear(
     map: &Map,
-    mut num: i16,
-    mut p1: [i32; 3],
-    p2: [i32; 3],
+    head: i16,
+    start: [i32; 3],
+    end: [i32; 3],
     tr: &mut ClearTrace,
-    mut depth: u8,
 ) -> bool {
+    let mut levels = [const { core::mem::MaybeUninit::<Level>::uninit() }; TRACE_LEVELS];
+    let mut open = 0usize;
+    let (mut num, mut depth, mut p1, mut p2) = (head, 0u8, start, end);
     loop {
-        if depth > MAX_TRACE_DEPTH {
-            return false;
-        }
-        if num < 0 {
-            if num == SOLID {
-                tr.startsolid = true;
+        // Walk down from `num` until the level fails open.
+        loop {
+            if depth > MAX_TRACE_DEPTH {
+                break;
             }
-            return false;
-        }
-        if num as usize >= map.n_clip {
-            return false;
-        }
-        let cn = map.clipnode(num as usize);
-        let t1 = plane_delta(&cn, p1);
-        let t2 = plane_delta(&cn, p2);
-        let (near, far) = if t1 < 0 {
-            (cn.c1, cn.c0)
-        } else {
-            (cn.c0, cn.c1)
-        };
+            if num < 0 {
+                if num == SOLID {
+                    tr.startsolid = true;
+                }
+                break;
+            }
+            if num as usize >= map.n_clip {
+                break;
+            }
+            let cn = map.clipnode(num as usize);
+            let t1 = plane_delta(&cn, p1);
+            let t2 = plane_delta(&cn, p2);
+            let back_start = t1 < 0;
+            let (near, far) = if back_start {
+                (cn.c1, cn.c0)
+            } else {
+                (cn.c0, cn.c1)
+            };
+            let side = if back_start { LEVEL_BACK_START } else { 0 };
 
-        // End point exactly on the plane with solid behind it: blocked once
-        // the near side has been walked (it may still flag a solid start).
-        if t2 == 0 && t1 != 0 && point_contents(map, far, p2) == SOLID {
-            recurse_clear(map, near, p1, p2, tr, depth + 1);
-            return true;
-        }
+            // End point exactly on the plane with solid behind it: blocked once
+            // the near side has been walked (it may still flag a solid start).
+            if t2 == 0 && t1 != 0 && point_contents(map, far, p2) == SOLID {
+                push_level(
+                    &mut levels,
+                    &mut open,
+                    Level {
+                        node: num as u16,
+                        depth,
+                        flags: LEVEL_ON_PLANE | side,
+                        f: 0,
+                        mid: p1,
+                    },
+                );
+                num = near;
+                depth += 1;
+                continue;
+            }
 
-        if (t1 >= 0) == (t2 >= 0) {
+            if (t1 >= 0) == (t2 >= 0) {
+                num = near;
+                depth += 1;
+                continue;
+            }
+
+            let f = crossing_frac(t1, t2, 1);
+            let mid = lerp_q12(p1, p2, f);
+            push_level(
+                &mut levels,
+                &mut open,
+                Level {
+                    node: num as u16,
+                    depth,
+                    flags: side,
+                    f: 0,
+                    mid,
+                },
+            );
             num = near;
+            p2 = mid;
             depth += 1;
-            continue;
         }
-
-        let f = crossing_frac(t1, t2, 1);
-        let mid = lerp_q12(p1, p2, f);
-        if recurse_clear(map, near, p1, mid, tr, depth + 1) {
+        // The walk failed open: resume the nearest open level after its near half.
+        if open == 0 {
+            return false;
+        }
+        open -= 1;
+        // SAFETY: every slot below `open + 1` was written when it was pushed.
+        let lv = unsafe { levels.get_unchecked(open).assume_init_read() };
+        if lv.flags & LEVEL_ON_PLANE != 0 {
             return true;
         }
-        if point_contents(map, far, mid) != SOLID {
-            // The far half, as `recurse`: a tail call, run as the next iteration.
-            num = far;
-            p1 = mid;
-            depth += 1;
-            continue;
+        let cn = map.clipnode(lv.node as usize);
+        let far = if lv.flags & LEVEL_BACK_START != 0 {
+            cn.c0
+        } else {
+            cn.c1
+        };
+        if point_contents(map, far, lv.mid) == SOLID {
+            return true;
         }
-        return true;
+        // Continue with the far half of the segment.
+        num = far;
+        p1 = lv.mid;
+        p2 = level_end(&levels, open, 0, end).1;
+        depth = lv.depth + 1;
     }
 }
 
@@ -560,7 +729,7 @@ fn recurse_clear(
 #[inline(never)]
 fn trace_clear(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> bool {
     let mut tr = ClearTrace { startsolid: false };
-    let blocked = recurse_clear(map, head as i16, p1, p2, &mut tr, 0);
+    let blocked = recurse_clear(map, head as i16, p1, p2, &mut tr);
     tr.startsolid || !blocked
 }
 
@@ -1065,60 +1234,90 @@ struct VisualClearTrace {
 }
 
 #[optimize(size)]
+/// `true` when the segment from `start` to `end` reaches a solid leaf after its first one. The
+/// open levels (a split whose far half is still to walk) are kept in a fixed array, as `recurse`.
 fn recurse_visual_clear(
     map: &Map,
-    mut num: i32,
-    p1: [i32; 3],
-    p2: [i32; 3],
+    head: i32,
+    start: [i32; 3],
+    end: [i32; 3],
     tr: &mut VisualClearTrace,
-    mut depth: u8,
 ) -> bool {
+    let mut levels = [const { core::mem::MaybeUninit::<Level>::uninit() }; TRACE_LEVELS];
+    let mut open = 0usize;
+    let (mut num, mut depth, mut p1, mut p2) = (head, 0u8, start, end);
     loop {
-        if depth > MAX_TRACE_DEPTH {
-            return false;
-        }
-        if num < 0 {
-            let solid = num == -1;
-            if tr.first_leaf {
-                tr.first_leaf = false;
-                if solid {
-                    tr.startsolid = true;
-                }
-                return false;
+        // Walk down from `num` until a leaf (or a guard) ends the near half.
+        loop {
+            if depth > MAX_TRACE_DEPTH {
+                break;
             }
-            return solid;
+            if num < 0 {
+                let solid = num == -1;
+                if tr.first_leaf {
+                    tr.first_leaf = false;
+                    if solid {
+                        tr.startsolid = true;
+                    }
+                    break;
+                }
+                if solid {
+                    return true;
+                }
+                break;
+            }
+            if num as usize >= map.n_nodes {
+                break;
+            }
+            let nd = map.node(num as usize);
+            let t1 = dot_q5(nd.n, p1).wrapping_sub(nd.dist_q5);
+            let t2 = dot_q5(nd.n, p2).wrapping_sub(nd.dist_q5);
+            let back_start = t1 < 0;
+            let near = if back_start { nd.c1 } else { nd.c0 };
+            if (t1 >= 0) == (t2 >= 0) {
+                num = near;
+                depth += 1;
+                continue;
+            }
+
+            let f = crossing_frac(t1, t2, 0);
+            let mid = lerp_q12(p1, p2, f);
+            push_level(
+                &mut levels,
+                &mut open,
+                Level {
+                    node: num as u16,
+                    depth,
+                    flags: if back_start { LEVEL_BACK_START } else { 0 },
+                    f: 0,
+                    mid,
+                },
+            );
+            num = near;
+            p2 = mid;
+            depth += 1;
         }
-        if num as usize >= map.n_nodes {
+        // The near half was clear: walk the far half of the nearest open split.
+        if open == 0 {
             return false;
         }
-        let nd = map.node(num as usize);
-        let t1 = dot_q5(nd.n, p1).wrapping_sub(nd.dist_q5);
-        let t2 = dot_q5(nd.n, p2).wrapping_sub(nd.dist_q5);
-        let (near, far) = if t1 < 0 {
-            (nd.c1, nd.c0)
+        open -= 1;
+        // SAFETY: every slot below `open + 1` was written when it was pushed.
+        let lv = unsafe { levels.get_unchecked(open).assume_init_read() };
+        let nd = map.node(lv.node as usize);
+        num = if lv.flags & LEVEL_BACK_START != 0 {
+            nd.c0
         } else {
-            (nd.c0, nd.c1)
+            nd.c1
         };
-        if (t1 >= 0) == (t2 >= 0) {
-            num = near;
-            depth += 1;
-            continue;
-        }
-
-        let f = crossing_frac(t1, t2, 0);
-        let mid = lerp_q12(p1, p2, f);
-        if recurse_visual_clear(map, near, p1, mid, tr, depth + 1) {
-            return true;
-        }
-        num = far;
-        depth += 1;
-        // The far half runs from the split point to the end.
-        return recurse_visual_clear(map, num, mid, p2, tr, depth);
+        p1 = lv.mid;
+        p2 = level_end(&levels, open, 0, end).1;
+        depth = lv.depth + 1;
     }
 }
 
 #[optimize(size)]
-#[inline]
+#[inline(never)]
 fn line_clear_visual_from(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> bool {
     if map.n_nodes == 0 || head < 0 {
         return true;
@@ -1127,7 +1326,7 @@ fn line_clear_visual_from(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> b
         first_leaf: true,
         startsolid: false,
     };
-    let blocked = recurse_visual_clear(map, head, p1, p2, &mut tr, 0);
+    let blocked = recurse_visual_clear(map, head, p1, p2, &mut tr);
     tr.startsolid || !blocked
 }
 

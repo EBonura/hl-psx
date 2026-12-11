@@ -128,6 +128,8 @@ Row ids are those of the 10-15 behaviour inventory (appendix letter and id, or t
 | brush render modes and renderfx | four classes; intermediate renderamt, rendercolor, renderfx ignored | `brush_render_class`; `entity-contract.txt` | bound for arbitrary alpha (four fixed blend functions). Tint and pulse: not a limit |
 | studio model lighting | one flat shade for every model | `MODEL_SHADE` 110 | unproven (the GTE does vertex lighting; the cost was not weighed) |
 | lightstyles 1 to 12 | animated lights baked at the pattern average | CHANGELOG: lights switch and flicker; LIMITS-L5 | recorded |
+| map-logic nesting | a use or break that would nest below the logic stack floor is dropped and counted (`HLPSX_LOGIC_NEST_DROPS`); GoldSrc nests FireTargets, CMultiSource::Use, CEnvExplosion::Use and CBreakable::Die with no cap (dlls/subs.cpp, buttons.cpp, explode.cpp, func_break.cpp) | `shared/logic_nest.rs`; hl-build derives the floor from the stack reserve and the linked frame costs and fails the build if the bound misses the reserve; the cook lists every map's chains (`.hlpsx/reports/logic-chains.txt`) and the build fails if any chain, priced with the linked frame costs, exceeds the floor | bound (2 MB RAM, 19 KiB stack reserve). No shipped map reaches the floor; the deepest chain is c2a2e's 12 steps |
+| trace depth | a trace walk deeper than 84 nodes fails open | `shared/trace_depth.rs`; the cook refuses a deeper map (c2a4a's hull 1 is the deepest at 84) | bound (stack reserve: open levels sit in a fixed array). No shipped map reaches it |
 
 ## 5. How to close a row
 

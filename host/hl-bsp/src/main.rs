@@ -17,6 +17,9 @@ mod entity_support;
 mod env_bubbles;
 mod hma1_cook;
 mod l5;
+mod logic_nest;
+#[path = "../../../shared/trace_depth.rs"]
+mod trace_depth;
 mod pvs_pair;
 mod quad_grid;
 mod seated_placement;
@@ -1081,6 +1084,56 @@ fn compact_clipnode_remap(clipnodes: &[u8], roots: &[i32]) -> (Vec<i32>, Vec<(us
         remap[idx] = id;
     }
     (remap, out)
+}
+
+/// The deepest walk any trace can take, in nodes from a root to a leaf: the cooked clip hulls
+/// (`clip_out`, a DAG after hash-consing, same paths as the source) and the render node tree
+/// every model's hull 0 heads. The game walks each with its open levels in an array of
+/// `MAX_TRACE_DEPTH + 1` (game/src/phys.rs) and fails a walk open past `MAX_TRACE_DEPTH`, so a
+/// deeper map would change what its traces hit: the cook refuses it.
+fn trace_depth_check(clip_out: &[(usize, i16, i16)], nodes: &[u8], models: &[u8]) -> Result<u32, String> {
+    // Clip DAG: children are final ids (>= 0) or contents (< 0).
+    let mut clip_depth = vec![0u32; clip_out.len()];
+    for i in 0..clip_out.len() {
+        // `compact_clipnode_remap` interns children before parents: ids rise towards the roots.
+        let (_, c0, c1) = clip_out[i];
+        let d = |c: i16| if c >= 0 { clip_depth.get(c as usize).copied().unwrap_or(0) } else { 0 };
+        clip_depth[i] = 1 + d(c0).max(d(c1));
+    }
+    let clip_worst = clip_depth.iter().copied().max().unwrap_or(0);
+    // Render nodes: a tree; walk every model's hull-0 head iteratively.
+    let n_nodes = nodes.len() / SZ_NODE;
+    let mut node_worst = 0u32;
+    let n_models = models.len() / SZ_MODEL;
+    for model in 0..n_models {
+        let Some(head) = model_headnode(models, model, 0) else {
+            continue;
+        };
+        let mut stack = vec![(head, 1u32)];
+        while let Some((n, d)) = stack.pop() {
+            if n < 0 || n as usize >= n_nodes {
+                continue;
+            }
+            node_worst = node_worst.max(d);
+            let o = n as usize * SZ_NODE;
+            for c in 0..2 {
+                let child = i16::from_le_bytes([nodes[o + 4 + c * 2], nodes[o + 5 + c * 2]]);
+                stack.push((child as i32, d + 1));
+            }
+        }
+    }
+    let worst = clip_worst.max(node_worst);
+    if std::env::var_os("HLBSP_TRACE_DEPTH_REPORT").is_some() {
+        eprintln!("trace depth: clip {clip_worst} nodes {node_worst}");
+    }
+    if worst > trace_depth::MAX_TRACE_DEPTH as u32 {
+        return Err(format!(
+            "a trace can walk {worst} nodes (clip {clip_worst}, render {node_worst}), past \
+             MAX_TRACE_DEPTH {} (shared/trace_depth.rs)",
+            trace_depth::MAX_TRACE_DEPTH
+        ));
+    }
+    Ok(worst)
 }
 
 /// Distinct clipnodes reachable from `root` (negative roots are contents).
@@ -11167,6 +11220,47 @@ fn collect_logic_entities_with_lightstyles(
         });
     }
 
+    let nest: Vec<logic_nest::Node> = out
+        .iter()
+        .map(|r| logic_nest::Node {
+            kind: r.kind,
+            spawnflags: r.spawnflags,
+            targetname: r.targetname,
+            target: r.target,
+            delay_ticks: r.delay_ticks,
+            speed: r.speed,
+            arg0: r.arg0,
+            arg1: r.arg1,
+            origin: r.origin,
+            mins: r.mins,
+            maxs: r.maxs,
+        })
+        .collect();
+    // hl-build prices these chains on each link's frames (`LOGIC_CHAIN_REPORT`).
+    let map_name = std::env::var("MAP_NAME").unwrap_or_else(|_| "unknown".to_string());
+    let nest = logic_nest::report(&nest, &map_name)?;
+    if std::env::var_os("HLBSP_LOGIC_NEST_REPORT").is_some() {
+        let chain: Vec<String> = nest
+            .chain
+            .iter()
+            .map(|&i| {
+                let r = &out[i];
+                let name = names
+                    .names
+                    .get((r.targetname as usize).wrapping_sub(1))
+                    .map(String::as_str)
+                    .unwrap_or("");
+                format!("#{i}(kind {} '{name}')", r.kind)
+            })
+            .collect();
+        eprintln!(
+            "logic nest: {} steps deepest ({}), {} chain shapes",
+            nest.deepest,
+            chain.join(" -> "),
+            nest.shapes.len()
+        );
+    }
+
     Ok(LogicCook {
         ents: out,
         aux,
@@ -15707,6 +15801,8 @@ fn cook_pass(
     }
     clip_roots.extend(shaped.iter().map(|&(_, head)| head));
     let (clip_remap, clip_out) = compact_clipnode_remap(clipnodes, &clip_roots);
+    trace_depth_check(&clip_out, bsp.lump(LUMP_NODES), models)
+        .map_err(|e| format!("{path}: {e}"))?;
     for &(ri, head) in &shaped {
         let head = remap_clip_head(head, &clip_remap);
         if (0..LOGIC_BRUSH_SHAPE as i32 - 1).contains(&head) {

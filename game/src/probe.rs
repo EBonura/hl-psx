@@ -389,6 +389,8 @@ pub unsafe fn step(
                     crate::combat_defs::blast_radius(dmg),
                     true,
                 );
+                // Whatever map logic the blast set off ran inside it: record the stack's depth.
+                crate::stackprobe::measure();
             }
             30 | 31 => {
                 let mut n = c.a[0] as i32;

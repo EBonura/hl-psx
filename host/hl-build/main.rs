@@ -267,8 +267,10 @@ fn cook_manifest_path(repository: &Path) -> PathBuf {
 const COOK_INPUT_ROOTS: [&str; 3] = ["host/hl-bsp", "host/hl-content", "shared/hl-format"];
 /// Single files the cook reads: the driver's model-variant planner, the game sources the
 /// cooker includes by path (`#[path]` in hl-bsp, `include_str!`) and the toolchain pins.
-const COOK_INPUT_FILES: [&str; 6] = [
+const COOK_INPUT_FILES: [&str; 8] = [
     "host/hl-build/model_variants.rs",
+    "shared/logic_nest.rs",
+    "shared/trace_depth.rs",
     "game/src/env_bubbles.rs",
     "game/src/weaponbox.rs",
     "game/src/map_catalog.rs",
@@ -773,6 +775,12 @@ struct Options {
     items: bool,
     /// `stack`: play-order indices to run, or `all` (default: the gate's own list).
     maps: Option<String>,
+    /// `stack`: only analyse this `llvm-objdump -d` listing statically, at `reserve`.
+    dis: Option<PathBuf>,
+    /// `stack --dis`: the stack reserve to price it at (default `game/stack-reserve`).
+    reserve: Option<u32>,
+    /// `stack --dis`: a cook chain report to price on the listing's frames.
+    chains: Option<PathBuf>,
     /// `pgo`: scripted scenarios (play-order, port-1 polls) profiled beside the tapes.
     scripts: Vec<(usize, u32)>,
     /// Pack the game alone, without the intro stage (`--without-intro`; `--no-intro` is the same).
@@ -826,6 +834,12 @@ const HELP: &str = "hl-psx Rust build\n\n\
                               without it a missing ffmpeg (it decodes the movie) or a missing\n\
                               startup movie stops the build (--no-intro: same)\n\
            --map PATH         ram: report this link map (default .hlpsx/hl-psx.map) without linking\n\
+           --dis PATH         stack: only bound this `llvm-objdump -d` listing statically and print\n\
+                              the map-logic guard (no build, no emulator)\n\
+           --reserve N        stack --dis: the stack reserve to price it at (decimal or 0x hex;\n\
+                              default game/stack-reserve)\n\
+           --chains PATH      stack --dis: also price this cook chain report (logic-chains.txt) and\n\
+                              print every map's margin inside the guard, worst first\n\
            --polls FROM..TO   gameplay window (port-1 polls) of the preceding --tape; with one pgo\n\
                               also collects the I-cache layout (game/pgo/hl-psx.layout)\n\n\
          HL_DIR, PSOXIDE, and GAMES_DIR provide environment defaults.\n\
@@ -921,6 +935,9 @@ fn parse_args() -> Options {
         map: None,
         items: false,
         maps: None,
+        dis: None,
+        reserve: None,
+        chains: None,
         scripts: Vec::new(),
         no_intro: false,
     };
@@ -952,6 +969,19 @@ fn parse_args() -> Options {
             }
             "--maps" => options.maps = Some(value(&mut args).to_string_lossy().into_owned()),
             "--map" => options.map = Some(PathBuf::from(value(&mut args))),
+            "--dis" => options.dis = Some(PathBuf::from(value(&mut args))),
+            "--chains" => options.chains = Some(PathBuf::from(value(&mut args))),
+            "--reserve" => {
+                let text = value(&mut args).to_string_lossy().into_owned();
+                let parsed = match text.strip_prefix("0x") {
+                    Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                    None => text.parse().ok(),
+                };
+                match parsed {
+                    Some(reserve) => options.reserve = Some(reserve),
+                    None => usage(),
+                }
+            }
             "--games-dir" => options.games_dir = Some(PathBuf::from(value(&mut args))),
             "--tape" => {
                 options.tapes.push(PathBuf::from(value(&mut args)));
@@ -1886,6 +1916,9 @@ fn cook_rooms(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
     fs::create_dir_all(&report_dir)?;
     let subdivision_report = report_dir.join("world-subdivision.csv");
     let entity_coverage_report = report_dir.join("entity-coverage.csv");
+    // Every map's deepest logic chains, checked against each link's guard (`compile_game`).
+    let logic_chain_report = repository.join(LOGIC_CHAIN_REPORT);
+    fs::write(&logic_chain_report, "")?;
     fs::write(
         &subdivision_report,
         "map_index,map,source_vertices,source_fan_triangles,pre_grid_vertices,pre_grid_triangles,grid_added_vertices,grid_added_triangles,cooked_vertices,cooked_triangles,candidate_faces,grid_refined_faces,grid_cells,grid_quad_cells,grid_boundary_triangles,grid_budget_fallbacks,liquid_planes,coplanar_liquid_faces,tjunction_triangles,resident_bytes,texture_bytes,native_patch_faces,native_patch_quad_records,native_patch_triangle_records,native_patch_blocked_records,native_patch_seamed_pair_records,world_cells,world_source_faces,world_patches,world_cell_vertices,world_unique_vertices,world_max_visible_cells,world_max_visible_vertices,world_max_visible_packets,world_max_neighbor_packets,world_max_exact_cells,world_max_exact_vertices,world_max_exact_packets,world_min_exact_fill_x100,world_fallback_patches,removed_unreferenced_vertices\n",
@@ -1925,6 +1958,7 @@ fn cook_rooms(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
             .env("TRANSITION_PROPS_MANIFEST", &transition_props)
             .env("SUBDIVISION_REPORT", &subdivision_report)
             .env("ENTITY_COVERAGE_REPORT", &entity_coverage_report)
+            .env("LOGIC_CHAIN_REPORT", &logic_chain_report)
             .env("ENTITY_COVERAGE_STRICT", "1")
             .env("DYNAMIC_LIGHT_STRICT", "1")
             .env("MAP_NAME", map)
@@ -2270,6 +2304,11 @@ fn stack_room(free: u32, reserve: u32, gap: u32) -> u32 {
 }
 
 /// Whether `room` bytes below the initial SP hold the measured stack and margin.
+///
+/// This keeps the hand constant: every `compile_game` link now runs the analysed bound against
+/// its own `STACK_RESERVE` (`write_logic_stack_floor`), and the logic guard fills that bound to
+/// exactly the reserve's limit, so the analysed figure here would demand the whole reserve plus
+/// the `gap` that `stack_room` subtracts.
 fn stack_is_safe(room: u32) -> bool {
     room >= STACK_DEEPEST_MEASURED + STACK_MARGIN
 }
@@ -2647,6 +2686,9 @@ fn compile_game(
         // title menu overlay from it.
         let elf = exe.with_extension("elf");
         fs::rename(&exe, &elf)?;
+        // Price map logic on this link's frames and write its stack floor into the image before
+        // the EXE is written from it (shared/logic_nest.rs).
+        write_logic_stack_floor(repository, &elf, &link_map)?;
         run(
             hazard_tool(psoxide, "psx-exe").arg(&elf).arg(&exe),
             "write hl-psx.exe from the link's ELF (psx-exe)",
@@ -4068,6 +4110,72 @@ fn static_stack_bound(
         features,
         GuestProfile::UseElf(&profile, threshold),
     )?;
+    let reserve = stack_gate::committed_reserve(repository)?;
+    Ok(stack_static::analyse(
+        &disassemble(&elf)?,
+        "main",
+        stack_static::CAMPAIGN_DEPTHS,
+        &[],
+        stack_static::limit_for(reserve),
+    )?)
+}
+
+/// `stack --dis`: the static bound and the map-logic guard of a disassembly listing.
+fn print_static_stack(
+    repository: &Path,
+    dis: &Path,
+    reserve: Option<u32>,
+    chains: Option<&Path>,
+) -> Result<()> {
+    let reserve = match reserve {
+        Some(reserve) => reserve,
+        None => stack_gate::committed_reserve(repository)?,
+    };
+    let text =
+        fs::read_to_string(dis).map_err(|error| format!("read {}: {error}", dis.display()))?;
+    let limit = stack_static::limit_for(reserve);
+    let analysis = stack_static::analyse(&text, "main", stack_static::CAMPAIGN_DEPTHS, &[], limit)?;
+    println!("stack reserve {reserve} B ({reserve:#x}): limit {limit} B below main's entry");
+    println!("static stack bound {} B limited by {}", analysis.worst, analysis.limiter);
+    for (total, what) in analysis.recursion.iter().take(8) {
+        println!("  recursion bound {total:>6} B  {what}");
+    }
+    for (total, what) in analysis.chains.iter().take(6) {
+        println!("  call chain bound {total:>6} B  ends in {what}");
+    }
+    match &analysis.logic {
+        Some(logic) => println!("logic: {}", logic.summary()),
+        None => println!("logic: no map-logic gate reachable from main"),
+    }
+    if let Some(chains) = chains {
+        let logic = analysis
+            .logic
+            .as_ref()
+            .ok_or("no map-logic gate is reachable from main, so no chain can be priced")?;
+        let text = fs::read_to_string(chains)
+            .map_err(|error| format!("read {}: {error}", chains.display()))?;
+        // Every line, worst first, so a failing report still shows how far past G each map is.
+        let mut priced = Vec::new();
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let chain = stack_static::ChainShape::parse(line)?;
+            priced.push((logic.margin(&chain)?, line.to_string()));
+        }
+        priced.sort();
+        priced.dedup();
+        for (margin, line) in priced.iter().take(12) {
+            println!("  chain margin {margin:>6} B  {line}");
+        }
+        match logic.check_chains(&text) {
+            Ok(Some((map, margin))) => println!("logic chains: deepest on {map}, {margin} B inside G"),
+            Ok(None) => println!("logic chains: the report lists none"),
+            Err(error) => println!("logic chains: FAIL {error}"),
+        }
+    }
+    Ok(())
+}
+
+/// `llvm-objdump -d` of `elf`, from the toolchain's llvm-tools.
+fn disassemble(elf: &Path) -> Result<String> {
     let sysroot = Command::new("rustc")
         .args(["--print", "sysroot"])
         .output()?;
@@ -4079,18 +4187,144 @@ fn static_stack_bound(
         .ok_or("llvm-objdump is missing (rustup component add llvm-tools)")?;
     let output = Command::new(objdump)
         .args(["-d", "--no-show-raw-insn"])
-        .arg(&elf)
+        .arg(elf)
         .output()?;
     if !output.status.success() {
-        return Err("llvm-objdump failed on the shipping ELF".into());
+        return Err(format!("llvm-objdump failed on {}", elf.display()).into());
     }
-    stack_static::analyse(
-        &String::from_utf8_lossy(&output.stdout),
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The cook's deepest map-logic chains (hl-bsp logic_nest.rs), one line per Pareto-maximal
+/// chain shape: `<map> uu=<n> ub=<n> ue=<n> bu=<n> be=<n> eu=<n> eb=<n> first=<use|break|blast>`.
+const LOGIC_CHAIN_REPORT: &str = ".hlpsx/reports/logic-chains.txt";
+
+/// Price map logic on the frames of the link at `elf` (stack_static.rs) against the link's own
+/// stack reserve, write the floor its gates test (`main`'s entry SP minus the guard `G`) into
+/// the image's `HLPSX_LOGIC_STACK_FLOOR` word, and fail when a chain the cook listed would
+/// reach the guard.
+///
+/// `main`'s entry SP is `STACK_INIT` (where the reserve, `__heap_end = STACK_INIT -
+/// STACK_RESERVE`, is measured from) minus the 48 B of `_start`'s frame and the hand-off.
+fn write_logic_stack_floor(repository: &Path, elf: &Path, map_path: &Path) -> Result<()> {
+    let map = fs::read_to_string(map_path)
+        .map_err(|error| format!("read {}: {error}", map_path.display()))?;
+    let reserve = ram_report::symbol_value(&map, "STACK_RESERVE")
+        .ok_or("the link map assigns no STACK_RESERVE")?;
+    let stack_init =
+        ram_report::symbol_value(&map, "STACK_INIT").ok_or("the link map assigns no STACK_INIT")?;
+    let limit = stack_static::limit_for(reserve);
+    let analysis = stack_static::analyse(
+        &disassemble(elf)?,
         "main",
         stack_static::CAMPAIGN_DEPTHS,
         &[],
+        limit,
     )
-    .ok_or_else(|| "`main` is not in the shipping ELF".into())
+    .map_err(|error| {
+        format!(
+            "static stack analysis of {} (stack reserve {reserve:#x}): {error}",
+            elf.display()
+        )
+    })?;
+    let logic = analysis
+        .logic
+        .as_ref()
+        .ok_or("no map-logic gate (shared/logic_nest.rs) is reachable from main in the link")?;
+    let main_entry = stack_init - stack_gate::MAIN_ENTRY_OFFSET;
+    let floor = main_entry
+        .checked_sub(logic.guard)
+        .ok_or("the logic guard is deeper than main's entry SP")?;
+    let symbol = stack_static::logic_nest::LOGIC_STACK_FLOOR_SYMBOL;
+    let address = map_symbol_address(&map, symbol)
+        .ok_or_else(|| format!("{symbol} is not in the link map"))?;
+    let mut image = fs::read(elf)?;
+    let offset = elf32_file_offset(&image, address)
+        .map_err(|error| format!("{}: {symbol} at {address:#010x}: {error}", elf.display()))?;
+    image[offset..offset + 4].copy_from_slice(&floor.to_le_bytes());
+    fs::write(elf, &image)?;
+    println!(
+        "logic stack floor: G={} step={} below={} limit={limit} floor={floor:#010x}",
+        logic.guard, logic.step, logic.below
+    );
+    // The cook writes the report afresh every run; without it no chain was checked, and a map
+    // that would reach the guard could ship and drop its fires.
+    let report = repository.join(LOGIC_CHAIN_REPORT);
+    let text = fs::read_to_string(&report).map_err(|error| {
+        format!(
+            "read {}: {error}; the cook predates the chain report, recook the maps",
+            report.display()
+        )
+    })?;
+    match logic
+        .check_chains(&text)
+        .map_err(|error| format!("{error} ({}; {})", report.display(), logic.summary()))?
+    {
+        Some((map, margin)) => println!(
+            "logic chains: deepest on {map}, {margin} B inside G (first step and edge costs: {})",
+            logic.summary()
+        ),
+        None => println!("logic chains: the cook listed none"),
+    }
+    Ok(())
+}
+
+/// The address the link map gives symbol `name` (the VMA column of its line).
+fn map_symbol_address(map: &str, name: &str) -> Option<u32> {
+    let suffix = format!(" {name}");
+    map.lines()
+        .find(|line| line.ends_with(&suffix))
+        .and_then(|line| line.split_whitespace().next())
+        .and_then(|vma| u32::from_str_radix(vma, 16).ok())
+}
+
+/// The file offset of `address` in a 32-bit little-endian ELF: inside the one allocated
+/// PROGBITS section whose addresses hold it (no object crate in this tool).
+fn elf32_file_offset(image: &[u8], address: u32) -> std::result::Result<usize, String> {
+    const SHT_PROGBITS: u32 = 1;
+    const SHF_ALLOC: u32 = 2;
+    if image.len() < 0x34 || &image[..4] != b"\x7fELF" || image[4] != 1 || image[5] != 1 {
+        return Err("not a 32-bit little-endian ELF".into());
+    }
+    let u16_at = |at: usize| -> std::result::Result<u32, String> {
+        image
+            .get(at..at + 2)
+            .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+            .ok_or_else(|| format!("ELF truncated at {at:#x}"))
+    };
+    let u32_at = |at: usize| -> std::result::Result<u32, String> {
+        image
+            .get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .ok_or_else(|| format!("ELF truncated at {at:#x}"))
+    };
+    let shoff = u32_at(0x20)? as usize;
+    let shentsize = u16_at(0x2e)? as usize;
+    let shnum = u16_at(0x30)? as usize;
+    let mut found = None;
+    for i in 0..shnum {
+        let header = shoff + i * shentsize;
+        let (kind, flags) = (u32_at(header + 4)?, u32_at(header + 8)?);
+        let (addr, offset, size) = (
+            u32_at(header + 0xc)?,
+            u32_at(header + 0x10)?,
+            u32_at(header + 0x14)?,
+        );
+        if kind != SHT_PROGBITS || flags & SHF_ALLOC == 0 {
+            continue;
+        }
+        if address >= addr && u64::from(address) + 4 <= u64::from(addr) + u64::from(size) {
+            if found.is_some() {
+                return Err("more than one section holds it".into());
+            }
+            found = Some(offset as usize + (address - addr) as usize);
+        }
+    }
+    let at = found.ok_or("no allocated PROGBITS section holds it")?;
+    if at + 4 > image.len() {
+        return Err("its section runs past the end of the file".into());
+    }
+    Ok(at)
 }
 
 /// Replay the shipped disc on a set of maps and hold the stack watermark to
@@ -4180,6 +4414,11 @@ fn main() -> Result<()> {
             }
         }
         return install_disc(&cue, &map, &repository, games_dir);
+    }
+    if options.action == Action::Stack {
+        if let Some(dis) = options.dis.as_deref() {
+            return print_static_stack(&repository, dis, options.reserve, options.chains.as_deref());
+        }
     }
     if options.action == Action::Ram {
         if let Some(map) = options.map.as_deref() {
@@ -4427,6 +4666,50 @@ mod tests {
         if let Ok(text) = fs::read_to_string(ld) {
             assert_eq!(sdk_stack_geometry(&text).unwrap(), (0x8000, 0x100));
         }
+    }
+
+    #[test]
+    fn the_logic_floor_word_is_found_in_the_map_and_the_elf() {
+        let map = "\
+       0        0        0     1 STACK_RESERVE_OVERRIDE = 0x4c00
+       0        0        0     1 RAM_SIZE_OVERRIDE = 0x1fe000
+80188d54        0        0     1 RAM_BASE = 0x80000000
+80188d54        0        0     1 RAM_SIZE = DEFINED(RAM_SIZE_OVERRIDE) ? RAM_SIZE_OVERRIDE : 2M
+80188d54        0        0     1 STACK_INIT = RAM_BASE + RAM_SIZE - 0x100
+80188d54        0        0     1 STACK_RESERVE = DEFINED(STACK_RESERVE_OVERRIDE) ? STACK_RESERVE_OVERRIDE : 0x8000
+800c2008 800c2008        4     4         x.o:(.data.HLPSX_LOGIC_STACK_FLOOR)
+800c2008 800c2008        4     1                 HLPSX_LOGIC_STACK_FLOOR
+";
+        assert_eq!(ram_report::symbol_value(map, "STACK_RESERVE"), Some(0x4c00));
+        assert_eq!(ram_report::symbol_value(map, "STACK_INIT"), Some(0x801f_df00));
+        assert_eq!(
+            map_symbol_address(map, "HLPSX_LOGIC_STACK_FLOOR"),
+            Some(0x800c_2008)
+        );
+        // A minimal ELF32: header, 16 B of .data at file offset 0x34 for 0x800c2000, then the
+        // section headers (null, .data PROGBITS|ALLOC, a .bss NOBITS over the same addresses).
+        let mut image = vec![0u8; 0x34 + 16];
+        image[..4].copy_from_slice(b"\x7fELF");
+        image[4] = 1;
+        image[5] = 1;
+        let shoff = image.len() as u32;
+        image[0x20..0x24].copy_from_slice(&shoff.to_le_bytes());
+        image[0x2e..0x30].copy_from_slice(&40u16.to_le_bytes());
+        image[0x30..0x32].copy_from_slice(&3u16.to_le_bytes());
+        let section = |kind: u32, flags: u32, addr: u32, offset: u32, size: u32| {
+            let mut header = vec![0u8; 40];
+            for (at, value) in [(4, kind), (8, flags), (0xc, addr), (0x10, offset), (0x14, size)] {
+                header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            header
+        };
+        image.extend(section(0, 0, 0, 0, 0));
+        image.extend(section(1, 3, 0x800c_2000, 0x34, 16));
+        image.extend(section(8, 3, 0x800c_2000, 0x44, 16));
+        assert_eq!(elf32_file_offset(&image, 0x800c_2008), Ok(0x34 + 8));
+        assert!(elf32_file_offset(&image, 0x800c_200e).is_err());
+        assert!(elf32_file_offset(&image, 0x800d_0000).is_err());
+        assert!(elf32_file_offset(&image[..0x20], 0x800c_2008).is_err());
     }
 
     #[test]
