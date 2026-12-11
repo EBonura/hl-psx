@@ -6543,6 +6543,9 @@ static mut CD_TRACK_CUR: i16 = 0;
 // and changelevels) instead of restarting from the top.
 static mut CD_RESUME_TRACK: i16 = 0;
 static mut CD_RESUME_SECTOR: u32 = 0;
+// The wanted track is the worldspawn's, which loops (the engine's `cd loop` on
+// entering the map); a trigger's `cd play` plays once.
+static mut CD_TRACK_LOOP: bool = false;
 
 /// Start/stop the music to match the wanted track. Only call when the drive is
 /// idle (post-stream / mid-gameplay): any WORLD.PAK read preempts playback.
@@ -6570,7 +6573,7 @@ unsafe fn music_apply() {
         } else {
             0
         };
-        let started = music::start(CD_TRACK_WANT as u8, from);
+        let started = music::start(CD_TRACK_WANT as u8, from, CD_TRACK_LOOP);
         CD_RESUME_TRACK = 0;
         CD_RESUME_SECTOR = 0;
         if started == music::Start::Playing {
@@ -6610,7 +6613,8 @@ unsafe fn music_suspend_for_stream() {
         // drive where the head is and answers `None` for a finished song. A
         // song whose start is still seeking counts as playing, at its start.
         let position = music::position();
-        CD_TRACK_WANT = if position.is_some() { CD_TRACK_CUR } else { 0 };
+        // A looping track that reached its end starts again from the top.
+        CD_TRACK_WANT = if position.is_some() || CD_TRACK_LOOP { CD_TRACK_CUR } else { 0 };
         if let Some(sector) = position {
             CD_RESUME_TRACK = CD_TRACK_CUR;
             CD_RESUME_SECTOR = sector;
@@ -13398,8 +13402,15 @@ unsafe fn tick_screen_fx(sim_frame_no: u32) {
         // A stop returns at once; this completes its Pause (CD_TRACK_CUR is 0 by then).
         music::poll_stop();
     }
-    if CD_TRACK_CUR > 0 && sim_frame_no & 1 == 0 && !cdstream::stream_active() {
-        music::poll(); // notices the end of the song and pauses the drive
+    // Notices the end of the song and pauses the drive; a looping track that
+    // ended (one resumed part-way after a stream) starts again from the top.
+    if CD_TRACK_CUR > 0
+        && sim_frame_no & 1 == 0
+        && !cdstream::stream_active()
+        && music::poll()
+        && CD_TRACK_LOOP
+    {
+        CD_TRACK_CUR = 0;
     }
     if SHAKE_TICKS > 0 {
         SHAKE_TICKS -= 1;
@@ -14132,6 +14143,7 @@ unsafe fn sound_room_think(m: &Map, nents: usize, li: usize, rec: map::LogicEnt,
 #[optimize(size)]
 unsafe fn cd_play(li: usize, rec: map::LogicEnt) {
     CD_TRACK_WANT = rec.arg0 as i16;
+    CD_TRACK_LOOP = false;
     music_apply();
     LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
 }
@@ -15737,9 +15749,12 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                 if rec.arg1 & 2 != 0 {
                     GAMETITLE_TICKS = GAMETITLE_TOTAL;
                 }
+                // `cd loop N` on entering the map. No track, or track 1 (the
+                // original disc's data track), leaves the music playing.
                 let track = ((rec.arg1 >> 8) & 0x3F) as i16;
-                if track > 0 {
+                if track >= hl_format::music::FIRST_TRACK as i16 {
                     CD_TRACK_WANT = track;
+                    CD_TRACK_LOOP = true;
                 }
                 setpiece_sfx::bind(m, rec);
             }

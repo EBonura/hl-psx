@@ -7,9 +7,10 @@
 //! music before each stream and starts it again afterwards, at the position
 //! it had reached.
 //!
-//! A song plays once (Half-Life cues do not loop). Every song of a file lasts
-//! as long as the file's longest one, so a short song is followed by silence
-//! until the file ends.
+//! A cue (`cd play`) plays once; the worldspawn track loops (the engine sends
+//! `cd loop` when the player enters the map). Every song of a file lasts as
+//! long as the file's longest one, so a short song is followed by silence
+//! until the file ends, and a looping one restarts after it.
 
 use hl_format::music as layout;
 use psx_io::cd::xa::{DriveSpeed, Event, File, Player};
@@ -72,7 +73,10 @@ pub unsafe fn locate_files(sector: &mut [u32; SECTOR_WORDS]) {
 #[optimize(size)]
 /// Start `track`'s song `from_sector` sectors into its file (0 for the top),
 /// with the drive's own mixer at unity. The SPU's CD input is the caller's.
-pub unsafe fn start(track: u8, from_sector: u32) -> Start {
+/// A `looping` song started from the top restarts by itself at its end; one
+/// resumed part-way plays to its end once (the drive would loop it from where
+/// it resumed), and [`poll`] reports that end so the caller starts it again.
+pub unsafe fn start(track: u8, from_sector: u32, looping: bool) -> Start {
     let Some((file, channel)) = layout::locate(track) else {
         return Start::Missing;
     };
@@ -94,7 +98,7 @@ pub unsafe fn start(track: u8, from_sector: u32) -> Start {
     )
     .song(channel);
     player.set_volume(DRIVE_VOLUME, DRIVE_VOLUME);
-    if player.play(song, false).is_ok() {
+    if player.play(song, looping && from == 0).is_ok() {
         STARTED_AT = from;
         Start::Playing
     } else {
@@ -104,11 +108,12 @@ pub unsafe fn start(track: u8, from_sector: u32) -> Start {
 
 #[optimize(size)]
 /// Ask the drive where the head is. Notices the end of the song, which
-/// pauses the drive. Call every few frames while a song plays.
-pub unsafe fn poll() {
-    if let Some(player) = (*core::ptr::addr_of_mut!(PLAYER)).as_mut() {
-        player.poll();
-    }
+/// pauses the drive, and answers true on that poll. Call every few frames
+/// while a song plays.
+pub unsafe fn poll() -> bool {
+    (*core::ptr::addr_of_mut!(PLAYER))
+        .as_mut()
+        .is_some_and(|player| player.poll() == Event::Finished)
 }
 
 #[optimize(size)]
