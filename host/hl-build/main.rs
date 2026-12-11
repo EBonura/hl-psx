@@ -2656,6 +2656,11 @@ fn compile_game(
             &elf,
             matches!(profile, GuestProfile::Collect(_)),
         )?;
+        write_pgo_overlays(
+            repository,
+            &link_map,
+            matches!(profile, GuestProfile::Collect(_)),
+        )?;
         // Reroute the R3000 load-delay hazards LLVM's delay-slot filler leaves
         // behind (loads in delay slots consumed one instruction later, including
         // the ones a `jr ra` or `jalr` slot hands to code the image cannot see)
@@ -2889,6 +2894,45 @@ fn write_overlays(psoxide: &Path, elf: &Path, kits_resident: bool) -> Result<()>
     } else if mark.exists() {
         fs::remove_file(&mark)?;
     }
+    Ok(())
+}
+
+/// The overlay manifest the SDK's psoxide-pgo reads beside the link map
+/// (`.hlpsx/hl-psx.overlays`; SDK tools/psoxide-pgo/README.md, "Code overlays"): every overlay of
+/// this link by its output section, and for every campaign map (a profiled window is named by
+/// its map) the code kits it loads (game/kits.txt). `layout` then charges kit code to its kit
+/// instead of to WORLD_ARENA, and `search` places the resident text around the kits each window
+/// runs. The title menu and the load overlay run in no gameplay window, so no window loads them;
+/// declaring them keeps their code out of the layout. A link whose kits are resident (the collect
+/// build) has neither kit nor load overlay sections, and its maps load nothing.
+fn write_pgo_overlays(repository: &Path, link_map: &Path, kits_resident: bool) -> Result<()> {
+    let table = fs::read_to_string(repository.join("game/kits.txt"))?;
+    let mut out = String::from(
+        "# psoxide-pgo overlays 1\n\
+         # hl-build write_pgo_overlays: the title menu, the load overlay and the code kits\n\
+         overlay menu .overlay.1\n",
+    );
+    if !kits_resident {
+        out.push_str("overlay load .overlay.load\n");
+        for kit in &kits::KITS {
+            out.push_str(&format!("overlay kit.{0} .overlay.kit.{0}\n", kit.name));
+        }
+    }
+    for map in maps() {
+        let set = if kits_resident {
+            kits::NONE
+        } else {
+            kits::kits_of_map(&table, map)?
+        };
+        out.push_str(&format!("window {map}"));
+        for (index, kit) in kits::KITS.iter().enumerate() {
+            if set & (1 << index) != 0 {
+                out.push_str(&format!(" kit.{}", kit.name));
+            }
+        }
+        out.push('\n');
+    }
+    fs::write(link_map.with_extension("overlays"), out)?;
     Ok(())
 }
 

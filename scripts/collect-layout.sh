@@ -42,18 +42,21 @@ count() {
         --pad-pulses "$pulses" --no-memcard --stop-at-poll $to \
         --pc-log-words --pc-line-log "$work/words$name.csv" --pc-line-start-route-tick "$start" >/dev/null 2>&1
 }
-names=""
+windows=""
 for spec in "$@"; do
     IFS=: read -r p from to name <<<"$spec"
     count "$p" "${from:-2400}" "${to:-3400}" "${name:-$p}" &
-    names="$names ${name:-$p}"
+    # The window is named by its map (the overlay manifest lists each map's code kits).
+    map=$(awk -v n=$((p + 1)) 'NF && $1 !~ /^#/ {i++; if (i == n) {print $1; exit}}' "$repo/host/hl-content/map-list.txt")
+    windows="$windows $map:${name:-$p}"
     while [ "$(jobs -r | wc -l)" -ge "${LAYOUT_JOBS:-4}" ]; do sleep 5; done
 done
 wait
 words=""
-for n in $names; do words="$words $work/words$n.csv"; done
+for w in $windows; do words="$words --window ${w%%:*} $work/words${w#*:}.csv"; done
 cd "$repo/.psoxide"
 # shellcheck disable=SC2086
 cargo run --release -q -p psoxide-pgo -- layout "$repo/.hlpsx/hl-psx.map" \
-    "$repo/game/target/mipsel-sony-psx/release/hl-psx.exe" $words "$repo/game/pgo/hl-psx.layout"
+    "$repo/game/target/mipsel-sony-psx/release/hl-psx.exe" $words \
+    --overlays "$repo/.hlpsx/hl-psx.overlays" "$repo/game/pgo/hl-psx.layout"
 echo "layout -> game/pgo/hl-psx.layout"
