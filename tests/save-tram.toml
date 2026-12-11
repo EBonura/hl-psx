@@ -1,0 +1,189 @@
+# Save on the moving tram, reboot on the persisted card and load: the tram
+# comes back where it was, still moving, with the player on it, and the card
+# carries every visited map's progress. The ride crosses from c0a0 into c0a0a
+# before the save, so the save is in c0a0a on path segment 16. GoldSrc saves
+# CFuncTrackTrain like every entity and the player's ground entity with him;
+# before the train had its own section in the map's progress, the load put the
+# player back at his saved position while the tram restarted from its first
+# path_track. Before the card kept the progress store, it carried the save
+# point's capture alone, and c0a0's departure capture was lost.
+# mapsnap::TRAM mirrors the player's train every tick (repr(C)): +8 path
+# segment (u16), +10 distance along it, +12 speed, +28 flags (1 present,
+# 2 moving, 4 player attached). mapsnap::STORE_LEN is the progress store's
+# length: on this cook c0a0's capture (213 B) and c0a0a's save point (276 B),
+# each with a 6 B header, 501 B, where either capture alone is under 300.
+name = "hl-save-tram"
+title = "Half-Life: a save on the moving tram loads on the moving tram"
+disc = "build/ship/hl-psx.cue"
+symbols = ["build/ship/hl-psx.map", "build/ship/symbols.txt"]
+pad = "dualshock"
+max_ticks = 12000
+
+[[step]]
+label = "skip the studio splash, then the startup movie, if the disc has them (a disc without the movie ignores the second press)"
+wait = 100
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 62
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 200
+
+[[step]]
+label = "boot to the title"
+wait = 620
+
+[[step]]
+label = "title: New Game, default skill"
+press = ["cross"]
+hold = 12
+wait = 24
+
+[[step]]
+label = "c0a0: the tram is moving with the player on it"
+sync = "poll"
+wait_until = { kind = "ram", sym = "mapsnap::TRAM", offset = 28, size = 1, op = "eq", value = 7 }
+timeout = 9000
+
+[[step]]
+label = "ride on for a while, off the first path segment"
+sync = "poll"
+wait = 900
+
+[[step]]
+checkpoint = "riding"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "mapsnap::TRAM"
+offset = 28
+size = 1
+op = "eq"
+value = 7
+[[step.assert]]
+kind = "ram"
+sym = "mapsnap::TRAM"
+offset = 8
+size = 2
+op = "ge"
+value = 1
+
+[[step]]
+label = "pause: the game reads Start at its next pad poll"
+press = ["start"]
+sync = "poll"
+hold = 2
+
+[[step]]
+label = "the pause menu is open when Down moves its cursor to Save Game (PAUSE_STATE.sel 1)"
+press = ["down"]
+sync = "poll"
+hold_until = { kind = "ram", sym = "PAUSE_STATE", size = 4, op = "eq", value = 1 }
+timeout = 900
+
+[[step]]
+label = "open Save Game: the card slot page (PAUSE_STATE.page 0 is the slot page for saving)"
+press = ["cross"]
+sync = "poll"
+hold_until = { kind = "ram", sym = "PAUSE_STATE", offset = 24, size = 1, op = "eq", value = 0 }
+timeout = 900
+
+[[step]]
+label = "let go of Cross so the next press is a new one"
+sync = "poll"
+wait = 2
+
+[[step]]
+label = "save to Card 1: the write blocks the game, so the polls counted after it start once it is done"
+press = ["cross"]
+sync = "poll"
+hold = 2
+wait = 120
+
+[[step]]
+checkpoint = "game-saved"
+golden = false
+[[step.assert]]
+kind = "card_writes"
+min_count = 5
+
+[[step]]
+card = { action = "snapshot" }
+
+[[step]]
+card = { action = "reboot" }
+
+[[step]]
+label = "skip the studio splash, then the startup movie, if the disc has them"
+wait = 100
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 62
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 200
+
+[[step]]
+label = "fresh title menu, choose Load game"
+wait = 620
+
+[[step]]
+press = ["down"]
+hold = 8
+wait = 12
+repeat = 3
+
+[[step]]
+press = ["cross"]
+hold = 8
+wait = 60
+
+[[step]]
+label = "c0a0a again: the mirror reads the restored train once the map runs"
+sync = "poll"
+wait_until = { kind = "ram", sym = "mapsnap::TRAM", offset = 28, size = 1, op = "ne", value = 0 }
+timeout = 9000
+
+[[step]]
+sync = "poll"
+wait = 30
+
+[[step]]
+checkpoint = "loaded-riding"
+golden = false
+[[step.assert]]
+kind = "not_flat"
+[[step.assert]]
+kind = "ram"
+sym = "mapsnap::TRAM"
+offset = 28
+size = 1
+op = "eq"
+value = 7
+[[step.assert]]
+kind = "ram"
+sym = "LOGIC_TRAM_RIDING"
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "mapsnap::TRAM"
+offset = 8
+size = 2
+op = "ge"
+value = 16
+[[step.assert]]
+kind = "ram"
+sym = "mapsnap::STORE_LEN"
+size = 4
+op = "ge"
+value = 400

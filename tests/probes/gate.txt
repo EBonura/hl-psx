@@ -1,5 +1,5 @@
 # Probe disc for the journeys that need a state a player cannot reach on demand
-# (tests/hazard-panels.toml and tests/unstick-vent.toml; scripts/gate.sh builds it and runs them).
+# (tests/probe-journeys.txt lists them; scripts/gate.sh builds it and runs them).
 # One section per map, picked by the map that starts. A probe disc boots the room the held buttons
 # name: L1 plus the room id in the low byte of the pad.
 #
@@ -70,3 +70,8 @@ map c3a1
 31 view 180 0
 100 fire snarkegg1spawn on
 
+
+# t0a0 (room 96): the player dies at map tick 60 (tests/save-dead.toml opens the pause menu on the
+# death camera and asks to save).
+map t0a0
+60 die
