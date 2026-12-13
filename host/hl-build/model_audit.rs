@@ -2561,13 +2561,19 @@ mod tests {
             "const ARENA_WORDS: usize = MAP_WORDS + MODEL_WORDS + FACE_REGION_WORDS;",
             "const VM_POOL_WORDS: usize = room_budget::VM_POOL_WORDS;",
             "const MAX_WEAPON_TRIS: usize = 1152;",
-            "const VM_TAIL_GUARD_WORDS: usize = 0;",
+            "let suffix = words[live].saturating_sub(VM_CACHE_START_WORD);",
+            "if live != cached && words[cached] + suffix > need {",
+            "need = words[cached] + suffix;",
+            "VM_TAIL_READY = vm_tail_capacity_words() >= VM_TAIL_NEED_WORDS;",
             "const VM_SORT_RECORD_WORDS: usize = MAX_WEAPON_TRIS;",
             "ARENA_WORDS.saturating_sub(FACE_USED_WORDS + MODEL_BASE_WORDS + MODEL_RESIDENT_WORDS)",
             "MODEL_BASE_WORDS = kit::base_words() + map_len.div_ceil(4).next_multiple_of(4);",
         ] {
             assert!(main.contains(declaration), "runtime drift: {declaration}");
         }
+        // The runtime compares capacity directly against the largest distinct
+        // cached chunk and live suffix pair, without an extra guard.
+        assert_eq!(VIEWMODEL_CACHE_GUARD_WORDS, 0);
         for declaration in [
             "const NPC_MODEL_POOL_WORDS: usize = 20_334;",
             "const FALLBACK_VM_POOL_WORDS: usize = 20_224;",
@@ -2578,7 +2584,8 @@ mod tests {
             "let geometry_bound = 2 + max_geom_words + scratch;",
             "let chunk_bound = (max_chunk_words + scratch).saturating_sub(VIEWMODEL_BACKUP_BUDGET_WORDS);",
             "round_up(geometry_bound.max(chunk_bound).max(max_chunk_words), 64)",
-            "(1000..1015).contains(&id)",
+            "(1000..1015).contains(id)",
+            "viewmodel_words[id - 1000] = data.len().div_ceil(4);",
         ] {
             assert!(build.contains(declaration), "build drift: {declaration}");
         }

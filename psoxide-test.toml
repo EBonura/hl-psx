@@ -37,7 +37,7 @@ order = "hl-psx.order"
 # The layout `psoxide-test layout` searches: HLPSX_NO_LAYOUT gives the unordered first link.
 layout_files = ["game/pgo/hl-psx.layout"]
 unordered_env = { HLPSX_NO_LAYOUT = "1" }
-# The code kits (and the menu and load overlays) each traced window runs with, by map name: the
+# The code kits and overlays each traced window runs with, by window name: the
 # search places the resident text around them (hl-build write_pgo_overlays).
 overlays = "hl-psx.overlays"
 
@@ -78,9 +78,10 @@ launch_args = ["--embedded-playtest", "--no-memcard"]
 
 # Traced by the layout search beside c4a3, never measured: map 0 (c0a0) entered from the title the
 # way scripts/pgo-rung-bench.sh does on the intro disc (Start twice past the movie, then
-# scripts/mapnav.sh 0 1100), over the same simulation ticks as c4a3.
+# scripts/mapnav.sh 0 1100). SIM_NOW resets at each map change, so this spans c0a0 tick 300
+# through c0a0a to c0a0b tick 1300, including both loads (hl-build's tram window).
 [[trace]]
-name = "c0a0"
+name = "tram"
 build = "ship"
 from = { kind = "ram", sym = "hl_psx::SIM_NOW (.0)", size = 2, op = "between", value = 300, value_hi = 400 }
 until = { kind = "ram", sym = "hl_psx::SIM_NOW (.0)", size = 2, op = "ge", value = 1300 }
