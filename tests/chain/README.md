@@ -286,4 +286,11 @@ A journey must give the same answer on a faster or slower build. What broke the 
 - A door, charger or lift is waited on its own words (`ENT_PHASE`, `LOGIC_COUNTER`, `TRAIN_OFF`), a fight is `@kill`/`@fight`, never an open-loop aim.
 - Every route sets `sync=poll`; after a load, wait a few polls before a checkpoint that judges the picture (the first frames are black).
 - Fights with random outcomes (the c1a1c ledge crabs) are asserted for survival only.
-Still frame-timed: `chain-hazard` (it is the ladder's chain bench window; re-baseline `game/pgo/bench-scores.txt` before converting it), the 40-frame turn in the `weapons-*` journeys, and the plain frame waits on menus in `hud-*`, `skill-*`, `settings-persist`, `save-repin`, `pause-overlay`, `intro*`.
+The ladder compiles the frame-timed `hazard.route` into each rung's own directory
+with that link's map. The standalone `tests/chain-hazard.toml` uses poll sync
+and predates the jump lane correction. Keep those timings separate when
+comparing with `game/pgo/bench-scores.txt`.
+
+The 40-frame turn in the `weapons-*` journeys and the plain frame waits on menus
+in `hud-*`, `skill-*`, `settings-persist`, `save-repin`, `pause-overlay` and
+`intro*` also use frame timing.

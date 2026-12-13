@@ -41,23 +41,15 @@ jobs=${LAYOUT_JOBS:-4}
 rustc -O --edition=2021 "$repo/scripts/layout-window.rs" -o "$work/windows"
 "$work/windows" > "$work/order"
 link="$repo/.hlpsx/hl-psx.map"
-arena=$(awk '$5=="hl_psx::WORLD_ARENA" {print $1; exit}' "$link")
-host=$(awk '$5==".overlay.host" {print $1; exit}' "$link")
-[[ $arena =~ ^[0-9a-fA-F]+$ ]] || { echo "no WORLD_ARENA in $link" >&2; exit 1; }
+source "$repo/scripts/layout-headers.sh"
+read_layout_addresses "$link"
 
 count() {
-    local p=$1 from=$2 to=$3 name=$4 pulses watch start index map offset expected ids=""
+    local p=$1 from=$2 to=$3 name=$4 pulses start ids
     pulses=$("$repo/scripts/mapnav.sh" "$p")
     local launch=("$frontend" launch --path "$disc" --embedded-playtest --steps 40000000000
         --pad-pulses "$pulses" --no-memcard)
-    # A tram ride crosses rooms without another menu selection. Watch each
-    # header at its own kit offset and bind the combined overlay manifest.
-    while read -r index map offset expected; do
-        if [[ $host != "$arena" ]]; then offset=4; fi
-        watch=$(printf '0x%x' "$((16#$arena + offset))")
-        if [[ $ids != *"${watch}="* ]]; then launch+=(--route-watch-u32 "$watch"); fi
-        ids="$ids $watch=$expected"
-    done < <(awk -v n="$p" '$1==n || (n==0 && $1<=2)' "$work/order")
+    watch_layout_headers "$work/order" "$p"
     "${launch[@]}" --stop-at-poll "$((from+30))" --route-log "$work/loc$name.csv" >/dev/null
     start=$(awk -F, -v from="$from" -v ids="$ids" -f "$repo/scripts/layout-check.awk" "$work/loc$name.csv")
     [[ -n $start ]] || { echo "window $name never reached its target at poll $from" >&2; return 1; }

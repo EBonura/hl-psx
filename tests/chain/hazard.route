@@ -59,6 +59,9 @@ map t0a0 next t0a0a
   @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=555 timeout=100
   @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=100 timeout=300
   @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=600 timeout=500
+  # Heading drift along td3 can leave the player just short of the jump lane.
+  # Correct at the entrance, after the long walk, while the player still faces east.
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=580 timeout=40
   @checkpoint jump-course-entry
   @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=590 value_hi=660
   @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=between value=560 value_hi=660

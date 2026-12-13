@@ -36,6 +36,12 @@ jobs:
       - name: Keep guest code free of 64-bit integers and floats
         run: sh scripts/check-no64.sh
 
+      - name: Test PGO menu selection and benchmark windows
+        run: |
+          for script in scripts/{collect-layout,layout-headers,pgo-rung-bench}.sh; do bash -n "$script"; done
+          rustc --edition=2021 -O --test scripts/layout-window.rs -o "$RUNNER_TEMP/layout-window"
+          "$RUNNER_TEMP/layout-window"
+
       - name: Hydrate the pinned PSoXide SDK
         run: cargo run --release --locked --manifest-path host/hl-build/Cargo.toml -- sdk
 

@@ -42,6 +42,8 @@ mod tests {
 
     #[test]
     fn menu_selections_resolve_to_their_playable_maps() {
+        assert_eq!(window(3).unwrap().0, "c0a0c");
+        assert_eq!(window(15).unwrap().0, "c1a1b");
         assert_eq!(window(11).unwrap().0, "c1a0c");
         assert_eq!(window(88).unwrap().0, "c4a1a");
         for index in 0..catalog::PLAY_ORDER.len() {
@@ -52,5 +54,65 @@ mod tests {
             );
         }
         assert!(window(catalog::PLAY_ORDER.len()).is_err());
+    }
+
+    fn score(extra: &[&str], csv: &str) -> Option<String> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let mut awk = Command::new("awk")
+            .args(["-F,", "-v", "score=test"])
+            .args(extra)
+            .arg(include_str!("layout-check.awk"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        awk.stdin.take().unwrap().write_all(csv.as_bytes()).unwrap();
+        let result = awk.wait_with_output().unwrap();
+        result
+            .status
+            .success()
+            .then(|| String::from_utf8(result.stdout).unwrap())
+    }
+
+    #[test]
+    fn hazard_requires_full_tick_coverage_even_when_a_tick_spans_polls() {
+        let args = ["-v", "from=1200", "-v", "to=1203"];
+        let csv = "tick,polls,cycle_delta,flipped\n1,1199,10,0\n2,1201,564480,1\n3,1202,564480,0\n4,1204,10,0\n";
+        assert_eq!(score(&args, csv).as_deref(), Some("test 30.000\n"));
+        for missing in ["1,1199,10,0\n", "3,1202,564480,0\n", "4,1204,10,0\n"] {
+            assert_eq!(score(&args, &csv.replace(missing, "")), None);
+        }
+    }
+
+    #[test]
+    fn menu_requires_the_expected_room_during_the_anchored_window() {
+        use std::fmt::Write;
+        let args = [
+            "-v",
+            "from=139",
+            "-v",
+            "to=1139",
+            "-v",
+            "anchor=ram_1",
+            "-v",
+            "ids=0x2=7222",
+        ];
+        let mut csv = String::from(
+            "route_tick,port1_polls,bus_cycle_delta,display_start_changed,ram_1,ram_2\n",
+        );
+        for tick in 100..=1240 {
+            writeln!(csv, "{tick},{tick},564480,1,1,7222").unwrap();
+        }
+        assert_eq!(score(&args, &csv).as_deref(), Some("test 60.000\n"));
+        assert_eq!(
+            score(
+                &args,
+                &csv.replace("1239,1239,564480,1,1,7222", "1239,1239,564480,1,1,8133")
+            ),
+            None
+        );
+        assert_eq!(score(&args, &csv.replace(",1,7222", ",0,7222")), None);
     }
 }

@@ -208,7 +208,10 @@ least 18,790 B between `.bss` and the initial stack pointer (the deepest stack t
 shipping link can reach, 15,032 B by `cargo hl-build stack`, plus a 25% margin;
 `game/stack-reserve`, 19 KiB, alone covers it), then benches the four highest
 distinct images with `scripts/pgo-rung-bench.sh` (an I-cache layout collected on each,
-then c0a0, c4a3 and the Hazard Course chain) and ships the best by geometric mean,
+then c0a0, c0a0c, c1a1b, c4a3 and two windows of the Hazard Course chain).
+The menu runs check the loaded room against the linked overlay and the chain
+must pass all its controller checkpoints before the bench prints any scores.
+The ladder ships the best by geometric mean,
 ties going to more free RAM. A candidate more than 1% under the scores in
 `game/pgo/bench-scores.txt` (the build being replaced) on any window is not eligible.
 The per-rung table goes to `game/pgo/ladder.txt`; quote it in the commit message.
