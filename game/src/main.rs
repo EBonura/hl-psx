@@ -6573,6 +6573,9 @@ static mut CD_TRACK_CUR: i16 = 0;
 // and changelevels) instead of restarting from the top.
 static mut CD_RESUME_TRACK: i16 = 0;
 static mut CD_RESUME_SECTOR: u32 = 0;
+// The wanted track is the worldspawn's, which loops (the engine's `cd loop` on
+// entering the map); a trigger's `cd play` plays once.
+static mut CD_TRACK_LOOP: bool = false;
 
 /// Start/stop the music to match the wanted track. Only call when the drive is
 /// idle (post-stream / mid-gameplay): any WORLD.PAK read preempts playback.
@@ -6600,7 +6603,7 @@ unsafe fn music_apply() {
         } else {
             0
         };
-        let started = music::start(CD_TRACK_WANT as u8, from);
+        let started = music::start(CD_TRACK_WANT as u8, from, CD_TRACK_LOOP);
         CD_RESUME_TRACK = 0;
         CD_RESUME_SECTOR = 0;
         if started == music::Start::Playing {
@@ -6640,7 +6643,8 @@ unsafe fn music_suspend_for_stream() {
         // drive where the head is and answers `None` for a finished song. A
         // song whose start is still seeking counts as playing, at its start.
         let position = music::position();
-        CD_TRACK_WANT = if position.is_some() { CD_TRACK_CUR } else { 0 };
+        // A looping track that reached its end starts again from the top.
+        CD_TRACK_WANT = if position.is_some() || CD_TRACK_LOOP { CD_TRACK_CUR } else { 0 };
         if let Some(sector) = position {
             CD_RESUME_TRACK = CD_TRACK_CUR;
             CD_RESUME_SECTOR = sector;
@@ -12577,13 +12581,21 @@ unsafe fn logic_use_entity_step(
                 prop_client_push_set(speaker as usize, false);
             }
             if rec.spawnflags & SF_SENTENCE_SHUT_UP_FRIENDS != 0 && TALKING_PROP != speaker {
-                // ShutUpFriends: every friend's SentenceStop. The dialogue channel holds one
-                // line, so stopping it and its talker silences them all.
-                sfx::stop_dialogue();
+                // ShutUpFriends: every friend's SentenceStop. The talk gate lets one
+                // friend talk at a time, so stopping that talker silences them all.
+                if TALKING_PROP != TALKING_PROP_NONE {
+                    sfx::stop_speech(sfx::speech_owner_prop(TALKING_PROP as usize));
+                }
                 TALKING_PROP = TALKING_PROP_NONE;
                 TALKING_UNTIL = now;
             }
-            let ticks = sfx::play_voice_authored(rec.arg0 as u8, sound_pos, rec.flags, rec.sound1);
+            // The actor's own voice channel, else the sentence entity's.
+            let owner = if speaker != TALKING_PROP_NONE {
+                sfx::speech_owner_prop(speaker as usize)
+            } else {
+                sfx::speech_owner_logic(li)
+            };
+            let ticks = sfx::play_voice_authored(rec.arg0 as u8, sound_pos, rec.flags, rec.sound1, owner);
             if ticks != 0 && speaker != TALKING_PROP_NONE {
                 sfx::dialogue_pitch(talker_voice_pitch(speaker as usize));
                 TALKING_PROP = speaker;
@@ -12870,7 +12882,13 @@ unsafe fn logic_use_entity_quiet(
         }
         map::LOGIC_CDTRACK => cd_play(li, rec),
         map::LOGIC_AMBIENT => {
-            sfx::play_voice_authored(rec.arg0 as u8, rec.origin, rec.flags, rec.sound1);
+            sfx::play_voice_authored(
+                rec.arg0 as u8,
+                rec.origin,
+                rec.flags,
+                rec.sound1,
+                sfx::speech_owner_logic(li),
+            );
         }
         map::LOGIC_SPEAKER => speaker::use_speaker(li as u16, use_type, now),
         map::LOGIC_ENV_SHAKE => {
@@ -13439,8 +13457,15 @@ unsafe fn tick_screen_fx(sim_frame_no: u32) {
         // A stop returns at once; this completes its Pause (CD_TRACK_CUR is 0 by then).
         music::poll_stop();
     }
-    if CD_TRACK_CUR > 0 && sim_frame_no & 1 == 0 && !cdstream::stream_active() {
-        music::poll(); // notices the end of the song and pauses the drive
+    // Notices the end of the song and pauses the drive; a looping track that
+    // ended (one resumed part-way after a stream) starts again from the top.
+    if CD_TRACK_CUR > 0
+        && sim_frame_no & 1 == 0
+        && !cdstream::stream_active()
+        && music::poll()
+        && CD_TRACK_LOOP
+    {
+        CD_TRACK_CUR = 0;
     }
     if SHAKE_TICKS > 0 {
         SHAKE_TICKS -= 1;
@@ -14173,6 +14198,7 @@ unsafe fn sound_room_think(m: &Map, nents: usize, li: usize, rec: map::LogicEnt,
 #[optimize(size)]
 unsafe fn cd_play(li: usize, rec: map::LogicEnt) {
     CD_TRACK_WANT = rec.arg0 as i16;
+    CD_TRACK_LOOP = false;
     music_apply();
     LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
 }
@@ -15781,9 +15807,12 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                 if rec.arg1 & 2 != 0 {
                     GAMETITLE_TICKS = GAMETITLE_TOTAL;
                 }
+                // `cd loop N` on entering the map. No track, or track 1 (the
+                // original disc's data track), leaves the music playing.
                 let track = ((rec.arg1 >> 8) & 0x3F) as i16;
-                if track > 0 {
+                if track >= hl_format::music::FIRST_TRACK as i16 {
                     CD_TRACK_WANT = track;
+                    CD_TRACK_LOOP = true;
                 }
                 setpiece_sfx::bind(m, rec);
             }
@@ -17017,7 +17046,7 @@ unsafe fn talker_voice_pitch(pi: usize) -> u8 {
 #[inline(never)]
 #[optimize(size)]
 unsafe fn talker_say(voice: u8, pi: usize) -> u16 {
-    let duration = sfx::play_voice_world(voice, PROP_POS[pi]);
+    let duration = sfx::play_voice_world(voice, PROP_POS[pi], sfx::speech_owner_prop(pi));
     if duration != 0 {
         sfx::dialogue_pitch(talker_voice_pitch(pi));
     }
@@ -19850,7 +19879,7 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         PROP_AI_TIMER[pi] = 0;
         // CTalkMonster::Killed: StopTalking. A speaker who dies mid-sentence goes quiet.
         if TALKING_PROP == pi as u8 && !time_reached(SIM_NOW, TALKING_UNTIL) {
-            sfx::stop_dialogue();
+            sfx::stop_speech(sfx::speech_owner_prop(pi));
             TALKING_PROP = TALKING_PROP_NONE;
             TALKING_UNTIL = SIM_NOW;
         }
@@ -23653,7 +23682,14 @@ unsafe fn collect_pickups(
                     if li != u16::MAX && (li as usize) < nlogic {
                         let voice = m.logic(li as usize).arg0;
                         if voice < u8::MAX as u16 {
-                            played_logon = sfx::play_voice(voice as u8, 1) != 0;
+                            // EMIT_SOUND_SUIT on the player: full volume, no falloff.
+                            played_logon = sfx::play_voice_authored(
+                                voice as u8,
+                                [0; 3],
+                                100,
+                                3,
+                                sfx::SPEECH_OWNER_PLAYER,
+                            ) != 0;
                         }
                     }
                     if !played_logon {
@@ -40952,7 +40988,7 @@ fn play(
     };
     let wanted_sfx = if profile != 0 {
         profile as u32
-    } else if (6..=11).contains(&launch.room_id)
+    } else if launch.room_id <= 11
         || (menu::TRAINING_START_ROOM as u16..=menu::TRAINING_START_ROOM as u16 + 1)
             .contains(&launch.room_id)
     {
@@ -41957,6 +41993,8 @@ fn play(
             let sw_prev = input_sample.held(semantic_input::ACTION_PREV_WEAPON);
             let sw_held = sw_next || sw_prev;
             if !dead && sw_held && !switch_prev && weapon.cycle(sw_next) {
+                // The weapon menu's confirming click (ammo.cpp wpn_select).
+                unsafe { sfx::play(sfx::WPN_SELECT) };
                 grenade_cooking = false;
                 zoom_aim = false; // CCrossbow::Holster restores the default FOV
                 pending_vm_switch = true;

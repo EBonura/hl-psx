@@ -366,7 +366,7 @@ fn hsfx(blobs: &[Vec<u8>]) -> Vec<u8> {
 /// Core ids whose sound moved to the suit voice block of each map's chunk.
 const RETIRED_TO_SUIT_VOICE: [&str; 3] = ["hev_bell", "hev_health_crit", "hev_near_death"];
 
-const SOUNDS: [(&str, &str); 89] = [
+const SOUNDS: [(&str, &str); 90] = [
     ("glock", "weapons/pl_gun3.wav"),
     ("mp5", "weapons/hks1.wav"),
     ("shotgun", "weapons/sbarrel1.wav"),
@@ -483,6 +483,9 @@ const SOUNDS: [(&str, &str); 89] = [
     ("grenade_hit", "weapons/grenade_hit1.wav"),
     ("satchel_bounce", "weapons/g_bounce2.wav"),
     ("grenade_pin", "weapons/gren_cock1.wav"),
+    // The HUD's selection click (cl_dll ammo.cpp: the attack that confirms a pick in
+    // the weapon menu); L1/R1 pick and confirm in one press.
+    ("wpn_select", "common/wpn_select.wav"),
 ];
 
 /// How long a sound may run, in milliseconds, where the original is longer than
@@ -600,6 +603,7 @@ fn resident_rate(id: &str, source_rate: u32) -> u32 {
             | "bullet_hit2"
             | "dry"
             | "flashlight"
+            | "wpn_select"
     ) {
         // These short, noisy/mechanical cues tolerate the same compact
         // rate as the charger beds. This saves enough resident SPU RAM for
@@ -889,7 +893,22 @@ fn training_weapon_profile_keeps(id: usize) -> bool {
     light_profile_keeps(id) || matches!(id, 1 | 7 | 8 | 27 | 50 | 59 | 60 | 63 | 68)
 }
 
+/// The core profile a map loads. Black Mesa Inbound (0..=5) and Anomalous
+/// Materials (6..=11) come before the first weapon, so neither carries the
+/// combat bank.
 fn resident_core_chunk(map_index: usize) -> u32 {
+    if map_index <= 11 || (96..=97).contains(&map_index) {
+        3050
+    } else if map_index >= 98 {
+        3051
+    } else {
+        3000
+    }
+}
+
+/// The core the previous cooker loaded on a map, whose budget the no-regression
+/// reference is measured against (the tram maps then held the combat bank).
+fn reference_core_chunk(map_index: usize) -> u32 {
     if (6..=11).contains(&map_index) || (96..=97).contains(&map_index) {
         3050
     } else if map_index >= 98 {
@@ -2369,6 +2388,7 @@ fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
 }
 
 /// One bank entry ready for allocation.
+#[derive(Clone)]
 struct Planned<'a> {
     entry: &'a MapAudioKey,
     source: Source,
@@ -2800,7 +2820,7 @@ fn minimum_pack_size(planned: &[Planned<'_>]) -> usize {
 /// impacts, the headcrab-family attack bark some leapers share) is always
 /// reachable, and so are Barney's sounds: a following guard can be carried
 /// through any number of changelevels.
-const CORE_EMITTERS: [(&[usize], &[&str]); 8] = [
+const CORE_EMITTERS: [(&[usize], &[&str]); 9] = [
     (&[30, 31], &["monster_headcrab"]),
     (&[20, 29], &["monster_zombie"]),
     (&[21, 36, 37], &["monster_houndeye"]),
@@ -2816,6 +2836,9 @@ const CORE_EMITTERS: [(&[usize], &[&str]); 8] = [
     ),
     (&[24, 47, 55], &["func_healthcharger"]),
     (&[48, 56], &["func_recharge"]),
+    // The suit's power-on line stands in for the full logon where the map's bank
+    // cannot hold it: only picking up the suit plays it (CItemSuit::MyTouch).
+    (&[44], &["item_suit"]),
 ];
 
 /// Chunk of the per-map core table the runtime reads at boot.
@@ -3649,6 +3672,9 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // push the map's other sounds below their previous quality.
         // Set while the player's steps take the last resort (relaxed_floors).
         let relax = std::cell::Cell::new(false);
+        // The SPU the allocation may fill (below `budget` only while the room a
+        // moved core gave is held for the set-piece cues).
+        let alloc_budget = std::cell::Cell::new(budget);
         // Rates no sample may go above while it is set: the plan before the last resort
         // (a step that joins there is held at its lowest rate), so the relaxed floors
         // only take what the steps need and nothing is raised with it.
@@ -3737,7 +3763,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     MapAudioClass::OneShot,
                     MapAudioClass::Dialogue,
                 ] {
-                    if capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, budget).is_some() {
+                    if capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, alloc_budget.get()).is_some() {
                         break;
                     }
                     for (p, c) in planned.iter().zip(candidates.iter_mut()) {
@@ -3803,7 +3829,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                             .any(|(tier, key)| *tier == 1 && key == &p.entry.key)
                 })
                 .collect();
-            let previous_core = previous_core[&resident_core_chunk(map_index)];
+            let previous_core = previous_core[&reference_core_chunk(map_index)];
             let base_budget = 512 * 1024 - 0x1010 - previous_core - 4096;
             let mut previous: Vec<Option<u32>> = vec![None; planned.len()];
             for (subset, only_setpieces) in [(&own, false), (&tier1, true)] {
@@ -3834,7 +3860,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             }
             let overhead = pack_overhead(planned.len());
             let mut floors: Vec<Option<usize>> = vec![None; planned.len()];
-            let mut steps = capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, budget);
+            let mut steps = capped_allocate(planned, &candidates, ceiling.as_deref(), overhead, alloc_budget.get());
             let mut relaxed = Vec::new();
             while let Some(current) = steps.clone() {
                 let mut added = false;
@@ -3864,7 +3890,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         c.max_step = c.max_step.min(*f);
                     }
                 }
-                let mut result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, budget);
+                let mut result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, alloc_budget.get());
                 for class in [
                     MapAudioClass::Loop,
                     MapAudioClass::Chatter,
@@ -3881,7 +3907,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         }
                     }
                     relaxed.push(class);
-                    result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, budget);
+                    result = capped_allocate(planned, &attempt, ceiling.as_deref(), overhead, alloc_budget.get());
                 }
                 steps = result;
             }
@@ -4047,7 +4073,28 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 relax.set(true);
                 base = allocate(&mut planned)?;
             }
-            let before = speech_rates(&planned, &base.1);
+            let mut before = speech_rates(&planned, &base.1);
+            // A map whose core moved to a smaller profile this cook (the tram's) gives
+            // the room it gained to its cues first: the dialogue rates held against
+            // them are those of a plan that leaves every pending cue its floor, so
+            // the extra room does not raise speech and then keep the cues out.
+            if reference_core_chunk(map_index) != resident_core_chunk(map_index) && !pending.is_empty() {
+                let reserve: usize = pending.iter().map(|c| c.bytes.last().copied().unwrap_or(0)).sum::<usize>()
+                    + pack_overhead(planned.len() + pending.len())
+                    - pack_overhead(planned.len());
+                alloc_budget.set(budget.saturating_sub(reserve));
+                let mut scratch = planned.clone();
+                let held = allocate(&mut scratch)?;
+                alloc_budget.set(budget);
+                if held.1.is_some() && scratch.len() == planned.len() {
+                    let held = speech_rates(&scratch, &held.1);
+                    for (key, rate) in &mut before {
+                        if let Some((_, r)) = held.iter().find(|(k, _)| k == key) {
+                            *rate = (*rate).min(*r);
+                        }
+                    }
+                }
+            }
             let relaxed_before = base.2.len();
             let mut retry = Vec::new();
             let mut joined_here = 0usize;
@@ -4071,6 +4118,14 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     && base.1.is_some()
                     && floored_min <= budget
                     && planned.len() < RUNTIME_MAX_MAP_AUDIO;
+                // Why a cue stays out, for the cook report.
+                let mut refused = if after_gap {
+                    "the line before it is out"
+                } else if planned.len() >= RUNTIME_MAX_MAP_AUDIO {
+                    "the map has no sample slot left"
+                } else {
+                    "no room at the floors"
+                };
                 let cue = if fits {
                     let count = planned.len();
                     planned.push(cue);
@@ -4089,6 +4144,13 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         joined_here += 1;
                         continue;
                     }
+                    refused = if trial.1.is_none() {
+                        "no plan with it"
+                    } else if pass == 0 && trial.2.len() > relaxed_before {
+                        "it relaxes a no-regression floor"
+                    } else {
+                        "it lowers a dialogue line's rate"
+                    };
                     planned.pop().expect("trial cue")
                 } else {
                     cue
@@ -4101,7 +4163,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     // What it would take: its size at the lowest rate it may have.
                     let name = if is_late { &cue.entry.key } else { &cue.entry.wavs[0] };
                     setpiece_dropped.push(format!(
-                        "{name} ({why}, needs {} B at {} Hz)",
+                        "{name} ({why}, {refused}, needs {} B at {} Hz)",
                         cue.bytes.last().copied().unwrap_or(0),
                         cue.ladder.last().copied().unwrap_or(0)
                     ));
@@ -4924,6 +4986,7 @@ mod tests {
             .map(|s| s.to_string())
             .collect();
         let silenced = unreachable_core_ids(&classes);
+        assert!(silenced.contains(&44), "only the suit pickup speaks the power-on line");
         for kept in [24, 38, 39, 47, 55, 34, 35, 64, 0, 12, 19] {
             assert!(!silenced.contains(&kept), "id {kept} must stay");
         }
@@ -5089,7 +5152,9 @@ mod tests {
 
     #[test]
     fn resident_profiles_keep_stable_ids_at_chapter_boundaries() {
-        assert_eq!(resident_core_chunk(5), 3000);
+        assert_eq!(resident_core_chunk(0), 3050, "no weapon on the tram");
+        assert_eq!(resident_core_chunk(5), 3050);
+        assert_eq!(reference_core_chunk(5), 3000);
         assert_eq!(resident_core_chunk(6), 3050);
         assert_eq!(resident_core_chunk(11), 3050);
         assert_eq!(resident_core_chunk(12), 3000);
