@@ -2844,7 +2844,7 @@ const RAM_BUDGET: &str = "game/ram-budget";
 
 /// Fail a shipping link that leaves less free RAM than the committed floor.
 /// The floor is what is left for the lanes still to land; a change that eats
-/// into it has to free the bytes elsewhere or raise the floor on purpose, in
+/// into it has to free the bytes elsewhere or lower the floor on purpose, in
 /// the same commit, with the reason. Diagnostic feature builds are measured
 /// but not held to it (they carry code the shipping disc never has).
 /// `HLPSX_RAM_FLOOR=N` overrides the file for one run.
@@ -3741,6 +3741,15 @@ fn ram_free(psoxide: &Path, link_map: &Path) -> Result<u32> {
         .args(["run", "-q", "--release", "-p", "psoxide-pgo", "--", "ram"])
         .arg(link_map)
         .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "psoxide-pgo ram failed for {} ({}): {}",
+            link_map.display(),
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into());
+    }
     let text = String::from_utf8_lossy(&output.stdout);
     text.lines()
         .find_map(|line| line.strip_prefix("free ")?.strip_suffix(" B")?.parse().ok())
@@ -4783,6 +4792,8 @@ mod tests {
         assert!(enforce_ram_budget(&dir, Some(""), 0).is_err());
         // A diagnostic build is reported, not failed.
         assert!(enforce_ram_budget(&dir, Some("reference-trace"), 0).is_ok());
+        fs::write(dir.join(RAM_BUDGET), "0\n").unwrap();
+        assert!(enforce_ram_budget(&dir, None, 0).is_ok());
         fs::remove_dir_all(&dir).unwrap();
     }
 

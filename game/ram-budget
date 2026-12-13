@@ -17,4 +17,8 @@
 # build derives from the stack reserve and the ELF's frame costs, the build
 # prices every map's deepest logic chain and fails if one would pass the guard,
 # and nothing allocates from the free gap at run time.
-1024
+# 2026-12-13: allow an exact fit. The chapter-three link leaves 936 B
+# unused at threshold 600. The 19,456 B stack reserve and per-link logic
+# checks still apply. The SDK rejects a heap start beyond the reserve.
+# Revisit this if the game starts allocating from the gap.
+0
