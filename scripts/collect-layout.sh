@@ -46,23 +46,24 @@ host=$(awk '$5==".overlay.host" {print $1; exit}' "$link")
 [[ $arena =~ ^[0-9a-fA-F]+$ ]] || { echo "no WORLD_ARENA in $link" >&2; exit 1; }
 
 count() {
-    local p=$1 from=$2 to=$3 name=$4 offset=$5 expected=$6 pulses watch start
-    if [[ $host != "$arena" ]]; then offset=4; fi
-    watch=$(printf '0x%x' "$((16#$arena + offset))")
+    local p=$1 from=$2 to=$3 name=$4 pulses watch start index map offset expected ids=""
     pulses=$("$repo/scripts/mapnav.sh" "$p")
     local launch=("$frontend" launch --path "$disc" --embedded-playtest --steps 40000000000
-        --pad-pulses "$pulses" --no-memcard --route-watch-u32 "$watch")
+        --pad-pulses "$pulses" --no-memcard)
+    # A tram ride crosses rooms without another menu selection. Watch each
+    # header at its own kit offset and bind the combined overlay manifest.
+    while read -r index map offset expected; do
+        if [[ $host != "$arena" ]]; then offset=4; fi
+        watch=$(printf '0x%x' "$((16#$arena + offset))")
+        if [[ $ids != *"${watch}="* ]]; then launch+=(--route-watch-u32 "$watch"); fi
+        ids="$ids $watch=$expected"
+    done < <(awk -v n="$p" '$1==n || (n==0 && $1<=2)' "$work/order")
     "${launch[@]}" --stop-at-poll "$((from+30))" --route-log "$work/loc$name.csv" >/dev/null
-    start=$(awk -F, -v from="$from" -v id="$expected" '
-        NR==1 {for(i=1;i<=NF;i++){if($i=="route_tick")a=i;if($i=="port1_polls")b=i}; next}
-        a && b && $b>=from {if($NF==id)print $a; exit}' "$work/loc$name.csv")
+    start=$(awk -F, -v from="$from" -v ids="$ids" -f "$repo/scripts/layout-check.awk" "$work/loc$name.csv")
     [[ -n $start ]] || { echo "window $name never reached its target at poll $from" >&2; return 1; }
     "${launch[@]}" --stop-at-poll "$to" --route-log "$work/run$name.csv" \
         --pc-log-words --pc-line-log "$work/words$name.csv" --pc-line-start-route-tick "$start" >/dev/null
-    awk -F, -v start="$start" -v to="$to" -v id="$expected" '
-        NR==1 {for(i=1;i<=NF;i++){if($i=="route_tick")a=i;if($i=="port1_polls")b=i}; next}
-        a && b && $a>=start {if($a==start)seen=1; if($NF!=id)bad=1; last=$b}
-        END {exit (!seen || bad || last<to)}' "$work/run$name.csv" ||
+    awk -F, -v start="$start" -v to="$to" -v ids="$ids" -f "$repo/scripts/layout-check.awk" "$work/run$name.csv" ||
         { echo "window $name left its room or ended early" >&2; return 1; }
 }
 
@@ -76,12 +77,13 @@ for spec in "$@"; do
     row=$(awk -v n="$p" '$1==n {print; exit}' "$work/order")
     [[ -n $row ]] || { echo "unknown map $p" >&2; exit 2; }
     read -r index map offset expected <<<"$row"
+    if [[ $index == 0 ]]; then map=tram; fi
     mkdir "$work/id-$name" || { echo "duplicate window $name" >&2; exit 2; }
     words+=(--window "$map" "$work/words$name.csv")
-    printf '%s\n' "$index $from $to $name $offset $expected" >>"$work/jobs"
+    printf '%s\n' "$index $from $to $name" >>"$work/jobs"
 done
-while read -r index from to name offset expected; do
-    count "$index" "$from" "$to" "$name" "$offset" "$expected" </dev/null &
+while read -r index from to name; do
+    count "$index" "$from" "$to" "$name" </dev/null &
     pids+=("$!")
     while [ "$(jobs -r | wc -l)" -ge "$jobs" ]; do sleep 1; done
 done <"$work/jobs"
