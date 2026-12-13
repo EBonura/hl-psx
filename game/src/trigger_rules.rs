@@ -68,6 +68,7 @@ pub enum ButtonAction {
     Press,
     Return,
     Latch,
+    Release,
     Wait,
 }
 
@@ -78,11 +79,15 @@ pub const fn button_action(top: bool, flags: u16, wait: i16) -> Option<ButtonAct
         if wait < 0 || flags & SF_BUTTON_TOGGLE == 0 {
             return None;
         }
-        return Some(ButtonAction::Return);
+        return Some(if flags & SF_BUTTON_DONTMOVE != 0 {
+            ButtonAction::Release
+        } else {
+            ButtonAction::Return
+        });
     }
     if flags & SF_BUTTON_DONTMOVE == 0 {
         Some(ButtonAction::Press)
-    } else if wait < 0 {
+    } else if wait < 0 || flags & SF_BUTTON_TOGGLE != 0 {
         Some(ButtonAction::Latch)
     } else {
         Some(ButtonAction::Wait)
@@ -382,6 +387,20 @@ mod tests {
         assert_eq!(button_action(true, 98, 60), Some(Return));
         assert_eq!(button_action(false, 1, 60), Some(Wait));
         assert_eq!(button_action(true, 0, 60), None);
+    }
+
+    #[test]
+    fn stationary_toggles_fire_on_press_and_release_without_a_timer() {
+        use ButtonAction::*;
+        // c1a2 *52 and c2a4e *55 also spark. The latter's zero wait cooks
+        // to one second. The light switches and car lifts use flags 33.
+        for (flags, wait) in [(97, 60), (97, 20), (33, 60), (33, 20)] {
+            assert_eq!(button_action(false, flags, wait), Some(Latch));
+            assert_eq!(button_action(true, flags, wait), Some(Release));
+        }
+        assert_eq!(button_action(true, 33, -1), None);
+        assert_eq!(button_action(false, 1, 60), Some(Wait));
+        assert_eq!(button_action(true, 32, 60), Some(Return));
     }
 
     #[test]

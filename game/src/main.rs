@@ -11253,20 +11253,24 @@ unsafe fn logic_activate_button(
         sfx::play_map_world(rec.flags, logic_center(*rec));
     }
     match action {
-        ButtonAction::Press => LOGIC_STATE[li] = LOGIC_STATE_GOING_UP,
-        ButtonAction::Return => LOGIC_STATE[li] = LOGIC_STATE_GOING_DOWN,
-        ButtonAction::Latch | ButtonAction::Wait => {
-            // A stationary button reaches the top immediately. Commit the
-            // state before its targets can call back or remove the button.
-            if action == ButtonAction::Latch {
-                LOGIC_STATE[li] = LOGIC_STATE_TOP;
-            } else {
-                LOGIC_STATE[li] = LOGIC_STATE_WAITING;
-                LOGIC_NEXT[li] = now.wrapping_add(rec.wait_ticks as u16);
-            }
-            logic_sub_use_targets(m, nlogic, nents, li, rec, now, map::USE_TOGGLE, depth + 1);
+        ButtonAction::Press => {
+            LOGIC_STATE[li] = LOGIC_STATE_GOING_UP;
+            return;
+        }
+        ButtonAction::Return => {
+            LOGIC_STATE[li] = LOGIC_STATE_GOING_DOWN;
+            return;
+        }
+        // A stationary toggle reaches both endpoints immediately. Set its
+        // state before dispatch, including ButtonBackHome on the second use.
+        ButtonAction::Latch => LOGIC_STATE[li] = LOGIC_STATE_TOP,
+        ButtonAction::Release => LOGIC_STATE[li] = LOGIC_STATE_BOTTOM,
+        ButtonAction::Wait => {
+            LOGIC_STATE[li] = LOGIC_STATE_WAITING;
+            LOGIC_NEXT[li] = now.wrapping_add(rec.wait_ticks as u16);
         }
     }
+    logic_sub_use_targets(m, nlogic, nents, li, rec, now, map::USE_TOGGLE, depth + 1);
 }
 
 #[inline(always)]

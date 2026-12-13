@@ -271,7 +271,7 @@ func_button|@use|yes|game:fn logic_activate_button|run:roots-diff
 func_button|delay|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
 func_button|dmg|na|-|-
 func_button|flag:1|yes|game:SF_BUTTON_DONTMOVE|-
-func_button|flag:32|yes|game:SF_BUTTON_TOGGLE|-
+func_button|flag:32|partial|game:fn button_action|unit:stationary_toggles_fire_on_press_and_release_without_a_timer|Stationary toggles fire on both presses unless wait is -1. Moving buttons still lack target dispatch on return.
 func_button|flag:64|cosmetic|-|-|sparks / no documented effect
 func_button|flag:8|cosmetic|-|-|sparks / no documented effect
 func_button|health|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
