@@ -1004,9 +1004,9 @@ speaker|health|yes|cook:fn ambient_volume|-|cook: fn ambient_volume reads "healt
 speaker|preset|yes|cook:fn ambient_volume|-|cook: fn ambient_volume reads "preset" (volume override)
 target_cdaudio|@class|yes|cook:"target_cdaudio"|-|music trigger logic
 target_cdaudio|@use|yes|game:CD_TRACK_WANT|-
-target_cdaudio|flag:1|no|-|-|radius and start-flag are not used
+target_cdaudio|flag:1|na|-|-|CTargetCDAudio Spawn schedules Think from positive radius alone. Use always plays.
 target_cdaudio|health|yes|cook:LOGIC_CDTRACK|-
-target_cdaudio|radius|no|-|-|radius and start-flag are not used
+target_cdaudio|radius|yes|game:logic_cd_radius_poll|unit:a_cd_target_starts_inside_its_radius_only|cooked in world units. First poll after one second then every half second.
 trigger_auto|@class|yes|cook:"trigger_auto"|-|map-start target logic
 trigger_auto|delay|yes|cook:fn triggerstate_use_type|run:roots-diff
 trigger_auto|flag:1|yes|game:fn logic_fire_global_autos|-|remove on fire
@@ -1057,12 +1057,12 @@ trigger_gravity|style|na|-|-
 trigger_hurt|@class|yes|cook:"trigger_hurt"|-|damage volume
 trigger_hurt|@kill|yes|game:fn logic_kill_targets|-
 trigger_hurt|@use|yes|game:SF_HURT_START_OFF|run:roots-diff|toggles the damage volume
-trigger_hurt|damagetype|partial|cook:DMG_RADIATION|-|only the radiation bit is read
+trigger_hurt|damagetype|partial|cook:hl_format::hev::hurt_kind_bits|-|radiation, armour bypass, poison and HEV damage categories are cooked. Full damage-type behavior remains unverified.
 trigger_hurt|delay|yes|cook:"dmg"|-
 trigger_hurt|dmg|yes|cook:"dmg"|-
 trigger_hurt|flag:2|yes|game:SF_HURT_START_OFF|-
-trigger_hurt|flag:32|no|-|-|no-clients / touch-client-only variants are not honoured
-trigger_hurt|flag:8|no|-|-|no-clients / touch-client-only variants are not honoured
+trigger_hurt|flag:32|yes|game:SF_HURT_CLIENT_ONLY_TOUCH|unit:client_only_touch_spares_monsters|HurtTouch rejects non-player touchers before damage.
+trigger_hurt|flag:8|yes|game:SF_HURT_NO_CLIENTS|unit:no_clients_spares_only_the_player|HurtTouch rejects the player and retains eligible monsters.
 trigger_hurt|master|yes|cook:"dmg"|-
 trigger_hurt|renderamt|na|-|-
 trigger_hurt|rendercolor|na|-|-
