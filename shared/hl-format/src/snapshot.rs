@@ -408,7 +408,8 @@ mod tests {
         };
         let mut worst = 0;
         let mut rows = Vec::new();
-        for e in std::fs::read_dir(dir).unwrap().flatten() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let e = entry.unwrap();
             let d = std::fs::read(e.path()).unwrap();
             if d.len() < 4 || &d[..3] != b"HLM" {
                 continue;
@@ -417,6 +418,7 @@ mod tests {
             worst = worst.max(bound);
             rows.push((bound, e.file_name().to_string_lossy().into_owned()));
         }
+        assert!(!rows.is_empty(), "no cooked maps found in {dir:?}");
         rows.sort();
         for (bound, name) in &rows {
             std::println!("capture bound {bound:5} {name}");
