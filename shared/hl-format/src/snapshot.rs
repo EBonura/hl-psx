@@ -115,6 +115,149 @@ pub fn identity(d: &[u8]) -> Option<u16> {
     Some(finish(h))
 }
 
+// ---- Capture size ----
+//
+// The runtime keeps a map's progress in a fixed buffer of `CAPACITY` bytes.
+// A capture's length depends on the map (how many records, brushes, monsters
+// and trains it has) and on what is pending when it is taken (queued events,
+// changed sprites), so the cook bounds every map's worst case here and
+// refuses a map that could outgrow the buffer: a save is then never refused
+// for size. The runtime checks its own tables against these numbers
+// (game/src/mapsnap.rs), so the two cannot drift.
+
+/// The most bytes one capture may take. Captures share the runtime's 16 KiB
+/// store of visited maps; the worst cooked map (c1a2, map 18) bounds at
+/// 2,940 bytes with every event slot queued.
+pub const CAPACITY: usize = 4096;
+
+/// Broken `globalname` breakables a capture lists (the runtime's ring).
+pub const DEAD_SLOTS: usize = 16;
+/// Pending delayed events, and the bytes each takes (deadline, target,
+/// killtarget, meta).
+pub const EVENT_SLOTS: usize = 64;
+pub const EVENT_BYTES: usize = 8;
+/// Sprite-removed bitmap words (u32), and light style mask bytes.
+pub const SPRITE_WORDS: usize = 5;
+pub const LIGHT_BYTES: usize = 4;
+/// Sprites an env_render changed (sprite, draw word).
+pub const RENDER_SLOTS: usize = 8;
+pub const RENDER_BYTES: usize = 6;
+/// Brush trains (func_train, func_tracktrain, func_guntarget).
+pub const TRAIN_SLOTS: usize = 64;
+pub const TRAIN_BYTES: usize = 12;
+/// Placed monsters, and the most one takes: flags, what follows, the maker
+/// stock, health, position and yaw.
+pub const PROP_SLOTS: usize = 113;
+pub const PROP_BYTES: usize = 12;
+/// The player's train (the one func_tracktrain a map rides on its curved
+/// path): its path state, the rider and the turn controller.
+pub const TRAM_BYTES: usize = 46;
+
+/// What a capture keeps of a logic kind: nothing for static records, sound
+/// and music and the machinery kept elsewhere or restarted with the level
+/// (`SKIP`); a counter too for what is left to make or give (`COUNTED`) and
+/// for a breakable's health (`HP`). Format 8 kept no scripted sequence, nor
+/// the weaponbox (kind 64, which it mistook for the scripted-sequence flag of
+/// that value).
+pub const SKIP: u8 = 1;
+pub const COUNTED: u8 = 2;
+pub const HP: u8 = 4;
+
+#[inline(always)]
+pub const fn class(kind: u8, v8: bool) -> u8 {
+    use crate::logic as l;
+    match kind {
+        l::LOGIC_MAP_FLAGS
+        | l::LOGIC_MAP_SOUND
+        | l::LOGIC_AMBIENT
+        | l::LOGIC_SPEAKER
+        | l::LOGIC_CDTRACK
+        | l::LOGIC_ENV_SOUND
+        | l::LOGIC_MONSTER_TRIGGER
+        | l::LOGIC_BIGMOMMA_NODE
+        | l::LOGIC_FUNC_TRAIN
+        | l::LOGIC_FUNC_TRACKTRAIN
+        | l::LOGIC_MONSTERCLIP
+        | l::LOGIC_INFO_LANDMARK
+        | l::LOGIC_TRIGGER_CHANGELEVEL
+        | l::LOGIC_TRIGGER_TRANSITION
+        | l::LOGIC_GLOBAL_PUSHABLE
+        | l::LOGIC_GLOBAL_BREAKABLE => SKIP,
+        l::LOGIC_SCRIPTED | l::LOGIC_WEAPONBOX if v8 => SKIP,
+        l::LOGIC_FUNC_BREAKABLE | l::LOGIC_FUNC_GUNTARGET => COUNTED | HP,
+        l::LOGIC_TRIGGER_COUNTER
+        | l::LOGIC_MONSTERMAKER
+        | l::LOGIC_HEALTH_CHARGER
+        | l::LOGIC_HEV_CHARGER => COUNTED,
+        _ => 0,
+    }
+}
+
+/// The entity kind of a func_pushable (the runtime's `ENT_KIND_PUSHABLE`).
+pub const ENTITY_KIND_PUSHABLE: u16 = 9;
+
+/// The most bytes a capture of this cooked map can take, whatever is pending
+/// when it is taken. None when a section runs past the end of `d`.
+pub fn capture_bound(d: &[u8]) -> Option<usize> {
+    use crate::logic as l;
+    let ent_off = u32_at(d, cooked::HEADER_ENTITY_OFFSET)? as usize;
+    let n_models = u32_at(d, ent_off)? as usize;
+    let n_ents_off = ent_off + 4 + n_models * 8;
+    let n_ents = u16_at(d, n_ents_off)? as usize;
+    let mut pushables = 0;
+    for i in 0..n_ents {
+        let o = n_ents_off + 4 + i * cooked::ENTITY_RECORD_SIZE;
+        let kind = u16_at(d, o + 2)? & 0xff & !cooked::ENTITY_KIND_WIDE_MOVE;
+        pushables += (kind == ENTITY_KIND_PUSHABLE) as usize;
+    }
+
+    let logic_off = u32_at(d, cooked::HEADER_LOGIC_OFFSET)? as usize;
+    let n_logic = u16_at(d, logic_off)? as usize;
+    let recs = logic_off + cooked::LOGIC_SECTION_HEADER_SIZE;
+    let (mut states, mut counters, mut slides, mut trains) = (0, 0, 0, 0);
+    for i in 0..n_logic {
+        let o = recs + i * cooked::LOGIC_RECORD_SIZE;
+        let kind = *d.get(o)? & !cooked::LOGIC_KIND_WIDE;
+        let brush = u16_at(d, o + 10)? as usize;
+        let c = class(kind, false);
+        states += (c & SKIP == 0) as usize;
+        counters += 2 * ((c & COUNTED != 0) as usize + (c & HP != 0) as usize);
+        // A door or button brush keeps its slide; one brush has one owner.
+        slides +=
+            (matches!(kind, l::LOGIC_FUNC_DOOR | l::LOGIC_FUNC_BUTTON) && brush < n_ents) as usize;
+        trains += matches!(
+            kind,
+            l::LOGIC_FUNC_TRAIN | l::LOGIC_FUNC_TRACKTRAIN | l::LOGIC_FUNC_GUNTARGET
+        ) as usize;
+    }
+
+    let prop_off = u32_at(d, cooked::HEADER_PROP_OFFSET)? as usize;
+    let counts = u32_at(d, prop_off)?;
+    let n_props = if counts & cooked::PROP_SPLIT_FORMAT != 0 {
+        (counts & 0xffff) as usize
+    } else {
+        counts as usize
+    };
+
+    Some(
+        // version, identity, the broken globals
+        1 + 2 + 1 + 2 * DEAD_SLOTS
+            // logic states, a zero run marker at worst for every other one
+            + states + 1
+            + counters
+            + n_ents.div_ceil(8)
+            + 2 * slides.min(n_ents)
+            + 7 * pushables
+            + 4 * SPRITE_WORDS
+            + LIGHT_BYTES
+            + 1 + EVENT_SLOTS * EVENT_BYTES
+            + 1 + RENDER_SLOTS * RENDER_BYTES
+            + 1 + trains.min(TRAIN_SLOTS) * TRAIN_BYTES
+            + 1 + TRAM_BYTES
+            + 1 + n_props.min(PROP_SLOTS) * PROP_BYTES,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -222,6 +365,66 @@ mod tests {
         assert!(!applies(ID_NONE, a));
         assert!(!applies(ID_NONE, ID_NONE));
         assert!(!applies(a, ID_NONE));
+    }
+
+    #[test]
+    fn the_capture_bound_counts_what_a_capture_can_hold() {
+        let d = blob(&LOGIC, &ENTS, &PROPS);
+        // Every record keeps a state (two trigger_onces, a trigger_auto and
+        // an item); none counts, slides or is a train. Three entities, three
+        // monsters.
+        let fixed = 1
+            + 2
+            + 1
+            + 2 * DEAD_SLOTS
+            + 4 * SPRITE_WORDS
+            + LIGHT_BYTES
+            + 1
+            + EVENT_SLOTS * EVENT_BYTES
+            + 1
+            + RENDER_SLOTS * RENDER_BYTES
+            + 1
+            + 1
+            + TRAM_BYTES
+            + 1;
+        let states = LOGIC
+            .iter()
+            .filter(|r| class(r.0, false) & SKIP == 0)
+            .count();
+        let bound = capture_bound(&d).unwrap();
+        assert_eq!(bound, fixed + states + 1 + 1 + PROPS.len() * PROP_BYTES);
+        // Cut inside the last logic record's brush word.
+        let cut = d.len() - cooked::LOGIC_RECORD_SIZE + 11;
+        assert!(capture_bound(&d[..cut]).is_none());
+    }
+
+    /// Every cooked map's bound against the runtime buffer: with
+    /// `HLPSX_ROOMS=<repo>/data/rooms` set, prints each map's bound and fails
+    /// when one does not fit.
+    #[test]
+    fn cooked_maps_fit_the_capture_buffer() {
+        let Some(dir) = std::env::var_os("HLPSX_ROOMS") else {
+            return;
+        };
+        let mut worst = 0;
+        let mut rows = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let d = std::fs::read(e.path()).unwrap();
+            if d.len() < 4 || &d[..3] != b"HLM" {
+                continue;
+            }
+            let bound = capture_bound(&d).unwrap();
+            worst = worst.max(bound);
+            rows.push((bound, e.file_name().to_string_lossy().into_owned()));
+        }
+        rows.sort();
+        for (bound, name) in &rows {
+            std::println!("capture bound {bound:5} {name}");
+        }
+        assert!(
+            worst <= CAPACITY,
+            "worst capture bound {worst} > {CAPACITY}"
+        );
     }
 
     #[test]

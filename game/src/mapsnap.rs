@@ -1,16 +1,19 @@
 //! A map's progress in a kilobyte or two: which monsters are dead and where
 //! they and the living ones stand, every door, button, trigger, counter,
 //! charger, monster maker, breakable, pushable, train and scripted sequence,
-//! the delayed events still pending, the removed sprites, the sprites an
-//! env_render changed and the light switches.
+//! the player's train and the rider on it, the delayed events still pending,
+//! the removed sprites, the sprites an env_render changed and the light
+//! switches.
 //!
-//! Two uses, one format. A save point (a manual save, or the player's first
-//! touch of a trigger_autosave) keeps the capture with the player's checkpoint
-//! and, for a manual save, writes it to the card beside it; dying reloads the
-//! latest one from RAM, as retail reloads its most recent save. A departure
-//! (leaving by trigger_changelevel) files the left map's capture in a store of
-//! visited maps, so that walking back into any of them finds it as it was left
-//! (retail saves each level when it is left and keeps every one in the save).
+//! Two uses, one format, one pool. A save point (a manual save, or the
+//! player's first touch of a trigger_autosave) keeps the capture with the
+//! player's checkpoint; dying reloads the latest one, as retail reloads its
+//! most recent save. A departure (leaving by trigger_changelevel) files the
+//! left map's capture, so that walking back into any visited map finds it as
+//! it was left (retail saves each level when it is left and keeps every one in
+//! the save). Both live in `STORE`, and a card save carries the whole of it,
+//! so a loaded game finds every visited map as the save left it.
+//!
 //! Either way the map is re-spawned exactly as a level entry does and the
 //! capture is laid over it; what it does not name (the schedule a monster was
 //! running, a boss's pattern) starts over, and a scripted sequence caught in
@@ -20,37 +23,49 @@
 //! map it was taken on (the cook's digest of the logic, entity and prop
 //! lists, `hl_format::snapshot`). One taken on another cook of the map is not
 //! laid over it: the map starts fresh and the rest of the save still loads.
+//! The cook also bounds every map's capture (`snapshot::capture_bound`) and
+//! refuses a map whose worst case passes `CAPACITY`, so a capture always fits.
 //!
 //! Deadlines are absolute simulation ticks, so a restored map resumes the tick
 //! count its capture was taken at.
-//!
-//! `HERE` is the current map's save point, or the departure capture of the map
-//! just re-entered; `STORE` holds the departure captures of the maps visited
-//! since the game started, oldest dropped first when it is full.
 
 use crate::*;
+use hl_format::snapshot as layout;
 
-/// Capture size limit. A map that needs more is not captured and a death
-/// restarts it from its entry. The card stages a save in 4 KiB with the
-/// checkpoint, so this stays well under that.
-pub const CAPACITY: usize = 2048;
+/// The most a capture of any cooked map can take (the cook checks it).
+pub const CAPACITY: usize = layout::CAPACITY;
 
-/// Bytes kept for the departure captures of visited maps. Each entry costs its
-/// capture plus a six-byte header.
-const STORE_BYTES: usize = 16 * 1024;
+/// Bytes kept for captures: the departure captures of visited maps, oldest
+/// dropped first when it is full, and the save point of the map being played.
+/// Each entry costs its capture plus a six-byte header (key, tick, length).
+pub const STORE_BYTES: usize = 16 * 1024;
 const STORE_HEADER: usize = 6;
+/// A save point's key is its map with this bit; a departure's is the map.
+const SAVE_KEY: u16 = 0x8000;
+const NO_KEY: u16 = u16::MAX;
+const _: () = assert!(STORE_HEADER + CAPACITY <= STORE_BYTES / 2);
+
+// The capture's fixed sections are sized by the runtime's own tables.
+const _: () = assert!(layout::DEAD_SLOTS == DEAD_CAP);
+const _: () = assert!(layout::EVENT_SLOTS == MAX_LOGIC_EVENTS);
+const _: () = assert!(layout::SPRITE_WORDS == SPRITE_STATE_WORDS);
+const _: () = assert!(layout::RENDER_SLOTS == sprite::RENDER_SET_CAP);
+const _: () = assert!(layout::TRAIN_SLOTS == MAX_TRAINS);
+const _: () = assert!(layout::PROP_SLOTS == CARRY_MAILBOX_FIRST);
+const _: () = assert!(layout::TRAM_BYTES == TRAM_HALVES * 2);
 
 /// 8: the map identity (hl_format::snapshot) and the broken globals lead.
 /// 9: scripted sequences, trains, where monsters and corpses stand, sprites
-/// an env_render changed. Format 8 still loads (card saves).
-const VERSION: u8 = 9;
+/// an env_render changed. 10: the player's train. Formats 8 and 9 still load
+/// (card saves).
+const VERSION: u8 = 10;
+const VERSION_9: u8 = 9;
 const VERSION_8: u8 = 8;
 const OCC_STATE: u8 = PROP_SCI_FOLLOWING
     | PROP_SCI_PROVOKED
     | PROP_SCI_PREDISASTER
     | PROP_SCRIPT_NOINTERRUPT
     | PROP_SCI_HELLO_SAID;
-const NO_ROOM: u16 = u16::MAX;
 
 /// A scripted sequence playing when the capture was taken: restoring it plays
 /// it again from the start (its trigger has already fired).
@@ -65,34 +80,64 @@ const EXT_POS: u8 = 2;
 const MOVED: i32 = 2;
 
 /// Bytes a train takes in a capture: segment, state, wait, distance, offset.
-const TRAIN_BYTES: usize = 12;
+const TRAIN_BYTES: usize = layout::TRAIN_BYTES;
 
-struct Slot {
-    buf: [u8; CAPACITY],
-    len: u16,
-    tick: u16,
-    room: u16,
-    /// A save point (with the player's checkpoint) rather than a departure.
-    save: bool,
+/// The player's train as the last simulation tick left it (`play` writes it
+/// with the checkpoint), and, after a restore, as the capture had it. Its
+/// halfwords are the capture's train section, followed by the turn
+/// controller (`TRAM_DYNAMICS_CARRY`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TramSave {
+    /// The approach leg a carried train drives before the chain starts.
+    pub pre_total: i32,
+    pub pre_left: i32,
+    pub seg: u16,
+    pub seg_dist: i16,
+    pub speed: i16,
+    pub remainder: i16,
+    pub pre_from: [i16; 3],
+    /// The rider's seat in the car's frame.
+    pub rider: [i16; 3],
+    /// `TRAM_*` bits, and the drive axis last read in the high byte.
+    pub flags: u16,
 }
-
-static mut HERE: Slot = Slot {
-    buf: [0; CAPACITY],
-    len: 0,
-    tick: 0,
-    room: NO_ROOM,
-    save: false,
+pub const TRAM_PRESENT: u16 = 1;
+pub const TRAM_ACTIVE: u16 = 2;
+pub const TRAM_ATTACHED: u16 = 4;
+pub const TRAM_CONTROLLING: u16 = 8;
+pub const TRAM_WALKED_OFF: u16 = 16;
+pub const TRAM_LEFT_STOPPED: u16 = 32;
+/// Set by a restore, taken by the map start: the train comes from the capture.
+pub const TRAM_RESTORED: u16 = 64;
+const TRAM_SAVE_HALVES: usize = 15;
+const TRAM_HALVES: usize = TRAM_SAVE_HALVES + 8;
+const _: () = assert!(core::mem::size_of::<TramSave>() >= TRAM_SAVE_HALVES * 2);
+const _: () = assert!(core::mem::size_of::<TramDynamicsCarry>() == 16);
+pub static mut TRAM: TramSave = TramSave {
+    pre_total: 0,
+    pre_left: 0,
+    seg: 0,
+    seg_dist: 0,
+    speed: 0,
+    remainder: 0,
+    pre_from: [0; 3],
+    rider: [0; 3],
+    flags: 0,
 };
-/// Departure captures, oldest first: room u16, tick u16, length u16, bytes.
+
+/// Captures, oldest first: key u16, tick u16, length u16, bytes.
 static mut STORE: [u8; STORE_BYTES] = [0; STORE_BYTES];
 static mut STORE_LEN: usize = 0;
-/// The checkpoint of `HERE` when it is a save point.
+/// The checkpoint of the save point in the store.
 static mut CHECKPOINT: save::Checkpoint = save::Checkpoint::EMPTY;
-/// A restore waits for the next map start.
-static mut ARMED: bool = false;
-/// Where the monsters and the trains sections start, found by `apply_world`.
+/// The map a restore waits for (its next start), or `NO_KEY`.
+static mut ARMED: u16 = NO_KEY;
+/// Where the monsters, the trains and the player's train sections start in
+/// the capture being restored, found by `apply_world`.
 static mut PROPS_AT: u16 = 0;
 static mut TRAINS_AT: u16 = 0;
+static mut TRAM_AT: u16 = 0;
 /// The running map's dimensions and tick, refreshed every simulation tick so a
 /// capture can run from the pause menu, which has no map in hand.
 static mut DIMS: (u16, u16, u16) = (0, 0, 0);
@@ -105,12 +150,6 @@ static mut PLACED: map::PropTable = map::PropTable::EMPTY;
 #[optimize(size)]
 pub unsafe fn note_dims(nlogic: usize, nents: usize, tick: u16) {
     DIMS = (nlogic as u16, nents as u16, tick);
-}
-
-#[inline(always)]
-#[optimize(size)]
-unsafe fn here() -> &'static mut Slot {
-    &mut *core::ptr::addr_of_mut!(HERE)
 }
 
 #[inline(always)]
@@ -130,13 +169,13 @@ fn wr16(b: &mut [u8], at: usize, v: u16) {
     b[at + 1] = (v >> 8) as u8;
 }
 
-/// Where `room`'s entry starts in the store.
+/// Where the entry keyed `key` starts in the store.
 #[optimize(size)]
-unsafe fn store_find(room: u16) -> Option<usize> {
+unsafe fn store_find(key: u16) -> Option<usize> {
     let st = store();
     let mut at = 0;
     while at + STORE_HEADER <= STORE_LEN {
-        if rd16(st, at) == room {
+        if rd16(st, at) == key {
             return Some(at);
         }
         at += STORE_HEADER + rd16(st, at + 4) as usize;
@@ -152,28 +191,33 @@ unsafe fn store_drop(at: usize) {
     STORE_LEN -= n;
 }
 
-/// File `room`'s departure capture (the `HERE` bytes), newest last, dropping
-/// its older one and then the oldest maps until it fits.
+/// Drop the entry keyed `key`, if the store holds one.
 #[optimize(size)]
-unsafe fn store_put(room: u16) {
-    if let Some(at) = store_find(room) {
+unsafe fn store_forget(key: u16) {
+    if let Some(at) = store_find(key) {
         store_drop(at);
     }
-    let s = here();
-    let n = s.len as usize;
-    while STORE_LEN != 0 && STORE_LEN + STORE_HEADER + n > STORE_BYTES {
-        store_drop(0);
-    }
-    if STORE_LEN + STORE_HEADER + n > STORE_BYTES {
-        return;
-    }
+}
+
+/// The save point in the store, whichever map it is for.
+#[optimize(size)]
+unsafe fn save_entry() -> Option<usize> {
     let st = store();
-    let at = STORE_LEN;
-    wr16(st, at, room);
-    wr16(st, at + 2, s.tick);
-    wr16(st, at + 4, n as u16);
-    st[at + STORE_HEADER..at + STORE_HEADER + n].copy_from_slice(&s.buf[..n]);
-    STORE_LEN += STORE_HEADER + n;
+    let mut at = 0;
+    while at + STORE_HEADER <= STORE_LEN {
+        if rd16(st, at) & SAVE_KEY != 0 {
+            return Some(at);
+        }
+        at += STORE_HEADER + rd16(st, at + 4) as usize;
+    }
+    None
+}
+
+/// The capture a restore of `room` reads: its save point, else the capture
+/// it was walked back into with (or last left with).
+#[optimize(size)]
+unsafe fn point(room: u16) -> Option<usize> {
+    store_find(room | SAVE_KEY).or_else(|| store_find(room))
 }
 
 /// Bytes the store holds (captures and headers), for the probe build.
@@ -301,15 +345,16 @@ pub unsafe fn rollback_to_entry() {
 }
 
 /// One walker serves both directions, so the format is written once: `read`
-/// loads each field from the buffer, otherwise it stores it.
+/// loads each field from the buffer, otherwise it stores it. A writer with no
+/// buffer only counts, which is how a capture is measured before it is kept.
 struct Port {
     buf: *mut u8,
     cap: usize,
     at: usize,
     read: bool,
     over: bool,
-    /// Reading a format-8 capture.
-    v8: bool,
+    /// The format being read (the current one when writing).
+    ver: u8,
 }
 
 impl Port {
@@ -321,8 +366,12 @@ impl Port {
             at,
             read,
             over: false,
-            v8: false,
+            ver: VERSION,
         }
+    }
+    #[inline(always)]
+    fn v8(&self) -> bool {
+        self.ver == VERSION_8
     }
     #[inline(never)]
     #[optimize(size)]
@@ -334,7 +383,7 @@ impl Port {
             }
         } else if self.read {
             *v = *self.buf.add(self.at);
-        } else {
+        } else if !self.buf.is_null() {
             *self.buf.add(self.at) = *v;
         }
         self.at += 1;
@@ -363,44 +412,7 @@ impl Port {
     }
 }
 
-const SKIP: u8 = 1;
-const COUNTED: u8 = 2;
-const HP: u8 = 4;
-
-/// What a restore does with a logic kind: nothing for static records, sound
-/// and music and the machinery kept elsewhere or restarted with the level
-/// (SKIP); a counter too for what is left to make or give and for a
-/// breakable's health. Format 8 kept no scripted sequence, nor the weaponbox
-/// (kind 64, which it mistook for the scripted-sequence flag of that value).
-#[inline(always)]
-#[optimize(size)]
-fn class(kind: u8, v8: bool) -> u8 {
-    match kind {
-        map::LOGIC_MAP_FLAGS
-        | map::LOGIC_MAP_SOUND
-        | map::LOGIC_AMBIENT
-        | map::LOGIC_SPEAKER
-        | map::LOGIC_CDTRACK
-        | map::LOGIC_ENV_SOUND
-        | map::LOGIC_MONSTER_TRIGGER
-        | map::LOGIC_BIGMOMMA_NODE
-        | map::LOGIC_FUNC_TRAIN
-        | map::LOGIC_FUNC_TRACKTRAIN
-        | map::LOGIC_MONSTERCLIP
-        | map::LOGIC_INFO_LANDMARK
-        | map::LOGIC_TRIGGER_CHANGELEVEL
-        | map::LOGIC_TRIGGER_TRANSITION
-        | map::LOGIC_GLOBAL_PUSHABLE
-        | map::LOGIC_GLOBAL_BREAKABLE => SKIP,
-        map::LOGIC_SCRIPTED | map::LOGIC_WEAPONBOX if v8 => SKIP,
-        map::LOGIC_FUNC_BREAKABLE | map::LOGIC_FUNC_GUNTARGET => COUNTED | HP,
-        map::LOGIC_TRIGGER_COUNTER
-        | map::LOGIC_MONSTERMAKER
-        | map::LOGIC_HEALTH_CHARGER
-        | map::LOGIC_HEV_CHARGER => COUNTED,
-        _ => 0,
-    }
-}
+use layout::{class, COUNTED, HP, SKIP};
 
 /// Whether a brush's phase is a plain 0..4096 slide the capture can hold.
 #[inline(always)]
@@ -427,12 +439,12 @@ unsafe fn phase_kept(ei: usize) -> bool {
 unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     let mut ver = VERSION;
     p.b(&mut ver);
-    if p.read && ver != VERSION {
-        if ver != VERSION_8 {
+    if p.read {
+        if !matches!(ver, VERSION | VERSION_9 | VERSION_8) {
             p.over = true;
             return;
         }
-        p.v8 = true;
+        p.ver = ver;
     }
     // The map this was taken on. The broken globals are game-wide (keyed by
     // global name, not by position) and are kept even when the map is not.
@@ -464,7 +476,7 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     let mut run = 0u8;
     let mut li = 0;
     while li < nlogic {
-        if class(LOGIC_KIND[li], p.v8) & SKIP == 0 {
+        if class(LOGIC_KIND[li], p.v8()) & SKIP == 0 {
             let at = core::ptr::addr_of_mut!(LOGIC_STATE[li]);
             if p.read {
                 if run == 0 {
@@ -501,7 +513,7 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     }
     li = 0;
     while li < nlogic {
-        let c = class(LOGIC_KIND[li], p.v8);
+        let c = class(LOGIC_KIND[li], p.v8());
         if c & COUNTED != 0 {
             p.w(core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast());
             if c & HP != 0 {
@@ -611,20 +623,21 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
         e += 1;
         slot += 1;
     }
-    if !p.v8 {
+    if !p.v8() {
         walk_sprite_render(p);
         // The trains are laid over after the map starts them
-        // (`apply_trains`); reading here only steps past them.
+        // (`apply_trains`), the player's train when the map sets it up
+        // (`apply_tram`); reading here only steps past them.
         if p.read {
             TRAINS_AT = p.at as u16;
-            let mut n = 0u8;
-            p.b(&mut n);
-            p.at += n as usize * TRAIN_BYTES;
-            if p.at > p.cap {
-                p.over = true;
+            skip_section(p, TRAIN_BYTES);
+            TRAM_AT = p.at as u16;
+            if p.ver != VERSION_9 {
+                skip_section(p, layout::TRAM_BYTES);
             }
         } else {
             walk_trains(p);
+            walk_tram(p);
         }
     }
     if p.read {
@@ -653,6 +666,39 @@ unsafe fn walk_sprite_render(p: &mut Port) {
     }
     if p.read {
         set.len = n;
+    }
+}
+
+/// Step a reader past a section of a count byte and that many records.
+#[optimize(size)]
+unsafe fn skip_section(p: &mut Port, record: usize) {
+    let mut n = 0u8;
+    p.b(&mut n);
+    p.at += n as usize * record;
+    if p.at > p.cap {
+        p.over = true;
+    }
+}
+
+/// The player's train, when the map has one: its path state and rider
+/// (`TRAM`), then its turn controller (`TRAM_DYNAMICS_CARRY`), as halfwords.
+#[optimize(size)]
+unsafe fn walk_tram(p: &mut Port) {
+    let mut n = (TRAM.flags & TRAM_PRESENT != 0) as u8;
+    p.b(&mut n);
+    if n == 0 {
+        return;
+    }
+    let tram: *mut u16 = core::ptr::addr_of_mut!(TRAM).cast();
+    let dynamics: *mut u16 = core::ptr::addr_of_mut!(TRAM_DYNAMICS_CARRY).cast();
+    let mut k = 0;
+    while k < TRAM_HALVES {
+        p.w(if k < TRAM_SAVE_HALVES {
+            tram.add(k)
+        } else {
+            dynamics.add(k - TRAM_SAVE_HALVES)
+        });
+        k += 1;
     }
 }
 
@@ -734,7 +780,7 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
         }
         p.b(&mut flags);
         if flags & 0x81 == 0x81 {
-            if p.v8 {
+            if p.v8() {
                 ext = EXT_MAKER;
             } else {
                 p.b(&mut ext);
@@ -758,7 +804,7 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
         let mut pos = PROP_POS[row];
         let mut yaw = prop_yaw_value(PROP_YAW[row]);
         // Format 8 kept a following talker's position and whole yaw.
-        let placed = if p.v8 {
+        let placed = if p.v8() {
             let follower = flags & 3 == 3 && flags & PROP_SCI_FOLLOWING != 0;
             if follower {
                 p.pos(&mut pos);
@@ -832,36 +878,59 @@ unsafe fn mark_scripts_in_flight(on: bool) {
     }
 }
 
-/// Capture the running map into `HERE`. False when it does not fit.
+/// Walk the running map into `p`: its world, then its monsters.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn capture_here(room: u16, save: bool) -> bool {
+unsafe fn walk_capture(p: &mut Port) {
     let (nlogic, nents, tick) = DIMS;
-    let s = here();
-    let mut p = Port::new(s.buf.as_mut_ptr(), CAPACITY, 0, false);
     mark_scripts_in_flight(true);
-    walk_world(&mut p, nlogic as usize, nents as usize, false);
+    walk_world(p, nlogic as usize, nents as usize, false);
     mark_scripts_in_flight(false);
-    walk_props(&mut p, None, tick);
+    walk_props(p, None, tick);
+}
+
+/// Capture the running map into the store under `key`, replacing that key's
+/// entry and making room by dropping the oldest. The capture is measured
+/// first: one that would not fit leaves the store as it was and returns
+/// false (the cook's bound says it cannot happen).
+#[inline(never)]
+#[optimize(size)]
+unsafe fn capture(key: u16) -> bool {
+    let mut measure = Port::new(core::ptr::null_mut(), usize::MAX, 0, false);
+    walk_capture(&mut measure);
+    let n = measure.at;
     #[cfg(feature = "interaction-probe")]
-    reference_trace::probe(tick as u32, "capture", "", p.at as i32);
-    if p.over {
-        s.room = NO_ROOM;
-        s.len = 0;
+    reference_trace::probe(DIMS.2 as u32, "capture", "", n as i32);
+    if n > CAPACITY {
         return false;
     }
-    s.len = p.at as u16;
-    s.tick = tick;
-    s.room = room;
-    s.save = save;
+    store_forget(key);
+    if key & SAVE_KEY != 0 {
+        // One save point: the one before it, of any map, is superseded.
+        while let Some(at) = save_entry() {
+            store_drop(at);
+        }
+    }
+    while STORE_LEN + STORE_HEADER + n > STORE_BYTES {
+        store_drop(0);
+    }
+    let st = store();
+    let at = STORE_LEN;
+    wr16(st, at, key);
+    wr16(st, at + 2, DIMS.2);
+    wr16(st, at + 4, n as u16);
+    let mut p = Port::new(st.as_mut_ptr().add(at + STORE_HEADER), n, 0, false);
+    walk_capture(&mut p);
+    STORE_LEN += STORE_HEADER + n;
     true
 }
 
 /// Capture the map as it stands and keep it, with the player's checkpoint, as
-/// the map's latest save point (a manual save or a trigger_autosave).
+/// the latest save point (a manual save or a trigger_autosave). False, with
+/// the previous save point kept, when it cannot be taken.
 #[optimize(size)]
 pub unsafe fn keep_now(cp: &save::Checkpoint) -> bool {
-    let ok = capture_here(cp.room_id, true);
+    let ok = capture(cp.room_id | SAVE_KEY);
     if ok {
         CHECKPOINT = *cp;
     }
@@ -871,119 +940,158 @@ pub unsafe fn keep_now(cp: &save::Checkpoint) -> bool {
 /// Leaving `room` by changelevel: file the map as it stands for a return.
 #[optimize(size)]
 pub unsafe fn depart(room: u16) {
-    if capture_here(room, false) {
-        store_put(room);
-    } else if let Some(at) = store_find(room) {
+    if !capture(room) {
         // Too big to keep: an older capture would bring back a stale map.
-        store_drop(at);
+        store_forget(room);
     }
     #[cfg(feature = "interaction-probe")]
     reference_trace::probe(0, "store", "", STORE_LEN as i32);
 }
 
-/// A new map starts (`id`: its `Map::snapshot_id`). A capture `HERE` holds
-/// for it (a save point to die back to, a card load) stays; otherwise the
-/// map's departure capture from the store, when it was visited before,
-/// restores the world on entry.
+/// A new map starts (`id`: its `Map::snapshot_id`). A restore armed for it
+/// (a save point to die back to, a card load) stays; a save point of another
+/// map is over; otherwise the map's departure capture, when it was visited
+/// before, restores the world on entry.
 #[optimize(size)]
+#[link_section = ".text.overlay.load.snap_arrive"]
 pub unsafe fn arrive(m: &Map, room: u16, id: u16) {
     MAP_ID = id;
     PLACED = m.prop_table();
-    let s = here();
-    if s.room == room {
-        if !s.save && s.len != 0 {
-            ARMED = true;
+    if let Some(at) = save_entry() {
+        if rd16(store(), at) != room | SAVE_KEY {
+            store_drop(at);
         }
-        return;
     }
-    s.room = NO_ROOM;
-    s.len = 0;
-    ARMED = false;
-    if let Some(at) = store_find(room) {
-        let st = store();
-        let n = rd16(st, at + 4) as usize;
-        if n <= CAPACITY {
-            s.buf[..n].copy_from_slice(&st[at + STORE_HEADER..at + STORE_HEADER + n]);
-            s.len = n as u16;
-            s.tick = rd16(st, at + 2);
-            s.room = room;
-            s.save = false;
-            ARMED = true;
-        }
+    if ARMED != room {
+        ARMED = if store_find(room).is_some() {
+            room
+        } else {
+            NO_KEY
+        };
     }
 }
 
 /// The map has started with the capture laid over it.
 #[optimize(size)]
 pub unsafe fn consume() {
-    ARMED = false;
+    ARMED = NO_KEY;
 }
 
 /// A fresh game or chapter jump: no capture of an earlier session applies.
 #[optimize(size)]
 pub unsafe fn invalidate() {
-    here().room = NO_ROOM;
     STORE_LEN = 0;
-    ARMED = false;
+    ARMED = NO_KEY;
 }
 
 /// The player is dead: if this map has a capture, restore it on the next
 /// start instead of the level entry. True when armed.
 #[optimize(size)]
 pub unsafe fn arm_for_death(room: u16) -> bool {
-    let s = here();
-    if s.room != room || s.len == 0 {
+    if point(room).is_none() {
         return false;
     }
-    ARMED = true;
+    ARMED = room;
     true
 }
 
-/// A save was read from the card: hold its payload for the map start. The
-/// card keeps only that map, so the other visited maps start fresh again.
+/// A save was read from the card: hold what it carries for the map start.
+/// `bytes` is the card's store (every visited map and the save point), or,
+/// for a save written before the card kept the store, the map's capture alone
+/// (`legacy_tick` its tick). A store that does not parse is not taken: the
+/// game then loads with every map fresh, the saved one included.
 #[optimize(size)]
-pub unsafe fn arm_from_card(room: u16, cp: save::Checkpoint, payload: &[u8], tick: u16) {
-    ARMED = false;
+pub unsafe fn arm_from_card(
+    room: u16,
+    cp: save::Checkpoint,
+    bytes: &[u8],
+    legacy_tick: Option<u16>,
+) {
+    ARMED = NO_KEY;
     STORE_LEN = 0;
-    let s = here();
-    if payload.is_empty() || payload.len() > CAPACITY {
-        s.room = NO_ROOM;
-        return;
+    let st = store();
+    let n = bytes.len();
+    if let Some(tick) = legacy_tick {
+        if n == 0 || n > CAPACITY {
+            return;
+        }
+        wr16(st, 0, room | SAVE_KEY);
+        wr16(st, 2, tick);
+        wr16(st, 4, n as u16);
+        st[STORE_HEADER..STORE_HEADER + n].copy_from_slice(bytes);
+        STORE_LEN = STORE_HEADER + n;
+    } else {
+        if n > STORE_BYTES {
+            return;
+        }
+        st[..n].copy_from_slice(bytes);
+        // Every entry's length must land inside, the last exactly at the end.
+        let mut at = 0;
+        while at + STORE_HEADER <= n {
+            at += STORE_HEADER + rd16(st, at + 4) as usize;
+        }
+        if at != n {
+            return;
+        }
+        STORE_LEN = n;
     }
-    s.buf[..payload.len()].copy_from_slice(payload);
-    s.len = payload.len() as u16;
-    s.tick = tick;
-    s.room = room;
-    s.save = true;
     CHECKPOINT = cp;
-    ARMED = true;
+    if store_find(room | SAVE_KEY).is_some() {
+        ARMED = room;
+    }
+}
+
+/// The capture a pending restore reads: its start, length and tick, and
+/// whether it is a save point. Map load only.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.armed_entry"]
+unsafe fn armed_entry() -> Option<(usize, usize, u16, bool)> {
+    if ARMED == NO_KEY {
+        return None;
+    }
+    let at = point(ARMED)?;
+    let st = store();
+    Some((
+        at + STORE_HEADER,
+        rd16(st, at + 4) as usize,
+        rd16(st, at + 2),
+        rd16(st, at) & SAVE_KEY != 0,
+    ))
 }
 
 /// What a pending restore replays for `room`: the start tick, and the
 /// player's checkpoint when it is a save point.
 #[optimize(size)]
 pub unsafe fn pending(room: u16) -> Option<(Option<save::Checkpoint>, u16)> {
-    let s = here();
-    if ARMED && s.room == room && s.len != 0 {
-        Some((if s.save { Some(CHECKPOINT) } else { None }, s.tick))
-    } else {
-        None
+    if ARMED != room {
+        return None;
     }
+    let at = point(room)?;
+    let st = store();
+    let save = rd16(st, at) & SAVE_KEY != 0;
+    Some((if save { Some(CHECKPOINT) } else { None }, rd16(st, at + 2)))
 }
 
-/// The captured bytes of the save point just kept, for the card.
+/// The store, for a card save: every visited map and the save point just
+/// kept.
 #[optimize(size)]
-pub unsafe fn bytes() -> &'static [u8] {
-    let s = here();
-    if s.room == NO_ROOM || !s.save {
-        return &[];
-    }
-    &s.buf[..s.len as usize]
+pub unsafe fn card_bytes() -> &'static [u8] {
+    &store()[..STORE_LEN]
 }
 
+/// The length of the save point's capture (0 when there is none).
+#[cfg(feature = "interaction-probe")]
+pub unsafe fn save_len() -> usize {
+    save_entry().map_or(0, |at| rd16(store(), at + 4) as usize)
+}
+
+/// The tick of the capture a pending restore reads. Map load only.
+#[inline(never)]
 #[optimize(size)]
+#[link_section = ".text.overlay.load.snap_tick"]
 pub unsafe fn tick() -> u16 {
-    here().tick
+    armed_entry().map_or(0, |e| e.2)
 }
 
 /// Lay the world of the pending capture over a freshly started map, then
@@ -991,20 +1099,27 @@ pub unsafe fn tick() -> u16 {
 /// over it, so what crossed the transition wins, and before the scripted
 /// sequences take their actors, so a dead one is not taken.
 #[optimize(size)]
+#[link_section = ".text.overlay.load.snap_apply_world"]
 pub unsafe fn apply_world(m: &Map, nlogic: usize, nents: usize) {
-    let s = here();
-    let mut p = Port::new(s.buf.as_mut_ptr(), s.len as usize, 0, true);
-    walk_world(&mut p, nlogic, nents, s.save);
+    let Some((at, len, tick, save)) = armed_entry() else {
+        return;
+    };
+    let buf = store().as_mut_ptr().add(at);
+    let mut p = Port::new(buf, len, 0, true);
+    walk_world(&mut p, nlogic, nents, save);
     if p.over {
-        ARMED = false;
+        ARMED = NO_KEY;
         return;
     }
-    let v8 = p.v8;
-    let mut p = Port::new(s.buf.as_mut_ptr(), s.len as usize, PROPS_AT as usize, true);
-    p.v8 = v8;
-    walk_props(&mut p, Some(m), s.tick);
-    if v8 {
+    let ver = p.ver;
+    let mut p = Port::new(buf, len, PROPS_AT as usize, true);
+    p.ver = ver;
+    walk_props(&mut p, Some(m), tick);
+    if ver == VERSION_8 {
         TRAINS_AT = u16::MAX;
+    }
+    if ver != VERSION {
+        TRAM_AT = u16::MAX;
     }
     #[cfg(feature = "interaction-probe")]
     {
@@ -1021,25 +1136,42 @@ pub unsafe fn apply_world(m: &Map, nlogic: usize, nents: usize) {
         let mut k = 1;
         let mut l = 0;
         while l < nlogic && k < 9 {
-            if LOGIC_STATE[l] != 0 && class(LOGIC_KIND[l], v8) & SKIP == 0 {
+            if LOGIC_STATE[l] != 0 && class(LOGIC_KIND[l], ver == VERSION_8) & SKIP == 0 {
                 vals[k] = l as i32;
                 vals[k + 1] = LOGIC_STATE[l] as i32;
                 k += 2;
             }
             l += 1;
         }
-        reference_trace::probe_vals(s.tick as u32, "restore", &vals);
+        reference_trace::probe_vals(tick as u32, "restore", &vals);
     }
+}
+
+/// A reader over the pending capture from `from`, when it has that section.
+/// Map load only.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.armed_port"]
+unsafe fn armed_port(from: u16) -> Option<Port> {
+    let (at, len, _, _) = armed_entry()?;
+    if from as usize >= len {
+        return None;
+    }
+    Some(Port::new(
+        store().as_mut_ptr().add(at),
+        len,
+        from as usize,
+        true,
+    ))
 }
 
 /// Lay the trains of the pending capture over the ones the map just started.
 #[optimize(size)]
+#[link_section = ".text.overlay.load.snap_apply_trains"]
 pub unsafe fn apply_trains(m: &Map) {
-    let s = here();
-    if TRAINS_AT == u16::MAX || TRAINS_AT as usize >= s.len as usize {
+    let Some(mut p) = armed_port(TRAINS_AT) else {
         return;
-    }
-    let mut p = Port::new(s.buf.as_mut_ptr(), s.len as usize, TRAINS_AT as usize, true);
+    };
     walk_trains(&mut p);
     if p.over {
         return;
@@ -1059,6 +1191,22 @@ pub unsafe fn apply_trains(m: &Map) {
             brush_train_audio_stop(li, rec);
         }
         t += 1;
+    }
+}
+
+/// Load the player's train of the pending capture into `TRAM` and the turn
+/// controller, marked `TRAM_RESTORED` for the map start to take.
+#[optimize(size)]
+#[link_section = ".text.overlay.load.snap_apply_tram"]
+pub unsafe fn apply_tram() {
+    let Some(mut p) = armed_port(TRAM_AT) else {
+        return;
+    };
+    // A capture of a map without one leaves no train to take.
+    TRAM.flags = 0;
+    walk_tram(&mut p);
+    if !p.over && TRAM.flags & TRAM_PRESENT != 0 {
+        TRAM.flags |= TRAM_RESTORED;
     }
 }
 

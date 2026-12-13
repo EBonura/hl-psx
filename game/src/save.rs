@@ -1,21 +1,20 @@
-//! Memory-card save/load: one checkpoint slot on port 1.
+//! Memory-card save/load: one save file on the card in either port.
 //!
-//! What a save holds is decided by what a level transition already carries. The
-//! runtime keeps per-map entity state only for the map you are standing in;
-//! everything that survives a `trigger_changelevel` lives in the `CARRY_*`
-//! statics plus the 15-record transition mailbox. A save is that same set,
-//! serialised, plus where the player is standing. So loading restores exactly
-//! what walking through a level change restores -- no more, and no less.
+//! A save is the player's checkpoint (where he stands, his arsenal, the
+//! globals) plus the map progress store (`mapsnap`): the save point of the map
+//! he is in and the departure capture of every map visited since the game
+//! started, as retail keeps each level in the save. Loading restores the
+//! checkpoint over a fresh start of the saved map, lays its save point over
+//! it, and every other visited map is found as it was left.
 //!
 //! ## Why this fits
 //!
-//! The payload is a few hundred bytes against a 8 KiB card block, and it stages
-//! through `SCRATCH_XY`, which is per-frame projection scratch. Saving runs from
-//! the pause menu with no render in flight, and the next world frame takes a
-//! fresh projection token, so nothing can read the clobbered contents. That is
-//! what keeps this feature at zero resident RAM: static headroom is 32 KiB and a
-//! dedicated buffer would have spent a tenth of it for data that is live for a
-//! few milliseconds.
+//! The file is the checkpoint (about 200 bytes) and the store (at most 16 KiB,
+//! so at most three card blocks), and it stages through `SCRATCH_XY`, which is
+//! per-frame projection scratch. Saving and loading run from the pause menu or
+//! the title with no render in flight, and the next world frame takes a fresh
+//! projection token, so nothing can read the clobbered contents. That keeps
+//! the card's staging at zero resident RAM.
 
 use crate::{N_AMMO, N_WEAPONS};
 
@@ -23,21 +22,12 @@ use crate::{N_AMMO, N_WEAPONS};
 /// name follows the retail `BExxx-xxxxx<id>` convention so a real console lists
 /// it beside commercial saves.
 #[cfg(any(test, target_arch = "mips"))]
-const FILE_MANUAL: &str = "BESLES-00000HLPSX001";
+const FILE_SAVE: &str = "BESLES-00000HLPSX001";
 #[cfg(any(test, target_arch = "mips"))]
-const FILE_AUTO: &str = "BESLES-00000HLPSX002";
-/// The options record (`settings::Saved`), one block beside the two saves.
+const TITLE_SAVE: &str = "HALF-LIFE";
+/// The options record (`settings::Saved`), one block beside the save.
 #[cfg(target_arch = "mips")]
 const FILE_SETTINGS: &str = "BESLES-00000HLPSX003";
-
-/// Two slots, because one is a data-loss bug waiting to happen: an autosave
-/// firing at a level change would silently replace the save the player made
-/// deliberately. They never write to the same file.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Slot {
-    Manual,
-    Auto,
-}
 
 /// Which physical card port. Hardcoding port 1 meant a player whose slot-1
 /// card was full simply could not save.
@@ -47,69 +37,21 @@ pub enum Port {
     Two,
 }
 
-/// A card port plus a slot: the four places a save can live.
+/// Where a save lives: one save file on the card in either port. (Builds
+/// before 12-11 also listed a second, automatic file that nothing writes.)
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Target {
     pub port: Port,
-    pub slot: Slot,
 }
 
 impl Target {
-    pub const ALL: [Target; 4] = [
-        Target {
-            port: Port::One,
-            slot: Slot::Manual,
-        },
-        Target {
-            port: Port::One,
-            slot: Slot::Auto,
-        },
-        Target {
-            port: Port::Two,
-            slot: Slot::Manual,
-        },
-        Target {
-            port: Port::Two,
-            slot: Slot::Auto,
-        },
-    ];
-    pub const MANUAL: [Target; 2] = [Self::ALL[0], Self::ALL[2]];
-    #[optimize(size)]
-    /// Legacy automatic files remain readable; only explicit manual slots write.
-    pub fn choices(loading: bool) -> &'static [Target] {
-        if loading {
-            &Self::ALL
-        } else {
-            &Self::MANUAL
-        }
-    }
+    pub const ALL: [Target; 2] = [Target { port: Port::One }, Target { port: Port::Two }];
     #[optimize(size)]
     #[cfg(not(feature = "semantic-input"))]
     pub const fn label(self) -> &'static str {
-        match (self.port, self.slot) {
-            (Port::One, Slot::Manual) => "Card 1  Manual",
-            (Port::One, Slot::Auto) => "Card 1  Legacy auto",
-            (Port::Two, Slot::Manual) => "Card 2  Manual",
-            (Port::Two, Slot::Auto) => "Card 2  Legacy auto",
-        }
-    }
-}
-
-impl Slot {
-    #[optimize(size)]
-    #[cfg(any(test, target_arch = "mips"))]
-    const fn file(self) -> &'static str {
-        match self {
-            Slot::Manual => FILE_MANUAL,
-            Slot::Auto => FILE_AUTO,
-        }
-    }
-    #[optimize(size)]
-    #[cfg(any(test, target_arch = "mips"))]
-    const fn title(self) -> &'static str {
-        match self {
-            Slot::Manual => "HALF-LIFE",
-            Slot::Auto => "HALF-LIFE AUTO",
+        match self.port {
+            Port::One => "Card 1",
+            Port::Two => "Card 2",
         }
     }
 }
@@ -117,6 +59,9 @@ impl Slot {
 /// Version 5 appends the authored weaponbox consumed mask; legacy versions
 /// 2..4 remain readable and start with no recorded box removals.
 /// Version 6 appends the map's progress (`mapsnap`) after the v5 fields.
+/// Version 7 carries every visited map's progress instead (the `mapsnap`
+/// store, the save point among them), as retail keeps each level in the save.
+const SAVE_VERSION_STORE: u16 = 7;
 const SAVE_VERSION_SNAP: u16 = 6;
 const SAVE_VERSION: u16 = 5;
 const SAVE_VERSION_WITH_SKILL: u16 = 4;
@@ -163,11 +108,13 @@ pub struct Checkpoint {
     /// on the card and adds one.
     pub sequence: u32,
     pub weaponbox_removed: u32,
-    /// The map-progress payload a loaded save carries: the tick it was taken
-    /// at and where it sits in the buffer the save was decoded from.
+    /// The map-progress payload a loaded save carries: where it sits in the
+    /// buffer the save was decoded from, and whether it is the store of
+    /// every visited map (version 7) or one capture taken at `snap_tick`.
     pub snap_tick: u16,
     pub snap_at: u16,
     pub snap_len: u16,
+    pub snap_store: bool,
 }
 
 impl Checkpoint {
@@ -196,7 +143,15 @@ impl Checkpoint {
         snap_tick: 0,
         snap_at: 0,
         snap_len: 0,
+        snap_store: false,
     };
+
+    /// GoldSrc refuses to save a dead player (`Can't save: dead`); a save
+    /// point is only ever a living one.
+    #[inline(always)]
+    pub const fn can_save(&self) -> bool {
+        self.health > 0
+    }
 }
 
 /// Cursor-based writer. Every field is length-checked against the staging
@@ -279,21 +234,27 @@ pub fn encode(cp: &Checkpoint, buf: &mut [u8]) -> usize {
     encode_inner(cp, None, buf)
 }
 
-/// A version 6 save: the checkpoint plus the map's progress.
-#[cfg(any(test, target_arch = "mips"))]
+/// A version 6 save: the checkpoint plus one map's progress.
+#[cfg(test)]
 pub fn encode_snap(cp: &Checkpoint, snap: &[u8], tick: u16, buf: &mut [u8]) -> usize {
-    encode_inner(cp, Some((snap, tick)), buf)
+    encode_inner(cp, Some((snap, Some(tick))), buf)
+}
+
+/// A version 7 save: the checkpoint plus the progress store.
+#[cfg(any(test, target_arch = "mips"))]
+pub fn encode_store(cp: &Checkpoint, store: &[u8], buf: &mut [u8]) -> usize {
+    encode_inner(cp, Some((store, None)), buf)
 }
 
 #[inline(never)]
 #[cfg_attr(target_arch = "mips", optimize(size))]
-fn encode_inner(cp: &Checkpoint, snap: Option<(&[u8], u16)>, buf: &mut [u8]) -> usize {
+fn encode_inner(cp: &Checkpoint, snap: Option<(&[u8], Option<u16>)>, buf: &mut [u8]) -> usize {
     let mut w = Writer { buf, at: 0 };
     w.u32(SAVE_MAGIC);
-    w.u16(if snap.is_some() {
-        SAVE_VERSION_SNAP
-    } else {
-        SAVE_VERSION
+    w.u16(match snap {
+        None => SAVE_VERSION,
+        Some((_, Some(_))) => SAVE_VERSION_SNAP,
+        Some((_, None)) => SAVE_VERSION_STORE,
     });
     w.u16(cp.room_id);
     for c in cp.pos {
@@ -327,7 +288,9 @@ fn encode_inner(cp: &Checkpoint, snap: Option<(&[u8], u16)>, buf: &mut [u8]) -> 
     w.u8(cp.skill);
     w.u32(cp.weaponbox_removed);
     if let Some((bytes, tick)) = snap {
-        w.u16(tick);
+        if let Some(tick) = tick {
+            w.u16(tick);
+        }
         w.u16(bytes.len() as u16);
         w.bytes(bytes);
     }
@@ -346,7 +309,8 @@ pub fn decode(buf: &[u8]) -> Option<Checkpoint> {
         return None;
     }
     let version = r.u16();
-    if version != SAVE_VERSION_SNAP
+    if version != SAVE_VERSION_STORE
+        && version != SAVE_VERSION_SNAP
         && version != SAVE_VERSION
         && version != SAVE_VERSION_WITH_SKILL
         && version != SAVE_VERSION_NO_SKILL
@@ -396,7 +360,10 @@ pub fn decode(buf: &[u8]) -> Option<Checkpoint> {
         }
     }
     if version >= SAVE_VERSION_SNAP {
-        cp.snap_tick = r.u16();
+        cp.snap_store = version == SAVE_VERSION_STORE;
+        if !cp.snap_store {
+            cp.snap_tick = r.u16();
+        }
         cp.snap_len = r.u16();
         cp.snap_at = r.at as u16;
         r.at += cp.snap_len as usize;
@@ -414,13 +381,17 @@ fn checksum(bytes: &[u8]) -> u32 {
     psx_pack::fnv1a32(bytes)
 }
 
-/// Outcome of a card operation, kept coarse: the pause menu shows one line and
-/// the player's next action is the same for every failure -- check the card.
+/// Outcome of a card operation: the pause menu shows one line for it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CardResult {
     Ok,
     NoCard,
     Failed,
+    /// Not enough free blocks for the save (a replacement needs room for the
+    /// old and the new copy while it is written).
+    Full,
+    /// The card is not formatted; a save formats it only when asked to.
+    Blank,
 }
 
 #[cfg(target_arch = "mips")]
@@ -451,8 +422,8 @@ fn card_read(port: Port, file: &str, buf: &mut [u8]) -> Result<usize, CardResult
 }
 
 /// Write `data` as `file` on the card in `port`. A blank card is formatted first
-/// only when `format_blank` says so: a save asks the player, a setting never
-/// takes a card's directory.
+/// only when `format_blank` says so (the player has said yes to it); otherwise
+/// it is left alone and reported `Blank`.
 #[cfg(target_arch = "mips")]
 #[inline(never)]
 #[optimize(size)]
@@ -460,42 +431,43 @@ fn card_write(port: Port, file: &str, title: &str, data: &[u8], format_blank: bo
     with_card(port, |card| match card.is_formatted() {
         Err(_) => CardResult::NoCard,
         Ok(formatted) => {
-            if !formatted && (!format_blank || card.format().is_err()) {
-                return CardResult::Failed;
+            if !formatted {
+                if !format_blank {
+                    return CardResult::Blank;
+                }
+                if card.format().is_err() {
+                    return CardResult::Failed;
+                }
             }
             match card.write(file, title, data) {
                 Ok(()) => CardResult::Ok,
+                Err(psx_mc::Error::NoSpace) => CardResult::Full,
                 Err(_) => CardResult::Failed,
             }
         }
     })
 }
 
-/// Write the checkpoint to port 1, formatting an unformatted card first.
+/// Write the checkpoint and the progress `store` to the card in `target`'s
+/// port. `format` says the player agreed to format a blank card.
 #[cfg(target_arch = "mips")]
 #[inline(never)]
 #[optimize(size)]
 pub fn write(
     target: Target,
     cp: &Checkpoint,
-    snap: &[u8],
-    tick: u16,
+    store: &[u8],
     staging: &mut [u8],
+    format: bool,
 ) -> CardResult {
-    if target.slot != Slot::Manual {
-        return CardResult::Failed;
-    }
     let next = latest_sequence(staging).wrapping_add(1);
     let mut stamped = *cp;
     stamped.sequence = next;
-    let len = encode_snap(&stamped, snap, tick, staging);
-    card_write(
-        target.port,
-        target.slot.file(),
-        target.slot.title(),
-        &staging[..len],
-        true,
-    )
+    let len = encode_store(&stamped, store, staging);
+    if len > staging.len() {
+        return CardResult::Failed;
+    }
+    card_write(target.port, FILE_SAVE, TITLE_SAVE, &staging[..len], format)
 }
 
 /// The record codec, out of line and sized for space: inlined into the card
@@ -556,7 +528,7 @@ pub fn write_settings(p: &crate::options_record::Saved) -> bool {
     false
 }
 
-/// Highest sequence already on the card, 0 when neither slot is readable.
+/// Highest sequence on either card, 0 when neither holds a readable save.
 #[cfg(target_arch = "mips")]
 #[inline(never)]
 #[optimize(size)]
@@ -598,7 +570,7 @@ pub fn read_latest(staging: &mut [u8]) -> Result<Checkpoint, CardResult> {
 #[inline(never)]
 #[optimize(size)]
 pub fn read(target: Target, staging: &mut [u8]) -> Result<Checkpoint, CardResult> {
-    let len = card_read(target.port, target.slot.file(), staging)?;
+    let len = card_read(target.port, FILE_SAVE, staging)?;
     decode(&staging[..len]).ok_or(CardResult::Failed)
 }
 
@@ -607,9 +579,9 @@ pub fn read(target: Target, staging: &mut [u8]) -> Result<Checkpoint, CardResult
 pub fn write(
     _target: Target,
     _cp: &Checkpoint,
-    _snap: &[u8],
-    _tick: u16,
+    _store: &[u8],
     _staging: &mut [u8],
+    _format: bool,
 ) -> CardResult {
     CardResult::NoCard
 }
@@ -758,30 +730,23 @@ mod tests {
         assert!(decode(&buf[..len]).is_none());
     }
 
-    #[optimize(size)]
     #[test]
-    fn only_manual_slots_are_available_for_writes() {
-        assert_eq!(Target::choices(false).len(), 2);
-        assert!(Target::choices(false)
-            .iter()
-            .all(|t| t.slot == Slot::Manual));
-        assert_eq!(Target::choices(true).len(), 4);
-        assert!(Target::choices(true).iter().any(|t| t.slot == Slot::Auto));
-        assert!(Target::choices(false)[0].port == Port::One);
-        assert!(Target::choices(false)[1].port == Port::Two);
+    fn a_dead_player_cannot_save() {
+        let mut cp = sample();
+        cp.health = 1;
+        assert!(cp.can_save());
+        cp.health = 0;
+        assert!(!cp.can_save());
     }
 
     #[optimize(size)]
     #[test]
-    fn slots_are_distinct_files_so_an_autosave_cannot_clobber_a_manual_one() {
-        assert_ne!(Slot::Manual.file(), Slot::Auto.file());
-        assert_ne!(Slot::Manual.title(), Slot::Auto.title());
-        // Every target must be distinguishable in the browser.
-        for (i, a) in Target::ALL.iter().enumerate() {
-            for b in Target::ALL.iter().skip(i + 1) {
-                assert_ne!(a.label(), b.label());
-            }
-        }
+    fn one_save_per_card_port() {
+        assert_eq!(Target::ALL.len(), 2);
+        assert!(Target::ALL[0].port == Port::One);
+        assert!(Target::ALL[1].port == Port::Two);
+        assert_ne!(Target::ALL[0].label(), Target::ALL[1].label());
+        assert!(FILE_SAVE.len() <= 20 && TITLE_SAVE.len() <= 32);
     }
 
     #[optimize(size)]
@@ -814,5 +779,22 @@ mod tests {
         let mut old = [0u8; 512];
         let n = encode(&sample(), &mut old);
         assert_eq!(decode(&old[..n]).unwrap().snap_len, 0);
+        assert!(!back.snap_store);
+    }
+
+    #[test]
+    fn version_seven_carries_the_progress_store() {
+        let mut buf = [0u8; 2048];
+        let store: [u8; 1000] = core::array::from_fn(|i| (i * 7) as u8);
+        let len = encode_store(&sample(), &store, &mut buf);
+        let back = decode(&buf[..len]).expect("decodes");
+        assert!(back.snap_store);
+        assert_eq!(back.snap_len, 1000);
+        let at = back.snap_at as usize;
+        assert_eq!(&buf[at..at + 1000], &store);
+        assert_eq!(back.room_id, 42);
+        assert_eq!(back.sequence, 7);
+        buf[at + 999] ^= 1;
+        assert!(decode(&buf[..len]).is_none());
     }
 }
