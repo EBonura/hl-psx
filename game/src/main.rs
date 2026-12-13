@@ -15039,12 +15039,17 @@ unsafe fn logic_touch_triggers(
     m: &Map,
     nlogic: usize,
     nents: usize,
-    player_pos: [i32; 3],
-    half_height: i32,
+    player: &mut phys::Player,
     health: &mut u16,
     armor: &mut u16,
     now: u16,
 ) {
+    let player_pos = player.pos;
+    let half_height = if player.crouch {
+        PLAYER_DUCK_HALF_HEIGHT
+    } else {
+        PLAYER_HULL_HALF_HEIGHT
+    };
     phys::set_friction_scale(4096);
     // CTriggerHurt::RadiationThink samples the nearest radioactive volume
     // every 0.25 seconds whether or not the player is touching it.
@@ -15260,11 +15265,25 @@ unsafe fn logic_touch_triggers(
                         } else {
                             1
                         };
-                        PUSH_IMPULSE = [
+                        let impulse = [
                             a.target as i16 as i32 * sign,
                             a.delay_ticks as i16 as i32 * sign,
                             b.target as i16 as i32 * sign,
                         ];
+                        // Conveyors use a different flag layout. Keep any
+                        // concurrent base velocity when consuming an impulse.
+                        if conveyor.is_none()
+                            && trigger_rules::push_once(
+                                rec.spawnflags,
+                                &mut player.vel,
+                                &mut player.on_ground,
+                                impulse,
+                            )
+                        {
+                            LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
+                        } else {
+                            PUSH_IMPULSE = impulse;
+                        }
                     }
                 }
                 map::LOGIC_TRIGGER_GRAVITY => {
@@ -43507,12 +43526,7 @@ fn play(
                     &m,
                     nlogic,
                     nents,
-                    player.pos,
-                    if player.crouch {
-                        PLAYER_DUCK_HALF_HEIGHT
-                    } else {
-                        PLAYER_HULL_HALF_HEIGHT
-                    },
+                    &mut player,
                     &mut health,
                     &mut armor,
                     sim_frame_no as u16,

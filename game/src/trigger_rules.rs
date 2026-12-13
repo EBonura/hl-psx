@@ -164,6 +164,31 @@ pub const fn spark_gap_ticks(roll: u16) -> u16 {
     2 + roll
 }
 
+// ------------------------------------------------------------- trigger_push
+
+/// CTriggerPush::Touch adds a one-shot push directly to velocity. Return
+/// true when the caller must retire this trigger. Ordinary pushes remain
+/// base velocity, applied by the movement code for the next tick.
+#[inline(always)]
+pub fn push_once(
+    spawnflags: u16,
+    velocity: &mut [i32; 3],
+    grounded: &mut bool,
+    impulse: [i32; 3],
+) -> bool {
+    const SF_TRIG_PUSH_ONCE: u16 = 1;
+    if spawnflags & SF_TRIG_PUSH_ONCE == 0 {
+        return false;
+    }
+    for axis in 0..3 {
+        velocity[axis] += impulse[axis];
+    }
+    if velocity[1] > 0 {
+        *grounded = false;
+    }
+    true
+}
+
 // ------------------------------------------------------------- trigger_hurt
 
 pub const SF_HURT_TARGET_ONCE: u16 = 1;
@@ -315,6 +340,25 @@ mod tests {
             .sum();
         let mean_ticks = sum as f32 / (SPARK_DEFAULT_MAX_DELAY_TICKS as f32 + 1.0);
         assert!((mean_ticks - 17.0).abs() < 0.01, "{mean_ticks}");
+    }
+
+    #[test]
+    fn push_once_adds_velocity_and_retires_only_instant_fields() {
+        let mut v = [2, -4, 5];
+        let mut grounded = true;
+        // An enabled START_OFF field still carries its original flags.
+        assert!(!push_once(2, &mut v, &mut grounded, [9, 40, -1]));
+        assert_eq!(v, [2, -4, 5]);
+        assert!(grounded);
+        assert!(push_once(3, &mut v, &mut grounded, [9, 4, -1]));
+        assert_eq!(v, [11, 0, 4]);
+        assert!(grounded);
+        assert!(push_once(7, &mut v, &mut grounded, [0, 40, 0]));
+        assert_eq!(v, [11, 40, 4]);
+        assert!(!grounded);
+        assert!(push_once(1, &mut v, &mut grounded, [0, -50, 0]));
+        assert_eq!(v, [11, -10, 4]);
+        assert!(!grounded);
     }
 
     #[test]

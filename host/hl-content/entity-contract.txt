@@ -1101,7 +1101,7 @@ trigger_push|@class|yes|cook:"trigger_push"|-|push volume
 trigger_push|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_TRIGGER_PUSH record
 trigger_push|@use|yes|game:SF_TRIGGER_PUSH_START_OFF|-
 trigger_push|delay|yes|cook:LOGIC_TRIGGER_PUSH|-
-trigger_push|flag:1|no|-|-|push-once is ignored; the volume keeps pushing
+trigger_push|flag:1|partial|game:trigger_rules::push_once|unit:push_once_adds_velocity_and_retires_only_instant_fields|Adds to player velocity and retires the field. Non-player touchers are still missing.
 trigger_push|flag:2|yes|game:SF_TRIGGER_PUSH_START_OFF|-
 trigger_push|flag:4|na|-|-
 trigger_push|sounds|na|-|-
