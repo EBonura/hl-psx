@@ -946,9 +946,9 @@ scripted_sentence|delay|yes|cook:"refire"|-
 scripted_sentence|duration|yes|cook:"refire"|-
 scripted_sentence|entity|yes|cook:"refire"|-
 scripted_sentence|flag:1|yes|game:fn sentence_rearm|-|fire once
-scripted_sentence|flag:4|partial|game:fn sentence_speaker|-|game: fn sentence_speaker never refuses a busy speaker, so interrupt is always on; no CanPlaySentence gate
-scripted_sentence|flag:8|unreviewed|-|-|game: a single global talker (TALKING_PROP); concurrent speech is not distinguished
-scripted_sentence|listener|no|-|-
+scripted_sentence|flag:4|partial|game:SF_SENTENCE_INTERRUPT|-|sentence_accepts lets interrupt bypass the talk gate for humans. Nonhuman speakers always pass.
+scripted_sentence|flag:8|partial|game:SF_SENTENCE_SHUT_UP_FRIENDS|-|Matches the original inverted concurrent flag for the current talker. The port tracks only one friend speaking.
+scripted_sentence|listener|partial|game:fn sentence_listener|-|Sets a player or named actor talk target. Missing the original generic class search with distance limit.
 scripted_sentence|radius|yes|cook:"refire"|-
 scripted_sentence|refire|yes|cook:"refire"|-
 scripted_sentence|sentence|yes|cook:"refire"|-
@@ -962,7 +962,7 @@ scripted_sequence|entity|na|-|-|not read; legacy key names. The cook reads m_isz
 scripted_sequence|fadein|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
 scripted_sequence|fadeout|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
 scripted_sequence|flag:1|na|-|-|not read; the SDK never tests these bits (16 is commented out as an old bug, 256 is undefined)
-scripted_sequence|flag:128|unreviewed|-|-|previous pass states it implemented; I could not find a SF_SCRIPT_NOSCRIPTMOVEMENT reader in this tree at lane/hl-uc-feat, recheck the evidence
+scripted_sequence|flag:128|yes|cook:SF_SCRIPT_NOSCRIPTMOVEMENT|-|The cook suppresses the final root offset consumed by script_root_motion at CineCleanup.
 scripted_sequence|flag:16|na|-|-|not read; the SDK never tests these bits (16 is commented out as an old bug, 256 is undefined)
 scripted_sequence|flag:2|na|-|-|not read; the SDK never tests these bits (16 is commented out as an old bug, 256 is undefined)
 scripted_sequence|flag:256|na|-|-|not read; the SDK never tests these bits (16 is commented out as an old bug, 256 is undefined)
