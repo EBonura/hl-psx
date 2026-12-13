@@ -18,8 +18,12 @@ both. Two controller limits are handled in the compiler and reported when they a
 radial dead zone reads as nothing (the smallest real nudge is used instead), and a DualShock cannot reach
 a right turn of +127 (view-angle error is tracked and corrected on the idle and turn ticks).
 
-`map-ids.txt` lists each map's cooked header word, which the journey reads from `WORLD_ARENA+4` to know
-which map is resident. It was read from the HLMK headers of the installed disc image in room order.
+`map-ids.txt` lists each map's identifying word at byte 4 of its cooked header. It was read from the
+HLMK headers of the installed disc image in room order. Write route checks as `sym=WORLD_ARENA offset=4
+size=4` with the destination map's ID. For retail overlays, pass the disc's linker map with `--map`
+and build hlroute from the same revision as the disc. The compiler uses `game/kits.txt` and
+`shared/kits.rs` to skip that map's code reserve. On links with a separate overlay host or resident
+code, and without a linker map, the offset stays 4.
 
 `--map` binds symbols the gate's own loader cannot read (the linker map prints `NAME (.0)` for split
 statics) as fixed addresses, so a journey is written against one build.

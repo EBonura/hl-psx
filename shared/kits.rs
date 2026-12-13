@@ -389,7 +389,7 @@ mod tests {
             assert_eq!(kit.offset % 128, 0);
         }
         assert_eq!(kits_of_class("func_tank"), TANK);
-        assert_eq!(kits_of_class("monster_zombie"), NONE);
+        assert_eq!(kits_of_class("monster_zombie"), ZOMBIE);
         assert_eq!(kits_of_type(16), GARG);
         assert_eq!(overlap(APACHE | TANK), Some(("apache", "tank")));
         assert_eq!(overlap(GARG | NIHILANTH), None);

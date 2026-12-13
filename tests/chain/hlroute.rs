@@ -1,6 +1,6 @@
 //! Route compiler for the Half-Life chain journeys.
 //!
-//! Single-file tool, built with `rustc --edition=2021 -O tests/chain/hlroute.rs`.
+//! Build in the disc's source tree with `rustc --edition=2021 -O tests/chain/hlroute.rs`.
 //!
 //! A route is plain text: one block per map, each block a list of run-length
 //! controller commands in the semantic units the game itself derives from a
@@ -39,6 +39,51 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+#[allow(dead_code)]
+#[path = "../../shared/kits.rs"]
+mod kits;
+
+// Only retail links that put the kits at WORLD_ARENA displace the header.
+// The devkit has a separate host and profile-collection links keep kits resident.
+fn arena_kits(map: &str) -> bool {
+    let mut host = None;
+    let mut arena = None;
+    let mut overlays = false;
+    for line in map.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(addr) = fields.next().and_then(|s| u32::from_str_radix(s, 16).ok()) else { continue };
+        match fields.nth(3) {
+            Some(".overlay.host") => host = Some(addr),
+            Some("hl_psx::WORLD_ARENA") => arena = Some(addr),
+            Some(section) if section.starts_with(".overlay.kit.") => overlays = true,
+            _ => {}
+        }
+    }
+    overlays && host.is_some() && host == arena
+}
+
+fn header_offset(map: &str) -> Result<usize, String> {
+    let set = kits::kits_of_map(include_str!("../../game/kits.txt"), map)?;
+    Ok(kits::reserve_bytes(set) + 4)
+}
+
+// Explicit holds and checks can target the *next* map. Resolve the expected
+// header word, never the enclosing block's name.
+fn bind_header(tokens: &[&str], ids: &std::collections::HashMap<String, i64>) -> Result<Option<(usize, String)>, String> {
+    if !tokens.contains(&"sym=WORLD_ARENA") || !tokens.contains(&"size=4") {
+        return Ok(None);
+    }
+    let Some(index) = tokens.iter().position(|&t| t == "offset=4") else { return Ok(None) };
+    let id = tokens.iter().find_map(|t| t.strip_prefix("value="))
+        .and_then(|v| v.parse::<i64>().ok()).ok_or("map header needs a numeric value")?;
+    let mut matches = ids.iter().filter(|(_, v)| **v == id);
+    let (name, _) = matches.next().ok_or_else(|| format!("unknown map header {id}"))?;
+    if matches.next().is_some() {
+        return Err(format!("ambiguous map header {id}"));
+    }
+    Ok(Some((index, format!("offset={}", header_offset(name)?))))
+}
 
 /// Gate ticks are video frames; a simulation tick (one controller poll) takes three of them
 /// when the frame is built in time. Route timeouts are written in polls and compiled to gate
@@ -839,6 +884,10 @@ fn fight_items(kv: &[(String, String)]) -> Result<Vec<Item>, String> {
 }
 
 fn parse_route(text: &str) -> Result<Route, String> {
+    parse_bound_route(text, None)
+}
+
+fn parse_bound_route(text: &str, headers: Option<&std::collections::HashMap<String, i64>>) -> Result<Route, String> {
     let mut route = Route::default();
     let mut pending_checkpoint: Option<(String, Vec<String>)> = None;
     for (n, raw) in text.lines().enumerate() {
@@ -847,8 +896,15 @@ fn parse_route(text: &str) -> Result<Route, String> {
         if line.is_empty() {
             continue;
         }
-        let tok = split_line(line);
+        let mut tok = split_line(line);
         let head = tok[0];
+        let replacement;
+        if let Some(ids) = headers {
+            if let Some((i, offset)) = bind_header(&tok, ids).map_err(at)? {
+                replacement = offset;
+                tok[i] = &replacement;
+            }
+        }
         if head != "@assert" && head != "@probe" {
             if let (Some((name, asserts)), Some(b)) =
                 (pending_checkpoint.take(), route.blocks.last_mut())
@@ -1232,8 +1288,6 @@ struct Opts {
     out: PathBuf,
     disc: String,
     symbols: Vec<String>,
-    /// Symbol/address of the cooked map header's identifying word.
-    header: String,
     /// Linker map used to bind symbols the gate's own loader cannot read
     /// (the map prints `NAME (.0)` for split statics) as fixed addresses.
     map: Option<PathBuf>,
@@ -1250,7 +1304,6 @@ impl Opts {
             out,
             disc: "build/ship/hl-psx.cue".into(),
             symbols: vec!["build/ship/hl-psx.map".into(), "build/ship/symbols.txt".into()],
-            header: "sym = \"WORLD_ARENA\", offset = 4".into(),
             map: None,
             until: None,
         }
@@ -1406,7 +1459,17 @@ fn stack_peak_max(map: &Path) -> Option<u32> {
 
 fn compile(o: &Opts) -> Result<(), String> {
     let text = fs::read_to_string(&o.route).map_err(|e| format!("{}: {e}", o.route.display()))?;
-    let mut route = parse_route(&text)?;
+    let map_text = o.map.as_ref().map(|map| fs::read_to_string(map)
+        .map_err(|e| format!("{}: {e}", map.display()))).transpose()?;
+    let retail = map_text.as_deref().is_some_and(arena_kits);
+    let mut ids = std::collections::HashMap::new();
+    let ids_text = fs::read_to_string(o.repo.join("tests/chain/map-ids.txt")).unwrap_or_default();
+    for line in ids_text.lines().filter(|l| !l.starts_with('#')) {
+        if let Some((m, v)) = line.split_once(' ') {
+            ids.insert(m.to_string(), v.trim().parse::<i64>().map_err(|e| e.to_string())?);
+        }
+    }
+    let mut route = parse_bound_route(&text, retail.then_some(&ids))?;
     if let Some(until) = &o.until {
         let at = route.blocks.iter().position(|b| &b.map == until).ok_or_else(|| format!("no block {until}"))?;
         route.blocks.truncate(at + 1);
@@ -1515,13 +1578,6 @@ fn compile(o: &Opts) -> Result<(), String> {
     let mut total_samples = 0usize;
     let mut card_dirty = false;
     let mut loop_n = 0;
-    let mut ids = std::collections::HashMap::new();
-    let ids_text = fs::read_to_string(o.repo.join("tests/chain/map-ids.txt")).unwrap_or_default();
-    for line in ids_text.lines().filter(|l| !l.starts_with('#')) {
-        if let Some((m, v)) = line.split_once(' ') {
-            ids.insert(m.to_string(), v.trim().parse::<i64>().map_err(|e| e.to_string())?);
-        }
-    }
     // Tapes are keyed per visit: a map's first visit keeps `map-NN`, a later visit is `map.V-NN`
     // (V counted from 2), so two visits of one map never write the same file.
     let mut visits: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
@@ -1539,7 +1595,8 @@ fn compile(o: &Opts) -> Result<(), String> {
                 .get(&block.map)
                 .ok_or_else(|| format!("map {} has no id= and is not in map-ids.txt", block.map))?,
         };
-        let _ = writeln!(t, "[[step]]\nlabel = \"{} loads\"\n{}wait_until = {{ kind = \"ram\", {}, size = 4, op = \"eq\", value = {id} }}\ntimeout = 9000", block.map, sync.line(), o.header);
+        let offset = if retail { header_offset(&block.map)? } else { 4 };
+        let _ = writeln!(t, "[[step]]\nlabel = \"{} loads\"\n{}wait_until = {{ kind = \"ram\", sym = \"WORLD_ARENA\", offset = {offset}, size = 4, op = \"eq\", value = {id} }}\ntimeout = 9000", block.map, sync.line());
         if block.sim_wait {
             let _ = writeln!(t, "\n[[step]]\nlabel = \"{} first simulation tick\"\n{}wait_until = {{ kind = \"ram\", sym = \"SIM_NOW\", size = 2, op = \"lt\", value = 64 }}\ntimeout = 9000", block.map, sync.line());
         }
@@ -1642,7 +1699,7 @@ fn compile(o: &Opts) -> Result<(), String> {
             // Terminal block: nothing more to wait for.
         }
     }
-    if let Some(map) = &o.map {
+    if let Some(map_text) = map_text {
         let mut names = std::collections::BTreeSet::new();
         for chunk in t.split("sym").skip(1) {
             let c = chunk.trim_start().trim_start_matches('=').trim_start();
@@ -1668,7 +1725,6 @@ fn compile(o: &Opts) -> Result<(), String> {
                 }
             }
         }
-        let map_text = fs::read_to_string(map).map_err(|e| format!("{}: {e}", map.display()))?;
         let mut table = String::from("\n# Bound to the build this journey was written against.\n[addr]\n");
         for name in &names {
             let needle = format!("hl_psx::{name}");
@@ -1866,6 +1922,32 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_overlays_sharing_the_arena_move_headers() {
+        let host = "80100000 0 0 4 .overlay.host\n80100000 0 0 4 hl_psx::WORLD_ARENA\n";
+        let retail = format!("{host}80100000 0 0 4 .overlay.kit.a\n");
+        assert!(!arena_kits(host));
+        assert!(arena_kits(&retail));
+        assert!(!arena_kits(&retail.replacen("80100000", "80300000", 1)));
+        assert!(!arena_kits("80100000 0 0 4 .overlay.kit.a"));
+    }
+
+    #[test]
+    fn transition_checks_follow_the_destination_header() {
+        let mut ids = std::collections::HashMap::from([("c1a1c".into(), 7305)]);
+        let mut check = ["@hold", "until", "sym=WORLD_ARENA", "offset=4", "size=4", "value=7305"];
+        let offset = header_offset("c1a1c").unwrap();
+        assert!(offset > 4);
+        assert_eq!(bind_header(&check, &ids).unwrap(), Some((3, format!("offset={offset}"))));
+        check[3] = "offset=8";
+        assert_eq!(bind_header(&check, &ids).unwrap(), None);
+        check[3] = "offset=4";
+        ids.insert("c1a1d".into(), 7305);
+        assert!(bind_header(&check, &ids).unwrap_err().contains("ambiguous"));
+        ids.clear();
+        assert!(bind_header(&check, &ids).unwrap_err().contains("unknown"));
+    }
 
     fn opts() -> Opts {
         Opts::new("r.route".into(), ".".into(), "o.toml".into())
