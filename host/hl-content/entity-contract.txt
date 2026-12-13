@@ -290,7 +290,7 @@ func_button|speed|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
 func_button|style|na|-|-
 func_button|unlocked_sentence|cosmetic|-|-
 func_button|unlocked_sound|cosmetic|cook:BUTTON_SOUNDS|-
-func_button|wait|yes|cook:SF_BUTTON_SHOOTABLE|run:roots-diff|health makes it shootable
+func_button|wait|yes|game:fn button_action|unit:stay_pushed_prevents_a_second_airlock_or_platform_command|A stationary wait -1 button stays pressed even when flagged TOGGLE.
 func_conveyor|@class|partial|cook:"func_conveyor"|-|implemented through trigger-push semantics
 func_conveyor|@use|partial|game:LOGIC_TRIGGER_PUSH|-|use reverses the belt
 func_conveyor|flag:1|cosmetic|-|-|visual-only belt
@@ -493,7 +493,7 @@ func_rot_button|rendermode|na|-|-
 func_rot_button|returnspeed|na|-|-
 func_rot_button|sounds|cosmetic|cook:BUTTON_SOUNDS|-
 func_rot_button|speed|yes|cook:"distance"|-
-func_rot_button|wait|yes|cook:"distance"|-
+func_rot_button|wait|yes|game:fn button_action|unit:stay_pushed_prevents_a_second_airlock_or_platform_command|A rotating wait -1 button cannot be returned by a second press.
 func_rotating|@class|yes|cook:"func_rotating"|-|fan pose and collision
 func_rotating|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets then logic_remove_entity (stops the loop sound)
 func_rotating|@use|yes|game:fn logic_use_rotating|run:roots-diff

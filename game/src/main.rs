@@ -7305,8 +7305,6 @@ const SF_SCRIPT_OVERRIDESTATE: u16 = 64;
 unsafe fn script_may_take(pi: usize, spawnflags: u16) -> bool {
     spawnflags & SF_SCRIPT_OVERRIDESTATE != 0 || PROP_AI_TARGET[pi] == PROP_TARGET_NONE
 }
-const SF_BUTTON_DONTMOVE: u16 = 1;
-const SF_BUTTON_TOGGLE: u16 = 32;
 const SF_BUTTON_TOUCH_ONLY: u16 = 256;
 const SF_AMBIENT_START_SILENT: u16 = 16;
 const SF_AMBIENT_NOT_LOOPING: u16 = 32;
@@ -11226,9 +11224,19 @@ unsafe fn logic_activate_button(
     depth: u8,
     from_touch: bool,
 ) {
+    use trigger_rules::ButtonAction;
     if !from_touch && (rec.spawnflags & SF_BUTTON_TOUCH_ONLY) != 0 {
         return;
     }
+    let state = LOGIC_STATE[li];
+    if state != LOGIC_STATE_BOTTOM && state != LOGIC_STATE_TOP {
+        return;
+    }
+    let Some(action) =
+        trigger_rules::button_action(state == LOGIC_STATE_TOP, rec.spawnflags, rec.wait_ticks)
+    else {
+        return;
+    };
     // Master lock: a mastered button is inert until its multisource is satisfied.
     if !master_ok(m, nlogic, rec.arg1) {
         if rec.sound1 != u8::MAX {
@@ -11238,32 +11246,26 @@ unsafe fn logic_activate_button(
         }
         return;
     }
-    let state = LOGIC_STATE[li];
-    if state == LOGIC_STATE_REMOVED
-        || state == LOGIC_STATE_GOING_UP
-        || state == LOGIC_STATE_GOING_DOWN
-        || state == LOGIC_STATE_WAITING
-    {
-        return;
-    }
     if rec.sound0 != u8::MAX {
         sfx::play_map_world(rec.sound0, logic_center(*rec));
     }
     if rec.flags != u8::MAX {
         sfx::play_map_world(rec.flags, logic_center(*rec));
     }
-    if (rec.spawnflags & SF_BUTTON_DONTMOVE) != 0 {
-        logic_sub_use_targets(m, nlogic, nents, li, rec, now, map::USE_TOGGLE, depth + 1);
-        if rec.wait_ticks >= 0 {
-            LOGIC_STATE[li] = LOGIC_STATE_WAITING;
-            LOGIC_NEXT[li] = now.wrapping_add(rec.wait_ticks as u16);
+    match action {
+        ButtonAction::Press => LOGIC_STATE[li] = LOGIC_STATE_GOING_UP,
+        ButtonAction::Return => LOGIC_STATE[li] = LOGIC_STATE_GOING_DOWN,
+        ButtonAction::Latch | ButtonAction::Wait => {
+            // A stationary button reaches the top immediately. Commit the
+            // state before its targets can call back or remove the button.
+            if action == ButtonAction::Latch {
+                LOGIC_STATE[li] = LOGIC_STATE_TOP;
+            } else {
+                LOGIC_STATE[li] = LOGIC_STATE_WAITING;
+                LOGIC_NEXT[li] = now.wrapping_add(rec.wait_ticks as u16);
+            }
+            logic_sub_use_targets(m, nlogic, nents, li, rec, now, map::USE_TOGGLE, depth + 1);
         }
-        return;
-    }
-    if state == LOGIC_STATE_TOP && (rec.spawnflags & SF_BUTTON_TOGGLE) != 0 {
-        LOGIC_STATE[li] = LOGIC_STATE_GOING_DOWN;
-    } else if state == LOGIC_STATE_BOTTOM {
-        LOGIC_STATE[li] = LOGIC_STATE_GOING_UP;
     }
 }
 
@@ -14354,7 +14356,9 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
                                     LOGIC_NEXT[li] = now.wrapping_add(rec.wait_ticks as u16);
                                 }
                             } else if rec.kind == map::LOGIC_FUNC_BUTTON {
-                                if rec.wait_ticks >= 0 && (rec.spawnflags & SF_BUTTON_TOGGLE) == 0 {
+                                if rec.wait_ticks >= 0
+                                    && (rec.spawnflags & trigger_rules::SF_BUTTON_TOGGLE) == 0
+                                {
                                     LOGIC_NEXT[li] = now.wrapping_add(rec.wait_ticks as u16);
                                 }
                             }
@@ -14410,7 +14414,7 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
                     LOGIC_STATE[li] = LOGIC_STATE_GOING_DOWN;
                 } else if rec.kind == map::LOGIC_FUNC_BUTTON
                     && rec.wait_ticks >= 0
-                    && (rec.spawnflags & SF_BUTTON_TOGGLE) == 0
+                    && (rec.spawnflags & trigger_rules::SF_BUTTON_TOGGLE) == 0
                     && time_reached(now, LOGIC_NEXT[li])
                 {
                     LOGIC_STATE[li] = LOGIC_STATE_GOING_DOWN;

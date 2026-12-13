@@ -58,6 +58,37 @@ pub const fn push_sign(is_belt: bool, off_or_reversed: bool) -> Option<i32> {
     }
 }
 
+// --------------------------------------------------------------- buttons
+
+pub const SF_BUTTON_DONTMOVE: u16 = 1;
+pub const SF_BUTTON_TOGGLE: u16 = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonAction {
+    Press,
+    Return,
+    Latch,
+    Wait,
+}
+
+/// CBaseButton::ButtonUse and ButtonResponseToTouch both honour m_fStayPushed
+/// even on a toggle. The caller filters moving, waiting and removed buttons.
+pub const fn button_action(top: bool, flags: u16, wait: i16) -> Option<ButtonAction> {
+    if top {
+        if wait < 0 || flags & SF_BUTTON_TOGGLE == 0 {
+            return None;
+        }
+        return Some(ButtonAction::Return);
+    }
+    if flags & SF_BUTTON_DONTMOVE == 0 {
+        Some(ButtonAction::Press)
+    } else if wait < 0 {
+        Some(ButtonAction::Latch)
+    } else {
+        Some(ButtonAction::Wait)
+    }
+}
+
 // ------------------------------------------------------------- globalname
 
 /// The recent 16 global breakables stored on a card or at map entry.
@@ -335,6 +366,22 @@ mod tests {
         assert_eq!(push_sign(true, true), Some(-1));
         assert_eq!(push_sign(false, false), Some(1));
         assert_eq!(push_sign(false, true), None);
+    }
+
+    #[test]
+    fn stay_pushed_prevents_a_second_airlock_or_platform_command() {
+        use ButtonAction::*;
+        // c1a1b *2 starts the airamm loop. c1a1f *92 fires switch_sparks.
+        for flags in [1, 33, 65] {
+            assert_eq!(button_action(false, flags, -1), Some(Latch));
+            assert_eq!(button_action(true, flags, -1), None);
+        }
+        // c1a1c *94 moves to the top before targeting the pl door and train.
+        assert_eq!(button_action(false, 98, -1), Some(Press));
+        assert_eq!(button_action(true, 98, -1), None);
+        assert_eq!(button_action(true, 98, 60), Some(Return));
+        assert_eq!(button_action(false, 1, 60), Some(Wait));
+        assert_eq!(button_action(true, 0, 60), None);
     }
 
     #[test]
