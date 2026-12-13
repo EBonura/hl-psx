@@ -44357,8 +44357,8 @@ fn play(
                 let amp = SHAKE_AMP as i32 * SHAKE_TICKS as i32 / SHAKE_DUR.max(1) as i32;
                 // Presented-frame randomness must not advance the simulation's
                 // RNG once render count decouples from tick count.
-                let j =
-                    |m: i32| ((*core::ptr::addr_of_mut!(VIEW_RNG)).next() as i32 % (2 * m + 1)) - m;
+                // One bounded draw per axis. The largest cooked range is 64 * 6.
+                let j = |m: i32| (*core::ptr::addr_of_mut!(VIEW_RNG)).signed(m as i16) as i32;
                 view_yaw = ((view_yaw as i32 + j(amp * 6)) & 0xFFF) as u16;
                 view_pitch = (view_pitch as i32 + j(amp * 6))
                     .clamp(-PITCH_MAX as i32, PITCH_MAX as i32) as i16;
