@@ -2317,6 +2317,8 @@ enum GuestProfile<'a> {
     /// The same code as `Collect`, linked as an ELF that keeps its DWARF, with
     /// the same stack reserve.
     CollectElf(u32),
+    /// Symbol names for rebind only. Never used to symbolize a running tape.
+    RebindElf(u32),
     /// Optimise with this LLVM sample profile, at this hot call-site
     /// inlining threshold (see `PGO_LADDER_FROM`).
     Use(&'a Path, u32),
@@ -2510,6 +2512,30 @@ fn link_stack_reserve(repository: &Path, features: Option<&str>) -> Result<u32> 
 /// in the replay; add its map here (or set `HLPSX_COLLECT_MAPS` yourself).
 const PGO_COLLECT_MAPS: &str = "6,7,9,10";
 
+// The rebind ELF never runs. Including map 9 in its staging arena overflows
+// the link by 5256 bytes at the initial stack reserve. Keep the full set
+// for the profiling disc and the ELF that translates its sampled addresses.
+const REBIND_MAPS: &str = "6,7,10";
+
+fn profiling_maps(profile: GuestProfile<'_>) -> &'static str {
+    match profile {
+        GuestProfile::RebindElf(_) => REBIND_MAPS,
+        _ => PGO_COLLECT_MAPS,
+    }
+}
+
+#[test]
+fn symbol_rebinding_does_not_shrink_the_tape_arena() {
+    let reserve = PGO_COLLECT_STACK_RESERVE;
+    assert_eq!(profiling_maps(GuestProfile::RebindElf(reserve)), "6,7,10");
+    for profile in [
+        GuestProfile::Collect(reserve),
+        GuestProfile::CollectElf(reserve),
+    ] {
+        assert_eq!(profiling_maps(profile), "6,7,9,10");
+    }
+}
+
 /// The profiling build: `compile_game` with the largest stack reserve, from
 /// `PGO_COLLECT_STACK_RESERVE` down to `PGO_COLLECT_STACK_MIN`, that keeps
 /// `.bss` inside RAM. The first link that overflows reports by how much; the
@@ -2677,7 +2703,10 @@ fn compile_game(
             format!("{:#x}", link_stack_reserve(repository, features)?),
         );
     }
-    if let GuestProfile::Collect(reserve) | GuestProfile::CollectElf(reserve) = profile {
+    if let GuestProfile::Collect(reserve)
+    | GuestProfile::CollectElf(reserve)
+    | GuestProfile::RebindElf(reserve) = profile
+    {
         command.env("HLPSX_STACK_RESERVE", format!("{reserve:#x}"));
         // Its unprofiled code outgrows the kits' slots, and its tapes visit kit maps: the kits
         // link into its resident image (game/build.rs).
@@ -2685,7 +2714,7 @@ fn compile_game(
         // The collect build only replays the profiling tapes; an explicit
         // HLPSX_COLLECT_MAPS in the environment wins.
         if env::var_os("HLPSX_COLLECT_MAPS").is_none() {
-            command.env("HLPSX_COLLECT_MAPS", PGO_COLLECT_MAPS);
+            command.env("HLPSX_COLLECT_MAPS", profiling_maps(profile));
         }
     } else {
         // Reduced pools and resident kits are for the collect build only: no other build, the
@@ -2716,6 +2745,7 @@ fn compile_game(
         .chain([match profile {
             GuestProfile::Collect(reserve) => format!("collect {reserve:#x}"),
             GuestProfile::CollectElf(reserve) => format!("elf {reserve:#x}"),
+            GuestProfile::RebindElf(reserve) => format!("rebind {reserve:#x}"),
             GuestProfile::UseElf(..) => "use-elf".to_string(),
             _ => String::new(),
         }])
@@ -2755,7 +2785,7 @@ fn compile_game(
         })?;
         if matches!(
             profile,
-            GuestProfile::CollectElf(_) | GuestProfile::UseElf(..)
+            GuestProfile::CollectElf(_) | GuestProfile::RebindElf(_) | GuestProfile::UseElf(..)
         ) {
             // An ELF for the symbolizer or the stack analysis, not an
             // executable: nothing to patch.
@@ -3947,10 +3977,11 @@ fn twin_key(repository: &Path, features: Option<&str>) -> Result<String> {
         Ok(())
     }
     let mut hasher = Sha256::new();
+    hasher.update(b"rebind-elf-v2");
     hasher.update(features.unwrap_or("").as_bytes());
     hasher.update(
         env::var("HLPSX_COLLECT_MAPS")
-            .unwrap_or_default()
+            .unwrap_or_else(|_| REBIND_MAPS.to_owned())
             .as_bytes(),
     );
     for part in [
@@ -3990,7 +4021,7 @@ fn compile_twin(repository: &Path, psoxide: &Path, features: Option<&str>) -> Re
             repository,
             psoxide,
             features,
-            GuestProfile::CollectElf(reserve),
+            GuestProfile::RebindElf(reserve),
         ) {
             Ok(exe) => return Ok(exe),
             Err(error) => {
