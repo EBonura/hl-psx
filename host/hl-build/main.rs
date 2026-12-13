@@ -2941,14 +2941,15 @@ fn write_overlays(psoxide: &Path, elf: &Path, kits_resident: bool) -> Result<()>
 
 /// The overlay manifest the SDK's psoxide-pgo reads beside the link map
 /// (`.hlpsx/hl-psx.overlays`; SDK tools/psoxide-pgo/README.md, "Code overlays"): every overlay of
-/// this link by its output section, and for every campaign map (a profiled window is named by
-/// its map) the code kits it loads (game/kits.txt). `layout` then charges kit code to its kit
-/// instead of to WORLD_ARENA, and `search` places the resident text around the kits each window
-/// runs. The title menu and the load overlay run in no gameplay window, so no window loads them;
-/// declaring them keeps their code out of the layout. A link whose kits are resident (the collect
-/// build) has neither kit nor load overlay sections, and its maps load nothing.
+/// this link by its output section, and the overlays executed in each traced window.
 fn write_pgo_overlays(repository: &Path, link_map: &Path, kits_resident: bool) -> Result<()> {
     let table = fs::read_to_string(repository.join("game/kits.txt"))?;
+    let manifest = pgo_overlays(&table, kits_resident)?;
+    fs::write(link_map.with_extension("overlays"), manifest)?;
+    Ok(())
+}
+
+fn pgo_overlays(table: &str, kits_resident: bool) -> Result<String> {
     let mut out = String::from(
         "# psoxide-pgo overlays 1\n\
          # hl-build write_pgo_overlays: the title menu, the load overlay and the code kits\n\
@@ -2960,22 +2961,37 @@ fn write_pgo_overlays(repository: &Path, link_map: &Path, kits_resident: bool) -
             out.push_str(&format!("overlay kit.{0} .overlay.kit.{0}\n", kit.name));
         }
     }
-    for map in maps() {
-        let set = if kits_resident {
-            kits::NONE
-        } else {
-            kits::kits_of_map(&table, map)?
-        };
-        out.push_str(&format!("window {map}"));
+    let mut window = |name: &str, set: kits::Set, load: bool| {
+        out.push_str(&format!("window {name}"));
+        if load {
+            out.push_str(" load");
+        }
         for (index, kit) in kits::KITS.iter().enumerate() {
             if set & (1 << index) != 0 {
                 out.push_str(&format!(" kit.{}", kit.name));
             }
         }
         out.push('\n');
+    };
+    // SIM_NOW resets twice on the tram (psoxide-test.toml). Keep the single-map
+    // windows intact. A combined trace can only identify kits in disjoint slots.
+    let mut tram = kits::NONE;
+    for map in maps() {
+        let set = if kits_resident {
+            kits::NONE
+        } else {
+            kits::kits_of_map(table, map)?
+        };
+        window(map, set, false);
+        if matches!(map, "c0a0" | "c0a0a" | "c0a0b") {
+            tram |= set;
+        }
     }
-    fs::write(link_map.with_extension("overlays"), out)?;
-    Ok(())
+    if let Some((a, b)) = kits::overlap(tram) {
+        return Err(format!("tram trace kits {a} and {b} overlap, split the PGO window").into());
+    }
+    window("tram", tram, !kits_resident);
+    Ok(out)
 }
 
 fn write_overlay(psoxide: &Path, elf: &Path, section: &str, file: &str) -> Result<()> {
@@ -4650,6 +4666,31 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn tram_trace_covers_both_loads_and_keeps_single_map_windows() {
+        let table = include_str!("../../game/kits.txt");
+        let manifest = pgo_overlays(table, false).unwrap();
+        for line in [
+            "window c0a0 kit.seated",
+            "window c0a0a kit.push",
+            "window c0a0b",
+            "window tram load kit.seated kit.push",
+        ] {
+            assert!(manifest.lines().any(|entry| entry == line), "{line}");
+        }
+        let resident = pgo_overlays(table, true).unwrap();
+        assert!(resident.lines().any(|entry| entry == "window tram"));
+        assert!(!resident.contains("overlay load"));
+        assert!(!resident.contains("kit."));
+    }
+
+    #[test]
+    fn tram_trace_rejects_aliases_across_maps() {
+        let table = "c0a0a push\nc0a0b nihilanth";
+        let error = pgo_overlays(table, false).unwrap_err();
+        assert!(error.to_string().contains("split the PGO window"));
+    }
 
     #[test]
     fn the_sdk_stack_geometry_is_read_from_its_linker_script() {
