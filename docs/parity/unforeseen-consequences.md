@@ -2,7 +2,9 @@
 
 Retail order: c1a0c, c1a1, c1a1a, c1a1f, c1a1b, c1a1c, c1a1d (c1a1c also leads on to c1a2, Office Complex). The chapter title is shown on arrival in c1a0c. Method and evidence kinds: [README.md](README.md).
 
-Chapter result: c1a0c, c1a1 and c1a1a are traversed by the chain, which arrives in c1a1f. None of c1a1f, c1a1b, c1a1c or c1a1d has a journey that plays the map yet. `tests/present-cap.toml` replays a recorded playtest tape for a narrow check (display flip spacing; the tape is the old playtest, which since the scripted-death landing no longer reaches the vent) and `tests/unstick-vent.toml` stands the player at the c1a1b vent mouth on the probe disc (a hull embedded in the vent clip slab); neither is a segment journey. The open-loop draft for c1a1 in `inbound-anomalous.route` after its `@stop` does not reach the exit (it ends at (263, 802) after 1,584 ticks).
+The continuous controller route in [inbound-anomalous.route](../../tests/chain/inbound-anomalous.route) traverses all seven maps, returns to c1a1c after c1a1d and calls the elevator to Office Complex. The `arrive-c1a2` checkpoint checks map ID 10037 and at least 10 health.
+
+The 2026-12-13 CPU emulator replay of disc `e8db794c4be9` passed 2,890 checks over 116,963 ticks with digest `adfc0984e6eae7d675cea6044f91e0dd`. This evidence applies to that disc only. Later changes to breakable persistence still need a fresh replay and a physical console check. The static inventories below record an earlier review.
 
 State column: `fixed` = a commit or CHANGELOG entry on main fixes it; `limit-recorded` = a LIMITS-*.md file records it; `limit-claimed` = the inventory calls it a PS1 limit but no LIMITS file lists it (a bug under the completion standard until it is written down with evidence); `limit-unrecorded` = same, and no code comment records it either; `open` = the 10-15 inventory read the SDK and the port and found a difference that nobody has re-checked on this build.
 
@@ -221,7 +223,7 @@ Play order 15 of 103, room id 17. Exits: c1a1a@c1a1atof[], c1a1b@c1a1b[].
 
 Original contents: 11 actors, 8 scripted sequences or sentences, 18 multi_managers, 25 triggers, 4 buttons, 12 doors. Classes: infodecal 109, func_breakable 89, func_wall 30, ambient_generic 25, env_spark 19, multi_manager 18, env_explosion 13, info_target 13, trigger_once 13, func_door 8, scripted_sequence 8, env_beam 7 ....
 
-Journey: none.
+The continuous route crawls through the east vent, uses the charger, crosses the walkway and reaches `c1a1f-pre-crawl` before entering c1a1b. The earlier disc replay visited c1a1f on ticks 83,436–87,198 (first to last display flip).
 
 Static entity contract (`hl-census map c1a1f`, current main):
 
@@ -245,7 +247,7 @@ Play order 16 of 103, room id 14. Exits: c1a1c@c1a1bc[], c1a1f@c1a1b[].
 
 Original contents: 17 actors, 9 scripted sequences or sentences, 17 multi_managers, 29 triggers, 3 buttons, 10 doors. Classes: infodecal 43, ambient_generic 26, func_breakable 18, func_pendulum 17, multi_manager 17, func_wall 16, func_pushable 14, env_beam 13, info_target 13, func_illusionary 11, path_corner 11, env_glow 10 ....
 
-Journey: none for the segment. `tests/unstick-vent.toml` uses the probe disc at the vent mouth; `tests/present-cap.toml` replays the old recorded tape, which no longer reaches the vent.
+The continuous route opens the airlock, passes the moving floor grate and leaves through the flooded section. The earlier replay visited c1a1b on ticks 87,762–94,323. The old `unstick-vent` and `present-cap` tests cover narrower scenarios.
 
 Static entity contract (`hl-census map c1a1b`, current main):
 
@@ -272,7 +274,7 @@ Inventory rows first met here (10-15 inventory, 14 DIFF or MISSING): 0 fixed on 
 | VO04 Zap cadence: next attack random 0.5-4.0 s after the shoot event;  | Metronomic zapping instead of irregular gaps; Hard is not faster | open |
 | VO05 Claws: `sk_islave_dmg_claw` 8/10/10 and `sk_islave_dmg_clawrake`  | Melee is weaker if the rake is part of the retail sequence | open |
 | VO08 Charge up, sound set (SLV_ALERT / IDLE sentences) | Charge/beam cues exist; sentence barks do not | open |
-| Entity GLOBAL_DEAD tracking (globalname on removal) | 204 globalname func_breakable placements in 20 maps (airlock glass c1a1b/c1a1f, crates c1a2, boards c1a4, library c2a2b1, glass c2a4e/g) respawn intact in the next map in | open |
+| Entity GLOBAL_DEAD tracking | Five airlock glass identities occur in both c1a1f and c1a1b. Check that broken glass stays absent across the transition, reappears on an earlier save or fresh launch, and stays absent on a later save. | Host rules tested, disc replay pending |
 | Door crush (Blocked) | Reverse-on-block and the wait -1 squash agree; damage lands 20 times a second instead of per frame, and linked halves reverse on their own pass. | open |
 | func_wall_toggle | A USE_ON to a visible wall or USE_OFF to a hidden one flips it in the port, nothing in the SDK. Shipped feeders are breakables (TOGGLE), one relay (ON) and one auto; smal | open |
 
@@ -282,7 +284,7 @@ Play order 17 of 103, room id 15. Exits: c1a1b@c1a1bc[], c1a1d@c1a1c/d[], c1a1d@
 
 Original contents: 11 actors, 0 scripted sequences or sentences, 9 multi_managers, 34 triggers, 3 buttons, 11 doors. Classes: info_target 27, env_beam 26, func_wall 22, ambient_generic 21, func_breakable 21, func_pushable 21, env_sound 17, func_rotating 16, env_glow 12, monstermaker 10, trigger_push 10, multi_manager 9 ....
 
-Journey: none.
+The continuous route reaches the Lower Canal and enters c1a1d. After the return it calls the elevator and checks the inner button before waiting for c1a2. The earlier replay visited c1a1c on ticks 94,780–107,660 and 114,179–116,314.
 
 Static entity contract (`hl-census map c1a1c`, current main):
 
@@ -315,7 +317,7 @@ Play order 18 of 103, room id 16. Exits: c1a1c@c1a1c/d[], c1a1c@c1a1dtoc1a1c[].
 
 Original contents: 0 actors, 0 scripted sequences or sentences, 0 multi_managers, 4 triggers, 0 buttons, 2 doors. Classes: func_wall 21, func_illusionary 9, func_ladder 3, infodecal 3, ambient_generic 2, env_sound 2, func_door_rotating 2, info_landmark 2, trigger_autosave 2, trigger_changelevel 2, info_player_start 1.
 
-Journey: none.
+The continuous route lines up with the ladder, crosses the room and checks at least 10 health at `d-d17` before returning to c1a1c. The earlier replay visited c1a1d on ticks 107,827–113,743.
 
 Static entity contract (`hl-census map c1a1d`, current main):
 
