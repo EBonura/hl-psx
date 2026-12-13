@@ -138,7 +138,7 @@ dependencies = [
 [[package]]
 name = "psoxide-link"
 version = "0.1.0"
-source = "git+https://github.com/EBonura/PSoXide.git?rev=5535faf260cbd5fc2bb09e472c2a0e623ea5749f#5535faf260cbd5fc2bb09e472c2a0e623ea5749f"
+source = "git+https://github.com/EBonura/PSoXide.git?rev=bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c#bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c"
 dependencies = [
  "serde_json",
  "toml",
@@ -147,7 +147,7 @@ dependencies = [
 [[package]]
 name = "psx-hw"
 version = "0.1.0"
-source = "git+https://github.com/EBonura/PSoXide.git?rev=5535faf260cbd5fc2bb09e472c2a0e623ea5749f#5535faf260cbd5fc2bb09e472c2a0e623ea5749f"
+source = "git+https://github.com/EBonura/PSoXide.git?rev=bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c#bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c"
 dependencies = [
  "bitflags",
 ]
@@ -155,7 +155,7 @@ dependencies = [
 [[package]]
 name = "psx-io"
 version = "0.1.0"
-source = "git+https://github.com/EBonura/PSoXide.git?rev=5535faf260cbd5fc2bb09e472c2a0e623ea5749f#5535faf260cbd5fc2bb09e472c2a0e623ea5749f"
+source = "git+https://github.com/EBonura/PSoXide.git?rev=bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c#bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c"
 dependencies = [
  "psx-hw",
  "psx-math",
@@ -164,7 +164,7 @@ dependencies = [
 [[package]]
 name = "psx-library"
 version = "0.1.0"
-source = "git+https://github.com/EBonura/PSoXide.git?rev=5535faf260cbd5fc2bb09e472c2a0e623ea5749f#5535faf260cbd5fc2bb09e472c2a0e623ea5749f"
+source = "git+https://github.com/EBonura/PSoXide.git?rev=bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c#bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c"
 dependencies = [
  "serde_json",
  "sha2",
@@ -173,12 +173,12 @@ dependencies = [
 [[package]]
 name = "psx-math"
 version = "0.1.0"
-source = "git+https://github.com/EBonura/PSoXide.git?rev=5535faf260cbd5fc2bb09e472c2a0e623ea5749f#5535faf260cbd5fc2bb09e472c2a0e623ea5749f"
+source = "git+https://github.com/EBonura/PSoXide.git?rev=bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c#bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c"
 
 [[package]]
 name = "psx-pack"
 version = "0.1.0"
-source = "git+https://github.com/EBonura/PSoXide.git?rev=5535faf260cbd5fc2bb09e472c2a0e623ea5749f#5535faf260cbd5fc2bb09e472c2a0e623ea5749f"
+source = "git+https://github.com/EBonura/PSoXide.git?rev=bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c#bb33fa2254c6b01ba31e7cc2ee044fa387f5ff9c"
 dependencies = [
  "psx-io",
  "psx-math",
