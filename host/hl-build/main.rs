@@ -2738,6 +2738,18 @@ fn compile_game(
                 continue;
             }
         }
+        // Binding proves the profile describes this code. Check the final
+        // map too: a symbol in a fixed overlay cannot fill a resident gap.
+        if ordered {
+            run(
+                Command::new(cargo())
+                    .current_dir(psoxide)
+                    .args(["run", "-q", "--release", "-p", "psoxide-pgo", "--", "followed"])
+                    .arg(repository.join(LINK_ORDER))
+                    .arg(&link_map),
+                "verify the relink followed the PGO order",
+            )?;
+        }
         stamp_receipt(psoxide, repository, &exe, features)?;
         println!("EXE -> {}", exe.display());
         return Ok(exe);
