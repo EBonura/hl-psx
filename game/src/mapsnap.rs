@@ -285,7 +285,7 @@ pub unsafe fn remove_dead(m: &Map, nlogic: usize, nents: usize) {
 /// A map starts: remember the globals it started with.
 #[optimize(size)]
 pub unsafe fn note_entry() {
-    ENTRY.dead = deaths().saved;
+    ENTRY.dead = deaths().note_entry();
     ENTRY.hash = GLOBAL_HASH;
     ENTRY.on = GLOBAL_ON;
     ENTRY.count = GLOBAL_COUNT;
@@ -294,7 +294,7 @@ pub unsafe fn note_entry() {
 /// Restarting a map from its entry: its globals come back too.
 #[optimize(size)]
 pub unsafe fn rollback_to_entry() {
-    deaths().restore(ENTRY.dead);
+    deaths().rollback_to_entry(ENTRY.dead);
     GLOBAL_HASH = ENTRY.hash;
     GLOBAL_ON = ENTRY.on;
     GLOBAL_COUNT = ENTRY.count;

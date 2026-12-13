@@ -60,7 +60,7 @@ pub const fn push_sign(is_belt: bool, off_or_reversed: bool) -> Option<i32> {
 
 // ------------------------------------------------------------- globalname
 
-/// Save and map-entry rollback both carry the last 16 global breakables.
+/// The recent 16 global breakables stored on a card or at map entry.
 /// IDs use the cooker's actor_carry_id(global=true) namespace, including its
 /// reserved values. The breakable itself already holds the folded global_hash.
 #[derive(Clone, Copy)]
@@ -83,19 +83,24 @@ pub fn saved_breakable_id(hash: u16) -> u16 {
     (hash & 0x7fff).clamp(1, 0x7ffe) | 0x8000
 }
 
-/// Keep the first N removals as well on uninterrupted map transitions.
-/// This extra history is valid only until a fresh start or a restore.
+/// Keep the first N removals through map transitions and entry restarts.
+/// Only a fresh start or loading a saved world replaces this history.
 pub struct DeadGlobals<const N: usize> {
     first: [u16; N],
     count: u8,
+    entry_count: u8,
     pub saved: SavedDeaths,
 }
 
 impl<const N: usize> DeadGlobals<N> {
+    const NO_ENTRY: u8 = u8::MAX;
+
     pub const fn new() -> Self {
+        assert!(N < Self::NO_ENTRY as usize);
         Self {
             first: [0; N],
             count: 0,
+            entry_count: Self::NO_ENTRY,
             saved: SavedDeaths::EMPTY,
         }
     }
@@ -126,7 +131,24 @@ impl<const N: usize> DeadGlobals<N> {
         true
     }
 
+    /// The first list only appends during play. Its old prefix survives
+    /// unchanged, so the entry only needs a copy of the sliding list.
+    pub fn note_entry(&mut self) -> SavedDeaths {
+        self.entry_count = self.count;
+        self.saved
+    }
+
+    pub fn rollback_to_entry(&mut self, saved: SavedDeaths) {
+        if self.entry_count != Self::NO_ENTRY {
+            self.count = self.entry_count;
+            self.saved = saved;
+        }
+    }
+
     pub fn restore(&mut self, saved: SavedDeaths) {
+        // A card can replace the prefix. Reject any earlier entry until
+        // the restored room has taken its own snapshot.
+        self.entry_count = Self::NO_ENTRY;
         self.count = 0;
         self.saved = saved;
     }
@@ -341,6 +363,46 @@ mod tests {
         dead.kill(glass);
         dead.restore(SavedDeaths::EMPTY);
         assert!(!dead.contains(glass));
+    }
+
+    #[test]
+    fn restarting_a_map_keeps_the_entire_entry_history() {
+        for prior in [17, 32, 48] {
+            let mut dead = DeadGlobals::<32>::new();
+            for id in 1..=prior {
+                assert!(dead.kill(id));
+            }
+            let entry = dead.note_entry();
+            for _ in 0..2 {
+                for id in prior + 1..=prior + 3 {
+                    assert!(dead.kill(id));
+                }
+                dead.rollback_to_entry(entry);
+                assert!((1..=prior).all(|id| dead.contains(id)));
+                assert!((prior + 1..=prior + 3).all(|id| !dead.contains(id)));
+            }
+        }
+    }
+
+    #[test]
+    fn loading_a_card_invalidates_the_previous_entry() {
+        let mut dead = DeadGlobals::<32>::new();
+        for id in 1..=20 {
+            dead.kill(id);
+        }
+        let old_entry = dead.note_entry();
+        let mut card = DeadGlobals::<32>::new();
+        card.kill(99);
+        dead.restore(card.saved);
+        dead.rollback_to_entry(old_entry);
+        assert!(dead.contains(99));
+        assert!((1..=20).all(|id| !dead.contains(id)));
+        let new_entry = dead.note_entry();
+        dead.kill(100);
+        dead.rollback_to_entry(new_entry);
+        assert!(dead.contains(99));
+        assert!(!dead.contains(100));
+        assert!((1..=20).all(|id| !dead.contains(id)));
     }
 
     #[test]
