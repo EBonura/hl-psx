@@ -9,10 +9,11 @@
 # through the menu by scripts/mapnav.sh, the same maps `pgo --script` profiles) and
 # binds all of them to the link map in one layout, so no map is favoured.
 #
-# Steps: delete game/pgo/hl-psx.layout, `cargo hl-build pack --without-intro` (a link
+# For a separate trial set HLPSX_LAYOUT_OUT to a new absolute filename.
+# Steps: `HLPSX_NO_LAYOUT=1 cargo hl-build pack --without-intro` (a link
 # without a layout, and a disc that boots straight to the title menu the map navigation
-# expects; the game executable is the same with or without the intro), run this, then
-# `cargo hl-build pack` again: the build places the
+# expects). Run this, review the new layout and put it at game/pgo/hl-psx.layout.
+# Run `cargo hl-build pack` again. The build places the
 # functions with the layout and links twice. A layout that no longer binds to
 # the code fails the build (the SDK's `place` names the unbound functions
 # and gates at 98% bound with no single function over 1% of the profile left out),
@@ -30,33 +31,65 @@ disc="$repo/dist/hl-psx.cue"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 [ $# -gt 0 ] || { echo "usage: collect-layout.sh MAP[:from:to:name]..." >&2; exit 2; }
-[ -f "$repo/game/pgo/hl-psx.layout" ] && { echo "remove game/pgo/hl-psx.layout and pack first" >&2; exit 2; }
+out=${HLPSX_LAYOUT_OUT:-"$repo/game/pgo/hl-psx.layout"}
+[[ $out = /* && ! -e $out ]] || { echo "set HLPSX_LAYOUT_OUT to a new absolute path" >&2; exit 2; }
+jobs=${LAYOUT_JOBS:-4}
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || { echo "invalid LAYOUT_JOBS" >&2; exit 2; }
+
+# Menu indices are positions in PLAY_ORDER. File order disagrees at 11 and
+# 88 among the standard training windows. Check the loaded room as well.
+rustc -O --edition=2021 "$repo/scripts/layout-window.rs" -o "$work/windows"
+"$work/windows" > "$work/order"
+link="$repo/.hlpsx/hl-psx.map"
+arena=$(awk '$5=="hl_psx::WORLD_ARENA" {print $1; exit}' "$link")
+host=$(awk '$5==".overlay.host" {print $1; exit}' "$link")
+[[ $arena =~ ^[0-9a-fA-F]+$ ]] || { echo "no WORLD_ARENA in $link" >&2; exit 1; }
 
 count() {
-    p=$1; from=${2:-2400}; to=${3:-3400}; name=${4:-$1}
+    local p=$1 from=$2 to=$3 name=$4 offset=$5 expected=$6 pulses watch start
+    if [[ $host != "$arena" ]]; then offset=4; fi
+    watch=$(printf '0x%x' "$((16#$arena + offset))")
     pulses=$("$repo/scripts/mapnav.sh" "$p")
-    "$frontend" launch --path "$disc" --embedded-playtest --steps 40000000000 \
-        --pad-pulses "$pulses" --no-memcard --stop-at-poll $((from+30)) --route-log "$work/loc$name.csv" >/dev/null 2>&1
-    start=$(awk -F, 'NR==1{for(i=1;i<=NF;i++){if($i=="route_tick")a=i;if($i=="port1_polls")b=i}} NR>1 && $b>='$from' {print $a; exit}' "$work/loc$name.csv")
-    "$frontend" launch --path "$disc" --embedded-playtest --steps 40000000000 \
-        --pad-pulses "$pulses" --no-memcard --stop-at-poll $to \
-        --pc-log-words --pc-line-log "$work/words$name.csv" --pc-line-start-route-tick "$start" >/dev/null 2>&1
+    local launch=("$frontend" launch --path "$disc" --embedded-playtest --steps 40000000000
+        --pad-pulses "$pulses" --no-memcard --route-watch-u32 "$watch")
+    "${launch[@]}" --stop-at-poll "$((from+30))" --route-log "$work/loc$name.csv" >/dev/null
+    start=$(awk -F, -v from="$from" -v id="$expected" '
+        NR==1 {for(i=1;i<=NF;i++){if($i=="route_tick")a=i;if($i=="port1_polls")b=i}; next}
+        a && b && $b>=from {if($NF==id)print $a; exit}' "$work/loc$name.csv")
+    [[ -n $start ]] || { echo "window $name never reached its target at poll $from" >&2; return 1; }
+    "${launch[@]}" --stop-at-poll "$to" --route-log "$work/run$name.csv" \
+        --pc-log-words --pc-line-log "$work/words$name.csv" --pc-line-start-route-tick "$start" >/dev/null
+    awk -F, -v start="$start" -v to="$to" -v id="$expected" '
+        NR==1 {for(i=1;i<=NF;i++){if($i=="route_tick")a=i;if($i=="port1_polls")b=i}; next}
+        a && b && $a>=start {if($a==start)seen=1; if($NF!=id)bad=1; last=$b}
+        END {exit (!seen || bad || last<to)}' "$work/run$name.csv" ||
+        { echo "window $name left its room or ended early" >&2; return 1; }
 }
-windows=""
+
+words=()
+pids=()
 for spec in "$@"; do
     IFS=: read -r p from to name <<<"$spec"
-    count "$p" "${from:-2400}" "${to:-3400}" "${name:-$p}" &
-    # The window is named by its map (the overlay manifest lists each map's code kits).
-    map=$(awk -v n=$((p + 1)) 'NF && $1 !~ /^#/ {i++; if (i == n) {print $1; exit}}' "$repo/host/hl-content/map-list.txt")
-    windows="$windows $map:${name:-$p}"
-    while [ "$(jobs -r | wc -l)" -ge "${LAYOUT_JOBS:-4}" ]; do sleep 5; done
+    from=${from:-2400}; to=${to:-3400}; name=${name:-$p}
+    [[ $p =~ ^[0-9]+$ && $from =~ ^[0-9]+$ && $to =~ ^[0-9]+$ && $name =~ ^[[:alnum:]_.-]+$ ]] &&
+        (( from < to )) || { echo "invalid window $spec" >&2; exit 2; }
+    row=$(awk -v n="$p" '$1==n {print; exit}' "$work/order")
+    [[ -n $row ]] || { echo "unknown map $p" >&2; exit 2; }
+    read -r index map offset expected <<<"$row"
+    mkdir "$work/id-$name" || { echo "duplicate window $name" >&2; exit 2; }
+    words+=(--window "$map" "$work/words$name.csv")
+    printf '%s\n' "$index $from $to $name $offset $expected" >>"$work/jobs"
 done
-wait
-words=""
-for w in $windows; do words="$words --window ${w%%:*} $work/words${w#*:}.csv"; done
+while read -r index from to name offset expected; do
+    count "$index" "$from" "$to" "$name" "$offset" "$expected" </dev/null &
+    pids+=("$!")
+    while [ "$(jobs -r | wc -l)" -ge "$jobs" ]; do sleep 1; done
+done <"$work/jobs"
+failed=0
+for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+(( failed == 0 )) || { echo "collection failed, no layout written" >&2; exit 1; }
 cd "$repo/.psoxide"
-# shellcheck disable=SC2086
-cargo run --release -q -p psoxide-pgo -- layout "$repo/.hlpsx/hl-psx.map" \
-    "$repo/game/target/mipsel-sony-psx/release/hl-psx.exe" $words \
-    --overlays "$repo/.hlpsx/hl-psx.overlays" "$repo/game/pgo/hl-psx.layout"
-echo "layout -> game/pgo/hl-psx.layout"
+cargo run --release -q -p psoxide-pgo -- layout "$link" \
+    "$repo/game/target/mipsel-sony-psx/release/hl-psx.exe" "${words[@]}" \
+    --overlays "$repo/.hlpsx/hl-psx.overlays" "$out"
+echo "layout -> $out"
