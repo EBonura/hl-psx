@@ -20,3 +20,16 @@ copied forward to 82fee48, which lacked the SCRIPT_EVENT_DEAD records and cost a
 
 When you add a file the cooker reads (a new `#[path]` include or `include_str!` of a game file from
 a host crate), add it to `COOK_INPUT_FILES`.
+
+## Local edits to the SDK profiler
+
+When only existing Rust source files under `tools/psoxide-pgo/src/` changed between two local
+SDK revisions, the builder can verify the original receipt without running the cooker again.
+This tool orders guest code after the asset cook. The builder checks the edited files against
+the new Git blobs, then hashes the entire hydrated tree with the original blobs substituted
+in memory. That hash must equal the full SDK hash recorded at cook time.
+
+The local SDK path, cooker inputs and cooked data must still match. A new or deleted source
+file, a dependency change, unavailable Git history, or a mismatch in the reconstructed tree
+requires a fresh cook. The builder prints the original and current revisions and leaves
+the original manifest untouched. Git-pinned builds still require an exact match.

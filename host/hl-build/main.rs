@@ -92,7 +92,15 @@ fn collect_files_skipping(
     Ok(())
 }
 
-fn digest_files(root: &Path, mut files: Vec<PathBuf>) -> Result<String> {
+fn digest_files(root: &Path, files: Vec<PathBuf>) -> Result<String> {
+    digest_with_originals(root, files, &BTreeMap::new())
+}
+
+fn digest_with_originals(
+    root: &Path,
+    mut files: Vec<PathBuf>,
+    originals: &BTreeMap<PathBuf, Vec<u8>>,
+) -> Result<String> {
     files.sort();
     files.dedup();
     let mut digest = Sha256::new();
@@ -107,6 +115,11 @@ fn digest_files(root: &Path, mut files: Vec<PathBuf>) -> Result<String> {
         let normalized = relative.to_string_lossy().replace('\\', "/");
         digest.update((normalized.len() as u64).to_le_bytes());
         digest.update(normalized.as_bytes());
+        if let Some(bytes) = originals.get(&relative) {
+            digest.update((bytes.len() as u64).to_le_bytes());
+            digest.update(bytes);
+            continue;
+        }
         digest.update(path.metadata()?.len().to_le_bytes());
         let mut stream = fs::File::open(&path)?;
         loop {
@@ -211,6 +224,10 @@ fn source_tree_digest(repository: &Path) -> Result<String> {
 }
 
 fn psoxide_tree_digest(psoxide: &Path) -> Result<String> {
+    digest_files(psoxide, platform_files(psoxide)?)
+}
+
+fn platform_files(psoxide: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     collect_files_skipping(
         psoxide,
@@ -231,7 +248,57 @@ fn psoxide_tree_digest(psoxide: &Path) -> Result<String> {
         ],
     )?;
     files.retain(|path| path.file_name().and_then(OsStr::to_str) != Some(".DS_Store"));
-    digest_files(psoxide, files)
+    Ok(files)
+}
+
+/// The host profiler runs after the cook. For a local SDK, prove that
+/// restoring just the edited profiler sources in memory reproduces the
+/// recorded full SDK digest. The receipt and hydrated files stay untouched.
+fn profiler_only_change(
+    platform: &Path,
+    source: &str,
+    before: &str,
+    after: &str,
+    expected: &str,
+) -> Result<bool> {
+    let Some(path) = source.strip_prefix("local:") else {
+        return Ok(false);
+    };
+    let commit = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if !commit(before) || !commit(after) || before == after {
+        return Ok(false);
+    }
+    let repo = Path::new(path);
+    let changed = git_output(
+        repo,
+        &[
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            before,
+            after,
+            "--",
+        ],
+    )?;
+    let mut originals = BTreeMap::new();
+    for entry in changed.split(|&b| b == 0).filter(|s| !s.is_empty()) {
+        let name = std::str::from_utf8(entry)?;
+        let file = Path::new(name);
+        if !file.starts_with("tools/psoxide-pgo/src")
+            || file.extension() != Some(OsStr::new("rs"))
+            || !platform.join(file).is_file()
+        {
+            return Ok(false);
+        }
+        let blob = |rev| git_output(repo, &["cat-file", "blob", &format!("{rev}:{name}")]);
+        if fs::read(platform.join(file))? != blob(after)? {
+            return Ok(false);
+        }
+        originals.insert(file.to_owned(), blob(before)?);
+    }
+    Ok(!originals.is_empty()
+        && digest_with_originals(platform, platform_files(platform)?, &originals)? == expected)
 }
 
 fn psoxide_source(psoxide: &Path) -> Result<String> {
@@ -393,16 +460,6 @@ fn verify_cook_manifest(repository: &Path, psoxide: &Path) -> Result<CookManifes
             psoxide_source.as_str(),
         ),
         (
-            "PSoXide revision",
-            manifest.psoxide_revision.as_str(),
-            psoxide_revision.as_str(),
-        ),
-        (
-            "PSoXide hydrated tree",
-            manifest.psoxide_tree_sha256.as_str(),
-            psoxide_tree.as_str(),
-        ),
-        (
             "cooked asset tree",
             manifest.cooked_tree_sha256.as_str(),
             cooked_tree.as_str(),
@@ -416,6 +473,29 @@ fn verify_cook_manifest(repository: &Path, psoxide: &Path) -> Result<CookManifes
             "stale cooked assets: {label} does not match the full cook (manifest {expected}, current {actual}); run `cargo hl-build assets --half-life PATH --psoxide PATH`",
         )
         .into());
+    }
+    if manifest.psoxide_revision != psoxide_revision || manifest.psoxide_tree_sha256 != psoxide_tree
+    {
+        let reusable = profiler_only_change(
+            psoxide,
+            &psoxide_source,
+            &manifest.psoxide_revision,
+            &psoxide_revision,
+            &manifest.psoxide_tree_sha256,
+        );
+        if !matches!(reusable, Ok(true)) {
+            if let Err(error) = reusable {
+                eprintln!("Cannot prove profiler-only change: {error}");
+            }
+            return Err(format!(
+                "stale cooked assets: PSoXide revision or hydrated tree changed (manifest {} {}, current {psoxide_revision} {psoxide_tree}); run `cargo hl-build assets --half-life PATH --psoxide PATH`",
+                manifest.psoxide_revision, manifest.psoxide_tree_sha256
+            ).into());
+        }
+        println!(
+            "  verified host profiler changes since cook {}",
+            manifest.psoxide_revision
+        );
     }
     println!("Cook provenance verified: {}", path.display());
     println!("  cooker  : {cook_inputs}");
@@ -2744,7 +2824,15 @@ fn compile_game(
             run(
                 Command::new(cargo())
                     .current_dir(psoxide)
-                    .args(["run", "-q", "--release", "-p", "psoxide-pgo", "--", "followed"])
+                    .args([
+                        "run",
+                        "-q",
+                        "--release",
+                        "-p",
+                        "psoxide-pgo",
+                        "--",
+                        "followed",
+                    ])
                     .arg(repository.join(LINK_ORDER))
                     .arg(&link_map),
                 "verify the relink followed the PGO order",
@@ -4858,6 +4946,54 @@ mod tests {
             "performance-telemetry, debug-map-boot"
         )));
         assert!(!is_shipping_build(Some("warp-probe,seam-census")));
+    }
+
+    #[test]
+    fn local_profiler_edits_must_reconstruct_the_original_cook() {
+        let root = std::env::temp_dir().join(format!(
+            "hl-profiler-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let source = format!("local:{}", root.display());
+        let tool = root.join("tools/psoxide-pgo/src/main.rs");
+        fs::create_dir_all(tool.parent().unwrap()).unwrap();
+        fs::write(&tool, b"before").unwrap();
+        let input = root.join("Cargo.lock");
+        fs::write(&input, b"original").unwrap();
+        git_output(&root, &["init", "-q"]).unwrap();
+        let record = || {
+            git_output(&root, &["add", "."]).unwrap();
+            String::from_utf8(git_output(&root, &["write-tree"]).unwrap())
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        let before = record();
+        let expected = psoxide_tree_digest(&root).unwrap();
+        fs::write(&tool, b"after").unwrap();
+        let after = record();
+        let matches =
+            |rev: &str| profiler_only_change(&root, &source, &before, rev, &expected).unwrap();
+        assert!(matches(&after));
+        assert!(!matches(&before));
+        assert!(!matches("tree:unknown"));
+        assert!(!profiler_only_change(&root, "git:pin", &before, &after, &expected).unwrap());
+        fs::write(&tool, b"dirty").unwrap();
+        assert!(!matches(&after));
+        fs::write(&tool, b"after").unwrap();
+        fs::write(&input, b"dependency changed").unwrap();
+        assert!(!matches(&after));
+        assert!(!matches(&record()));
+        fs::write(input, b"original").unwrap();
+        fs::write(root.join("tools/psoxide-pgo/src/new.rs"), b"new").unwrap();
+        assert!(!matches(&after));
+        assert!(profiler_only_change(&root, &source, &before, &record(), &expected).is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
