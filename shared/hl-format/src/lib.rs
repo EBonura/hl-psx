@@ -794,6 +794,8 @@ pub mod logic {
     pub const CDTRACK: u8 = 30;
     pub const SENTENCE: u8 = 31;
     pub const AMBIENT: u8 = 32;
+    /// `wait_ticks` holds unsigned 8.8 Hz, `speed` duration in 20 Hz ticks,
+    /// `arg0` amplitude and `arg1` radius. Older cooks leave frequency zero.
     pub const ENV_SHAKE: u8 = 33;
     pub const WALL_TOGGLE: u8 = 34;
     pub const MULTISOURCE: u8 = 35;

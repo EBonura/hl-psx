@@ -9380,6 +9380,10 @@ fn collect_logic_entities_with_lightstyles(
             (parse_f32_key(block, "m_flRadius", 0.0) / scale)
                 .round()
                 .clamp(0.0, i16::MAX as f32) as i16
+        } else if kind == LOGIC_ENV_SHAKE {
+            // UTIL_ScreenShake sends unsigned 8.8 Hz. Preserve all 16 bits
+            // in the unused wait word, including frequencies above 127 Hz.
+            (parse_f32_key(block, "frequency", 0.0) * 256.0) as u16 as i16
         } else if kind == LOGIC_ENV_BUBBLES {
             env_bubbles::interval_ticks(parse_f32_key(block, "frequency", 0.0) as i32)
                 .min(i16::MAX as u16) as i16
@@ -20767,6 +20771,25 @@ mod tests {
             r#""classname" "func_breakable" "model" "*1" "targetname" "glass" "health" "5""#,
         );
         assert_eq!(plain.wait_ticks, 0);
+    }
+    #[test]
+    fn env_shake_preserves_unsigned_frequency() {
+        for (hz, expected) in [
+            ("-1", 0),
+            ("1", 256),
+            ("2.5", 640),
+            ("5", 1280),
+            ("40", 10240),
+            ("50", 12800),
+            ("100", 25600),
+            ("255", 65280),
+            ("300", 65535),
+        ] {
+            let r = cook_one(&format!(
+                r#""classname" "env_shake" "origin" "0 0 0" "frequency" "{hz}" "duration" "2""#
+            ));
+            assert_eq!((r.wait_ticks as u16, r.speed), (expected, 40), "{hz}");
+        }
     }
     #[test]
     fn env_shake_keeps_its_radius_unless_everyone() {

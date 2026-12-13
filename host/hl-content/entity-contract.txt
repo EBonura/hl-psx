@@ -175,12 +175,12 @@ env_shake|@class|partial|cook:"env_shake"|-|compact camera shake
 env_shake|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_ENV_SHAKE record
 env_shake|@use|yes|game:LOGIC_ENV_SHAKE|run:roots-diff
 env_shake|amplitude|yes|cook:"amplitude"|-
-env_shake|duration|yes|cook:"amplitude"|-
+env_shake|duration|yes|cook:"duration"|-
 env_shake|flag:1|yes|game:shake_reaches|-|SF_SHAKE_EVERYONE: radius zero shakes anywhere
 env_shake|flag:16|na|-|-|retail defines only bits 1, 2 and 4
 env_shake|flag:32|na|-|-|retail defines only bits 1, 2 and 4
 env_shake|flag:8|na|-|-|retail defines only bits 1, 2 and 4
-env_shake|frequency|partial|game:LOGIC_ENV_SHAKE|-|frequency is not read; the shake uses a fixed oscillation
+env_shake|frequency|partial|game:shake_sample|-|unsigned 8.8 Hz noise sampled at camera VBlank phase, exact client waveform unverified
 env_shake|radius|yes|game:shake_reaches|-|radius is cooked into the record and tested against the player distance
 env_shooter|@class|partial|cook:"env_shooter"|-|shoots material-coloured debris, not its model
 env_shooter|@kill|yes|game:fn logic_kill_targets|-

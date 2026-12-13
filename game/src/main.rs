@@ -6445,6 +6445,8 @@ static mut TRAM_DYNAMICS_CARRY: TramDynamicsCarry = TRAM_DYNAMICS_ZERO;
 static mut SHAKE_TICKS: u16 = 0;
 static mut SHAKE_DUR: u16 = 1;
 static mut SHAKE_AMP: u16 = 0;
+static mut SHAKE_HZ_Q8: u16 = 0;
+static mut SHAKE_START: u16 = 0;
 // ---- Shared game-feel foundation: view punch + bob + pain compass ----
 // View punch: a decaying camera kick (pitch/yaw, 12-bit view units) reused by
 // weapon recoil, hard landings, taking damage, and enemy hits. HL's punchangle.
@@ -12895,6 +12897,8 @@ unsafe fn logic_use_entity_quiet(
             let reach = dist2_3(rec.origin, LOGIC_PLAYER_POS);
             if trigger_rules::shake_reaches(PLAYER_ON_GROUND, rec.arg1 as i32, reach) {
                 SHAKE_AMP = rec.arg0;
+                SHAKE_HZ_Q8 = rec.wait_ticks as u16;
+                SHAKE_START = now;
                 SHAKE_DUR = rec.speed.max(1);
                 SHAKE_TICKS = rec.speed.max(1);
             }
@@ -44355,10 +44359,22 @@ fn play(
             view_yaw = ((view_yaw as i32 + PUNCH_YAW) & 0xFFF) as u16;
             if SHAKE_TICKS > 0 {
                 let amp = SHAKE_AMP as i32 * SHAKE_TICKS as i32 / SHAKE_DUR.max(1) as i32;
-                // Presented-frame randomness must not advance the simulation's
-                // RNG once render count decouples from tick count.
-                // One bounded draw per axis. The largest cooked range is 64 * 6.
-                let j = |m: i32| (*core::ptr::addr_of_mut!(VIEW_RNG)).signed(m as i16) as i32;
+                // Repeat the same bounded direction for each noise sample,
+                // independent of presentation count and explosion scatter.
+                let sample = trigger_rules::shake_sample(
+                    SHAKE_DUR - SHAKE_TICKS,
+                    SHAKE_HZ_Q8,
+                    render_phase_q12 as u16,
+                );
+                let seed = LcgRng::new(u32::from(SHAKE_START) + sample).next_mixed();
+                let mut noise = LcgRng::new(seed);
+                let rng = if SHAKE_HZ_Q8 == 0 {
+                    // Legacy cooks did not store frequency.
+                    &mut *core::ptr::addr_of_mut!(VIEW_RNG)
+                } else {
+                    &mut noise
+                };
+                let mut j = |m: i32| rng.signed(m as i16) as i32;
                 view_yaw = ((view_yaw as i32 + j(amp * 6)) & 0xFFF) as u16;
                 view_pitch = (view_pitch as i32 + j(amp * 6))
                     .clamp(-PITCH_MAX as i32, PITCH_MAX as i32) as i16;

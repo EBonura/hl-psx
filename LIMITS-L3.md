@@ -31,8 +31,10 @@ evidence. The integrator folds this file into the repository limits document.
   limits in `ladder_logic.rs` (strafe is a third of the retail speed; ladders are taken as axis-aligned).
 - **Door crush damage rate** (E "Door crush"): the original hurts once per server frame while a door is blocked, so the
   rate depends on the host's frame rate; the port hurts once per 20 Hz tick, the same amount per hit.
-- **`env_shake` frequency** (E): the shake noise is drawn per presented frame; only amplitude, duration, radius and the
-  grounded-player rule are authored.
+- **`env_shake` frequency** (E). Rebuilt maps carry the original unsigned 8.8 Hz value. The view samples noise
+  at the current camera VBlank within each simulation tick, so fast shakes skip samples and slow shakes hold direction as amplitude decays.
+  The client waveform and overlap behaviour need comparison with retail. Older maps with a zero frequency
+  still use one draw per axis per presented frame.
 - **Split doors** (E "Touching one half of a split door"): the SDK has no linking code, the port links touching leaves; a
   retail trace is needed to say which is right.
 - **Track speed anticipation** (E `func_tracktrain`): the look-ahead is applied on the 55-node c0a0a route only; the

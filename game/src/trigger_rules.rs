@@ -120,6 +120,17 @@ pub const fn multiple_after_fire(wait_ticks: i16) -> Option<u16> {
 
 // ----------------------------------------------------------------- env_shake
 
+/// Index noise by simulation time. A slow shake keeps the same direction
+/// between samples. Fast shakes skip samples when the display falls behind.
+/// Recover the camera's VBlank within the tick before multiplying. Q12
+/// truncation would otherwise put a 60 Hz sample just behind its boundary.
+pub const fn shake_sample(elapsed: u16, frequency_q8: u16, phase_q12: u16) -> u32 {
+    let sub_tick = (phase_q12 as u32 * 3 + 2048) >> 12;
+    let hz = frequency_q8 as u32;
+    // At phase 4096 the numerator is at most 65536 * 65535.
+    (elapsed as u32 * hz + sub_tick * hz / 3) / (20 * 256)
+}
+
 /// UTIL_ScreenShake: a shake reaches only a player standing on the ground, and
 /// when the volume has a radius only one inside it; radius zero means anyone.
 /// `distance_sq` and `radius` share a unit.
@@ -295,6 +306,23 @@ mod tests {
         assert_eq!(multiple_after_fire(-20), None);
         assert_eq!(multiple_after_fire(4), Some(4));
         assert_eq!(multiple_after_fire(0), Some(0));
+    }
+
+    #[test]
+    fn shake_samples_follow_simulation_time() {
+        assert_eq!(shake_sample(19, 256, 0), 0);
+        assert_eq!(shake_sample(20, 256, 0), 1);
+        assert_eq!(shake_sample(7, 640, 0), 0);
+        assert_eq!(shake_sample(8, 640, 0), 1);
+        assert_eq!(shake_sample(3, 5 * 256, 0), 0);
+        assert_eq!(shake_sample(4, 5 * 256, 0), 1);
+        assert_eq!(shake_sample(3, 40 * 256, 0), 6);
+        assert_eq!(shake_sample(3, 50 * 256, 0), 7);
+        assert_eq!(shake_sample(3, 100 * 256, 0), 15);
+        for (phase, sample) in [(0, 0), (1365, 1), (2730, 2), (4096, 3)] {
+            assert_eq!(shake_sample(0, 60 * 256, phase), sample);
+        }
+        assert_eq!(shake_sample(u16::MAX, u16::MAX, 4096), 65536u32 * 65535 / 5120);
     }
 
     #[test]
