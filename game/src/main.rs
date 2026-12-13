@@ -39075,9 +39075,9 @@ mod stackprobe {
 
     const CANARY: u32 = 0x5AC4_57AC;
     extern "C" {
-        static __bss_end: u8;
-        // psoxide.ld's absolute symbols: their addresses are their values. The top is the
-        // link's own, below 0x8020_0000 when the scene core's window sits above the stack.
+        #[cfg_attr(feature = "devkit-ram", link_name = "__devkit_probe_start")]
+        #[cfg_attr(not(feature = "devkit-ram"), link_name = "__bss_end")]
+        static PROBE_START: u8;
         static RAM_BASE: u8;
         static RAM_SIZE: u8;
     }
@@ -39087,7 +39087,7 @@ mod stackprobe {
     }
 
     fn region() -> (usize, usize) {
-        let lo = (core::ptr::addr_of!(__bss_end) as usize + 3) & !3;
+        let lo = (core::ptr::addr_of!(PROBE_START) as usize + 3) & !3;
         // A local's address stands in for SP (inline asm is unstable on MIPS);
         // the guard below keeps us clear of the live frame either way.
         let marker = 0u32;

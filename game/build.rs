@@ -2067,7 +2067,12 @@ fn main() {
         let devkit_ld = out_dir.join("devkit-ram.ld");
         fs::write(
             &devkit_ld,
-            "WORLD_ARENA = 0x80200000;\nASSERT(WORLD_ARENA >= __heap_end, \"the devkit arena overlaps the program\")\n",
+            // Moving the arena out of retail RAM leaves hundreds of KiB of unused heap.
+            // Probe the whole reserved stack plus another reserve for overrun evidence.
+            // Clamp to BSS so even an unusually large debug image stays clear of statics.
+            "WORLD_ARENA = 0x80200000;\n\
+             __devkit_probe_start = MAX(__bss_end, __heap_end - STACK_RESERVE);\n\
+             ASSERT(WORLD_ARENA >= __heap_end, \"the devkit arena overlaps the program\")\n",
         )
         .expect("write the devkit RAM script");
         println!("cargo:rustc-link-arg=-T{}", devkit_ld.display());
