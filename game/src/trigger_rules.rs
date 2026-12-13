@@ -60,34 +60,75 @@ pub const fn push_sign(is_belt: bool, off_or_reversed: bool) -> Option<i32> {
 
 // ------------------------------------------------------------- globalname
 
-/// Entities that carry a `globalname` and are removed (a breakable that broke)
-/// are remembered as dead, so they are not spawned again when the map is
-/// entered a second time. Only the dead are kept, not every global entity, so
-/// a few slots suffice; when they run out the newest are not remembered.
+/// Save and map-entry rollback both carry the last 16 global breakables.
+/// IDs use the cooker's actor_carry_id(global=true) namespace, including its
+/// reserved values. The breakable itself already holds the folded global_hash.
 #[derive(Clone, Copy)]
+pub struct SavedDeaths {
+    pub ids: [u16; 16],
+    pub count: u8,
+}
+
+impl SavedDeaths {
+    pub const EMPTY: Self = Self {
+        ids: [0; 16],
+        count: 0,
+    };
+}
+
+pub fn saved_breakable_id(hash: u16) -> u16 {
+    if hash == 0 {
+        return 0;
+    }
+    (hash & 0x7fff).clamp(1, 0x7ffe) | 0x8000
+}
+
+/// Keep the first N removals as well on uninterrupted map transitions.
+/// This extra history is valid only until a fresh start or a restore.
 pub struct DeadGlobals<const N: usize> {
-    hashes: [u16; N],
+    first: [u16; N],
     count: u8,
+    pub saved: SavedDeaths,
 }
 
 impl<const N: usize> DeadGlobals<N> {
     pub const fn new() -> Self {
         Self {
-            hashes: [0; N],
+            first: [0; N],
             count: 0,
+            saved: SavedDeaths::EMPTY,
         }
     }
-    pub fn contains(&self, hash: u16) -> bool {
-        hash != 0 && self.hashes[..self.count as usize].contains(&hash)
+
+    pub fn contains(&self, id: u16) -> bool {
+        id != 0
+            && (self.saved.ids[..self.saved.count as usize].contains(&id)
+                || self.first[..self.count as usize].contains(&id))
     }
-    pub fn kill(&mut self, hash: u16) {
-        if hash != 0 && !self.contains(hash) && (self.count as usize) < N {
-            self.hashes[self.count as usize] = hash;
+
+    pub fn kill(&mut self, id: u16) -> bool {
+        if id == 0 || self.contains(id) {
+            return false;
+        }
+        if (self.count as usize) < N {
+            self.first[self.count as usize] = id;
             self.count += 1;
         }
+        // Keep the eviction order across a card round trip without adding
+        // a cursor to the existing count + ID list on disk.
+        let ids = &mut self.saved.ids;
+        if self.saved.count as usize == ids.len() {
+            ids.copy_within(1.., 0);
+        } else {
+            self.saved.count += 1;
+        }
+        ids[self.saved.count as usize - 1] = id;
+        true
     }
-    pub fn clear(&mut self) {
+
+    pub fn restore(&mut self, saved: SavedDeaths) {
         self.count = 0;
+        self.saved = saved;
     }
 }
 
@@ -275,23 +316,47 @@ mod tests {
     }
 
     #[test]
-    fn a_dead_global_stays_dead_until_cleared() {
-        let mut dead = DeadGlobals::<4>::new();
-        assert!(!dead.contains(77));
-        dead.kill(77);
-        dead.kill(77);
-        assert!(dead.contains(77));
-        // hash zero means "no globalname" and is never dead
-        dead.kill(0);
-        assert!(!dead.contains(0));
-        // a full list drops the newest
-        for h in 1..=10 {
-            dead.kill(h);
+    fn global_glass_obeys_fresh_start_save_and_rollback() {
+        // Installed c1a1f *98 and c1a1b *122 share c1a1f_airlock_glass_a.
+        let glass = saved_breakable_id(0x12de);
+        assert_eq!(glass, 0x92de);
+        assert_eq!(saved_breakable_id(0x9475), 0x9475);
+        assert_eq!(saved_breakable_id(0x8000), 0x8001);
+        assert_eq!(saved_breakable_id(0xffff), 0xfffe);
+        let mut dead = DeadGlobals::<32>::new();
+        dead.kill(saved_breakable_id(0));
+        assert_eq!(dead.saved.count, 0);
+        let entry = dead.saved;
+        assert!(dead.kill(glass));
+        assert!(!dead.kill(glass));
+        assert_eq!(dead.saved.count, 1);
+        assert!(dead.contains(glass));
+        let checkpoint = dead.saved;
+        dead.kill(0x9097);
+        dead.restore(checkpoint);
+        assert!(dead.contains(glass));
+        assert!(!dead.contains(0x9097));
+        dead.restore(entry);
+        assert!(!dead.contains(glass));
+        dead.kill(glass);
+        dead.restore(SavedDeaths::EMPTY);
+        assert!(!dead.contains(glass));
+    }
+
+    #[test]
+    fn only_recent_deaths_cross_the_card_boundary() {
+        let mut dead = DeadGlobals::<32>::new();
+        for id in 1..=48 {
+            dead.kill(id);
         }
-        assert!(dead.contains(77) && dead.contains(1) && dead.contains(2) && dead.contains(3));
-        assert!(!dead.contains(10));
-        dead.clear();
-        assert!(!dead.contains(77));
+        assert!((1..=48).all(|id| dead.contains(id)));
+        assert_eq!(dead.saved.count, 16);
+        dead.restore(dead.saved);
+        assert!(!dead.contains(1));
+        assert!((33..=48).all(|id| dead.contains(id)));
+        dead.kill(49);
+        assert!(!dead.contains(33));
+        assert!(dead.contains(49));
     }
 
     #[test]

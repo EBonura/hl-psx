@@ -243,7 +243,7 @@ func_breakable|flag:32|na|-|-
 func_breakable|flag:4|yes|game:SF_BREAK_PRESSURE|-
 func_breakable|friction|na|-|-|keys of other classes carried by the editor template
 func_breakable|gibmodel|cosmetic|cook:fn breakable_gib_color|-|gibs are a material colour, not the authored model
-func_breakable|globalname|na|-|-|keys of other classes carried by the editor template
+func_breakable|globalname|partial|game:fn saved_breakable_id|unit:global_glass_obeys_fresh_start_save_and_rollback|Breakage and killtarget persist across maps. Saves and entry rollback retain the latest 16 IDs. Uninterrupted play also retains the first 32.
 func_breakable|health|yes|cook:"explodemagnitude"|-
 func_breakable|lip|na|-|-|keys of other classes carried by the editor template
 func_breakable|m_flgiblife|na|-|-|keys of other classes carried by the editor template

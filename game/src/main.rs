@@ -6760,8 +6760,6 @@ static mut CARRY_CURRENT: u8 = 0;
 static mut GLOBAL_HASH: [u16; 32] = [0; 32];
 static mut GLOBAL_ON: [bool; 32] = [false; 32];
 static mut GLOBAL_COUNT: usize = 0;
-/// Breakables with a `globalname` that broke: not spawned again on re-entry.
-static mut DEAD_GLOBALS: trigger_rules::DeadGlobals<32> = trigger_rules::DeadGlobals::new();
 
 unsafe fn set_global(hash: u16, on: bool) {
     if hash == 0 {
@@ -7612,8 +7610,7 @@ unsafe fn shatter_breakable_step(
     if rec.arg1 == 0 {
         clear_glass_marks(ei);
     }
-    (*core::ptr::addr_of_mut!(DEAD_GLOBALS)).kill(rec.wait_ticks as u16);
-    mapsnap::on_break(m, nlogic, rec.brush);
+    mapsnap::on_break(rec.wait_ticks as u16);
     pvs_cam_leaf_store(-1);
     let e = ENT_CACHE[ei];
     let sound_pos = breakable_center(ei);
@@ -9325,7 +9322,7 @@ unsafe fn logic_remove_entity(li: usize, rec: map::LogicEnt, nents: usize) {
     LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
     if rec.kind == map::LOGIC_FUNC_BREAKABLE {
         // UpdateOnRemove: a removed entity with a globalname is dead for good.
-        (*core::ptr::addr_of_mut!(DEAD_GLOBALS)).kill(rec.wait_ticks as u16);
+        mapsnap::on_break(rec.wait_ticks as u16);
     }
     if rec.kind == map::LOGIC_MAP_SOUND || rec.kind == map::LOGIC_FUNC_ROTATING {
         sfx::stop_map_loop(li as u16);
@@ -15876,10 +15873,6 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                 LOGIC_BREAK_HP[li] = rec.arg0.max(1);
                 if let Some(ei) = logic_valid_brush(rec.brush, nents) {
                     ENT_BRUSH_LOGIC[ei] = li as u16;
-                }
-                // CBaseEntity spawn: a globalname already dead is not spawned.
-                if (*core::ptr::addr_of!(DEAD_GLOBALS)).contains(rec.wait_ticks as u16) {
-                    logic_remove_entity(li, rec, nents);
                 }
             }
             map::LOGIC_FUNC_GUNTARGET => {
@@ -40401,9 +40394,7 @@ unsafe fn play_entry_arsenal(launch: &RoomLaunch, chapter_arrival: bool, weapon:
         phys::set_longjump(logic_state::carry_longjump(launch.carry_count));
     } else {
         CARRY_VALID = false;
-        mapsnap::reset_dead();
         GLOBAL_COUNT = 0; // fresh menu launch: clear cross-map global state
-        (*core::ptr::addr_of_mut!(DEAD_GLOBALS)).clear();
         // Fresh start: no module yet, unless a chapter start is past the
         // map that hands it out.
         phys::set_longjump(

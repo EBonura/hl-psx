@@ -31,6 +31,7 @@
 
 use crate::*;
 use hl_format::snapshot as layout;
+use trigger_rules::{saved_breakable_id, DeadGlobals, SavedDeaths};
 
 /// The most a capture of any cooked map can take (the cook checks it).
 pub const CAPACITY: usize = layout::CAPACITY;
@@ -46,7 +47,7 @@ const NO_KEY: u16 = u16::MAX;
 const _: () = assert!(STORE_HEADER + CAPACITY <= STORE_BYTES / 2);
 
 // The capture's fixed sections are sized by the runtime's own tables.
-const _: () = assert!(layout::DEAD_SLOTS == DEAD_CAP);
+const _: () = assert!(layout::DEAD_SLOTS == SavedDeaths::EMPTY.ids.len());
 const _: () = assert!(layout::EVENT_SLOTS == MAX_LOGIC_EVENTS);
 const _: () = assert!(layout::SPRITE_WORDS == SPRITE_STATE_WORDS);
 const _: () = assert!(layout::RENDER_SLOTS == sprite::RENDER_SET_CAP);
@@ -226,98 +227,55 @@ pub unsafe fn store_len() -> usize {
     STORE_LEN
 }
 
-/// Breakables that carry a `globalname` and have been broken, newest last
-/// (a ring: only the neighbouring maps' copies ever ask).
-const DEAD_CAP: usize = 16;
-static mut DEAD: [u16; DEAD_CAP] = [0; DEAD_CAP];
-static mut DEAD_N: u8 = 0;
+/// One owner for breakage and scripted removal, including breakable pushables.
+static mut DEAD: DeadGlobals<32> = DeadGlobals::new();
+
+#[inline(always)]
+unsafe fn deaths() -> &'static mut DeadGlobals<32> {
+    &mut *core::ptr::addr_of_mut!(DEAD)
+}
 
 /// What a map entry started with, so a death that restarts the map from its
 /// entry also takes the globals back to that moment.
 struct Entry {
-    dead: [u16; DEAD_CAP],
-    dead_n: u8,
+    dead: SavedDeaths,
     hash: [u16; 32],
     on: [bool; 32],
     count: usize,
 }
 static mut ENTRY: Entry = Entry {
-    dead: [0; DEAD_CAP],
-    dead_n: 0,
+    dead: SavedDeaths::EMPTY,
     hash: [0; 32],
     on: [false; 32],
     count: 0,
 };
 
-#[inline(always)]
+/// Both breakage and killtarget remove the same global identity. The hash
+/// in wait_ticks avoids searching every logic record on each broken brush.
 #[optimize(size)]
-unsafe fn dead_ids() -> &'static mut [u16; DEAD_CAP] {
-    &mut *core::ptr::addr_of_mut!(DEAD)
-}
-
-#[optimize(size)]
-pub unsafe fn is_dead(id: u16) -> bool {
-    let n = (DEAD_N as usize).min(DEAD_CAP);
-    dead_ids()[..n].contains(&id)
-}
-
-#[optimize(size)]
-pub unsafe fn mark_dead(id: u16) {
-    if !is_dead(id) {
-        dead_ids()[DEAD_N as usize % DEAD_CAP] = id;
-        DEAD_N = DEAD_N.wrapping_add(1);
-        if DEAD_N as usize >= 2 * DEAD_CAP {
-            DEAD_N -= DEAD_CAP as u8;
-        }
+pub unsafe fn on_break(hash: u16) {
+    let id = saved_breakable_id(hash);
+    if deaths().kill(id) {
+        #[cfg(feature = "interaction-probe")]
+        reference_trace::probe(SIM_NOW as u32, "global_dead", "", id as i32);
     }
 }
 
-/// A fresh game forgets every broken global.
-#[optimize(size)]
-pub unsafe fn reset_dead() {
-    DEAD_N = 0;
-}
-
-/// A broken breakable (`brush`): mark its global id dead if it has one.
-#[optimize(size)]
-pub unsafe fn on_break(m: &Map, nlogic: usize, brush: u16) {
-    let mut li = 0;
-    while li < nlogic {
-        if LOGIC_KIND[li] == map::LOGIC_GLOBAL_BREAKABLE {
-            let rec = m.logic(li);
-            if rec.brush == brush {
-                mark_dead(rec.arg0);
-                #[cfg(feature = "interaction-probe")]
-                reference_trace::probe(SIM_NOW as u32, "global_dead", "", rec.arg0 as i32);
-            }
-        }
-        li += 1;
-    }
-}
-
-/// Map start: the breakables whose global id is already dead are gone.
+/// Apply the selected timeline after the saved world and carried brushes.
+/// Looking up the ID on the brush itself also covers breakable pushables.
 #[optimize(size)]
 #[link_section = ".text.overlay.load.remove_dead"]
 pub unsafe fn remove_dead(m: &Map, nlogic: usize, nents: usize) {
     let mut li = 0;
     while li < nlogic {
-        if LOGIC_KIND[li] == map::LOGIC_GLOBAL_BREAKABLE {
+        if LOGIC_KIND[li] == map::LOGIC_FUNC_BREAKABLE {
             let rec = m.logic(li);
-            if is_dead(rec.arg0) {
-                let mut bi = 0;
-                while bi < nlogic {
-                    if LOGIC_KIND[bi] == map::LOGIC_FUNC_BREAKABLE && m.logic(bi).brush == rec.brush
-                    {
-                        if let Some(ei) = logic_valid_brush(rec.brush, nents) {
-                            ENT_ACTIVE[ei] = 0;
-                        }
-                        LOGIC_STATE[bi] = LOGIC_STATE_REMOVED;
-                        LOGIC_BREAK_HP[bi] = 0;
-                        #[cfg(feature = "interaction-probe")]
-                        reference_trace::probe(0, "global_removed", "", rec.arg0 as i32);
-                    }
-                    bi += 1;
-                }
+            let id = saved_breakable_id(rec.wait_ticks as u16);
+            if deaths().contains(id) {
+                LOGIC_BREAK_HP[li] = 0;
+                logic_remove_entity(li, rec, nents);
+                #[cfg(feature = "interaction-probe")]
+                reference_trace::probe(0, "global_removed", "", id as i32);
             }
         }
         li += 1;
@@ -327,8 +285,7 @@ pub unsafe fn remove_dead(m: &Map, nlogic: usize, nents: usize) {
 /// A map starts: remember the globals it started with.
 #[optimize(size)]
 pub unsafe fn note_entry() {
-    ENTRY.dead = *dead_ids();
-    ENTRY.dead_n = DEAD_N;
+    ENTRY.dead = deaths().saved;
     ENTRY.hash = GLOBAL_HASH;
     ENTRY.on = GLOBAL_ON;
     ENTRY.count = GLOBAL_COUNT;
@@ -337,8 +294,7 @@ pub unsafe fn note_entry() {
 /// Restarting a map from its entry: its globals come back too.
 #[optimize(size)]
 pub unsafe fn rollback_to_entry() {
-    *dead_ids() = ENTRY.dead;
-    DEAD_N = ENTRY.dead_n;
+    deaths().restore(ENTRY.dead);
     GLOBAL_HASH = ENTRY.hash;
     GLOBAL_ON = ENTRY.on;
     GLOBAL_COUNT = ENTRY.count;
@@ -450,19 +406,20 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     // global name, not by position) and are kept even when the map is not.
     let mut id = MAP_ID;
     p.w(&mut id);
-    let mut n = (DEAD_N as usize).min(DEAD_CAP) as u8;
+    let mut n = deaths().saved.count;
     p.b(&mut n);
+    if p.read && dead {
+        deaths().restore(SavedDeaths::EMPTY);
+        deaths().saved.count = n.min(layout::DEAD_SLOTS as u8);
+    }
     let mut d = 0;
-    while d < (n as usize).min(DEAD_CAP) {
-        let mut gid = dead_ids()[d];
+    while d < (n as usize).min(layout::DEAD_SLOTS) {
+        let mut gid = deaths().saved.ids[d];
         p.w(&mut gid);
         if p.read && dead {
-            dead_ids()[d] = gid;
+            deaths().saved.ids[d] = gid;
         }
         d += 1;
-    }
-    if p.read && dead {
-        DEAD_N = n.min(DEAD_CAP as u8);
     }
     if p.read && !hl_format::snapshot::applies(id, MAP_ID) {
         // Taken on another cook of this map: its positions name other
@@ -980,6 +937,7 @@ pub unsafe fn consume() {
 /// A fresh game or chapter jump: no capture of an earlier session applies.
 #[optimize(size)]
 pub unsafe fn invalidate() {
+    deaths().restore(SavedDeaths::EMPTY);
     STORE_LEN = 0;
     ARMED = NO_KEY;
 }
@@ -1007,8 +965,8 @@ pub unsafe fn arm_from_card(
     bytes: &[u8],
     legacy_tick: Option<u16>,
 ) {
-    ARMED = NO_KEY;
-    STORE_LEN = 0;
+    // A legacy card without a capture must also forget the current game.
+    invalidate();
     let st = store();
     let n = bytes.len();
     if let Some(tick) = legacy_tick {
