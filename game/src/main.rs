@@ -10969,8 +10969,8 @@ unsafe fn logic_check_multisources(m: &Map, nlogic: usize, _nents: usize, _now: 
 }
 
 #[optimize(size)]
-/// Manual saves retain the acquired suit, but do not serialize map-local
-/// multisource inputs. Restore only exact inputs registered to the authored
+/// Earlier saves lack partial multisource inputs. Retain the acquired suit
+/// and restore only exact inputs registered to the authored
 /// suit pickup; actors, doors and output chains still run through normal use.
 #[link_section = ".text.overlay.load.logic_restore_saved_suit"]
 unsafe fn logic_restore_saved_suit(m: &Map, nlogic: usize, nents: usize, suit: bool) {

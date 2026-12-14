@@ -222,6 +222,8 @@ pub fn capture_bound(d: &[u8]) -> Option<usize> {
         let c = class(kind, false);
         states += (c & SKIP == 0) as usize;
         counters += 2 * ((c & COUNTED != 0) as usize + (c & HP != 0) as usize);
+        // Version 11 stores all 32 multisource inputs, including partial gates.
+        counters += 4 * (kind == l::LOGIC_MULTISOURCE) as usize;
         // A door or button brush keeps its slide; one brush has one owner.
         slides +=
             (matches!(kind, l::LOGIC_FUNC_DOOR | l::LOGIC_FUNC_BUTTON) && brush < n_ents) as usize;
@@ -365,6 +367,13 @@ mod tests {
         assert!(!applies(ID_NONE, a));
         assert!(!applies(ID_NONE, ID_NONE));
         assert!(!applies(a, ID_NONE));
+    }
+
+    #[test]
+    fn multisource_keeps_both_input_words_in_addition_to_state() {
+        let d = blob(&[(crate::logic::LOGIC_MULTISOURCE, 0xffff, 0)], &[], &[]);
+        let empty = blob(&[], &[], &[]);
+        assert_eq!(capture_bound(&d).unwrap(), capture_bound(&empty).unwrap() + 5);
     }
 
     #[test]

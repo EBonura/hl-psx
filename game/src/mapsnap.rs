@@ -57,9 +57,10 @@ const _: () = assert!(layout::TRAM_BYTES == TRAM_HALVES * 2);
 
 /// 8: the map identity (hl_format::snapshot) and the broken globals lead.
 /// 9: scripted sequences, trains, where monsters and corpses stand, sprites
-/// an env_render changed. 10: the player's train. Formats 8 and 9 still load
-/// (card saves).
-const VERSION: u8 = 10;
+/// an env_render changed. 10: the player's train. 11: multisource input masks.
+/// Card saves with formats 8 through 10 still load.
+const VERSION: u8 = 11;
+const VERSION_10: u8 = 10;
 const VERSION_9: u8 = 9;
 const VERSION_8: u8 = 8;
 const OCC_STATE: u8 = PROP_SCI_FOLLOWING
@@ -396,7 +397,7 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     let mut ver = VERSION;
     p.b(&mut ver);
     if p.read {
-        if !matches!(ver, VERSION | VERSION_9 | VERSION_8) {
+        if !matches!(ver, VERSION | VERSION_10 | VERSION_9 | VERSION_8) {
             p.over = true;
             return;
         }
@@ -471,7 +472,16 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     li = 0;
     while li < nlogic {
         let c = class(LOGIC_KIND[li], p.v8());
-        if c & COUNTED != 0 {
+        if LOGIC_KIND[li] == map::LOGIC_MULTISOURCE {
+            if p.ver > VERSION_10 {
+                p.w(core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast());
+                p.w(core::ptr::addr_of_mut!(LOGIC_NEXT[li]));
+            } else if LOGIC_STATE[li] == LOGIC_STATE_TOP {
+                // Legacy captures stored only the result. TOP proves all
+                // registered inputs were on. Refresh masks unused bits.
+                logic_multisource_store_bits(li, u32::MAX);
+            }
+        } else if c & COUNTED != 0 {
             p.w(core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast());
             if c & HP != 0 {
                 p.w(core::ptr::addr_of_mut!(LOGIC_BREAK_HP[li]));
@@ -1076,7 +1086,7 @@ pub unsafe fn apply_world(m: &Map, nlogic: usize, nents: usize) {
     if ver == VERSION_8 {
         TRAINS_AT = u16::MAX;
     }
-    if ver != VERSION {
+    if ver < VERSION_10 {
         TRAM_AT = u16::MAX;
     }
     #[cfg(feature = "interaction-probe")]
