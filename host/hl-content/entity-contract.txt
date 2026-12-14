@@ -948,7 +948,7 @@ scripted_sentence|entity|yes|cook:"refire"|-
 scripted_sentence|flag:1|yes|game:fn sentence_rearm|-|fire once
 scripted_sentence|flag:4|partial|game:SF_SENTENCE_INTERRUPT|-|sentence_accepts lets interrupt bypass the talk gate for humans. Nonhuman speakers always pass.
 scripted_sentence|flag:8|partial|game:SF_SENTENCE_SHUT_UP_FRIENDS|-|Matches the original inverted concurrent flag for the current talker. The port tracks only one friend speaking.
-scripted_sentence|listener|partial|game:fn sentence_listener|-|Sets a player or named actor talk target. Missing the original generic class search with distance limit.
+scripted_sentence|listener|partial|game:fn sentence_listener|-|Named actors and range-checked player targets include seated and unscheduled speakers. Other generic class searches and G-Man head tracking remain open.
 scripted_sentence|radius|yes|cook:"refire"|-
 scripted_sentence|refire|yes|cook:"refire"|-
 scripted_sentence|sentence|yes|cook:"refire"|-

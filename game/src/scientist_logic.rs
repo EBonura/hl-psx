@@ -18,6 +18,20 @@ pub fn named_sentence_matches(selector: u16, name: u16, kind: u8, standing_talke
             || matches!(kind, PROP_TYPE_SITTING_SCI | crate::gman_damage::PROP_KIND | PROP_TYPE_HOLO))
 }
 
+/// StartSentence gives the exact "player" spelling a 4096-unit search.
+/// UTIL_FindEntityGeneric measures between origins, strictly inside the
+/// radius. A point-sized box reuses the overflow-safe sphere test below.
+#[inline]
+pub fn player_listener_in_range(
+    listener: &str,
+    radius: i16,
+    speaker: [i32; 3],
+    player: [i32; 3],
+) -> bool {
+    let limit = if listener == "player" { 4096 } else { radius as i32 };
+    aabb_in_search_radius(speaker, player, player, limit)
+}
+
 pub const SCRIPT_SELECTOR_NONE: u8 = 0;
 pub const SCRIPT_SELECTOR_MASK: u8 = 0x3F;
 pub const CARRY_FOLLOW_BIT: u8 = 0x80;
@@ -1140,6 +1154,18 @@ pub const fn fear_step(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lobby_listeners_use_the_speakers_origin_and_the_player_search_radius() {
+        // c1a0's seated greetings specify a 50-unit speaker search.
+        let at = [-598, -176, 514];
+        assert!(player_listener_in_range("player", 50, at, [-598, -176, 614]));
+        assert!(player_listener_in_range("player", 50, at, [3497, -176, 514]));
+        assert!(!player_listener_in_range("player", 50, at, [3498, -176, 514]));
+        assert!(!player_listener_in_range("player", 50, at, [2402, 2824, 514]));
+        // c3a2a uses "Player" with an authored 1024-unit search.
+        assert!(!player_listener_in_range("Player", 1024, at, [-598, 848, 514]));
+    }
 
     #[test]
     fn c1a0_greetings_and_argument_belong_to_the_named_actor() {

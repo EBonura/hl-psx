@@ -12659,9 +12659,11 @@ unsafe fn logic_use_entity_step(
                     prop_scientist_set_flag(speaker as usize, PROP_SCI_HELLO_SAID, true);
                 }
             }
-            if speaker != TALKING_PROP_NONE && sched::runs(PROP_KIND[speaker as usize]) {
-                // CTalkMonster::PlayScriptedSentence: the listener becomes the talk target.
-                sched::set_talk_target(speaker as usize, sentence_listener(m, rec));
+            if speaker != TALKING_PROP_NONE {
+                // The seated scientists and G-Man also keep a talk target,
+                // even though they do not use the standing NPC scheduler.
+                let pi = speaker as usize;
+                sched::set_talk_target(pi, sentence_listener(m, rec, pi));
             }
             logic_sub_use_targets(m, nlogic, nents, li, &rec, now, map::USE_TOGGLE, depth + 1);
         }
@@ -15555,7 +15557,7 @@ unsafe fn sentence_accepts(m: &Map, rec: map::LogicEnt, pi: usize) -> bool {
 /// The sentence's listener (m_iszListener) as a talk target: the player, the named
 /// actor, or none (`PROP_TARGET_NONE`).
 #[optimize(size)]
-unsafe fn sentence_listener(m: &Map, rec: map::LogicEnt) -> u8 {
+unsafe fn sentence_listener(m: &Map, rec: map::LogicEnt, speaker: usize) -> u8 {
     if rec.aux_count == 0 {
         return PROP_TARGET_NONE;
     }
@@ -15563,8 +15565,18 @@ unsafe fn sentence_listener(m: &Map, rec: map::LogicEnt) -> u8 {
     if name == 0 {
         return PROP_TARGET_NONE;
     }
-    if m.logic_name(name).eq_ignore_ascii_case("player") {
-        return PROP_TARGET_PLAYER;
+    let listener = m.logic_name(name);
+    if listener.eq_ignore_ascii_case("player") {
+        return if scientist_logic::player_listener_in_range(
+            listener,
+            rec.wait_ticks,
+            PROP_POS[speaker],
+            LOGIC_PLAYER_POS,
+        ) {
+            PROP_TARGET_PLAYER
+        } else {
+            PROP_TARGET_NONE
+        };
     }
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let mut pi = 0usize;
