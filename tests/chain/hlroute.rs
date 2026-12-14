@@ -287,6 +287,7 @@ enum Item {
     /// Pause, Save Game to Card 1 Manual, then persist the card (`card-step-NNN.mcd` in the
     /// report folder). Later checkpoints no longer assert `card_unchanged`.
     Save,
+    Reload,
     /// End of the journey: later items and blocks are not compiled.
     Stop,
 }
@@ -1292,6 +1293,7 @@ struct Opts {
     /// (the map prints `NAME (.0)` for split statics) as fixed addresses.
     map: Option<PathBuf>,
     until: Option<String>,
+    reload_at: Option<String>,
 }
 
 impl Opts {
@@ -1306,6 +1308,7 @@ impl Opts {
             symbols: vec!["build/ship/hl-psx.map".into(), "build/ship/symbols.txt".into()],
             map: None,
             until: None,
+            reload_at: None,
         }
     }
 
@@ -1463,6 +1466,45 @@ fn stack_peak_max(text: &str) -> Result<Option<u32>, String> {
     Ok(Some(reserve.checked_add(0x100).ok_or("stack reserve overflow")?))
 }
 
+fn title_boot(t: &mut String, boot_wait: u32) {
+    let _ = writeln!(t, "\n[[step]]\nlabel = \"skip the studio splash and the startup movie, if the disc has them\"\nwait = {boot_wait}");
+    t.push_str("\n[[step]]\npress = [\"start\"]\nhold = 8\nwait = 62\n");
+    t.push_str("\n[[step]]\npress = [\"start\"]\nhold = 8\nwait = 200\n");
+    t.push_str("\n[[step]]\nlabel = \"boot to the title\"\nwait = 620\n");
+}
+
+fn title_load(t: &mut String) {
+    t.push_str("\n[[step]]\nlabel = \"title: Load game\"\npress = [\"down\"]\nhold = 8\nwait = 12\nrepeat = 3\n");
+    t.push_str("\n[[step]]\npress = [\"cross\"]\nhold = 8\nwait = 60\n");
+}
+
+/// Insert a round trip into an existing card journey, retaining the original
+/// checkpoint and repeating its assertions after the game restores the save.
+fn round_trip(route: &mut Route, target: &str) -> Result<(), String> {
+    let mut found = None;
+    for (bi, block) in route.blocks.iter().enumerate() {
+        for (i, item) in block.items.iter().enumerate() {
+            if let Item::Checkpoint { name, asserts } = item {
+                if name == target {
+                    if found.is_some() {
+                        return Err(format!("ambiguous reload checkpoint {target}"));
+                    }
+                    found = Some((bi, i, asserts.clone()));
+                }
+            }
+        }
+    }
+    let (bi, i, asserts) = found.ok_or_else(|| format!("unknown reload checkpoint {target}"))?;
+    route.blocks[bi].items.splice(i + 1..i + 1, [
+        Item::Save,
+        Item::Reload,
+        Item::Wait(expr_cond("i16(LOGIC_PLAYER_HEALTH) > 0".into()), 120),
+        Item::Run(30, Sample::default()),
+        Item::Checkpoint { name: format!("restored-{target}"), asserts },
+    ]);
+    Ok(())
+}
+
 fn compile(o: &Opts) -> Result<(), String> {
     let text = fs::read_to_string(&o.route).map_err(|e| format!("{}: {e}", o.route.display()))?;
     let map_text = o.map.as_ref().map(|map| fs::read_to_string(map)
@@ -1489,6 +1531,12 @@ fn compile(o: &Opts) -> Result<(), String> {
         let b = &mut route.blocks[bi];
         let at = b.items.iter().position(|i| matches!(i, Item::Stop)).unwrap();
         b.items.truncate(at);
+    }
+    if let Some(target) = &o.reload_at {
+        if !route.journey.iter().any(|(k, _)| k == "card_fixture") {
+            return Err("reload needs a card fixture".into());
+        }
+        round_trip(&mut route, target)?;
     }
     let jv = |k: &str| route.journey.iter().find(|(n, _)| n == k).map(|(_, v)| v.trim_matches('"').to_string());
     let sync = match jv("sync").as_deref() {
@@ -1525,10 +1573,7 @@ fn compile(o: &Opts) -> Result<(), String> {
             // narrow leg lands; a build that flips a journey is retuned by one number here, not by hand
             // edits in the generated toml (hl-chain/sweep.sh TOML LINE DISC TAG N... tries several).
             let boot_wait: u32 = jv("boot_wait").and_then(|v| v.parse().ok()).unwrap_or(100);
-            let _ = writeln!(t, "\n[[step]]\nlabel = \"skip the studio splash and the startup movie, if the disc has them\"\nwait = {boot_wait}");
-            t.push_str("\n[[step]]\npress = [\"start\"]\nhold = 8\nwait = 62\n");
-            t.push_str("\n[[step]]\npress = [\"start\"]\nhold = 8\nwait = 200\n");
-            t.push_str("\n[[step]]\nlabel = \"boot to the title\"\nwait = 620\n");
+            title_boot(&mut t, boot_wait);
         }
         // `hazard`: the title's Hazard Course row, then the map list; `hazard_row=N` moves
         // down N rows (0 is the first Hazard Course map).
@@ -1565,8 +1610,7 @@ fn compile(o: &Opts) -> Result<(), String> {
         // `load`: resume from a save card (`card_fixture=` + `card_sha256=`): the title's Load game row.
         // The first block's map wait then confirms what the card restored.
         if prologue == "load" {
-            t.push_str("\n[[step]]\nlabel = \"title: Load game\"\npress = [\"down\"]\nhold = 8\nwait = 12\nrepeat = 3\n");
-            t.push_str("\n[[step]]\npress = [\"cross\"]\nhold = 8\nwait = 60\n");
+            title_load(&mut t);
         }
         if prologue == "new_game" {
             // `skill=easy|hard`: Left/Right on the New game row first (Medium is the default).
@@ -1686,6 +1730,12 @@ fn compile(o: &Opts) -> Result<(), String> {
                     );
                 }
                 Item::Stop => {}
+                Item::Reload => {
+                    t.push_str("\n[[step]]\ncard = { action = \"reboot\" }\n");
+                    title_boot(&mut t, jv("boot_wait").and_then(|v| v.parse().ok()).unwrap_or(100));
+                    title_load(&mut t);
+                    let _ = writeln!(t, "\n[[step]]\n{}wait_until = {{ kind = \"ram\", sym = \"WORLD_ARENA\", offset = {offset}, size = 4, op = \"eq\", value = {id} }}\ntimeout = 9000", sync.line());
+                }
                 Item::Save => {
                     flush(&mut t, &mut pending, &mut piece, &mut total_samples)?;
                     card_dirty = true;
@@ -1859,6 +1909,7 @@ fn verify(args: &[String]) -> Result<(), String> {
             "--tape-dir" => o.tape_dir = args[i + 1].clone(),
             "--map" => o.map = Some(PathBuf::from(&args[i + 1])),
             "--until" => o.until = Some(args[i + 1].clone()),
+            "--reload-at" => o.reload_at = Some(args[i + 1].clone()),
             _ => {}
         }
         i += 2;
@@ -1911,13 +1962,14 @@ fn main() {
                     "--tape-dir" => o.tape_dir = args[i + 1].clone(),
                     "--map" => o.map = Some(PathBuf::from(&args[i + 1])),
                     "--until" => o.until = Some(args[i + 1].clone()),
+                    "--reload-at" => o.reload_at = Some(args[i + 1].clone()),
                     _ => {}
                 }
                 i += 2;
             }
             compile(&o)
         }
-        _ => Err("usage: hlroute import FILE.hlinput | hlroute verify ROUTE REPO OUT.toml | hlroute build ROUTE REPO OUT.toml [--disc P] [--symbols P]... [--tape-dir D]".into()),
+        _ => Err("usage: hlroute import FILE.hlinput | hlroute verify ROUTE REPO OUT.toml | hlroute build ROUTE REPO OUT.toml [--disc P] [--symbols P]... [--tape-dir D] [--reload-at CHECKPOINT]".into()),
     };
     if let Err(e) = result {
         eprintln!("hlroute: {e}");
@@ -1928,6 +1980,18 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elevator_round_trip_checks_the_saved_position_twice() {
+        let mut route = parse_route(include_str!("stage-c1a1c-return.route")).unwrap();
+        assert!(round_trip(&mut route, "missing").is_err());
+        round_trip(&mut route, "inner-button").unwrap();
+        let items = &route.blocks[0].items;
+        assert!(items.windows(6).any(|w| matches!(w, [
+            Item::Checkpoint { name, asserts }, Item::Save, Item::Reload,
+            Item::Wait(..), Item::Run(30, _), Item::Checkpoint { asserts: after, .. }
+        ] if name == "inner-button" && !asserts.is_empty() && asserts == after)));
+    }
 
     #[test]
     fn decimal_and_hex_links_enforce_the_same_stack_bound() {

@@ -296,3 +296,16 @@ comparing with `game/pgo/bench-scores.txt`.
 The 40-frame turn in the `weapons-*` journeys and the plain frame waits on menus
 in `hud-*`, `skill-*`, `settings-persist`, `save-repin`, `pause-overlay` and
 `intro*` also use frame timing.
+
+### Reload a checkpoint on the same route
+
+For a journey with a card fixture, pass `--reload-at inner-button` to
+`hlroute build` or `hlroute verify` with `stage-c1a1c-return.route`.
+Use a separate output directory for the generated tapes. The gate saves
+inside the elevator, reboots its private card copy, selects Load Game,
+waits for the same map and a living player, and repeats the position
+checks before using the button. The final checkpoint must reach c1a2.
+Omit the option to run the original uninterrupted route.
+
+The argument can name any unique checkpoint on a card route. Select a
+point whose assertions should survive a manual save and 30 neutral polls.
