@@ -46,3 +46,35 @@ pub unsafe fn visible_clip(poly: [&CVert; 3]) -> (*const SVert, usize) {
 pub fn guard_clip(poly: &[SVert], n: usize, out: &mut [SVert; 8]) -> usize {
     unsafe { shared::guard_clip(&mut *core::ptr::addr_of_mut!(SCRATCH), poly, n, out) }
 }
+
+/// Screen-space splits round each channel up at a half step. Subtract half
+/// the differing bits from the union, clearing each lane's low bit before
+/// shifting so no bit crosses into its neighbour. The high byte is unused.
+#[inline(always)]
+pub fn split_midpoint_rgb(a: u32, b: u32) -> u32 {
+    ((a | b) - (((a ^ b) & 0x00fe_fefe) >> 1)) & 0x00ff_ffff
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_midpoint_rgb;
+
+    #[test]
+    fn split_rounds_every_channel_pair_up_without_cross_lane_carry() {
+        // Each channel visits all 65,536 pairs, with distinct neighbours
+        // and unrelated high bytes that must not reach the colour word.
+        for a in 0..=255u32 {
+            for b in 0..=255u32 {
+                let left = 0xab00_0000 | a | ((255 - a) << 8) | ((a ^ 0x55) << 16);
+                let right = 0xcd00_0000 | b | ((b ^ 0xaa) << 8) | ((255 - b) << 16);
+                let channel = |shift: u32| {
+                    let x = (left >> shift) & 255;
+                    let y = (right >> shift) & 255;
+                    ((x + y + 1) >> 1) << shift
+                };
+                let expected = channel(0) | channel(8) | channel(16);
+                assert_eq!(split_midpoint_rgb(left, right), expected);
+            }
+        }
+    }
+}

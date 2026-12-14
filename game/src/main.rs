@@ -34702,9 +34702,7 @@ unsafe fn split_examine(
             }
             lv.xy[pn] = mid;
             lv.uv[pn] = mu | (mv << 8);
-            lv.rgb[pn] = (((ra & 0xff) + (rb & 0xff) + 1) >> 1)
-                | (((((ra >> 8) & 0xff) + ((rb >> 8) & 0xff) + 1) >> 1) << 8)
-                | (((((ra >> 16) & 0xff) + ((rb >> 16) & 0xff) + 1) >> 1) << 16);
+            lv.rgb[pn] = render::split_midpoint_rgb(ra, rb);
             lv.z[pn] = z;
             render::warp_probe_announce(mid.0 as i32, mid.1 as i32, z);
             if anchor == usize::MAX {
