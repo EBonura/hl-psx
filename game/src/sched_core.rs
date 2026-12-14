@@ -1806,6 +1806,21 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_scared_chase_retries_normally_before_giving_up() {
+        let first = |s: u8| SCHEDULES[s as usize].tasks[0];
+        let mut table = S_SCI_FOLLOW_SCARED;
+        for next in [S_SCI_FOLLOW, S_SCI_STOP_FOLLOWING] {
+            let [op, ty] = first(table);
+            assert_eq!(op, T_SET_FAIL_SCHEDULE);
+            table = schedule_of_type(&SCIENTIST, ty, 1, 0);
+            assert_eq!(table, next);
+        }
+        assert_eq!(first(table), [T_CANT_FOLLOW, 0]);
+        // Barney has no scientist-style stop schedule on route failure.
+        assert_eq!(first(S_BA_FOLLOW), [T_MOVE_TO_TARGET_RANGE, 128]);
+    }
+
+    #[test]
     fn the_scientist_fears_hides_startles_and_heals() {
         let v = ScientistView {
             danger: false,

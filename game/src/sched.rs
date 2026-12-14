@@ -25,7 +25,7 @@ static mut FAIL: [u8; LIVE_PROPS] = [SCHED_NONE; LIVE_PROPS];
 static mut WAIT_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 /// m_vecLastPosition (STORE_LASTPOSITION), the zero vector when clear.
 static mut LAST_POS: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
-/// The point a WAIT_FOR_MOVEMENT walks to when the goal is not the enemy.
+/// Non-enemy movement destination, including the current follow route endpoint.
 static mut MOVE_GOAL: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
 /// m_iHintNode. No hint is ever found: the cook keeps no hint types, and CBaseMonster's
 /// FValidateHintType accepts none.
@@ -62,6 +62,8 @@ const TF_TALKING: u8 = 1 << 3;
 const TF_CROUCHED: u8 = 1 << 4;
 /// `FEAR_TIME` holds a time (m_fearTime has been set).
 const TF_FEARED: u8 = 1 << 5;
+/// Failed local move pending a fresh route. Only talk monsters use this bit.
+const TF_ROUTE_FAILED: u8 = 1 << 6;
 /// m_fAsleep (a houndeye, in `TALK`).
 const HF_ASLEEP: u8 = 1 << 6;
 /// m_fDontBlink with the eye shut (TASK_HOUND_CLOSE_EYE, a houndeye, in `TALK`).
@@ -1051,6 +1053,9 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         // MoveToTarget starts at ACT_WALK (or ACT_WALK_SCARED). Shared
         // tasks run again below on this think, so only RunTask may move.
         T_MOVE_TO_TARGET_RANGE | T_MOVE_TO_TARGET_RANGE_SCARED => {
+            TALK[pi] &= !TF_ROUTE_FAILED;
+            MOVE_GOAL[pi] = cx.player_pos.map(|v| v as i16);
+            prop_nav_cache_invalidate(pi);
             MIND[pi] &= !MIND_RUN;
             Step::Running
         }
@@ -1066,6 +1071,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         T_CANT_FOLLOW => {
             // StopFollowing(FALSE) and PlaySentence(TLK_STOP, 2 to 2.5 s).
             prop_scientist_set_flag(pi, PROP_SCI_FOLLOWING, false);
+            TALK_TARGET[pi] = PROP_TARGET_PLAYER;
             say(pi, line(pi, SP::BA_STOP, SP::SC_STOP), 40 + (hash(pi) % 11) as u16);
             Step::Done
         }
@@ -1588,20 +1594,31 @@ pub(crate) unsafe fn running(pi: usize) -> bool {
 unsafe fn follow_step(cx: &mut Ctx, range: u8, scared: bool) -> Step {
     let pi = cx.pi;
     let (pos, p) = (PROP_POS[pi], cx.player_pos);
-    let d2 = if scared {
+    if scared {
         if hash(pi) % 64 < 4 {
             scream(cx);
         }
         if cx.target == PROP_TARGET_NONE {
             return Step::Failed;
         }
-        dist2_xz(pos, p)
     } else {
         let eye = [p[0], p[1] + VIEW_HEIGHT, p[2]];
         prop_face_point(pi, if TALK[pi] & TF_CLIENT_LOS != 0 { eye } else { p });
-        follower_distance2(pos, p)
-    };
+    }
     let r = range as i32;
+    let mut goal = MOVE_GOAL[pi].map(i32::from);
+    let mut d2 = dist2_xz(pos, goal);
+    if scientist_logic::refresh_follow_goal(d2, dist2_3(goal, p), r) {
+        // Invalidate even on the actor's off tick. Otherwise the next
+        // movement can still take a waypoint toward the old destination.
+        if goal != p {
+            goal = p;
+            TALK[pi] &= !TF_ROUTE_FAILED;
+            MOVE_GOAL[pi] = p.map(|v| v as i16);
+            prop_nav_cache_invalidate(pi);
+        }
+        d2 = if scared { dist2_xz(pos, p) } else { follower_distance2(pos, p) };
+    }
     if d2 < r * r {
         // RouteClear: the next departure must not resume the previous
         // waypoint or wait out a failed step from the route just completed.
@@ -1628,7 +1645,22 @@ unsafe fn follow_step(cx: &mut Ctx, range: u8, scared: bool) -> Step {
     } else {
         scientist_logic::script_move_speed(if run { 2 } else { 1 }, MOVE_TICK, PROP_KIND[pi] == PROP_TYPE_BARNEY) as i32
     };
-    prop_move_towards_point(cx.m, cx.movers, pi, p, speed);
+    match prop_move_towards_goal(cx.m, cx.movers, pi, goal, speed, true) {
+        MoveAttempt::Moved => TALK[pi] &= !TF_ROUTE_FAILED,
+        MoveAttempt::Waiting | MoveAttempt::OffTick => {}
+        MoveAttempt::Blocked => {
+            // Give the graph one refresh from the actual position. Only
+            // another failed probe can dispatch the task's fail schedule.
+            prop_nav_cache_invalidate(pi);
+            if TALK[pi] & TF_ROUTE_FAILED != 0 {
+                PROP_MOVE_COOLDOWN[pi] = 0;
+                PROP_STATE[pi] = PROP_STATE_IDLE;
+                MIND[pi] &= !MIND_RUN;
+                return Step::Failed;
+            }
+            TALK[pi] |= TF_ROUTE_FAILED;
+        }
+    }
     Step::Running
 }
 

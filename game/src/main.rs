@@ -18923,27 +18923,29 @@ unsafe fn prop_check_support(m: &Map, movers: &[phys::Mover], pi: usize) {
 /// monsters of the original route through func_door brushes): a closed door
 /// with no targetname that is not USE-only, the doors the player opens by
 /// walking into them, never a button- or trigger-operated one.
+/// Report any brush mover on the trace, even one already moving. A follower
+/// waiting on a door or lift cannot infer that the static route failed.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn monster_opens_door(m: &Map, movers: &[phys::Mover], pi: usize, goal: [i32; 3]) {
+unsafe fn monster_opens_door(m: &Map, movers: &[phys::Mover], pi: usize, goal: [i32; 3]) -> bool {
     let pos = PROP_POS[pi];
     let (dx, dz) = (goal[0] - pos[0], goal[2] - pos[2]);
     let len = isqrt_i32(dx * dx + dz * dz).max(1);
     let from = [pos[0], pos[1] + 36, pos[2]];
     let to = [from[0] + dx * 48 / len, from[1], from[2] + dz * 48 / len];
     let Some(hit) = phys::trace_line(m, movers, from, to) else {
-        return;
+        return false;
     };
     let ei = hit.mover;
     if ei < 0 || ei as usize >= m.n_ents {
-        return;
+        return false;
     }
     let li = ENT_BRUSH_LOGIC[ei as usize] as usize;
     if li >= m.n_logic.min(MAX_LOGIC)
         || LOGIC_KIND[li] != map::LOGIC_FUNC_DOOR
         || LOGIC_STATE[li] != LOGIC_STATE_BOTTOM
     {
-        return;
+        return true;
     }
     let rec = m.logic(li);
     if rec.targetname == 0 && rec.spawnflags & SF_DOOR_USE_ONLY == 0 {
@@ -18951,9 +18953,18 @@ unsafe fn monster_opens_door(m: &Map, movers: &[phys::Mover], pi: usize, goal: [
         reference_trace::probe_vals(SIM_NOW as u32, "monster_door", &[pi as i32, li as i32]);
         logic_activate_door_linked(m, m.n_logic, m.n_ents, li, rec, map::USE_TOGGLE);
     }
+    true
 }
 
-#[optimize(size)]
+#[derive(Clone, Copy)]
+enum MoveAttempt {
+    Moved,
+    OffTick,
+    Waiting,
+    Blocked,
+}
+
+#[inline(always)]
 unsafe fn prop_move_towards_point(
     m: &Map,
     movers: &[phys::Mover],
@@ -18961,23 +18972,43 @@ unsafe fn prop_move_towards_point(
     goal: [i32; 3],
     speed: i32,
 ) -> bool {
+    // Staggered ticks count as movement to the existing stuck detectors.
+    matches!(prop_move_towards_goal(m, movers, pi, goal, speed, false), MoveAttempt::Moved | MoveAttempt::OffTick)
+}
+
+// A follow task owns its destination until it explicitly refreshes the route.
+// Other callers can change goals without warning, even for a recruited actor.
+#[optimize(size)]
+unsafe fn prop_move_towards_goal(
+    m: &Map,
+    movers: &[phys::Mover],
+    pi: usize,
+    goal: [i32; 3],
+    speed: i32,
+    held_follow_goal: bool,
+) -> MoveAttempt {
     // Walkers move on alternating ticks with a doubled step (HL monsters
     // think at 10 Hz): same world speed, half the floor probes and pathing.
     if (pi as u16 ^ MOVE_TICK) & 1 != 0 {
-        return true; // "moved" as far as the caller's stuck-detection cares
+        return MoveAttempt::OffTick;
     }
     // A walker that just failed every step direction pauses briefly before
     // retrying (HL's failed-local-move wait). Wedged crowds were re-running
     // the full probe fan every move tick.
     if PROP_MOVE_COOLDOWN[pi] > 0 {
         PROP_MOVE_COOLDOWN[pi] -= 1;
-        return false;
+        return MoveAttempt::Waiting;
     }
     let speed = speed * 2;
     if prop_free_mover(PROP_KIND[pi]) {
         // In the flyer code kit (crate::kit): a map with a free mover loads it.
-        return crate::kit::loaded(crate::kit::kits::FLYER)
-            && prop_controller_move_towards_kit(m, movers, pi, goal, speed);
+        return if crate::kit::loaded(crate::kit::kits::FLYER)
+            && prop_controller_move_towards_kit(m, movers, pi, goal, speed)
+        {
+            MoveAttempt::Moved
+        } else {
+            MoveAttempt::Blocked
+        };
     }
     let pos = PROP_POS[pi];
     // Flanking spread (cheap separation): fan hostile combat AI sideways so a
@@ -19011,8 +19042,8 @@ unsafe fn prop_move_towards_point(
         nav_node_count(m),
     ) {
         let cached_dst = prop_nav_cache_get(pi, PROP_NAV_DST_SLOT);
-        let destination = if cached_dst == NAV_NODE_NONE {
-            NAV_NODE_NONE
+        let destination = if held_follow_goal || cached_dst == NAV_NODE_NONE {
+            cached_dst
         } else {
             nav_nearest(m, movers, pi, goal, NAV_NEAREST_RANGE2)
         };
@@ -19027,7 +19058,7 @@ unsafe fn prop_move_towards_point(
                 prop_nav_cache_invalidate(pi);
                 PROP_MOVE_COOLDOWN[pi] = 6;
             }
-            return moved;
+            return if moved { MoveAttempt::Moved } else { MoveAttempt::Waiting };
         } else {
             prop_nav_cache_invalidate(pi);
         }
@@ -19051,7 +19082,7 @@ unsafe fn prop_move_towards_point(
         if !moved {
             PROP_MOVE_COOLDOWN[pi] = 6;
         }
-        return moved;
+        return if moved { MoveAttempt::Moved } else { MoveAttempt::Waiting };
     }
     prop_face_point(pi, goal);
     // Try the authored direction first without the old five-direction fan.
@@ -19067,7 +19098,7 @@ unsafe fn prop_move_towards_point(
         speed,
         false,
     ) {
-        return true;
+        return MoveAttempt::Moved;
     }
     let moved = if let Some(wp) = nav_waypoint_towards(m, movers, pi, goal) {
         let pos = PROP_POS[pi];
@@ -19079,11 +19110,12 @@ unsafe fn prop_move_towards_point(
     } else {
         false
     };
-    if !moved {
-        monster_opens_door(m, movers, pi, goal);
-        PROP_MOVE_COOLDOWN[pi] = 6; // ~0.3 s pause before the next attempt
+    if moved {
+        return MoveAttempt::Moved;
     }
-    moved
+    let mover = monster_opens_door(m, movers, pi, goal);
+    PROP_MOVE_COOLDOWN[pi] = 6;
+    if mover { MoveAttempt::Waiting } else { MoveAttempt::Blocked }
 }
 
 unsafe fn target_org(target: u8, player_pos: [i32; 3], nprops: usize) -> Option<[i32; 3]> {

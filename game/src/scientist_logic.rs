@@ -65,6 +65,13 @@ pub const fn follow_route_precedes_local_step(
     following && script_mode == 0 && cached_source < node_count
 }
 
+/// Both target-range tasks use horizontal distance to the old goal and
+/// three-dimensional displacement of the leader. Both tests are strict.
+#[inline(always)]
+pub const fn refresh_follow_goal(distance2: i32, displacement2: i32, range: i32) -> bool {
+    distance2 < range * range || displacement2 > range * range / 4
+}
+
 #[optimize(size)]
 pub const fn follow_route_should_replan(
     cached_destination: u8,
@@ -77,6 +84,14 @@ pub const fn follow_route_should_replan(
 #[cfg(test)]
 mod follow_route_tests {
     use super::*;
+
+    #[test]
+    fn target_range_refreshes_only_inside_or_beyond_the_thresholds() {
+        assert!(!refresh_follow_goal(128 * 128, 64 * 64, 128));
+        assert!(refresh_follow_goal(128 * 128 - 1, 0, 128));
+        assert!(refresh_follow_goal(128 * 128, 64 * 64 + 1, 128));
+        assert!(refresh_follow_goal(500 * 500, i32::MAX, 128));
+    }
 
     #[optimize(size)]
     #[test]
