@@ -7312,6 +7312,7 @@ const SF_TRIGGER_NOCLIENTS: u16 = 2; // player may NOT fire this trigger (monste
 const SF_TRIGGER_PUSHABLES: u16 = 4; // func_pushable may fire independently of NOCLIENTS
 const SF_TRIGGER_PUSH_START_OFF: u16 = 2; // trigger_push spawns disabled
 const SF_RELAY_FIREONCE: u16 = 1; // trigger_relay removes itself after firing once
+const SF_MESSAGE_ONCE: u16 = 1; // CMessage::Use, independent of the END3 record flag
 const SF_MULTIMAN_THREAD: u16 = 1; // multi_manager clones concurrent runs in GoldSrc
 const SF_BREAK_TRIGGER_ONLY: u16 = 1; // func_breakable: immune to gunfire
 const BREAK_MATERIAL_NONE: u16 = 9; // GoldSrc matNone: breaks without a sound
@@ -12920,6 +12921,11 @@ unsafe fn logic_use_entity_quiet(
             );
             if rec.flags & map::LOGIC_ENV_MESSAGE_ENDS_GAME != 0 {
                 ENDING_IN = TITLE_END + 1;
+            }
+            // Retire the sender even for an empty title such as OPENTITLE3.
+            // Map snapshots already preserve this state across visits.
+            if rec.spawnflags & SF_MESSAGE_ONCE != 0 {
+                LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
             }
         }
         map::LOGIC_CDTRACK => cd_play(li, rec),

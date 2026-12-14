@@ -159,7 +159,7 @@ env_laser|texturescroll|yes|cook:TextureScroll|-|cook: "TextureScroll" -> scroll
 env_laser|width|yes|cook:CLaser takes its width from|-|cook: "width" in the env_laser branch of the collector (half-width)
 env_message|@class|yes|cook:"env_message"|-|titles overlay logic
 env_message|@use|yes|game:LOGIC_ENV_MESSAGE|run:roots-diff
-env_message|flag:1|partial|game:LOGIC_ENV_MESSAGE|-|play-once is implied
+env_message|flag:1|yes|game:SF_MESSAGE_ONCE|-|CMessage::Use retires the individual message after its first display
 env_message|messageattenuation|cosmetic|-|-
 env_message|messagevolume|cosmetic|-|-
 env_render|@class|yes|cook:"env_render"|-|actor render-state controller
