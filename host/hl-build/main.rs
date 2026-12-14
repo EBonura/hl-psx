@@ -2538,10 +2538,11 @@ fn link_stack_reserve(repository: &Path, features: Option<&str>) -> Result<u32> 
 /// in the replay; add its map here (or set `HLPSX_COLLECT_MAPS` yourself).
 const PGO_COLLECT_MAPS: &str = "6,7,9,10";
 
-// The rebind ELF never runs. Including map 9 in its staging arena overflows
-// the link by 5256 bytes at the initial stack reserve. Keep the full set
-// for the profiling disc and the ELF that translates its sampled addresses.
-const REBIND_MAPS: &str = "6,7,10";
+// The symbol-only ELF never runs. Size its staging window from a small
+// room (c4a2b). Using the three elevator rooms overflows this link by
+// 16,488 bytes. Collection and address translation still need the full
+// tape route, and the shipping link removes this override altogether.
+const REBIND_MAPS: &str = "93";
 
 fn profiling_maps(profile: GuestProfile<'_>) -> &'static str {
     match profile {
@@ -2553,7 +2554,7 @@ fn profiling_maps(profile: GuestProfile<'_>) -> &'static str {
 #[test]
 fn symbol_rebinding_does_not_shrink_the_tape_arena() {
     let reserve = PGO_COLLECT_STACK_RESERVE;
-    assert_eq!(profiling_maps(GuestProfile::RebindElf(reserve)), "6,7,10");
+    assert_eq!(profiling_maps(GuestProfile::RebindElf(reserve)), "93");
     for profile in [
         GuestProfile::Collect(reserve),
         GuestProfile::CollectElf(reserve),
