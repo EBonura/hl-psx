@@ -1048,7 +1048,12 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             PROP_YAW[pi] = prop_with_yaw(PROP_YAW[pi], ((yaw + turn) & 0x0fff) as u16);
             Step::Done
         }
-        T_MOVE_TO_TARGET_RANGE => follow_step(cx, arg),
+        // MoveToTarget starts at ACT_WALK (or ACT_WALK_SCARED). Shared
+        // tasks run again below on this think, so only RunTask may move.
+        T_MOVE_TO_TARGET_RANGE | T_MOVE_TO_TARGET_RANGE_SCARED => {
+            MIND[pi] &= !MIND_RUN;
+            Step::Running
+        }
         T_FACE_TARGET => {
             let p = cx.player_pos;
             prop_face_point(pi, [p[0], p[1] + VIEW_HEIGHT, p[2]]);
@@ -1117,7 +1122,6 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             SHOW[pi] = (SHOW[pi] & SHOW_DANCED) | (h.clip)(T_RUN_PATH_SCARED);
             Step::Running
         }
-        T_MOVE_TO_TARGET_RANGE_SCARED => follow_scared_step(cx, arg),
         T_SPECIES.. => (h.task)(cx, op, arg, false),
         _ => Step::Done,
     }
@@ -1186,7 +1190,9 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
                 _ => Step::Done,
             }
         }
-        T_MOVE_TO_TARGET_RANGE => follow_step(cx, arg),
+        T_MOVE_TO_TARGET_RANGE | T_MOVE_TO_TARGET_RANGE_SCARED => {
+            follow_step(cx, arg, op == T_MOVE_TO_TARGET_RANGE_SCARED)
+        }
         T_WALK_PATH_FOR_UNITS => {
             // The port's move away walks its 100 units; it ends facing the player.
             if PROP_STATE[pi] == PROP_STATE_MOVE_AWAY {
@@ -1258,7 +1264,6 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             }
             s
         }
-        T_MOVE_TO_TARGET_RANGE_SCARED => follow_scared_step(cx, arg),
         T_SAY_FEAR => {
             if time_reached(SIM_NOW, WAIT_UNTIL[pi]) {
                 Step::Done
@@ -1571,22 +1576,51 @@ unsafe fn player_looks_at(pi: usize) -> bool {
     )
 }
 
-/// TASK_MOVE_TO_TARGET_RANGE toward the leader (the player): the port's follow, walking or
-/// running by distance, done within `range` units on his floor.
+/// The renderer reads the same gait the last movement tick selected.
+#[inline(always)]
+pub(crate) unsafe fn running(pi: usize) -> bool {
+    MIND[pi] & MIND_RUN != 0
+}
+
+/// TASK_MOVE_TO_TARGET_RANGE and its scared variant share the same
+/// walk/run band. Only the scared run has its own speed and clip.
 #[optimize(size)]
-unsafe fn follow_step(cx: &mut Ctx, range: u8) -> Step {
+unsafe fn follow_step(cx: &mut Ctx, range: u8, scared: bool) -> Step {
     let pi = cx.pi;
     let (pos, p) = (PROP_POS[pi], cx.player_pos);
-    let eye = [p[0], p[1] + VIEW_HEIGHT, p[2]];
-    prop_face_point(pi, if TALK[pi] & TF_CLIENT_LOS != 0 { eye } else { p });
-    let d2 = follower_distance2(pos, p);
+    let d2 = if scared {
+        if hash(pi) % 64 < 4 {
+            scream(cx);
+        }
+        if cx.target == PROP_TARGET_NONE {
+            return Step::Failed;
+        }
+        dist2_xz(pos, p)
+    } else {
+        let eye = [p[0], p[1] + VIEW_HEIGHT, p[2]];
+        prop_face_point(pi, if TALK[pi] & TF_CLIENT_LOS != 0 { eye } else { p });
+        follower_distance2(pos, p)
+    };
     let r = range as i32;
-    if d2 <= r * r {
+    if d2 < r * r {
         PROP_STATE[pi] = PROP_STATE_IDLE;
+        if scared {
+            SHOW[pi] |= NO_CLIP;
+        }
         return Step::Done;
     }
     PROP_STATE[pi] = PROP_STATE_MOVE;
-    let speed = scientist_logic::follow_move_speed(d2, MOVE_TICK, PROP_KIND[pi] == PROP_TYPE_BARNEY);
+    let run = scientist_logic::follow_runs(d2, running(pi));
+    MIND[pi] = (MIND[pi] & !MIND_RUN) | if run { MIND_RUN } else { 0 };
+    if scared {
+        TALK[pi] &= !TF_CROUCHED;
+        SHOW[pi] = (SHOW[pi] & SHOW_DANCED) | if run { SCI_CLIP_RUN_SCARED as u8 } else { NO_CLIP };
+    }
+    let speed = if scared && run {
+        scientist_logic::COVER_SPEED
+    } else {
+        scientist_logic::script_move_speed(if run { 2 } else { 1 }, MOVE_TICK, PROP_KIND[pi] == PROP_TYPE_BARNEY) as i32
+    };
     prop_move_towards_point(cx.m, cx.movers, pi, p, speed);
     Step::Running
 }
@@ -1839,39 +1873,6 @@ unsafe fn scream(cx: &Ctx) {
         TALK_TARGET[pi] = cx.target;
         say(pi, SP::SCI_SCREAM, 60 + (hash(pi) % 61) as u16);
     }
-}
-
-/// TASK_MOVE_TO_TARGET_RANGE_SCARED toward the leader: a scream 8 times in 64 thinks (half
-/// that a tick), fails without an enemy, done within `range`; the scared run from 270 units,
-/// the walk under it.
-#[optimize(size)]
-unsafe fn follow_scared_step(cx: &mut Ctx, range: u8) -> Step {
-    let pi = cx.pi;
-    if hash(pi) % 64 < 4 {
-        scream(cx);
-    }
-    if cx.target == PROP_TARGET_NONE {
-        return Step::Failed;
-    }
-    let p = cx.player_pos;
-    let d2 = dist2_xz(PROP_POS[pi], p);
-    let r = range as i32;
-    if d2 < r * r {
-        PROP_STATE[pi] = PROP_STATE_IDLE;
-        SHOW[pi] |= NO_CLIP;
-        return Step::Done;
-    }
-    PROP_STATE[pi] = PROP_STATE_MOVE;
-    TALK[pi] &= !TF_CROUCHED;
-    let speed = if d2 >= 270 * 270 {
-        SHOW[pi] = (SHOW[pi] & SHOW_DANCED) | SCI_CLIP_RUN_SCARED as u8;
-        scientist_logic::COVER_SPEED
-    } else {
-        SHOW[pi] |= NO_CLIP;
-        scientist_logic::follow_move_speed(d2, MOVE_TICK, false)
-    };
-    prop_move_towards_point(cx.m, cx.movers, pi, p, speed);
-    Step::Running
 }
 
 // ---- monster_scientist ----

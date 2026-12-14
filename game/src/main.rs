@@ -16735,14 +16735,12 @@ unsafe fn blink_skin(pi: usize, ty: u8) -> u8 {
 /// Barney's run, after his draw.
 const BARNEY_CLIP_RUN: usize = 6;
 
-/// A scientist or Barney following the player at the run's gait
-/// (`scientist_logic::follow_move_speed`): it plays the run.
+/// Keep the follower's clip in step with its scheduled walk or run.
 #[inline]
 unsafe fn follower_runs(pi: usize) -> bool {
     matches!(PROP_KIND[pi], 0 | 1)
         && prop_scientist_flag(pi, PROP_SCI_FOLLOWING)
-        && dist2_xz(PROP_POS[pi], LOGIC_PLAYER_POS)
-            >= scientist_logic::FOLLOW_GAIT_SPLIT * scientist_logic::FOLLOW_GAIT_SPLIT
+        && sched::running(pi)
 }
 
 /// The c1a1b jumpwindow studio sequence carries the houndeye roughly 200 units
