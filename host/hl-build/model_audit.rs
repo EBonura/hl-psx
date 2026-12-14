@@ -219,8 +219,8 @@ pub(crate) fn room_staging_words(rooms: &Path) -> Result<usize> {
     Ok(room_budget::map_staging_words(largest))
 }
 const MAX_LOADED_MODELS: usize = 26;
-const POOL_FACE_RUN_CAP: usize = 192;
-const POOL_TEX_SLOTS: usize = 176;
+const POOL_FACE_RUN_CAP: usize = hl_format::room_budget::POOL_FACE_RUN_CAP;
+const POOL_TEX_SLOTS: usize = hl_format::room_budget::POOL_TEX_SLOTS;
 const N_MODEL_TYPES: usize = 110;
 const MODEL_GEOM_CHUNK_BASE: usize = 1300;
 const MODEL_TEX_CHUNK_BASE: usize = 1100;
@@ -898,6 +898,7 @@ fn visible_bodies(
     carry_count: usize,
     carry_only: bool,
     has_body_masks: bool,
+    clips: usize,
 ) -> u8 {
     if !has_body_masks {
         return 0xff;
@@ -923,7 +924,7 @@ fn visible_bodies(
         .iter()
         .filter(|actor| actor.ty == ty)
         .fold(0u8, |mask, actor| mask | (1 << actor.body.min(7)));
-    mask.max(1)
+    hl_format::map::visible_actor_bodies(ty, mask, clips)
 }
 
 fn model_name(ty: u8) -> &'static str {
@@ -1058,6 +1059,7 @@ fn simulate(
                     carry_count,
                     carry_only,
                     !chunk.body_ranges.is_empty(),
+                    chunk.n_clips,
                 );
                 let (model_faces, model_runs, model_textures, kept_bytes) =
                     chunk.visible_stats(bodies);
@@ -2555,8 +2557,8 @@ mod tests {
         );
         for declaration in [
             "const MAX_LOADED_MODELS: usize = 26;",
-            "const POOL_TEX_SLOTS: usize = 176;",
-            "const POOL_FACE_RUN_CAP: usize = 192;",
+            "const POOL_TEX_SLOTS: usize = hl_format::room_budget::POOL_TEX_SLOTS;",
+            "const POOL_FACE_RUN_CAP: usize = hl_format::room_budget::POOL_FACE_RUN_CAP;",
             "const FACE_REGION_WORDS: usize = hl_format::room_budget::FACE_REGION_WORDS;",
             "const ARENA_WORDS: usize = MAP_WORDS + MODEL_WORDS + FACE_REGION_WORDS;",
             "const VM_POOL_WORDS: usize = room_budget::VM_POOL_WORDS;",

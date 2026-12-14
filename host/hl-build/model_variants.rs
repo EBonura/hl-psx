@@ -273,15 +273,14 @@ fn scripted_only_variant(ty: u8) -> bool {
 }
 
 fn base_clip_count(ty: u8) -> usize {
+    if let Some(first) = hl_format::map::heal_slot(ty) {
+        return first + 3;
+    }
     match ty {
         14 => 2,
         // Barney's draw and run, then his five other deaths (game/src/pose_variants.rs), follow
         // his five.
         1 => 12,
-        // The scientist's scared run (run1), his crouch, crouch idle and stand (the cover
-        // and hide schedules, CScientist), his run and his five other deaths
-        // (game/src/pose_variants.rs) follow his five.
-        0 => 15,
         // The bullsquid's bite, tail whip, ACT_DIESIMPLE death (die1), and its meal's eat,
         // sniff and walk (game/src/squid_meal.rs) follow its five.
         7 => 11,
@@ -519,7 +518,13 @@ fn build_variant(
         .collect::<Vec<_>>();
     let (mode, available) =
         special_fields(map, ty).unwrap_or_else(|| ("--mdl7", global_actual.clone()));
-    let base_count = base_clip_count(ty).min(available.len());
+    // A corpse-only model has no scripts or incoming companions. Keep its
+    // old layout so its room pays neither track bytes nor needle faces.
+    let base_count = if dead_only {
+        hl_format::map::heal_slot(ty).unwrap_or_else(|| base_clip_count(ty))
+    } else {
+        base_clip_count(ty)
+    }.min(available.len());
     let mut geometry_fields = available[..base_count].to_vec();
     if dead_only {
         // Every actor of this type in the map is a corpse set down dead (the
@@ -925,6 +930,30 @@ pub fn clips_manifest(repository: &Path, map_index: usize) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn healing_clips_are_resident_even_without_script_references() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hl-content/model-roster.txt");
+        let roster = load_roster(&path).unwrap();
+        for ty in [0, 54] {
+            let roster = &roster[&ty];
+            let first = hl_format::map::heal_slot(ty).unwrap();
+            for carry in [false, true] {
+                let scripts = BTreeSet::from(["idle1".to_owned()]);
+                let v = build_variant("c1a1b", ty, &scripts, carry, false, roster, &HashMap::new());
+                let clips = &v.geometry.fields[first..first + 3];
+                assert_eq!(clips.iter().map(|c| field_label(c)).collect::<Vec<_>>(),
+                    ["pull_needle", "give_shot", "return_needle"]);
+            }
+            let dead = build_variant("c4a1b", ty, &BTreeSet::new(), false, true, roster, &HashMap::new());
+            assert_eq!(dead.geometry.fields.len(), first);
+            for mask in 1..16 {
+                assert_eq!(hl_format::map::visible_actor_bodies(ty, mask, first), mask);
+                assert_eq!(hl_format::map::visible_actor_bodies(ty, mask, first + 3), mask * 17);
+                assert_eq!(hl_format::map::visible_actor_bodies(25, mask, first + 3), mask);
+            }
+        }
+    }
 
     #[test]
     fn a_map_only_retains_the_static_corpse_poses_it_uses() {

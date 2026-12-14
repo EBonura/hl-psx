@@ -55,6 +55,12 @@ pub const fn map_staging_words(max_room_bytes: usize) -> usize {
 /// (`cargo hl-build audit`) proves the fit of every map and transition.
 pub const FACE_REGION_FACES: usize = 7_200;
 
+/// Each scientist stream adds at most six runs and two textures for the
+/// needle. The archived high-water marks are 192 runs and 176 textures.
+/// c1a1b has two streams at 189 runs, c4a3 has two at 182.
+pub const POOL_FACE_RUN_CAP: usize = 201;
+pub const POOL_TEX_SLOTS: usize = 178;
+
 /// Words one model's render faces take in the face region: one index word per
 /// face, then the 6-byte payloads rounded up to a whole word, then a 2-byte packed
 /// face normal per face (the directional shade), rounded up to a whole word.

@@ -1968,6 +1968,16 @@ unsafe fn feared_now(pi: usize) {
     TALK[pi] |= TF_FEARED;
 }
 
+pub(super) unsafe fn healing_ticks(pi: usize) -> u8 {
+    if pi < LIVE_PROPS && SCHED[pi] == S_SCI_HEAL {
+        let left = prop_attack_cooldown(pi);
+        if left <= scientist_logic::HEAL_TOTAL_TICKS {
+            return left;
+        }
+    }
+    0
+}
+
 /// The scientist's look, on its staggered look ticks: the nearest hostile in clear sight
 /// within 2,048 units, else the enemy it remembers (the player who hurt it: in sight while the
 /// line to his eye is clear). Seeing it renews m_fearTime; fifteen seconds unseen and the

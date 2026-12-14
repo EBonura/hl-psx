@@ -853,6 +853,25 @@ pub const HEAL_TOTAL_TICKS: u8 = HEAL_PULL_TICKS + HEAL_SHOT_TICKS + HEAL_RETURN
 /// Frame 17 of 24 at 15 fps is 22.7 ticks into give_shot.
 pub const HEAL_EVENT_LEFT: u8 = HEAL_RETURN_TICKS + HEAL_SHOT_TICKS - 23;
 
+/// Local clip, duration and elapsed ticks. A range abort jumps straight to
+/// return_needle, so use the same countdown as the gameplay event.
+pub fn heal_pose(left: u8) -> (usize, usize, usize) {
+    let (clip, ticks, end) = if left > HEAL_RETURN_TICKS + HEAL_SHOT_TICKS {
+        (0, HEAL_PULL_TICKS, HEAL_TOTAL_TICKS)
+    } else if left > HEAL_RETURN_TICKS {
+        (1, HEAL_SHOT_TICKS, HEAL_RETURN_TICKS + HEAL_SHOT_TICKS)
+    } else {
+        (2, HEAL_RETURN_TICKS, HEAL_RETURN_TICKS)
+    };
+    (clip, ticks as usize, (end - left) as usize)
+}
+
+/// Studio events 2 and 3 at frames 25 and 11 respectively, rounded up
+/// from 15 fps to the first 20 Hz simulation tick at or after each event.
+pub fn needle_visible(left: u8) -> bool {
+    left <= HEAL_TOTAL_TICKS - 34 && left > HEAL_RETURN_TICKS - 15
+}
+
 /// CanHeal's health test (the clock is checked separately).
 #[inline(always)]
 pub const fn heal_wanted(player_health: u16) -> bool {
@@ -1767,6 +1786,29 @@ mod tests {
     }
 
     #[optimize(size)]
+    #[test]
+    fn healing_tracks_the_model_events_and_aborted_shot() {
+        let mut left = HEAL_TOTAL_TICKS;
+        for (clip, frames) in [36, 24, 21].into_iter().enumerate() {
+            let ticks = frames * 20 / 15;
+            for elapsed in 0..ticks {
+                assert_eq!(heal_pose(left), (clip, ticks, elapsed));
+                let frame = elapsed * 15 / 20;
+                assert_eq!(needle_visible(left), match clip {
+                    0 => frame >= 25,
+                    1 => true,
+                    _ => frame < 11,
+                });
+                assert_eq!(left == HEAL_EVENT_LEFT, clip == 1 && elapsed == 23);
+                left -= 1;
+            }
+        }
+        assert!(!needle_visible(0));
+        let abort = heal_abort(50, 91 * 91).unwrap();
+        assert_eq!(heal_pose(abort), (2, 28, 0));
+        assert!(needle_visible(abort));
+    }
+
     #[test]
     fn heal_runs_pull_shot_return_and_fires_once_on_the_event() {
         // The caller counts `left` down one per tick; the event sits 71 ticks in.

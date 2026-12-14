@@ -79,6 +79,25 @@ pub mod gib_model {
 }
 
 pub mod map {
+    /// First of pull_needle, give_shot and return_needle in model-roster.txt.
+    /// The scripted sitter has only five common slots before these clips.
+    pub const fn heal_slot(ty: u8) -> Option<usize> {
+        match ty {
+            0 => Some(15),
+            54 => Some(5),
+            _ => None,
+        }
+    }
+
+    /// The needle is a bodygroup with base 4. Retain both positions for loaded heads only.
+    pub const fn visible_actor_bodies(ty: u8, mask: u8, clips: usize) -> u8 {
+        let mask = if mask == 0 { 1 } else { mask };
+        match heal_slot(ty) {
+            Some(first) if first + 3 <= clips => mask | (mask << 4) | (mask >> 4),
+            _ => mask,
+        }
+    }
+
     pub const SCIENTIST_CORPSE_POSES: [&str; 7] = [
         "lying_on_back",
         "lying_on_stomach",

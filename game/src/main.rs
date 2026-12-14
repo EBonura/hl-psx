@@ -1207,21 +1207,16 @@ const WEAPON_MODEL_TYPES: [(u8, usize); 2] = [
 ];
 const PROP_TYPE_SNARK: u8 = 58;
 const MAX_LOADED_MODELS: usize = 26; // c3a2d roster, weaponbox, death drop, the player's mine and snark
-                                     // Full 96-map + 222-transition roster audit peaks at 174 resident actor
-                                     // textures on c1a1f -> c1a1b. Two spare slots cover alignment/roster churn;
-                                     // each TexSlot is 32 bytes.
-const POOL_TEX_SLOTS: usize = 176;
+const POOL_TEX_SLOTS: usize = hl_format::room_budget::POOL_TEX_SLOTS;
 // Authored weaponboxes raise the full-campaign c4a3 model roster to 8,027
 // faces. Each face occupies ten bytes across the index and UV streams, in the
 // arena's face region (`room_budget::FACE_REGION_FACES`) and, past it, the
 // model pool's spare tail. The Rust campaign model-pool audit rejects any later
 // overflow.
 const _: () = assert!(core::mem::size_of::<ModelRenderFacePayload>() == 6);
-// Body/texture runs peak at 184 on the carry-heavy c1a1f -> c1a1b edge after
-// compact carry variants make every actor resident. Keep eight aligned guards.
 // Texture ids live here rather than in every face payload, saving over 15 KiB
 // at fixed face capacity.
-const POOL_FACE_RUN_CAP: usize = 192;
+const POOL_FACE_RUN_CAP: usize = hl_format::room_budget::POOL_FACE_RUN_CAP;
 const MODEL_SLOT_NONE: u8 = 0xFF;
 const MODEL_GEOM_CHUNK_BASE: u32 = 1300;
 const MODEL_TEX_CHUNK_BASE: u32 = 1100;
@@ -5324,16 +5319,15 @@ unsafe fn loaded_model(slot: usize) -> &'static Model {
 }
 
 /// Union of studio body values that can be visible for this model stream.
-/// Filtering unused heads before the face pool keeps the campaign's audited
-/// 8,192-face capacity intact. Barney retains all three gun states because his
-/// body changes at runtime; scientist heads are immutable outside the syringe
-/// animation, which this runtime does not yet schedule.
+/// Filter unused heads before allocating faces. Barney retains all three gun states because his
+/// body changes at runtime. A healing scientist retains both needle states.
 unsafe fn model_visible_bodies(
     ty: usize,
     nprops: usize,
     ncarry: usize,
     carry_variant: bool,
     has_body_masks: bool,
+    clips: usize,
 ) -> u8 {
     if !has_body_masks {
         return 0xff;
@@ -5376,11 +5370,7 @@ unsafe fn model_visible_bodies(
         }
         ci += 1;
     }
-    if mask == 0 {
-        1
-    } else {
-        mask
-    }
+    hl_format::map::visible_actor_bodies(ty as u8, mask, clips)
 }
 
 /// `Model::render_face_run_count` kept out of line: inlined into `stream_map_models`, its loop
@@ -5593,7 +5583,7 @@ unsafe fn stream_map_models(
         };
         let md = model::load(streamed_model_bytes_at(gw * 4, glen));
         let visible_bodies =
-            model_visible_bodies(ty, nprops, ncarry, carry_variant, md.has_body_masks());
+            model_visible_bodies(ty, nprops, ncarry, carry_variant, md.has_body_masks(), md.clip_count());
         let model_faces = md.render_face_count(visible_bodies);
         let model_runs = model_face_runs(&md, visible_bodies);
         let compact_body_textures = md.has_body_masks();
@@ -16808,6 +16798,20 @@ fn prop_anim_frame(
         let clip = SEAT_SLOTS[sequence].min(md.clip_count().saturating_sub(1));
         return md.one_shot_clip_phase(clip, ticks, phase);
     }
+    if state == PROP_STATE_IDLE && hit_flash == 0 {
+        if let Some(first) = hl_format::map::heal_slot(unsafe { PROP_KIND[pi] }) {
+            let left = unsafe { sched::healing_ticks(pi) };
+            if left != 0 && first + 2 < md.clip_count() {
+                forget_clip();
+                if !pose {
+                    return (0, 0, 0);
+                }
+                let (offset, ticks, elapsed) = scientist_logic::heal_pose(left);
+                // Include both endpoints: 48 samples span 47 tick intervals.
+                return md.one_shot_clip_phase(first + offset, ticks - 1, elapsed);
+            }
+        }
+    }
     // The houndeye's hop back replaces its flinch (CHoundeye::GetSchedule in combat).
     let hopping =
         unsafe { PROP_KIND[pi] == PROP_TYPE_HOUNDEYE && sched::houndeye_hopping(pi, state) };
@@ -22973,8 +22977,7 @@ unsafe fn barney_fire(
 /// CScientist's heal schedule, once begun, runs to its end whatever happens
 /// (its interrupt mask is empty). The ticks left ride on the attack-cooldown
 /// byte, which no scientist uses otherwise and which already counts down.
-/// The needle sequences are not among the scientist's cooked clips, so the
-/// animation stays the idle stance while the timing is the retail one.
+/// The pose and syringe bodygroup read the same countdown at draw time.
 #[inline(never)]
 unsafe fn scientist_heal_tick(pi: usize, left: u8, player_pos: [i32; 3], health: &mut u16) {
     PROP_STATE[pi] = PROP_STATE_IDLE;
@@ -45660,6 +45663,12 @@ fn play(
                 } else if ty == PROP_TYPE_HOUNDEYE || ty == PROP_TYPE_BULLSQUID {
                     // The eye's skin family rides on the body index (the cooker's skin masks).
                     blink_skin(pi, ty)
+                } else if prop_is_scientist(ty) && PROP_STATE[pi] == PROP_STATE_IDLE
+                    && PROP_HIT_FLASH[pi] == 0
+                    && scientist_logic::needle_visible(sched::healing_ticks(pi))
+                {
+                    // Keep the saved head and voice pitch independent of the needle.
+                    prop_body_value(packed_yaw) | 4
                 } else {
                     prop_body_value(packed_yaw)
                 };
