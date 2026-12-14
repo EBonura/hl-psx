@@ -582,6 +582,30 @@ pub const fn selector_kind(code: u8) -> Option<u8> {
     }
 }
 
+/// LimitFollowers(player, 1) visits each friend class before moving on.
+/// Once a scientist has run TalkInit, a guard enumerates scientists first.
+/// CScientist::FriendNumber rotates that list, putting guards before other
+/// standing scientists. Seated scientists have no FollowerUse. Keep the
+/// first live follower of the preferred class, with stable ties.
+#[inline(always)]
+pub fn displaced_follower(
+    kept: &mut Option<(usize, bool)>,
+    recruiting_scientist: bool,
+    slot: usize,
+    scientist: bool,
+) -> Option<usize> {
+    let preferred = scientist != recruiting_scientist;
+    if let Some((current, was_preferred)) = *kept {
+        if was_preferred || !preferred {
+            return Some(slot);
+        }
+        *kept = Some((slot, true));
+        return Some(current);
+    }
+    *kept = Some((slot, preferred));
+    None
+}
+
 /// GoldSrc `FollowerUse` distilled to the state this port stores.
 ///
 /// A current follower may always be dismissed.  A dead or player-provoked scientist never starts following.
@@ -1210,6 +1234,27 @@ mod tests {
     }
 
     #[optimize(size)]
+    #[test]
+    fn a_third_follower_preserves_the_first_friend_in_class_order() {
+        for recruit in [false, true] {
+            // Compare the one-pass selection with the original class scans.
+            for bits in 0u8..16 {
+                let actors = [0, 1, 2, 3].map(|i| bits & (1 << i) != 0);
+                let expected = actors.iter().position(|&s| s != recruit).unwrap_or(0);
+                let mut kept = None;
+                let mut dismissed = 0u8;
+                for (slot, scientist) in actors.into_iter().enumerate() {
+                    if let Some(old) = displaced_follower(&mut kept, recruit, slot, scientist) {
+                        assert_eq!(dismissed & (1 << old), 0);
+                        dismissed |= 1 << old;
+                    }
+                }
+                assert_eq!(kept.unwrap().0, expected);
+                assert_eq!(dismissed, 15 ^ (1 << expected));
+            }
+        }
+    }
+
     #[test]
     fn follower_use_obeys_predisaster_provoked_dead_and_nointerrupt_rules() {
         assert_eq!(

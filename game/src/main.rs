@@ -14699,14 +14699,28 @@ unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
     }
     let duration = talker_say(voice, pi);
     TALKING_PROP = pi as u8;
-    // Alternate replies are outside the six-bit mouth index. Use the
-    // original alias for the envelope and the actual sample for timing.
-    TALKING_VOICE = MAP_TALK_IDS[group * 3 + action as usize];
-    TALKING_UNTIL = now.wrapping_add(duration.max(1));
-    prop_client_push_set(pi, false);
-    // FollowerUse's lines talk to the player (m_hTalkTarget = m_hTargetEnt).
+    // Only PlayScriptedSentence sets m_useTime. A direct reply may be
+    // interrupted by another +use. Keep the mouth on the sample clock
+    // and the shared talk lock on the authored duration (20 Hz).
+    TALKING_VOICE = MAP_TALK_IDS[group * 3 + action as usize]
+        | TALKING_VOICE_CUE
+        | TALKING_VOICE_AUTONOMOUS;
+    TALKING_CUE_END = now.wrapping_add(duration);
+    let ticks = if action == 2 {
+        40
+    } else {
+        56 + actor_rand(pi, 14, 9) as u16
+    };
+    TALKING_UNTIL = now.wrapping_add(ticks);
+    prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
     if sched::runs(PROP_KIND[pi]) {
-        sched::set_talk_target(pi, PROP_TARGET_PLAYER);
+        if action != 2 {
+            sched::set_talk_target(pi, PROP_TARGET_PLAYER);
+        } else if group == 1 {
+            // CScientist::DeclineFollowing faces its enemy. Barney leaves
+            // his existing talk target alone.
+            sched::set_talk_target(pi, PROP_AI_TARGET[pi]);
+        }
     }
     #[cfg(feature = "reference-trace")]
     reference_trace::talk(
@@ -14722,6 +14736,16 @@ unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
         PROP_POS[pi],
         PROP_POS[pi],
     );
+}
+
+#[inline(never)]
+#[optimize(size)]
+unsafe fn stop_follower(pi: usize, now: u16) {
+    prop_scientist_set_flag(pi, PROP_SCI_FOLLOWING, false);
+    prop_nav_cache_invalidate(pi);
+    if !prop_scientist_flag(pi, PROP_SCI_PROVOKED) {
+        prop_use_reply(pi, 1, now);
+    }
 }
 
 #[inline(never)]
@@ -14854,21 +14878,24 @@ unsafe fn logic_try_use(
                 if prop_script_busy(best_prop) {
                     prop_script_clear(best_prop);
                 }
-                // SDK LimitFollowers(player, 1) prunes older talk followers
-                // beyond the first before adding this scientist. With the new
-                // actor that permits at most two total followers.
-                let mut kept = false;
-                let mut qi = 0usize;
-                while qi < nprops {
-                    if qi != best_prop && prop_scientist_flag(qi, PROP_SCI_FOLLOWING) {
-                        if kept {
-                            prop_scientist_set_flag(qi, PROP_SCI_FOLLOWING, false);
-                            prop_nav_cache_invalidate(qi);
-                        } else {
-                            kept = true;
+                let mut kept = None;
+                let recruit = prop_is_scientist(PROP_KIND[best_prop]);
+                for qi in 0..nprops {
+                    if qi != best_prop
+                        && PROP_ACTIVE[qi] != 0
+                        && PROP_HEALTH[qi] > 0
+                        && prop_is_human(PROP_KIND[qi])
+                        && prop_scientist_flag(qi, PROP_SCI_FOLLOWING)
+                    {
+                        if let Some(old) = scientist_logic::displaced_follower(
+                            &mut kept,
+                            recruit,
+                            qi,
+                            prop_is_scientist(PROP_KIND[qi]),
+                        ) {
+                            stop_follower(old, now);
                         }
                     }
-                    qi += 1;
                 }
                 prop_scientist_set_flag(best_prop, PROP_SCI_FOLLOWING, true);
                 prop_scientist_set_flag(best_prop, PROP_SCI_HELLO_SAID, true);
@@ -14882,11 +14909,7 @@ unsafe fn logic_try_use(
                     PROP_MOVE_COOLDOWN[best_prop] = 0;
                 }
             }
-            scientist_logic::FollowUse::Stop => {
-                prop_scientist_set_flag(best_prop, PROP_SCI_FOLLOWING, false);
-                prop_nav_cache_invalidate(best_prop);
-                prop_use_reply(best_prop, 1, now);
-            }
+            scientist_logic::FollowUse::Stop => stop_follower(best_prop, now),
             scientist_logic::FollowUse::Decline => prop_use_reply(best_prop, 2, now),
             scientist_logic::FollowUse::Ignore => {}
         }
