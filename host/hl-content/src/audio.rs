@@ -1526,16 +1526,27 @@ fn prepend_use_replies(
                         .filter(|key| sentences.contains_key(key))
                 })
                 .unwrap_or_else(|| defaults[index].to_string());
-            let wavs = sentences
-                .get(&key)
-                .ok_or_else(|| format!("missing NPC use sentence {key}"))?;
-            push_voice_key(
-                result,
-                seen,
-                format!("use:{tag}:{action}"),
-                wavs.clone(),
-                MapAudioClass::Dialogue,
-            );
+            let alias = format!("use:{tag}:{action}");
+            let mut add = |alias: String, key: &str| -> Result<()> {
+                let wavs = sentences
+                    .get(key)
+                    .ok_or_else(|| format!("missing NPC use sentence {key}"))?;
+                push_voice_key(result, seen, alias, wavs.clone(), MapAudioClass::Dialogue);
+                Ok(())
+            };
+            add(alias.clone(), &key)?;
+            if index == 2 {
+                // Keep the base-disc line first, then the rest of the POK group.
+                let (prefix, count) = if tag == "barney" { ("BA_POK", 4) } else { ("SC_POK", 5) };
+                let mut offset = 1;
+                for n in 0..count {
+                    let variant = format!("{prefix}{n}");
+                    if variant != key {
+                        add(format!("{alias}:{offset}"), &variant)?;
+                        offset += 1;
+                    }
+                }
+            }
         }
     }
     Ok(())
@@ -4851,6 +4862,35 @@ mod tests {
         assert_eq!(result[1].wavs, ["BA_HAZ_WAIT0.wav"]);
         assert_eq!(result[2].key, "use:scientist:start");
         assert_eq!(result[3].wavs, ["SC_WAIT6.wav"]);
+    }
+
+    #[test]
+    fn predisaster_declines_keep_both_groups_contiguous_and_complete() {
+        let actors = ["monster_barney", "monster_scientist"].map(|class| {
+            HashMap::from([
+                ("classname".into(), class.into()),
+                ("spawnflags".into(), "256".into()),
+            ])
+        });
+        let mut sentences = HashMap::new();
+        for (prefix, count) in [("BA_POK", 4), ("SC_POK", 5)] {
+            for n in 0..count {
+                let name = format!("{prefix}{n}");
+                sentences.insert(name.clone(), vec![name]);
+            }
+        }
+        let mut result = Vec::new();
+        prepend_use_replies(&actors, &sentences, &mut HashSet::new(), &mut result).unwrap();
+        assert_eq!(result.len(), 9);
+        for (group, tag, base) in [(&result[..4], "barney", "BA_POK2"), (&result[4..], "scientist", "SC_POK1")] {
+            assert_eq!(group[0].wavs, [base]);
+            for (i, entry) in group.iter().enumerate() {
+                let suffix = if i == 0 { String::new() } else { format!(":{i}") };
+                assert_eq!(entry.key, format!("use:{tag}:decline{suffix}"));
+                assert!(sentences.remove(&entry.wavs[0]).is_some());
+            }
+        }
+        assert!(sentences.is_empty());
     }
 
     #[test]

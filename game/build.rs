@@ -1403,6 +1403,7 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
         .filter(|line| !line.trim().is_empty() && !line.trim().starts_with('#'))
         .count();
     let mut rows = vec![[255, 255, 255, 255, 255, 255, 0]; map_count];
+    let mut extra = vec![[0u8; 2]; map_count];
     let mut greetings = std::collections::HashSet::new();
     // Maps whose pack gave up the seated scientists' own lines: they stay quiet (0x40).
     let mut seated_off = std::collections::HashSet::new();
@@ -1420,6 +1421,22 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
         }
         if fields[2] == "seated:off" {
             seated_off.insert(map);
+            continue;
+        }
+        // The runtime adds a small offset to the first decline ID. Never
+        // let an incomplete or reordered pack point into unrelated speech.
+        if let Some((key, suffix)) = fields[2].rsplit_once(":decline:") {
+            let group = match key {
+                "use:barney" => 0,
+                "use:scientist" => 1,
+                _ => panic!("unknown decline group {key}"),
+            };
+            let offset = suffix.parse::<u8>().unwrap();
+            let base = rows[map][group * 3 + 2];
+            assert!(id < 63 && base < id && id - base == offset && offset == extra[map][group] + 1,
+                    "noncontiguous decline group on map {map}");
+            extra[map][group] = offset;
+            rows[map][6] = rows[map][6].max(id + 1);
             continue;
         }
         let slot = match fields[2] {
@@ -1441,6 +1458,14 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
         }
     }
     for (map, row) in rows.iter_mut().enumerate() {
+        // A legacy pack has only the base alias. Bit 7 marks a complete
+        // group in the local lookup table, never in the mixer voice ID.
+        for (group, &count) in extra[map].iter().enumerate() {
+            if count != 0 {
+                assert_eq!(count as usize, 3 + group, "partial decline group on map {map}");
+                row[group * 3 + 2] |= 0x80;
+            }
+        }
         assert!(row[6] < 0x40, "NPC use voices leave no room for the voice flags");
         if !greetings.contains(&map) {
             row[6] |= 0x80;

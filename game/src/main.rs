@@ -4311,6 +4311,8 @@ static mut MAP_VOICE_PREFIX: u8 = 0;
 /// MAP_VOICE_PREFIX's flag for a map whose pack gave up the seated scientists' own lines.
 const MAP_VOICE_SEATED_OFF: u8 = 0x40;
 static mut MAP_TALK_IDS: [u8; 6] = [u8::MAX; 6];
+// SENTENCEG picks without replacement across all speakers of each group.
+static mut DECLINE_LEFT: [u8; 2] = [0; 2];
 const _: () = assert!(room_budget::TALK_VOICES.len() == menu::MAPS.len());
 const TALKING_VOICE_ID_MASK: u8 = 0x3f;
 const TALKING_VOICE_AUTONOMOUS: u8 = 0x80;
@@ -14672,9 +14674,23 @@ fn logic_is_use_target(rec: map::LogicEnt) -> bool {
 #[inline(never)]
 #[optimize(size)]
 unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
-    let voice = MAP_TALK_IDS[usize::from(prop_is_scientist(PROP_KIND[pi])) * 3 + action as usize];
+    let group = usize::from(prop_is_scientist(PROP_KIND[pi]));
+    let mut voice = MAP_TALK_IDS[group * 3 + action as usize];
     if voice == u8::MAX {
         return;
+    }
+    if voice & 0x80 != 0 {
+        let mut left = DECLINE_LEFT[group];
+        if left == 0 {
+            left = (1 << (4 + group)) - 1;
+        }
+        let mut choices = left;
+        for _ in 0..actor_rand(pi, 13, left.count_ones()) {
+            choices &= choices - 1;
+        }
+        let offset = choices.trailing_zeros() as u8;
+        DECLINE_LEFT[group] = left ^ (1 << offset);
+        voice = (voice & TALKING_VOICE_ID_MASK) + offset;
     }
     let duration = talker_say(voice, pi);
     TALKING_PROP = pi as u8;
