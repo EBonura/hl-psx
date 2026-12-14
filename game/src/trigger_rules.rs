@@ -94,6 +94,24 @@ pub const fn button_action(top: bool, flags: u16, wait: i16) -> Option<ButtonAct
     }
 }
 
+/// CBaseButton::ButtonBackHome runs only at the bottom of a return stroke.
+/// A stationary toggle already fired synchronously in button_action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonHome {
+    FireTargets,
+    ReleaseMultisource,
+}
+
+pub const fn button_home(flags: u16, wait: i16) -> Option<ButtonHome> {
+    if flags & SF_BUTTON_DONTMOVE != 0 || wait < 0 {
+        None
+    } else if flags & SF_BUTTON_TOGGLE != 0 {
+        Some(ButtonHome::FireTargets)
+    } else {
+        Some(ButtonHome::ReleaseMultisource)
+    }
+}
+
 // ------------------------------------------------------------- globalname
 
 /// The recent 16 global breakables stored on a card or at map entry.
@@ -401,6 +419,20 @@ mod tests {
         assert_eq!(button_action(true, 33, -1), None);
         assert_eq!(button_action(false, 1, 60), Some(Wait));
         assert_eq!(button_action(true, 32, 60), Some(Return));
+    }
+
+    #[test]
+    fn moving_buttons_fire_at_home_or_release_only_their_multisource() {
+        use ButtonHome::*;
+        // Lift gates, conveyors and the two shootable track switches.
+        for flags in [32, 96, 98, 160, 162] {
+            assert_eq!(button_action(true, flags, 40), Some(ButtonAction::Return));
+            assert_eq!(button_home(flags, 40), Some(FireTargets));
+        }
+        // c3a2b *22 and *23 automatically release ms2 and ms1.
+        assert_eq!(button_home(128, 60), Some(ReleaseMultisource));
+        assert_eq!(button_home(33, 60), None);
+        assert_eq!(button_home(98, -1), None);
     }
 
     #[test]

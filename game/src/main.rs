@@ -10893,6 +10893,40 @@ unsafe fn logic_activate_door_linked(
     }
 }
 
+#[optimize(size)]
+fn logic_multisource_member(m: &Map, rec: &map::LogicEnt, caller_li: u16) -> u8 {
+    // Registration aux stores exact source LogicRec indices.
+    for ai in 0..rec.aux_count.min(32) {
+        if m.logic_aux(rec.first_aux + ai).target == caller_li {
+            return ai as u8;
+        }
+    }
+    u8::MAX
+}
+
+#[optimize(size)]
+unsafe fn logic_release_button_input(m: &Map, nlogic: usize, source: usize, target: u16) {
+    if target == 0 {
+        return;
+    }
+    for gate in 0..nlogic {
+        if LOGIC_KIND[gate] == map::LOGIC_MULTISOURCE
+            && LOGIC_STATE[gate] != LOGIC_STATE_REMOVED
+            && logic_cached_targetname(gate) == target
+        {
+            let member = logic_multisource_member(m, &m.logic(gate), source as u16);
+            if member < 32 {
+                // ButtonBackHome undoes this button's press. Snapshots keep
+                // the returning brush but can omit its input bit, so clearing
+                // must never create a new completion edge on restore.
+                let bits = logic_multisource_bits(gate) & !(1u32 << member);
+                logic_multisource_store_bits(gate, bits);
+                LOGIC_STATE[gate] = LOGIC_STATE_BOTTOM;
+            }
+        }
+    }
+}
+
 #[inline(always)]
 unsafe fn logic_multisource_bits(li: usize) -> u32 {
     LOGIC_COUNTER[li] as u16 as u32 | ((LOGIC_NEXT[li] as u32) << 16)
@@ -12621,17 +12655,7 @@ unsafe fn logic_use_entity_step(
             logic_sub_use_targets(m, nlogic, nents, li, &rec, now, map::USE_TOGGLE, depth + 1);
         }
         map::LOGIC_MULTISOURCE => {
-            // Registration aux stores exact source LogicRec indices. Unknown
-            // callers (player/world/synthetic paths) do not mutate the gate.
-            let mut member = u8::MAX;
-            let mut ai = 0usize;
-            while ai < rec.aux_count.min(32) {
-                if m.logic_aux(rec.first_aux + ai).target == caller_li {
-                    member = ai as u8;
-                    break;
-                }
-                ai += 1;
-            }
+            let member = logic_multisource_member(m, &rec, caller_li);
             let toggled = logic_state::multisource_toggle(
                 logic_multisource_bits(li),
                 rec.aux_count.min(32) as u8,
@@ -14404,6 +14428,19 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
                                 if door_auto_returns(rec, true) {
                                     LOGIC_STATE[li] = LOGIC_STATE_WAITING;
                                     LOGIC_NEXT[li] = now.wrapping_add(rec.wait_ticks as u16);
+                                }
+                            } else if rec.kind == map::LOGIC_FUNC_BUTTON {
+                                use trigger_rules::ButtonHome;
+                                match trigger_rules::button_home(rec.spawnflags, rec.wait_ticks) {
+                                    Some(ButtonHome::FireTargets) => logic_sub_use_targets(
+                                        m, nlogic, nents, li, &rec, now, map::USE_TOGGLE, 0,
+                                    ),
+                                    Some(ButtonHome::ReleaseMultisource) => {
+                                        logic_release_button_input(
+                                            m, nlogic, li, logic_current_target(li, rec),
+                                        );
+                                    }
+                                    None => {}
                                 }
                             }
                         }
