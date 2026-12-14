@@ -177,7 +177,7 @@ Fixed: B11 (6e9e343); S22 (6e9e343); B11 (6e9e343).
 | CC2 Talk-monster pain/danger/noise reactions need an AI sound list (CS | Root cause of S16 (see CC2); Barney/scientist react by sight only. | open |
 | CC3 Monster hit locations beyond the humanoid group list | Apache cockpit, osprey engines, Gonarch sack, turret armor, Barney vest: no per-box rules. Documented in the module comment ("Other models keep every box at face value un | open |
 | func_friction | Only friction drop is scaled; the SDK also multiplies ground and air acceleration by the modifier, so on ice (modifier 5: 84 placements; 30 and 20 elsewhere) the original | open |
-| func_button idle sparks (SPARK_IF_OFF, flag 64) | 13 buttons in 9 maps never spark. | open |
+| func_button idle sparks (SPARK_IF_OFF, flag 64) | 13 normal buttons start their timer on spawn. 20 rotating buttons only arm on returning home. Check c1a1 *5 and *97, c1a1f *42 and *44, c1a1b *113 and c1a1c *94. | runtime and sound verification open |
 | Dynamic lights (explosions, rockets, muzzle) | No dynamic light is cast on world or models. | open |
 
 ### c1a1a

@@ -272,7 +272,7 @@ func_button|delay|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
 func_button|dmg|na|-|-
 func_button|flag:1|yes|game:SF_BUTTON_DONTMOVE|-
 func_button|flag:32|yes|game:fn button_action|unit:stationary_toggles_fire_on_press_and_release_without_a_timer|Stationary toggles fire on both uses. Moving toggles fire at each endpoint. Wait -1 stays pushed.
-func_button|flag:64|cosmetic|-|-|sparks / no documented effect
+func_button|flag:64|partial|game:fn button_spark_delay|unit:button_sparks_wait_for_spawn_or_the_first_rotating_return|First spark 10 ticks after spawn or return, then 2 to 32 ticks. Sound variants and range differ.
 func_button|flag:8|cosmetic|-|-|sparks / no documented effect
 func_button|health|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
 func_button|killtarget|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
@@ -483,7 +483,7 @@ func_rot_button|flag:128|partial|cook:fn rotating_door_world_axis|-|axis bits sh
 func_rot_button|flag:2|yes|cook:let reverse = sf & 2 != 0|-|reverse
 func_rot_button|flag:256|yes|game:SF_BUTTON_TOUCH_ONLY|-
 func_rot_button|flag:32|yes|game:fn button_home|unit:moving_buttons_fire_at_home_or_release_only_their_multisource|Toggle returns fire at home. Timed returns release only their registered multisource inputs.
-func_rot_button|flag:64|partial|cook:fn rotating_door_world_axis|-|axis bits shared with rotating doors
+func_rot_button|flag:64|partial|game:fn button_spark_delay|unit:button_sparks_wait_for_spawn_or_the_first_rotating_return|CRotButton skips the spawn think. ButtonBackHome arms sparks after a return. Sound variants and range differ.
 func_rot_button|health|yes|cook:"distance"|-
 func_rot_button|master|yes|cook:"distance"|-
 func_rot_button|renderamt|na|-|-

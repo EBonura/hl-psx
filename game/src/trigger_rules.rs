@@ -261,11 +261,21 @@ pub const fn shake_reaches(on_ground: bool, radius: i32, distance_sq: i32) -> bo
 
 // ---------------------------------------------------------------- env_spark
 
-/// A button with this spawnflag sparks while it rests. One chance in this many
-/// per tick matches the original's 0.1 s plus a uniform draw up to 1.5 s
-/// (mean 0.85 s, 17 ticks).
 pub const SF_BUTTON_SPARK_IF_OFF: u16 = 64;
-pub const BUTTON_SPARK_ODDS: u32 = 17;
+
+/// CBaseButton schedules ButtonSpark half a second after Spawn and ButtonBackHome.
+/// CRotButton skips the spawn think. A negative delay stays dormant until home.
+/// Zero leaves unflagged buttons out even when the spark hotlist overflows.
+pub const fn button_spark_delay(flags: u16, rotating: bool) -> i16 {
+    if flags & SF_BUTTON_SPARK_IF_OFF == 0 {
+        0
+    } else if rotating {
+        -10
+    } else {
+        10
+    }
+}
+
 pub const SF_SPARK_TOGGLE: u16 = 32;
 pub const SF_SPARK_START_ON: u16 = 64;
 /// `MaxDelay` default: 1.5 s.
@@ -574,13 +584,14 @@ mod tests {
     }
 
     #[test]
-    fn a_resting_button_sparks_about_as_often_as_a_spark_entity() {
-        // mean wait of a one-in-N chance per tick is N ticks
-        let default_mean = (0..=SPARK_DEFAULT_MAX_DELAY_TICKS)
-            .map(|r| spark_gap_ticks(r) as u32)
-            .sum::<u32>()
-            / (SPARK_DEFAULT_MAX_DELAY_TICKS as u32 + 1);
-        assert_eq!(BUTTON_SPARK_ODDS, default_mean);
+    fn button_sparks_wait_for_spawn_or_the_first_rotating_return() {
+        for rotating in [false, true] {
+            assert_eq!(button_spark_delay(1, rotating), 0);
+            let delay = button_spark_delay(SF_BUTTON_SPARK_IF_OFF | 32, rotating);
+            assert_eq!(delay > 0, !rotating);
+            assert_eq!(delay.abs(), 10);
+            assert_eq!(65530u16.wrapping_add(delay.unsigned_abs()), 4);
+        }
     }
 
     #[test]

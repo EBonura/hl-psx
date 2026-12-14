@@ -11247,6 +11247,15 @@ unsafe fn rotating_door_swing_away(ei: usize, spawnflags: u16) {
     }
 }
 
+// The button's wait timer is free at rest. Arm it before dispatch so a
+// target that immediately presses the button again owns the new deadline.
+#[inline]
+unsafe fn button_sparks_at_home(li: usize, now: u16) {
+    let delay = LOGIC_COUNTER[li].abs();
+    LOGIC_COUNTER[li] = delay;
+    LOGIC_NEXT[li] = now.wrapping_add(delay as u16);
+}
+
 #[optimize(size)]
 unsafe fn logic_activate_button(
     m: &Map,
@@ -11298,7 +11307,10 @@ unsafe fn logic_activate_button(
         // A stationary toggle reaches both endpoints immediately. Set its
         // state before dispatch, including ButtonBackHome on the second use.
         ButtonAction::Latch => LOGIC_STATE[li] = LOGIC_STATE_TOP,
-        ButtonAction::Release => LOGIC_STATE[li] = LOGIC_STATE_BOTTOM,
+        ButtonAction::Release => {
+            LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+            button_sparks_at_home(li, now);
+        }
         ButtonAction::Wait => {
             LOGIC_STATE[li] = LOGIC_STATE_WAITING;
             LOGIC_NEXT[li] = now.wrapping_add(rec.wait_ticks as u16);
@@ -14306,7 +14318,9 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
         if state == LOGIC_STATE_WAITING {
             if time_reached(now, LOGIC_NEXT[li]) {
                 LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
-                if LOGIC_KIND[li] == map::LOGIC_FUNC_DOOR {
+                if LOGIC_KIND[li] == map::LOGIC_FUNC_BUTTON {
+                    button_sparks_at_home(li, now);
+                } else if LOGIC_KIND[li] == map::LOGIC_FUNC_DOOR {
                     // Only a START_OPEN door waits here: DoorGoDown back
                     // to its open end once `wait` has passed.
                     LOGIC_STATE[li] = LOGIC_STATE_GOING_UP;
@@ -14431,6 +14445,7 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
                                 }
                             } else if rec.kind == map::LOGIC_FUNC_BUTTON {
                                 use trigger_rules::ButtonHome;
+                                button_sparks_at_home(li, now);
                                 match trigger_rules::button_home(rec.spawnflags, rec.wait_ticks) {
                                     Some(ButtonHome::FireTargets) => logic_sub_use_targets(
                                         m, nlogic, nents, li, &rec, now, map::USE_TOGGLE, 0,
@@ -15783,6 +15798,13 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
         }
         LOGIC_COUNTER[li] = match rec.kind {
             map::LOGIC_TRIGGER_COUNTER => (rec.arg0 as i16).max(1),
+            map::LOGIC_FUNC_BUTTON => {
+                let rotating = logic_valid_brush(rec.brush, nents)
+                    .is_some_and(|ei| ENT_CACHE[ei].kind == ENT_KIND_ROT_BUTTON);
+                let delay = trigger_rules::button_spark_delay(rec.spawnflags, rotating);
+                LOGIC_NEXT[li] = now.wrapping_add(delay as u16);
+                delay
+            }
             // Chargers store their remaining juice here (never counters).
             map::LOGIC_HEALTH_CHARGER => skill_value(Sk::HealthCharger) as i16,
             map::LOGIC_HEV_CHARGER => skill_value(Sk::SuitCharger) as i16,
@@ -29556,8 +29578,7 @@ unsafe fn spark_sound(id: u8, at: [i32; 3]) {
     }
 }
 
-/// env_spark: each spark emitter throws a small shower now and then when the
-/// player is nearby (cheap -- a 1/64 per-tick chance, distance-gated).
+/// Advance spark deadlines even when the emitter is too far away to draw.
 #[inline(never)]
 #[optimize(size)]
 unsafe fn tick_env_sparks(m: &Map, nlogic: usize, now: u16) {
@@ -29576,41 +29597,35 @@ unsafe fn tick_env_sparks(m: &Map, nlogic: usize, now: u16) {
         };
         // Full maps can exhaust the hotlist tail. Their cached kinds still
         // let us skip unrelated records without decoding 64 bytes each.
-        // CBaseButton::ButtonSpark: a resting button sparks every 0.1 s plus up
-        // to 1.5 s; its timer is the return timer, so draw the gap by chance.
-        if LOGIC_KIND[li] == map::LOGIC_FUNC_BUTTON {
-            if LOGIC_STATE[li] == LOGIC_STATE_BOTTOM
-                && impact_rng().below(trigger_rules::BUTTON_SPARK_ODDS) == 0
-            {
-                let rec = m.logic(li);
-                let o = logic_center(rec);
-                if rec.spawnflags & trigger_rules::SF_BUTTON_SPARK_IF_OFF != 0
-                    && dist2_3(o, LOGIC_PLAYER_POS) < 1200 * 1200
-                {
-                    spark_burst(o, 4, 3, 8, 10);
-                    spark_sound(setpiece_sfx::id(hl_format::setpiece_audio::SPARK), o);
-                }
-            }
-            scan += 1;
-            continue;
-        }
-        if LOGIC_KIND[li] != map::LOGIC_ENV_SPARK
+        let button = LOGIC_KIND[li] == map::LOGIC_FUNC_BUTTON;
+        let enabled = if button {
+            LOGIC_COUNTER[li] > 0
+        } else {
+            LOGIC_KIND[li] == map::LOGIC_ENV_SPARK
+        };
+        if !enabled
             || LOGIC_STATE[li] != LOGIC_STATE_BOTTOM
             || !time_reached(now, LOGIC_NEXT[li])
         {
             scan += 1;
             continue;
         }
-        // CEnvSpark::SparkThink: 0.1 s plus up to MaxDelay to the next one.
-        // A spark far from the player keeps its schedule but is not drawn.
         let rec = m.logic(li);
+        let (o, sound, max_delay) = if button {
+            (
+                logic_center(rec),
+                setpiece_sfx::id(hl_format::setpiece_audio::SPARK),
+                trigger_rules::SPARK_DEFAULT_MAX_DELAY_TICKS,
+            )
+        } else {
+            (rec.origin, rec.sound0, rec.arg0.max(1))
+        };
         LOGIC_NEXT[li] = now.wrapping_add(trigger_rules::spark_gap_ticks(
-            impact_rng().below(rec.arg0.max(1) as u32 + 1) as u16,
+            impact_rng().below(max_delay as u32 + 1) as u16,
         ));
-        if dist2_3(rec.origin, LOGIC_PLAYER_POS) < 1200 * 1200 {
-            let o = rec.origin;
+        if dist2_3(o, LOGIC_PLAYER_POS) < 1200 * 1200 {
             spark_burst(o, 4, 3, 8, 10);
-            spark_sound(rec.sound0, o);
+            spark_sound(sound, o);
         }
         scan += 1;
     }
