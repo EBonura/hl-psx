@@ -4779,6 +4779,61 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "set HL_VALVE and run on the retained rates and arena audit before recooking"]
+    fn budget_decline_windows() -> Result<()> {
+        let valve = std::env::var_os("HL_VALVE").expect("HL_VALVE");
+        let valve = Path::new(&valve);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let rates = fs::read_to_string(root.join("data/voices/rates.txt"))?;
+        let audit = fs::read_to_string(root.join(".hlpsx/reports/weapon-cache-ram.csv"))?;
+        let sentences = load_sentences(valve)?;
+        let mut checked = 0;
+        let mut banks = BTreeMap::new();
+        for line in rates.lines().skip(1) {
+            let fields: Vec<_> = line.split('|').collect();
+            banks.entry(fields[0]).or_insert_with(Vec::new).push(fields);
+        }
+        for (map, rows) in banks {
+            if !rows.iter().any(|f| f[2].ends_with(":decline")) {
+                continue;
+            }
+            assert!(!rows.iter().any(|f| f[2].contains(":decline:")), "use a pre-expansion bank");
+            let actors = bsp_entities(&valve.join(format!("maps/{map}.bsp")))?;
+            let speakers = actors.iter().filter(|a| spawnflags(a) & 256 != 0 &&
+                matches!(a.get("classname").map(String::as_str), Some("monster_scientist" | "monster_barney"))).count();
+            let mut replies = Vec::new();
+            prepend_use_replies(&actors, &sentences, &mut HashSet::new(), &mut replies)?;
+            let extra = replies.iter().filter(|r| r.key.contains(":decline:"))
+                .map(|r| concat_sources(valve, &r.wavs).map(|s| s.expect("decline source")))
+                .collect::<Result<Vec<_>>>()?;
+            let margin = audit.lines().skip(1).filter_map(|line| {
+                let f: Vec<_> = line.split(',').collect();
+                (f[1] == map).then(|| f[6].parse::<usize>().unwrap())
+            }).min().expect("audited destination");
+            let mut base = Vec::new();
+            let mut optional = Vec::new();
+            for f in &rows {
+                let bytes = f[5].parse::<usize>()?;
+                if f[2].ends_with(":decline") {
+                    base.push(bytes);
+                } else if f[3] == "chatter" || (f[3] == "dialogue" && f[2].starts_with("HOLO_")) {
+                    optional.push((f[1].parse()?, bytes));
+                }
+            }
+            let (hz, p) = RATE_LADDER.iter().copied().filter(|&hz| (2400..=11025).contains(&hz))
+                .find_map(|hz| {
+                    let sizes: Vec<_> = extra.iter().map(|s| psau_size(s, hz, false)).collect();
+                    crate::voice_window::plan(speakers, &base, &sizes, &optional, margin).map(|p| (hz, p))
+                }).unwrap_or_else(|| panic!("{map}: no safe speech window"));
+            println!("{map} hz={hz} slots={} bytes={} remaining_spu={} arena={} remaining_ram={} moved={:?}",
+                p.slots, p.slot_bytes, p.freed - p.slots * p.slot_bytes, p.arena, margin - p.arena, p.moved);
+            checked += 1;
+        }
+        assert_eq!(checked, 9);
+        Ok(())
+    }
+
+    #[test]
     fn break_sound_follows_cbreakable_die() {
         let ent = |m: &str| -> HashMap<String, String> {
             [("classname", "func_breakable"), ("material", m)]
