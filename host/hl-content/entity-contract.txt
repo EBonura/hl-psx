@@ -732,7 +732,7 @@ func_train|unlocked_sentence|cosmetic|-|-
 func_train|unlocked_sound|cosmetic|cook:PLAT_MOVE_SOUNDS|-
 func_train|volume|cosmetic|cook:PLAT_MOVE_SOUNDS|-
 func_train|wait|na|-|-
-func_traincontrols|@class|unreviewed|-|-|class name not cooked; the controls brush is a plain brush and trains are driven by direct use
+func_traincontrols|@class|no|-|-|CFuncTrainControls::Find assigns a local control box to crashtrain in c2a2g and c2a3. The port checks rider proximity instead of OnControls.
 func_wall|@class|yes|cook:"func_wall"|-|rendered brush and optional frame control
 func_wall|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets (a named func_wall has a LOGIC_WALL_FRAME record and brush)
 func_wall|@use|yes|game:LOGIC_WALL_FRAME|-|swaps the texture frame
@@ -769,12 +769,12 @@ func_wall_toggle|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_r
 func_wall_toggle|rendercolor|cosmetic|-|-|not read by brush_render_class
 func_wall_toggle|renderfx|cosmetic|-|-|not read by brush_render_class
 func_wall_toggle|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
-func_water|@class|yes|cook:"func_water"|-|liquid brush volume and surface
+func_water|@class|partial|cook:"func_water"|-|The surface and swim volume are present. CBaseDoor movement and start-open offsets remain missing.
 func_water|@use|no|-|-|not read anywhere; func_water is cooked as a static swim volume, with no LOGIC_FUNC_DOOR record, so it never moves
 func_water|delay|no|-|-|not read anywhere (movement keys of the door the volume should be); only matters for the 10 targeted func_water in c1a4d, c2a1a, c2a5
-func_water|dmg|unreviewed|-|-|not read anywhere (blocked damage of the door)
-func_water|flag:1|unreviewed|-|-|not read anywhere (start open)
-func_water|flag:8|unreviewed|-|-|not read anywhere (passable door; the water volume is always a swim volume)
+func_water|dmg|na|-|-|All supplied values are zero. CBaseDoor::Blocked only applies crush damage for nonzero dmg.
+func_water|flag:1|no|-|-|CBaseDoor::Spawn swaps endpoints before play. c2a5 rise_1 brushes *31, *32 and *33 start at the wrong end and cannot rise.
+func_water|flag:8|na|-|-|The only flagged brush has skin -3. CBaseDoor::Spawn forces special contents non-solid regardless of PASSABLE.
 func_water|health|na|-|-|not read; CBaseDoor takes no damage
 func_water|healthvalue|na|-|-|not read; CBaseDoor takes no damage
 func_water|lip|no|-|-|not read anywhere (movement keys of the door the volume should be); only matters for the 10 targeted func_water in c1a4d, c2a1a, c2a5
@@ -1148,7 +1148,7 @@ worldspawn|chaptertitle|yes|cook:"chaptertitle"|-
 worldspawn|gametitle|yes|cook:"chaptertitle"|-
 worldspawn|light|yes|cook:"chaptertitle"|-
 worldspawn|maxrange|yes|cook:"chaptertitle"|-
-worldspawn|newunit|unreviewed|-|-|not read anywhere; the previous unit's carried state is not cleared on a new unit
+worldspawn|newunit|no|-|-|13 maps request sv_newunit through CWorld::KeyValue. No equivalent boundary for temporary map saves is cooked. Preserve explicit player saves.
 worldspawn|skyname|yes|cook:"chaptertitle"|-
 worldspawn|sounds|yes|cook:"chaptertitle"|-
 worldspawn|startdark|yes|cook:"chaptertitle"|-
