@@ -213,6 +213,7 @@ use psx_rt::interrupts;
 use psx_spu;
 
 use combat_defs::*;
+use scientist_logic::{PROP_TYPE_HOLO, PROP_TYPE_SITTING_SCI};
 use hl_format::map as cooked;
 use hl_format::gib_model;
 use hl_format::skill::Sk;
@@ -1065,14 +1066,12 @@ const PROP_TYPE_BARNACLE: u8 = 12;
 const PROP_TYPE_ITEM_SUIT: u8 = 3;
 const PROP_TYPE_ITEM_BATTERY: u8 = 4;
 const PROP_TYPE_CONTROLLER: u8 = 11; // flies: exempt from walker floor checks
-const PROP_TYPE_SITTING_SCI: u8 = 25; // seated pose, keeps its authored chair height
 #[cfg(feature = "reference-trace")]
 const PROP_TYPE_LOADER: u8 = 52; // c0a0d scripted monster_generic construction loader
 #[cfg(feature = "reference-trace")]
 const PROP_TYPE_FORKLIFT: u8 = 53; // c0a0/c0a0a scripted monster_generic forklifts
 const PROP_TYPE_SCRIPTED_SITTING_SCI: u8 = 54; // c1a1b/c4a3 sitidle -> sitstand hybrid
 const PROP_TYPE_VENT_ZOMBIE: u8 = 55; // c1a1b compact eatbody + vent-climb roster
-const PROP_TYPE_HOLO: u8 = 56; // Hazard Course holographic instructor
 const PROP_TYPE_BIGMOMMA: u8 = 18; // Gonarch: walks its info_bigmomma nodes
 const PROP_TYPE_GARG: u8 = 16;
 const PROP_DEAD_BIT: u16 = 0x8000; // cook flag: spawn as a corpse (death pose, 0 hp)
@@ -12656,7 +12655,7 @@ unsafe fn logic_use_entity_step(
                 // every spoken line, including PlayScriptedSentence. A named
                 // lobby actor that already delivered authored dialogue must
                 // not later add an autonomous greeting.
-                if prop_is_human(PROP_KIND[speaker as usize]) {
+                if prop_is_human_hot_candidate(PROP_KIND[speaker as usize]) {
                     prop_scientist_set_flag(speaker as usize, PROP_SCI_HELLO_SAID, true);
                 }
             }
@@ -15463,8 +15462,12 @@ unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
         let mut pi = 0usize;
         while pi < nprops {
             if PROP_ACTIVE[pi] != 0
-                && (prop_is_human(PROP_KIND[pi]) || PROP_KIND[pi] == PROP_TYPE_HOLO)
-                && PROP_NAME[pi] == rec.arg1
+                && scientist_logic::named_sentence_matches(
+                    rec.arg1,
+                    PROP_NAME[pi],
+                    PROP_KIND[pi],
+                    prop_is_human(PROP_KIND[pi]),
+                )
             {
                 if PROP_HEALTH[pi] != 0 {
                     if sentence_accepts(m, rec, pi) {
@@ -15485,6 +15488,10 @@ unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
         Some(PROP_TYPE_SCIENTIST)
     } else if selector.eq_ignore_ascii_case("monster_sitting_scientist") {
         Some(PROP_TYPE_SITTING_SCI)
+    } else if refused || dead_named {
+        // A named actor who cannot speak does not hand the line to an
+        // unrelated nearby scientist. FindThink retries the original name.
+        return SENTENCE_SPEAKER_REFUSED;
     } else {
         None
     };
@@ -15494,11 +15501,14 @@ unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
     let mut best_d2 = Wide::MAX;
     let mut pi = 0usize;
     while pi < nprops {
-        if PROP_ACTIVE[pi] != 0 && PROP_HEALTH[pi] != 0 && prop_is_human(PROP_KIND[pi]) {
+        if PROP_ACTIVE[pi] != 0
+            && PROP_HEALTH[pi] != 0
+            && prop_is_human_hot_candidate(PROP_KIND[pi])
+        {
             let kind_matches = match required_kind {
                 Some(PROP_TYPE_SCIENTIST) => prop_is_scientist(PROP_KIND[pi]),
                 Some(kind) => PROP_KIND[pi] == kind,
-                None => true,
+                None => prop_is_human(PROP_KIND[pi]),
             };
             if kind_matches {
                 let p = PROP_POS[pi];
@@ -15530,10 +15540,10 @@ unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
 }
 
 /// CScriptedSentence::AcceptableSpeaker for live candidate `pi` (a non-talker, the
-/// hologram, is always allowed to speak).
+/// hologram or the G-Man, is always allowed to speak).
 #[optimize(size)]
 unsafe fn sentence_accepts(m: &Map, rec: map::LogicEnt, pi: usize) -> bool {
-    if !prop_is_human(PROP_KIND[pi]) {
+    if !prop_is_human_hot_candidate(PROP_KIND[pi]) {
         return true;
     }
     if rec.spawnflags & SF_SENTENCE_FOLLOWERS != 0 && !prop_scientist_flag(pi, PROP_SCI_FOLLOWING) {

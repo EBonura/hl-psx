@@ -88,6 +88,8 @@ pub mod logic_state;
 #[path = "../../../game/src/mapsnap_port.rs"]
 mod mapsnap_port;
 
+#[path = "../../../game/src/gman_damage.rs"]
+pub mod gman_damage;
 #[path = "../../../game/src/scientist_logic.rs"]
 pub mod scientist_logic;
 

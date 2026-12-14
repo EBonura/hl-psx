@@ -6,6 +6,18 @@
 
 use psx_math::WideU;
 
+pub const PROP_TYPE_SITTING_SCI: u8 = 25;
+pub const PROP_TYPE_HOLO: u8 = 56;
+
+/// CScriptedSentence::FindEntity first checks the exact targetname. Seated
+/// scientists and the G-Man can speak even though they never follow Gordon.
+#[inline(always)]
+pub fn named_sentence_matches(selector: u16, name: u16, kind: u8, standing_talker: bool) -> bool {
+    name == selector
+        && (standing_talker
+            || matches!(kind, PROP_TYPE_SITTING_SCI | crate::gman_damage::PROP_KIND | PROP_TYPE_HOLO))
+}
+
 pub const SCRIPT_SELECTOR_NONE: u8 = 0;
 pub const SCRIPT_SELECTOR_MASK: u8 = 0x3F;
 pub const CARRY_FOLLOW_BIT: u8 = 0x80;
@@ -1128,6 +1140,25 @@ pub const fn fear_step(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c1a0_greetings_and_argument_belong_to_the_named_actor() {
+        // Room 6 voices 20..22 belong to sittingtalker1..3. Voices 28..30
+        // belong to argumentg, even with the other participant next to him.
+        let actors = [(68, 25), (70, 25), (72, 25), (21, 0), (17, 15)];
+        for (voice, selector, expected) in [
+            (20, 68, 0), (21, 70, 1), (22, 72, 2),
+            (28, 17, 4), (29, 17, 4), (30, 17, 4),
+        ] {
+            let speaker = actors.iter().position(|&(name, kind)| {
+                named_sentence_matches(selector, name, kind, kind == 0)
+            });
+            assert_eq!(speaker, Some(expected), "c1a0 voice {voice}");
+        }
+        assert!(named_sentence_matches(4, 4, 0, true));
+        assert!(named_sentence_matches(6, 6, 56, false));
+        assert!(!named_sentence_matches(5, 5, 2, false));
+    }
 
     #[optimize(size)]
     #[test]
