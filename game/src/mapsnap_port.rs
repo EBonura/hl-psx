@@ -2,8 +2,9 @@
 /// 8: the map identity (hl_format::snapshot) and the broken globals lead.
 /// 9: scripted sequences, trains, where monsters and corpses stand, sprites
 /// an env_render changed. 10: the player's train. 11: multisource input masks.
-/// Card saves with formats 8 through 10 still load.
-const VERSION: u8 = 11;
+/// 12: outstanding scientist heal waits. Formats 8 through 11 still load.
+const VERSION: u8 = 12;
+const VERSION_11: u8 = 11;
 const VERSION_10: u8 = 10;
 const VERSION_9: u8 = 9;
 const VERSION_8: u8 = 8;
@@ -76,6 +77,15 @@ impl Port {
 }
 
 impl Port {
+    /// Format 12 adds a duration only when EXT_HEAL is set. Older
+    /// snapshots have no clock field, even on a following scientist.
+    #[inline(always)]
+    unsafe fn heal_wait(&mut self, present: bool, remaining: &mut u16) {
+        if self.ver > VERSION_11 && present {
+            self.w(remaining);
+        }
+    }
+
     #[inline(always)]
     unsafe fn multisource(&mut self, low: *mut u16, high: *mut u16, top: bool) {
         if self.ver > VERSION_10 {
@@ -94,6 +104,32 @@ impl Port {
 mod tests {
     use super::*;
     use crate::logic_state::{multisource_complete, multisource_toggle};
+
+    #[test]
+    fn heal_wait_is_sparse_and_legacy_actors_stay_aligned() {
+        for left in [0, 1, 255, 256, 1199, 1200] {
+            let mut bytes = [0x5a; 3];
+            let mut writer = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, false);
+            let mut value = left;
+            unsafe { writer.heal_wait(left != 0, &mut value) };
+            assert_eq!(writer.at, if left == 0 { 0 } else { 2 });
+            assert_eq!(bytes[writer.at], 0x5a);
+            for ver in VERSION_8..=VERSION {
+                let mut reader = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, true);
+                reader.ver = ver;
+                let mut restored = 0;
+                unsafe { reader.heal_wait(left != 0, &mut restored) };
+                let modern = ver >= 12;
+                assert_eq!(restored, if modern { left } else { 0 });
+                assert_eq!(reader.at, if modern { writer.at } else { 0 });
+            }
+        }
+        let mut bytes = [1u8];
+        let mut reader = Port::new(bytes.as_mut_ptr(), 1, 0, true);
+        let mut value = 0;
+        unsafe { reader.heal_wait(true, &mut value) };
+        assert!(reader.over);
+    }
 
     fn restore(bytes: &mut [u8], version: u8, top: bool) -> (u32, usize, bool) {
         let mut reader = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, true);

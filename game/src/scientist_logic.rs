@@ -930,53 +930,40 @@ pub const fn healed_health(health: u16, amount: u16) -> u16 {
     }
 }
 
-/// Each scientist's own one-minute heal clock. Only followers heal and at most
-/// two follow, so a handful of entries is the whole population; a scientist
-/// pushed out of the table forgets its clock (and may heal again early).
-#[derive(Clone, Copy)]
-pub struct HealClock {
-    prop: [u8; 4],
-    until: [u16; 4],
-    next: u8,
+/// Actor-local m_healTime. The eight low bytes belong to nearby movers
+/// and the first three high bytes to navigation. Use four of the remaining
+/// high bytes for the AI deadline, which outlives the 16-bit map clock.
+#[inline(never)]
+#[optimize(size)]
+pub fn set_heal_remaining(row: &mut [u16; 8], now: u32, remaining: u16) {
+    let deadline = now.wrapping_add(u32::from(remaining));
+    for (word, byte) in row[3..7].iter_mut().zip(deadline.to_le_bytes()) {
+        *word = (*word & 255) | (u16::from(byte) << 8);
+    }
 }
 
-impl HealClock {
-    pub const EMPTY: Self = Self {
-        prop: [0xFF; 4],
-        until: [0; 4],
-        next: 0,
-    };
+#[inline(never)]
+#[optimize(size)]
+pub fn heal_remaining(row: &[u16; 8], now: u32) -> u16 {
+    let deadline = u32::from_le_bytes([
+        (row[3] >> 8) as u8, (row[4] >> 8) as u8,
+        (row[5] >> 8) as u8, (row[6] >> 8) as u8,
+    ]);
+    let left = deadline.wrapping_sub(now);
+    if left <= u32::from(HEAL_COOLDOWN_TICKS) { left as u16 } else { 0 }
+}
 
-    #[optimize(size)]
-    /// m_healTime <= now (a scientist that never healed is always ready).
-    pub fn ready(&self, prop: u8, now: u16) -> bool {
-        let mut i = 0;
-        while i < 4 {
-            if self.prop[i] == prop {
-                return now.wrapping_sub(self.until[i]) < 0x8000;
-            }
-            i += 1;
-        }
-        true
-    }
+/// Transition rows use only the low bytes for kind and health. Carry
+/// duration, since the destination can have a different clock origin.
+#[inline]
+pub fn carry_heal(row: &mut [u16; 8], remaining: u16) {
+    row[0] = (row[0] & 255) | (remaining << 8);
+    row[1] = (row[1] & 255) | (remaining & 0xff00);
+}
 
-    #[optimize(size)]
-    /// m_healTime = now + 60 s.
-    pub fn start(&mut self, prop: u8, now: u16) {
-        let until = now.wrapping_add(HEAL_COOLDOWN_TICKS);
-        let mut i = 0;
-        while i < 4 {
-            if self.prop[i] == prop {
-                self.until[i] = until;
-                return;
-            }
-            i += 1;
-        }
-        let slot = (self.next & 3) as usize;
-        self.prop[slot] = prop;
-        self.until[slot] = until;
-        self.next = self.next.wrapping_add(1);
-    }
+#[inline]
+pub fn carried_heal(row: &[u16; 8]) -> u16 {
+    (row[0] >> 8) | (row[1] & 0xff00)
 }
 
 #[inline(always)]
@@ -1832,18 +1819,44 @@ mod tests {
     #[optimize(size)]
     #[test]
     fn each_scientist_waits_a_minute_between_shots() {
-        let mut clock = HealClock::EMPTY;
-        assert!(clock.ready(7, 10));
-        clock.start(7, 100);
-        assert!(!clock.ready(7, 100));
-        assert!(!clock.ready(7, 100 + HEAL_COOLDOWN_TICKS - 1));
-        assert!(clock.ready(7, 100 + HEAL_COOLDOWN_TICKS));
-        // Another scientist has its own clock.
-        assert!(clock.ready(8, 101));
-        // Wrapping tick counter.
-        clock.start(9, 65_000);
-        assert!(!clock.ready(9, 65_100));
-        assert!(clock.ready(9, 65_000u16.wrapping_add(HEAL_COOLDOWN_TICKS)));
+        let mut rows = [[0xa55au16; 8]; 113];
+        for (pi, row) in rows.iter_mut().enumerate() {
+            set_heal_remaining(row, 65500 + pi as u32, HEAL_COOLDOWN_TICKS);
+            assert_eq!(&row[..3], &[0xa55a; 3]);
+            assert_eq!(row[7], 0xa55a);
+            for word in row.iter_mut() {
+                assert_eq!(*word & 255, 0x5a);
+                *word = (*word & 0xff00) | 0x77;
+            }
+        }
+        for (pi, row) in rows.iter_mut().enumerate() {
+            let start = 65500 + pi as u32;
+            for dt in [0, 1, 1199, 1200, 1201, 34000, 65536, 131072] {
+                assert_eq!(heal_remaining(row, start + dt), 1200u32.saturating_sub(dt) as u16);
+            }
+            set_heal_remaining(row, start + 1, 0);
+            assert_eq!(heal_remaining(row, start + 1), 0);
+        }
+    }
+
+    #[test]
+    fn a_carried_scientist_finishes_only_the_outstanding_wait() {
+        let mut row = [0u16; 8];
+        let start = u32::MAX - 500;
+        set_heal_remaining(&mut row, start, HEAL_COOLDOWN_TICKS);
+        let mut mail = [0x5a00, 0x9e14, 0x00fa, 4711, 123, 456, 789, 2345];
+        let original = mail;
+        for elapsed in [0, 255, 256, 500, 501, 512, 1199, 1200, 1201] {
+            let left = heal_remaining(&row, start.wrapping_add(elapsed));
+            carry_heal(&mut mail, left);
+            assert_eq!((mail[0] as u8, mail[1] as u8), (0, 20));
+            assert_eq!(&mail[2..], &original[2..]);
+            let mut arrived = [0xffff; 8];
+            set_heal_remaining(&mut arrived, 70000, carried_heal(&mail));
+            let wait = 1200u32.saturating_sub(elapsed);
+            assert_eq!(heal_remaining(&arrived, 70000), wait as u16);
+            assert_eq!(heal_remaining(&arrived, 70000 + wait), 0);
+        }
     }
 
     #[test]

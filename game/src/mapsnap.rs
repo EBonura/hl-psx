@@ -71,6 +71,7 @@ const SCRIPT_IN_FLIGHT: u8 = LOGIC_STATE_GOING_UP;
 /// Per-monster extra byte (flags bit 7): what follows it.
 const EXT_MAKER: u8 = 1;
 const EXT_POS: u8 = 2;
+const EXT_HEAL: u8 = 4;
 
 /// A monster closer than this to where the map placed it (sideways, in map
 /// units) counts as not moved, and its position is not written.
@@ -324,7 +325,7 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     let mut ver = VERSION;
     p.b(&mut ver);
     if p.read {
-        if !matches!(ver, VERSION | VERSION_10 | VERSION_9 | VERSION_8) {
+        if !(VERSION_8..=VERSION).contains(&ver) {
             p.over = true;
             return;
         }
@@ -654,6 +655,7 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
         // follows (format 8: the monstermaker bytes; 9: a byte saying what).
         let mut flags = 0u8;
         let mut ext = 0u8;
+        let mut heal = 0;
         // The ext byte and what it announces follow an active prop only.
         if !p.read && PROP_ACTIVE[pi] != 0 {
             if PROP_DORMANT[pi] | PROP_MAKER[pi] != 0 {
@@ -661,6 +663,12 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
             }
             if position_kept(pi) {
                 ext |= EXT_POS;
+            }
+            if PROP_HEALTH[pi] != 0 && prop_is_scientist(PROP_KIND[pi]) {
+                heal = scientist_logic::heal_remaining(&PROP_NEAR_ENTS[pi], AI_TICK);
+                if heal != 0 {
+                    ext |= EXT_HEAL;
+                }
             }
         }
         if !p.read {
@@ -711,7 +719,11 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
         } else {
             false
         };
+        p.heal_wait(ext & EXT_HEAL != 0, &mut heal);
         if p.read && live {
+            if heal != 0 && heal <= scientist_logic::HEAL_COOLDOWN_TICKS && prop_is_scientist(PROP_KIND[pi]) {
+                scientist_logic::set_heal_remaining(&mut PROP_NEAR_ENTS[pi], AI_TICK, heal);
+            }
             PROP_OCC_VIS[pi] = (PROP_OCC_VIS[pi] & !OCC_STATE) | (flags & OCC_STATE);
             if flags & 1 == 0 {
                 // Picked up, carried away, or still waiting in a maker's stock.

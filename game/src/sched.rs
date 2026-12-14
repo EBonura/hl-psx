@@ -162,6 +162,7 @@ pub(crate) unsafe fn reset(pi: usize) {
 /// Barney's talk memory is forgotten (a script's start keeps it, as m_bitsSaid does).
 pub(crate) unsafe fn spawned(pi: usize) {
     reset(pi);
+    scientist_logic::set_heal_remaining(&mut PROP_NEAR_ENTS[pi], AI_TICK, 0);
     FEAR_TIME[pi] = 0;
 }
 
@@ -2041,14 +2042,19 @@ unsafe fn sci_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: boo
         };
         r == senses::R_DL || r == senses::R_HT
     };
+    // Only a calm follower uses the range or its heal deadline.
+    let following = prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
+    let range = scientist_logic::HEAL_OFFER_RANGE;
+    let near = following && !hated && dist2_3(pos, cx.player_pos) <= range * range;
     let v = ScientistView {
         danger: heard && noise_heard_kind(pos, senses::SND_DANGER).is_some(),
         scary: heard && noise_heard_kind(pos, senses::SND_DANGER | senses::SND_COMBAT).is_some(),
         may_cower: fear_age(pi) > SCI_COWER_EVERY,
-        following: prop_scientist_flag(pi, PROP_SCI_FOLLOWING),
+        following,
         hated,
-        near: dist2_3(pos, cx.player_pos) <= 128 * 128,
-        can_heal: scientist_logic::heal_wanted(*cx.health) && heal_clock().ready(pi as u8, SIM_NOW),
+        near,
+        can_heal: near && scientist_logic::heal_wanted(*cx.health)
+            && scientist_logic::heal_remaining(&PROP_NEAR_ENTS[pi], AI_TICK) == 0,
     };
     let ty = scientist_schedule(st, conds, mem, ahead, v);
     if ty == SCHED_STARTLE {

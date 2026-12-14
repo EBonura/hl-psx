@@ -126,8 +126,7 @@ pub fn identity(d: &[u8]) -> Option<u16> {
 // (game/src/mapsnap.rs), so the two cannot drift.
 
 /// The most bytes one capture may take. Captures share the runtime's 16 KiB
-/// store of visited maps; the worst cooked map (c1a2, map 18) bounds at
-/// 2,940 bytes with every event slot queued.
+/// store of visited maps. The cook checks each map with every event slot queued.
 pub const CAPACITY: usize = 4096;
 
 /// Broken `globalname` breakables a capture lists (the runtime's ring).
@@ -146,9 +145,9 @@ pub const RENDER_BYTES: usize = 6;
 pub const TRAIN_SLOTS: usize = 64;
 pub const TRAIN_BYTES: usize = 12;
 /// Placed monsters, and the most one takes: flags, what follows, the maker
-/// stock, health, position and yaw.
+/// stock, health, position, yaw and outstanding scientist heal duration.
 pub const PROP_SLOTS: usize = 113;
-pub const PROP_BYTES: usize = 12;
+pub const PROP_BYTES: usize = 14;
 /// The player's train (the one func_tracktrain a map rides on its curved
 /// path): its path state, the rider and the turn controller.
 pub const TRAM_BYTES: usize = 46;

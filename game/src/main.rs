@@ -522,7 +522,7 @@ const MAX_SPRITE_INSTANCES: usize = 160;
 const SPRITE_STATE_WORDS: usize = MAX_SPRITE_INSTANCES.div_ceil(32);
 const MAX_NAV_NODES: usize = 255;
 // PROP_NEAR_ENTS keeps current MOVERS slots in each u16's low byte and uses
-// the otherwise-dead high byte for the per-prop navigation memo below. Mover
+// high bytes for navigation (0..2) and scientist healing (3..6). Mover
 // membership changes invalidate every shortlist before tick_props, so the
 // packed slot always selects the current pose without storing another id.
 const _: () = assert!(MAX_ENTS + 1 <= 256);
@@ -9792,8 +9792,8 @@ unsafe fn carry_mail_write(
     let row = &mut *core::ptr::addr_of_mut!(PROP_NEAR_ENTS)
         .cast::<[u16; 8]>()
         .add(CARRY_MAILBOX_FIRST + slot);
-    // init_prop_state invalidates nav high bytes in words 0..2 on arrival;
-    // the mailbox intentionally keeps its three byte fields in the low bytes.
+    // The actor snapshot adds the heal duration above kind and health.
+    // Writing full words here clears that duration for all other records.
     row[0] = kind as u16;
     row[1] = health as u16;
     row[2] = state as u16;
@@ -9960,6 +9960,10 @@ unsafe fn snapshot_transition_actors(m: &Map, nlogic: usize, landmark: LandmarkN
             rel,
             PROP_YAW[pi],
         );
+        if prop_is_scientist(kind) {
+            let left = scientist_logic::heal_remaining(&PROP_NEAR_ENTS[pi], AI_TICK);
+            scientist_logic::carry_heal(&mut PROP_NEAR_ENTS[CARRY_MAILBOX_FIRST + carried], left);
+        }
         #[cfg(feature = "reference-trace")]
         reference_trace::carry(
             SIM_NOW,
@@ -10428,6 +10432,10 @@ unsafe fn restore_transition_actors(
         PROP_MOVE_COOLDOWN[pi] = 0;
         PROP_AI_TIMER[pi] = 0;
         sched::spawned(pi);
+        if prop_is_scientist(kind) {
+            let left = scientist_logic::carried_heal(&PROP_NEAR_ENTS[CARRY_MAILBOX_FIRST + slot]);
+            scientist_logic::set_heal_remaining(&mut PROP_NEAR_ENTS[pi], AI_TICK, left);
+        }
         own_think_spawned(pi);
         PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
         PROP_HEALTH[pi] = health;
@@ -22962,14 +22970,6 @@ unsafe fn barney_fire(
     }
 }
 
-/// Each following scientist's one-minute clock between shots (m_healTime).
-static mut HEAL_CLOCK: scientist_logic::HealClock = scientist_logic::HealClock::EMPTY;
-
-#[inline(always)]
-unsafe fn heal_clock() -> &'static mut scientist_logic::HealClock {
-    &mut *core::ptr::addr_of_mut!(HEAL_CLOCK)
-}
-
 /// CScientist's heal schedule, once begun, runs to its end whatever happens
 /// (its interrupt mask is empty). The ticks left ride on the attack-cooldown
 /// byte, which no scientist uses otherwise and which already counts down.
@@ -22995,7 +22995,7 @@ unsafe fn scientist_heal_tick(pi: usize, left: u8, player_pos: [i32; 3], health:
         #[cfg(feature = "probe-fixes")]
         reference_trace::probe(SIM_NOW as u32, "heal", "", *health as i32);
         *health = scientist_logic::healed_health(*health, skill_hit(Sk::ScientistHeal) as u16);
-        heal_clock().start(pi as u8, SIM_NOW);
+        scientist_logic::set_heal_remaining(&mut PROP_NEAR_ENTS[pi], AI_TICK, scientist_logic::HEAL_COOLDOWN_TICKS);
     }
 }
 
@@ -23012,7 +23012,6 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
     species::reset_tentacles();
     species::reset_gonarch();
     PLAYER_WATER_LEVEL = 0;
-    *heal_clock() = scientist_logic::HealClock::EMPTY;
     let voices = room_budget::TALK_VOICES[map_index];
     (*core::ptr::addr_of_mut!(MAP_TALK_IDS)).copy_from_slice(&voices[..6]);
     MAP_VOICE_PREFIX = voices[6];
@@ -23024,7 +23023,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         PROP_KIND[i] = 0;
         PROP_NEAR_COUNT[i] = 0xFF;
         PROP_AI_TARGET[i] = PROP_TARGET_NONE;
-        prop_nav_cache_invalidate(i);
+        // The tail is never navigated. Preserve the full transition rows.
         i += 1;
     }
     let mut i = 0usize;
