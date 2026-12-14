@@ -3067,14 +3067,14 @@ fn c_mix(a: &mut [i32; 3], b: &[i32; 3], v: i32, w: i32) {
 /// A talker's head controller, cooked from its model (`skill_table::HEAD_TURN`): the head's
 /// track bone, the track bones it carries, its local axis, the angle's sign in the cooked
 /// frame, and its range in degrees.
-type HeadTurn = (u8, u128, u8, i8, i8, i8);
+type HeadTurn = (u8, [u8; skill_table::HEAD_BONES], u8, i8, i8, i8);
 
 fn head_turn_of(ty: u8) -> Option<HeadTurn> {
     let mut i = 0usize;
     while i < skill_table::HEAD_TURN.len() {
-        let (t, bone, mask, axis, sign, lo, hi) = skill_table::HEAD_TURN[i];
+        let (t, bone, carried, axis, sign, lo, hi) = skill_table::HEAD_TURN[i];
         if t == ty {
-            return Some((bone, mask, axis, sign, lo, hi));
+            return Some((bone, carried, axis, sign, lo, hi));
         }
         i += 1;
     }
@@ -3112,7 +3112,7 @@ unsafe fn head_turn_decode(md: &Model, ty: u8, yaw: i16, clip: usize, pos: u32, 
         CROSSFADE_BONES = n;
     }
     let bones = &mut pose_scratch()[..n];
-    let (bone, mask, axis, sign, _, _) = head;
+    let (bone, carried, axis, sign, _, _) = head;
     // The controller's value is the port's yaw negated (`head_range_q12`).
     let angle = ((-(yaw as i32) * sign as i32) & 0x0fff) as u16;
     let (s, c) = (sincos::sin_q12(angle), sincos::cos_q12(angle));
@@ -3139,23 +3139,23 @@ unsafe fn head_turn_decode(md: &Model, ty: u8, yaw: i16, clip: usize, pos: u32, 
         }
     }
     let p = h.t;
-    let mut i = 0usize;
-    while i < n {
-        if mask >> i & 1 != 0 {
-            let x = &mut bones[i];
-            let r = x.r;
-            for row in 0..3 {
-                for col in 0..3 {
-                    let v = (0..3).map(|k| m[row][k] * r[k][col] as i32).sum::<i32>() >> 12;
-                    x.r[row][col] = v.clamp(-32768, 32767) as i16;
-                }
-            }
-            let d = [x.t[0] - p[0], x.t[1] - p[1], x.t[2] - p[2]];
-            for row in 0..3 {
-                x.t[row] = p[row] + ((0..3).map(|k| m[row][k] * d[k]).sum::<i32>() >> 12);
+    for index in carried {
+        let i = index as usize;
+        if i >= n {
+            break;
+        }
+        let x = &mut bones[i];
+        let r = x.r;
+        for row in 0..3 {
+            for col in 0..3 {
+                let v = (0..3).map(|k| m[row][k] * r[k][col] as i32).sum::<i32>() >> 12;
+                x.r[row][col] = v.clamp(-32768, 32767) as i16;
             }
         }
-        i += 1;
+        let d = [x.t[0] - p[0], x.t[1] - p[1], x.t[2] - p[2]];
+        for row in 0..3 {
+            x.t[row] = p[row] + ((0..3).map(|k| m[row][k] * d[k]).sum::<i32>() >> 12);
+        }
     }
 }
 

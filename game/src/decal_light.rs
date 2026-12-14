@@ -178,8 +178,9 @@ pub fn clip_near(inp: &[ClipVert], near: i32, out: &mut [ClipVert; 6]) -> usize 
         }
         if ina != inb && k < 6 {
             // Q12 fraction of the way from a to b where z reaches near.
-            let t = ((near - a.v[2]) as i64 * 4096 / (b.v[2] - a.v[2]) as i64) as i32;
-            let lerp = |x: i32, y: i32| x + (((y - x) as i64 * t as i64) >> 12) as i32;
+            use psx_math::int32::{mul_div_i32, mul_q12_i32_wide};
+            let t = mul_div_i32(near - a.v[2], 4096, b.v[2] - a.v[2]);
+            let lerp = |x: i32, y: i32| x + mul_q12_i32_wide(y - x, t);
             out[k] = ClipVert {
                 v: [lerp(a.v[0], b.v[0]), lerp(a.v[1], b.v[1]), near],
                 uv: [lerp(a.uv[0], b.uv[0]), lerp(a.uv[1], b.uv[1])],
@@ -285,6 +286,17 @@ mod tests {
         }
         assert_eq!(surface_reach(2, |_| true), 2);
         assert_eq!(surface_reach(0, |_| true), 0);
+    }
+
+    #[test]
+    fn steep_edges_keep_fractional_negative_interpolation() {
+        let c = |x, z, u| ClipVert { v: [x, 0, z], uv: [u, 0] };
+        let tri = [c(0, -900_000, 9), c(-2_000_001, 900_000, 0), c(10, 900_000, 9)];
+        let mut out = [ClipVert::default(); 6];
+        assert_eq!(clip_near(&tri, 0, &mut out), 4);
+        // Both the z fraction and x product exceed 32 bits before scaling.
+        assert_eq!(out[0], c(-1_000_001, 0, 4));
+        assert_eq!(out[3], c(5, 0, 9));
     }
 
     #[test]

@@ -1560,7 +1560,7 @@ fn write_skill_tables(repo_root: &std::path::Path, out_dir: &std::path::Path) {
             head_path.display()
         )
     });
-    let heads: Vec<(u8, u8, u128, u8, i8, i8, i8)> = head_text
+    let mut heads: Vec<(u8, u8, Vec<u8>, u8, i8, i8, i8)> = head_text
         .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
@@ -1568,10 +1568,12 @@ fn write_skill_tables(repo_root: &std::path::Path, out_dir: &std::path::Path) {
             let [t, bone, mask, axis, sign, lo, hi] = f[..] else {
                 panic!("head_turn.txt line {line:?}");
             };
+            let mask = u128::from_str_radix(mask, 16).expect("head mask");
+            let carried = (0u8..128).filter(|&i| mask & (1u128 << i) != 0).collect();
             (
                 t.parse().expect("head type"),
                 bone.parse().expect("head bone"),
-                u128::from_str_radix(mask, 16).expect("head mask"),
+                carried,
                 axis.parse().expect("head axis"),
                 sign.parse().expect("head sign"),
                 lo.parse().expect("head range"),
@@ -1579,6 +1581,12 @@ fn write_skill_tables(repo_root: &std::path::Path, out_dir: &std::path::Path) {
             )
         })
         .collect();
+    // Expand the mask once on the host. The guest visits only the carried
+    // bones, in track order. Padding sorts after every possible bone.
+    let width = heads.iter().map(|h| h.2.len()).max().unwrap_or(0);
+    for head in &mut heads {
+        head.2.resize(width, u8::MAX);
+    }
     let generated = format!(
         "/// Spawn health per model type and difficulty; 0 keeps the model default.\n\
          pub const SKILL_HEALTH: [[u8; {MODEL_TYPES}]; 3] = {health:?};\n\
@@ -1590,8 +1598,9 @@ fn write_skill_tables(repo_root: &std::path::Path, out_dir: &std::path::Path) {
          pub const ANIM_EVENTS: [(u8, u8, u8, u8); {}] = {events:?};\n\
          /// (actor type, clip slot, tick) of each clip's first body drop event.\n\
          pub const BODYDROPS: [(u8, u8, u8); {}] = {bodydrops:?};\n\
+         pub const HEAD_BONES: usize = {width};\n\
          /// (actor type, head bone, bones it carries, axis, sign, range in degrees).\n\
-         pub const HEAD_TURN: [(u8, u8, u128, u8, i8, i8, i8); {}] = {heads:?};\n",
+         pub const HEAD_TURN: [(u8, u8, [u8; {width}], u8, i8, i8, i8); {}] = {heads:?};\n",
         skill::SK_RUNTIME,
         masks.len(),
         events.len(),
