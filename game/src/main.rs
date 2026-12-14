@@ -152,6 +152,7 @@ use tank::{
     tank_player_fire, tank_still_controlled, tank_try_control, tank_use, tanks_init, tick_tanks,
     TANK_COUNT,
 };
+use trigger_rules::{SF_DOOR_START_OPEN, SF_DOOR_TOGGLE};
 mod settings;
 mod ambient_ramp;
 mod sfx;
@@ -7280,8 +7281,6 @@ const LOGIC_STATE_WAITING: u8 = 4;
 const LOGIC_STATE_PRESSURE: u8 = 5;
 const LOGIC_STATE_REMOVED: u8 = 255;
 const LOGIC_PROP_NONE: u8 = 255;
-const SF_DOOR_START_OPEN: u16 = 1;
-const SF_DOOR_TOGGLE: u16 = 32;
 const SF_DOOR_USE_ONLY: u16 = 256;
 const SF_SCRIPT_REPEATABLE: u16 = 4;
 const SF_SCRIPT_NOINTERRUPT: u16 = 32;
@@ -11200,9 +11199,7 @@ unsafe fn logic_activate_door(nents: usize, li: usize, rec: map::LogicEnt, use_t
 /// the Bradley's arrival chain at once).
 #[inline(always)]
 fn door_auto_returns(rec: map::LogicEnt, at_bottom: bool) -> bool {
-    rec.wait_ticks >= 0
-        && (rec.spawnflags & SF_DOOR_TOGGLE) == 0
-        && ((rec.spawnflags & SF_DOOR_START_OPEN) != 0) == at_bottom
+    trigger_rules::door_auto_returns(rec.spawnflags, rec.wait_ticks, at_bottom)
 }
 
 /// CBaseDoor::DoorGoUp for a func_door_rotating: a two-way (not ONEWAY) door
@@ -18935,8 +18932,8 @@ unsafe fn prop_check_support(m: &Map, movers: &[phys::Mover], pi: usize) {
 /// monsters of the original route through func_door brushes): a closed door
 /// with no targetname that is not USE-only, the doors the player opens by
 /// walking into them, never a button- or trigger-operated one.
-/// Report any brush mover on the trace, even one already moving. A follower
-/// waiting on a door or lift cannot infer that the static route failed.
+/// Return whether the walker should wait. A door which stays shut after
+/// activation must let the follower retry and eventually fail the route.
 #[inline(never)]
 #[optimize(size)]
 unsafe fn monster_opens_door(m: &Map, movers: &[phys::Mover], pi: usize, goal: [i32; 3]) -> bool {
@@ -18965,7 +18962,12 @@ unsafe fn monster_opens_door(m: &Map, movers: &[phys::Mover], pi: usize, goal: [
         reference_trace::probe_vals(SIM_NOW as u32, "monster_door", &[pi as i32, li as i32]);
         logic_activate_door_linked(m, m.n_logic, m.n_ents, li, rec, map::USE_TOGGLE);
     }
-    true
+    trigger_rules::wait_at_closed_door(
+        rec.spawnflags,
+        rec.wait_ticks,
+        LOGIC_STATE[li] != LOGIC_STATE_BOTTOM,
+        ENT_CACHE[ei as usize].kind == ENT_KIND_PLATROT,
+    )
 }
 
 #[derive(Clone, Copy)]

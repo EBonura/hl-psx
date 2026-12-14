@@ -45,6 +45,28 @@ pub const fn should_toggle(use_type: u8, is_on: bool) -> bool {
 pub const USE_OFF: u8 = 0;
 pub const USE_ON: u8 = 1;
 
+pub const SF_DOOR_START_OPEN: u16 = 1;
+pub const SF_DOOR_TOGGLE: u16 = 32;
+
+/// The return timer runs at the far end of travel. START_OPEN swaps the ends.
+#[inline(always)]
+pub const fn door_auto_returns(flags: u16, wait_ticks: i16, at_bottom: bool) -> bool {
+    wait_ticks >= 0 && flags & SF_DOOR_TOGGLE == 0 && (flags & SF_DOOR_START_OPEN != 0) == at_bottom
+}
+
+/// A walker found a closed door and tried to open it. An unmoved door
+/// without a return timer should count towards a failed route. Rotating
+/// platforms share the door logic but can wait at the bottom for a rider.
+#[inline(always)]
+pub const fn wait_at_closed_door(
+    flags: u16,
+    wait_ticks: i16,
+    started_moving: bool,
+    platform: bool,
+) -> bool {
+    started_moving || platform || door_auto_returns(flags, wait_ticks, true)
+}
+
 // --------------------------------------------------------------- trigger_push
 
 /// How a push volume treats what stands in it: a conveyor belt always carries
@@ -358,6 +380,19 @@ pub const HURT_REPEAT_TICKS: u16 = 10;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn followers_retry_a_locked_door_but_wait_for_travel_or_a_return() {
+        assert!(!wait_at_closed_door(0, 20, false, false));
+        assert!(wait_at_closed_door(0, 20, true, false));
+        assert!(wait_at_closed_door(0, -1, false, true));
+        assert!(wait_at_closed_door(SF_DOOR_START_OPEN, 20, false, false));
+        assert!(!wait_at_closed_door(SF_DOOR_START_OPEN, -1, false, false));
+        let toggle = SF_DOOR_START_OPEN | SF_DOOR_TOGGLE;
+        assert!(!wait_at_closed_door(toggle, 20, false, false));
+        assert!(!door_auto_returns(SF_DOOR_START_OPEN, 20, false));
+        assert!(door_auto_returns(0, 20, false));
+    }
 
     #[test]
     fn the_longest_shipped_chain_fits_with_room_to_spare() {
