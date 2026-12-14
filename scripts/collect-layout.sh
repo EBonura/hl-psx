@@ -44,17 +44,34 @@ link="$repo/.hlpsx/hl-psx.map"
 source "$repo/scripts/layout-headers.sh"
 read_layout_addresses "$link"
 
+# A poll-aware frontend counts from the first qualifying route boundary.
+# Older frontends need a separate locating pass to find that tick.
+poll_start=false
+if "$frontend" launch --help 2>&1 | grep -q -- '--profile-start-poll'; then
+    poll_start=true
+fi
+
 count() {
     local p=$1 from=$2 to=$3 name=$4 pulses start ids
     pulses=$("$repo/scripts/mapnav.sh" "$p")
     local launch=("$frontend" launch --path "$disc" --embedded-playtest --steps 40000000000
         --pad-pulses "$pulses" --no-memcard)
     watch_layout_headers "$work/order" "$p"
-    "${launch[@]}" --stop-at-poll "$((from+30))" --route-log "$work/loc$name.csv" >/dev/null
-    start=$(awk -F, -v from="$from" -v ids="$ids" -f "$repo/scripts/layout-check.awk" "$work/loc$name.csv")
+    local log="$work/run$name.csv"
+    local counter=(--pc-log-words --pc-line-log "$work/words$name.csv")
+    if "$poll_start"; then
+        "${launch[@]}" --stop-at-poll "$to" --route-log "$log" \
+            "${counter[@]}" --profile-start-poll "$from" >/dev/null
+    else
+        log="$work/loc$name.csv"
+        "${launch[@]}" --stop-at-poll "$((from+30))" --route-log "$log" >/dev/null
+    fi
+    start=$(awk -F, -v from="$from" -v ids="$ids" -f "$repo/scripts/layout-check.awk" "$log")
     [[ -n $start ]] || { echo "window $name never reached its target at poll $from" >&2; return 1; }
-    "${launch[@]}" --stop-at-poll "$to" --route-log "$work/run$name.csv" \
-        --pc-log-words --pc-line-log "$work/words$name.csv" --pc-line-start-route-tick "$start" >/dev/null
+    if ! "$poll_start"; then
+        "${launch[@]}" --stop-at-poll "$to" --route-log "$work/run$name.csv" \
+            "${counter[@]}" --pc-line-start-route-tick "$start" >/dev/null
+    fi
     awk -F, -v start="$start" -v to="$to" -v ids="$ids" -f "$repo/scripts/layout-check.awk" "$work/run$name.csv" ||
         { echo "window $name left its room or ended early" >&2; return 1; }
 }
