@@ -55,14 +55,9 @@ const _: () = assert!(layout::TRAIN_SLOTS == MAX_TRAINS);
 const _: () = assert!(layout::PROP_SLOTS == CARRY_MAILBOX_FIRST);
 const _: () = assert!(layout::TRAM_BYTES == TRAM_HALVES * 2);
 
-/// 8: the map identity (hl_format::snapshot) and the broken globals lead.
-/// 9: scripted sequences, trains, where monsters and corpses stand, sprites
-/// an env_render changed. 10: the player's train. 11: multisource input masks.
-/// Card saves with formats 8 through 10 still load.
-const VERSION: u8 = 11;
-const VERSION_10: u8 = 10;
-const VERSION_9: u8 = 9;
-const VERSION_8: u8 = 8;
+// Share the byte walker with the host regression suite.
+include!("mapsnap_port.rs");
+
 const OCC_STATE: u8 = PROP_SCI_FOLLOWING
     | PROP_SCI_PROVOKED
     | PROP_SCI_PREDISASTER
@@ -301,74 +296,6 @@ pub unsafe fn rollback_to_entry() {
     GLOBAL_COUNT = ENTRY.count;
 }
 
-/// One walker serves both directions, so the format is written once: `read`
-/// loads each field from the buffer, otherwise it stores it. A writer with no
-/// buffer only counts, which is how a capture is measured before it is kept.
-struct Port {
-    buf: *mut u8,
-    cap: usize,
-    at: usize,
-    read: bool,
-    over: bool,
-    /// The format being read (the current one when writing).
-    ver: u8,
-}
-
-impl Port {
-    #[optimize(size)]
-    fn new(buf: *mut u8, cap: usize, at: usize, read: bool) -> Port {
-        Port {
-            buf,
-            cap,
-            at,
-            read,
-            over: false,
-            ver: VERSION,
-        }
-    }
-    #[inline(always)]
-    fn v8(&self) -> bool {
-        self.ver == VERSION_8
-    }
-    #[inline(never)]
-    #[optimize(size)]
-    unsafe fn b(&mut self, v: *mut u8) {
-        if self.at >= self.cap {
-            self.over = true;
-            if self.read {
-                *v = 0;
-            }
-        } else if self.read {
-            *v = *self.buf.add(self.at);
-        } else if !self.buf.is_null() {
-            *self.buf.add(self.at) = *v;
-        }
-        self.at += 1;
-    }
-    #[inline(never)]
-    #[optimize(size)]
-    unsafe fn w(&mut self, v: *mut u16) {
-        let mut lo = *v as u8;
-        let mut hi = (*v >> 8) as u8;
-        self.b(&mut lo);
-        self.b(&mut hi);
-        if self.read {
-            *v = u16::from(lo) | (u16::from(hi) << 8);
-        }
-    }
-    /// A map position, three signed words.
-    #[optimize(size)]
-    unsafe fn pos(&mut self, pos: &mut [i32; 3]) {
-        let mut k = 0;
-        while k < 3 {
-            let mut v = pos[k] as u16;
-            self.w(&mut v);
-            pos[k] = v as i16 as i32;
-            k += 1;
-        }
-    }
-}
-
 use layout::{class, COUNTED, HP, SKIP};
 
 /// Whether a brush's phase is a plain 0..4096 slide the capture can hold.
@@ -473,14 +400,11 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
     while li < nlogic {
         let c = class(LOGIC_KIND[li], p.v8());
         if LOGIC_KIND[li] == map::LOGIC_MULTISOURCE {
-            if p.ver > VERSION_10 {
-                p.w(core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast());
-                p.w(core::ptr::addr_of_mut!(LOGIC_NEXT[li]));
-            } else if LOGIC_STATE[li] == LOGIC_STATE_TOP {
-                // Legacy captures stored only the result. TOP proves all
-                // registered inputs were on. Refresh masks unused bits.
-                logic_multisource_store_bits(li, u32::MAX);
-            }
+            p.multisource(
+                core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast(),
+                core::ptr::addr_of_mut!(LOGIC_NEXT[li]),
+                LOGIC_STATE[li] == LOGIC_STATE_TOP,
+            );
         } else if c & COUNTED != 0 {
             p.w(core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast());
             if c & HP != 0 {
