@@ -5671,6 +5671,15 @@ unsafe fn stream_map_models(
             }
         }
         loadmark::span_end(loadmark::span::MODEL_BAKE, span_t0);
+        // The transient load may borrow the tail. The last pass must
+        // return it before committing an optional debris model.
+        let end = gw + kept.div_ceil(4);
+        if pass == 4
+            && !hl_format::room_budget::debris_fits(end, model_capacity(), VM_TAIL_NEED_WORDS)
+        {
+            FACE_USED_WORDS = faces_before;
+            continue;
+        }
         *buf_ptr.add(gw + 2) = 0; // header u32 n_tris at byte offset 8
         let tex_bytes = if split_model {
             let stage_word = gw + kept.div_ceil(4);
@@ -5771,7 +5780,7 @@ unsafe fn stream_map_models(
         TYPE_TO_SLOT[ty] = slot_idx as u8;
         // Parse once (post-repack header) -- draws read the cached copy.
         LOADED_MODEL_CACHE[slot_idx] = model::load(streamed_model_bytes_at(gw * 4, kept));
-        geom_word = gw + kept.div_ceil(4);
+        geom_word = end;
         run_off += nr;
         tex_off += ntex;
         slot_idx += 1;

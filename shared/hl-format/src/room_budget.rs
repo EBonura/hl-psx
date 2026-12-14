@@ -71,6 +71,22 @@ pub const fn face_block_words(faces: usize) -> usize {
 /// Words the arena adds for the face region.
 pub const FACE_REGION_WORDS: usize = face_block_words(FACE_REGION_FACES);
 
+/// Capacity excludes all face blocks, including the candidate's own block.
+/// Only the compacted, resident data must coexist with the reserved tail.
+#[inline(always)]
+pub const fn debris_fits(end: usize, capacity: usize, tail: usize) -> bool {
+    end <= capacity && tail <= capacity - end
+}
+
+#[cfg(test)]
+#[test]
+fn debris_at_the_resident_boundary() {
+    assert!(debris_fits(7, 10, 3));
+    assert!(!debris_fits(8, 10, 3));
+    assert!(!debris_fits(11, 10, 0));
+    assert!(!debris_fits(0, 10, 11));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

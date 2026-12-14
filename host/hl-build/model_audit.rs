@@ -969,6 +969,7 @@ fn simulate(
     label: &str,
     pool_words: usize,
     vm_pool_words: usize,
+    tail_words: usize,
     chunks: &[Option<ModelChunk>],
     carry_chunks: &[Option<ModelChunk>],
     garg_variant: Option<&ModelChunk>,
@@ -1127,7 +1128,14 @@ fn simulate(
                 }
                 // Merged chunks retain their two-word envelope before the HMD
                 // frame section. Split streams begin directly at geom_word.
-                geom_word += usize::from(chunk.merged) * 2 + kept_bytes.div_ceil(4);
+                let end = geom_word + usize::from(chunk.merged) * 2 + kept_bytes.div_ceil(4);
+                if pass == 4
+                    && !room_budget::debris_fits(end, pool_words - face_words - block_words, tail_words)
+                {
+                    gib_drops.push(format!("T{ty}:reserved tail"));
+                    continue;
+                }
+                geom_word = end;
                 faces += model_faces;
                 face_words += block_words;
                 runs += model_runs;
@@ -1610,6 +1618,7 @@ fn transition_rows(
     map_variants: &[HashMap<usize, ModelChunk>],
     budgets: &[usize],
     vm_pool_words: usize,
+    tail_words: usize,
     kit_table: &str,
 ) -> Result<Vec<AuditRow>> {
     let mut bsps = HashMap::new();
@@ -1707,6 +1716,7 @@ fn transition_rows(
                 &label,
                 budgets[destination_index],
                 vm_pool_words,
+                tail_words,
                 chunks,
                 carry_chunks,
                 match destination {
@@ -1791,18 +1801,11 @@ fn write_report(path: &Path, rows: &[AuditRow]) -> Result<()> {
     Ok(())
 }
 
-fn audit_weapon_cache_tail(
+fn resident_tail_words(
     repository: &Path,
-    maps: &[&str],
-    rows: &[AuditRow],
     model_chunks: &[Option<ModelChunk>],
     vm_pool_words: usize,
-) -> Result<PathBuf> {
-    let model_pool_words = npc_model_pool_words() + vm_pool_words;
-    let rooms = repository.join("data/rooms");
-    let map_pool_words = room_staging_words(&rooms)?;
-    let kit_words = kit_words(repository, maps)?;
-
+) -> Result<usize> {
     let model_pack = repository.join("data/modelpack");
     let mut max_chunk_words = 0usize;
     let mut chunk_words = Vec::with_capacity(VIEWMODEL_COUNT);
@@ -1847,7 +1850,20 @@ fn audit_weapon_cache_tail(
             }
         }
     }
-    let required_words = cache_words + VIEWMODEL_CACHE_GUARD_WORDS;
+    Ok(cache_words + VIEWMODEL_CACHE_GUARD_WORDS)
+}
+
+fn audit_weapon_cache_tail(
+    repository: &Path,
+    maps: &[&str],
+    rows: &[AuditRow],
+    required_words: usize,
+    vm_pool_words: usize,
+) -> Result<PathBuf> {
+    let model_pool_words = npc_model_pool_words() + vm_pool_words;
+    let rooms = repository.join("data/rooms");
+    let map_pool_words = room_staging_words(&rooms)?;
+    let kit_words = kit_words(repository, maps)?;
 
     let map_index = maps
         .iter()
@@ -2461,6 +2477,7 @@ pub fn audit_model_residency(
     }
     let vm_pool_words = viewmodel_pool_words(&model_pack)?;
     let model_pool_words = npc_model_pool_words() + vm_pool_words;
+    let tail_words = resident_tail_words(repository, &chunks, vm_pool_words)?;
     let budgets = map_pool_budgets(repository, maps, model_pool_words)?;
     let mut static_actors = Vec::with_capacity(maps.len());
     let mut rows = Vec::with_capacity(maps.len() + 256);
@@ -2475,6 +2492,7 @@ pub fn audit_model_residency(
             name,
             budgets[index],
             vm_pool_words,
+            tail_words,
             &chunks,
             &carry_chunks,
             match name {
@@ -2506,6 +2524,7 @@ pub fn audit_model_residency(
             &map_variants,
             &budgets,
             vm_pool_words,
+            tail_words,
             &fs::read_to_string(repository.join("game/kits.txt"))?,
         )?;
         let count = transition_rows.len();
@@ -2518,7 +2537,7 @@ pub fn audit_model_residency(
         .iter()
         .min_by_key(|row| row.pool_words.saturating_sub(row.peak_words))
         .ok_or("model residency audit had no maps")?;
-    audit_weapon_cache_tail(repository, maps, &rows, &chunks, vm_pool_words)?;
+    audit_weapon_cache_tail(repository, maps, &rows, tail_words, vm_pool_words)?;
     let report = repository.join(".hlpsx/reports/model-residency.csv");
     write_report(&report, &rows)?;
     let summary = AuditSummary {
