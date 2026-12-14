@@ -1,6 +1,6 @@
 //! Budget speech copied from the room arena on demand. Count one ADPCM
 //! parking block for each live SPU slot, and keep each full PSAU in RAM.
-//! This is a feasibility check against a retained bank, before guest DMA.
+use hl_format::voice_window::{COUNT, FOOTER, MAGIC, TABLE};
 
 #[derive(Debug)]
 pub struct Plan {
@@ -31,8 +31,7 @@ pub fn plan(
     {
         return None;
     }
-    // One 32-bit offset per map sample and a 16-byte descriptor.
-    let arena = 96 * 4 + 16 + lengths.clone().sum::<usize>();
+    let arena = TABLE + FOOTER + lengths.clone().sum::<usize>();
     let released = base.iter().map(|b| b - 16).sum::<usize>();
     let minimum = lengths.max()? - 16;
     let mut best = None;
@@ -46,12 +45,14 @@ pub fn plan(
             .map(|&(_, b)| b - 16)
             .filter(|&b| b > minimum),
     ) {
-        let mut freed = released;
+        // A displaced ID not used as a slot still needs a silent ADPCM
+        // block plus its parking block to preserve every subsequent ID.
+        let mut credit = released - base.len() * 32;
         let mut ram = arena;
         let mut moved = Vec::new();
         let mut slots = actors.min(2);
         for &(id, bytes) in &eligible {
-            if freed >= slots * slot_bytes {
+            if base.len() + moved.len() >= slots && credit >= slots * (slot_bytes - 32) {
                 break;
             }
             if bytes - 16 <= slot_bytes {
@@ -59,10 +60,11 @@ pub fn plan(
                 slots = 2;
                 moved.push(id);
                 ram += bytes;
-                freed += bytes - 16;
+                credit += bytes - 48;
             }
         }
-        if ram <= margin && freed >= slots * slot_bytes {
+        let freed = credit + slots * 32;
+        if base.len() + moved.len() >= slots && ram <= margin && freed >= slots * slot_bytes {
             let cost = |p: &Plan| (p.slot_bytes, p.moved.len(), p.arena);
             let candidate = Plan {
                 slots,
@@ -79,16 +81,101 @@ pub fn plan(
     best
 }
 
+/// Keep the HSFX directory order and place the original payloads in a
+/// separate block. The map builder fills in the first two footer words.
+pub fn pack(
+    map: u16,
+    pool: &Plan,
+    resident: &mut [Vec<u8>],
+    base: &[usize],
+    extra: &[(usize, Vec<u8>)],
+    reserve: impl Fn(usize) -> Vec<u8>,
+) -> Vec<u8> {
+    let mut data = vec![0; TABLE];
+    let mut insert = |id: usize, clip: &[u8]| {
+        assert!(id < COUNT && clip.len() <= pool.slot_bytes + 16);
+        assert_eq!(&data[id * 4..id * 4 + 4], &[0; 4]);
+        let offset = (data.len() as u32).to_le_bytes();
+        data[id * 4..id * 4 + 4].copy_from_slice(&offset);
+        data.extend_from_slice(clip);
+    };
+    let mut slots = [0u8; 2];
+    for (i, &id) in base.iter().chain(&pool.moved).enumerate() {
+        insert(id, &resident[id]);
+        let bytes = if i < pool.slots {
+            // The SDK bounds each DMA against the following resident ID.
+            assert!(id + 1 < resident.len());
+            slots[i] = id as u8;
+            pool.slot_bytes
+        } else {
+            32
+        };
+        resident[id] = reserve(bytes - 16);
+        assert_eq!(resident[id].len(), bytes + 16);
+    }
+    if pool.slots == 1 {
+        slots[1] = slots[0];
+    }
+    for (id, clip) in extra {
+        insert(*id, clip);
+    }
+    data.extend_from_slice(&[0; 8]);
+    data.extend_from_slice(&slots);
+    data.extend_from_slice(&map.to_le_bytes());
+    data.extend_from_slice(MAGIC);
+    assert_eq!(data.len(), pool.arena);
+    data
+}
+
 #[test]
 fn reserve_a_second_slot_before_sharing_a_single_speakers_storage() {
-    let single = plan(1, &[6400], &[6400], &[], 13216).unwrap();
+    let single = plan(1, &[6400], &[6400], &[], 13232).unwrap();
     assert_eq!(
         (single.slots, single.slot_bytes, single.freed),
         (1, 6384, 6384)
     );
     assert!(plan(2, &[6400], &[6400], &[], 50000).is_none());
     assert!(plan(1, &[6400], &[8000], &[(2, 8000)], 50000).is_none());
-    let pool = plan(1, &[6400], &[8000], &[(2, 8000), (3, 1648)], 24448).unwrap();
-    assert_eq!((pool.slots, pool.arena, pool.moved), (2, 24448, vec![2, 3]));
-    assert!(plan(1, &[6400], &[8000], &[(2, 8000), (3, 1648)], 24447).is_none());
+    let pool = plan(1, &[6400], &[8000], &[(2, 8000), (3, 1648)], 24480).unwrap();
+    assert_eq!((pool.slots, pool.arena, pool.moved), (2, 24480, vec![2, 3]));
+    assert_eq!(pool.freed, 2 * pool.slot_bytes);
+    assert!(plan(1, &[6400], &[8000], &[(2, 8000), (3, 1648)], 24479).is_none());
+    assert!(plan(1, &[6400], &[8000], &[(2, 8000), (3, 1632)], 50000).is_none());
+}
+
+#[test]
+fn room_speech_keeps_end_relative_world_data_and_rejects_bad_offsets() {
+    use hl_format::voice_window::split;
+    fn sample(bytes: usize) -> Vec<u8> {
+        let mut blob = vec![0; bytes + 32];
+        blob[..4].copy_from_slice(b"PSAU");
+        blob[8..12].copy_from_slice(&((bytes + 20) as u32).to_le_bytes());
+        blob
+    }
+    let original = sample(64);
+    let extra = sample(32);
+    let mut bank = vec![original.clone(), sample(16)];
+    let pool = plan(1, &[96], &[64], &[], 592).unwrap();
+    let mut appendix = pack(7, &pool, &mut bank, &[0], &[(96, extra.clone())], sample);
+    let world = b"world-SKB2-DSL1";
+    let mut room = world.to_vec();
+    room.resize(16, 0);
+    let end = appendix.len() - FOOTER;
+    appendix[end..end + 4].copy_from_slice(&16u32.to_le_bytes());
+    appendix[end + 4..end + 8].copy_from_slice(&(world.len() as u32).to_le_bytes());
+    room.extend_from_slice(&appendix);
+    let (body, window) = split(&room, 7).unwrap();
+    assert_eq!(body, world);
+    let window = window.unwrap();
+    assert_eq!(window.clip(0), Some(original.as_slice()));
+    assert_eq!(window.clip(96), Some(extra.as_slice()));
+    assert!(window.clip(1).is_none());
+    assert!(window.clip(103).is_none());
+    assert!(split(&room, 8).is_none());
+    assert_eq!(split(world, 7).unwrap().0, world);
+    room[16 + TABLE + 8] = 0;
+    assert!(split(&room, 7).is_none());
+    room[16 + TABLE + 8] = 84;
+    room[16] += 1;
+    assert!(split(&room, 7).is_none());
 }

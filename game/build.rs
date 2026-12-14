@@ -18,6 +18,9 @@ mod kits;
 #[path = "../shared/hl-format/src/room_budget.rs"]
 mod room_budget;
 #[allow(dead_code)]
+#[path = "../shared/hl-format/src/voice_window.rs"]
+mod voice_window;
+#[allow(dead_code)]
 #[path = "../shared/hl-format/src/skill.rs"]
 mod skill;
 #[path = "../shared/hl-format/src/skill_cfg.rs"]
@@ -676,6 +679,7 @@ fn collect_maps() -> Option<Vec<usize>> {
 }
 
 fn scan_room_budget(
+    kit_sets: &[kits::Set],
     repo_root: &std::path::Path,
 ) -> (usize, usize, usize, usize, usize, usize, usize) {
     let rooms = repo_root.join("data/rooms");
@@ -701,6 +705,7 @@ fn scan_room_budget(
     let mut max_ents = 0usize;
     let mut max_texs = 0usize;
     let only_maps = collect_maps();
+    let mut speech_required = 0;
     let mut found_maps = std::collections::BTreeSet::new();
 
     for entry in entries.flatten() {
@@ -751,7 +756,17 @@ fn scan_room_budget(
         }
 
         if staged {
-            max_bytes = max_bytes.max(packed_map_capacity(&data));
+            let packed = packed_map_capacity(&data);
+            if data.ends_with(voice_window::MAGIC) {
+                let id = name[5..].split('.').next().unwrap().parse::<usize>().expect("room id");
+                let required = packed + kits::reserve_bytes(kit_sets[id / 2]);
+                speech_required = speech_required.max(required);
+                // A collection build sizes the arena to just its selected rooms.
+                if only_maps.is_some() {
+                    max_bytes = max_bytes.max(required);
+                }
+            }
+            max_bytes = max_bytes.max(packed);
         }
         max_verts = max_verts.max(rd_u32(&data, 4).unwrap_or(0) as usize);
         let n_texs = rd_u32(&data, 12).unwrap_or(0) as usize;
@@ -845,6 +860,12 @@ fn scan_room_budget(
                 }
             }
         }
+    }
+
+    if only_maps.is_none() {
+        let capacity = room_budget::map_staging_words(max_bytes) * 4;
+        assert!(speech_required <= capacity,
+            "speech room with kits requires {speech_required} staging bytes, available {capacity}");
     }
 
     if max_bytes == 0 {
@@ -1395,6 +1416,14 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
     let path = repo.join("data/voices/manifest.txt");
     println!("cargo:rerun-if-changed={}", path.display());
     let manifest = fs::read_to_string(path).expect("recook voices before compiling NPC replies");
+    println!("cargo:rustc-check-cfg=cfg(hl_voice_windows)");
+    let windows: std::collections::BTreeSet<usize> = manifest.lines()
+        .filter_map(|line| line.strip_suffix("|255|window:1"))
+        .map(|map| map.parse().expect("speech map id"))
+        .collect();
+    if !windows.is_empty() {
+        println!("cargo:rustc-cfg=hl_voice_windows");
+    }
     let map_list = repo.join("host/hl-content/map-list.txt");
     println!("cargo:rerun-if-changed={}", map_list.display());
     let map_count = fs::read_to_string(map_list)
@@ -1403,7 +1432,6 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
         .filter(|line| !line.trim().is_empty() && !line.trim().starts_with('#'))
         .count();
     let mut rows = vec![[255, 255, 255, 255, 255, 255, 0]; map_count];
-    let mut extra = vec![[0u8; 2]; map_count];
     let mut greetings = std::collections::HashSet::new();
     // Maps whose pack gave up the seated scientists' own lines: they stay quiet (0x40).
     let mut seated_off = std::collections::HashSet::new();
@@ -1421,22 +1449,6 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
         }
         if fields[2] == "seated:off" {
             seated_off.insert(map);
-            continue;
-        }
-        // The runtime adds a small offset to the first decline ID. Never
-        // let an incomplete or reordered pack point into unrelated speech.
-        if let Some((key, suffix)) = fields[2].rsplit_once(":decline:") {
-            let group = match key {
-                "use:barney" => 0,
-                "use:scientist" => 1,
-                _ => panic!("unknown decline group {key}"),
-            };
-            let offset = suffix.parse::<u8>().unwrap();
-            let base = rows[map][group * 3 + 2];
-            assert!(id < 63 && base < id && id - base == offset && offset == extra[map][group] + 1,
-                    "noncontiguous decline group on map {map}");
-            extra[map][group] = offset;
-            rows[map][6] = rows[map][6].max(id + 1);
             continue;
         }
         let slot = match fields[2] {
@@ -1458,15 +1470,23 @@ fn talk_voice_layout(repo: &std::path::Path) -> Vec<[u8; 7]> {
         }
     }
     for (map, row) in rows.iter_mut().enumerate() {
-        // A legacy pack has only the base alias. Bit 7 marks a complete
-        // group in the local lookup table, never in the mixer voice ID.
-        for (group, &count) in extra[map].iter().enumerate() {
-            if count != 0 {
-                assert_eq!(count as usize, 3 + group, "partial decline group on map {map}");
-                row[group * 3 + 2] |= 0x80;
+        assert!(row[6] < 0x40, "NPC use voices leave no room for the voice flags");
+        if windows.contains(&map) {
+            let path = repo.join(format!("data/rooms/room_{}.psxc", map * 2));
+            let room = fs::read(path).expect("recook rooms after cooking voices");
+            let (_, Some(window)) = voice_window::split(&room, map as u16).expect("invalid speech footer") else {
+                panic!("missing speech appendix for map {map}");
+            };
+            for (group, first) in voice_window::EXTRA.into_iter().enumerate() {
+                let alias = row[group * 3 + 2];
+                if alias != u8::MAX {
+                    assert!(window.clip(alias).is_some(), "missing base reply on map {map}");
+                    for id in first..first + 3 + group as u8 {
+                        assert!(window.clip(id).is_some(), "missing reply {id} on map {map}");
+                    }
+                }
             }
         }
-        assert!(row[6] < 0x40, "NPC use voices leave no room for the voice flags");
         if !greetings.contains(&map) {
             row[6] |= 0x80;
         }
@@ -2093,7 +2113,7 @@ fn main() {
         format!("pub const MENU_OVERLAY_BYTES: usize = {MENU_OVERLAY_BYTES:#x};\n"),
     )
     .expect("write the menu overlay size");
-    write_kit_table(repo_root, &out_dir);
+    let kit_sets = write_kit_table(repo_root, &out_dir);
     // Development-board builds (feature devkit-ram, 8 MiB): the world arena is the absolute
     // symbol `WORLD_ARENA` above the retail 2 MiB (main.rs), so the retail RAM keeps only the
     // program. Never a shipping build: a retail console mirrors that address onto its own RAM.
@@ -2139,7 +2159,7 @@ fn main() {
     }
 
     let (map_words, max_verts, max_faces, max_face_groups, max_leaves, max_ents, max_tex_slots) =
-        scan_room_budget(repo_root);
+        scan_room_budget(&kit_sets, repo_root);
     let (pvs_faces, pvs_groups) = scan_pvs_capacity(repo_root);
     let max_flyers = scan_flyers(repo_root);
     // Exact bound (the visible-face walk also stops at the cap); the old +64
@@ -2312,7 +2332,7 @@ fn load_link_script(resident: bool) -> String {
 
 /// `kits.rs`: the code kits of every campaign map (`game/kits.txt`, by map-list order), which
 /// `kit::begin_map` reads before the map's first staging write, and the kits' linked ends.
-fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
+fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) -> Vec<kits::Set> {
     let table_path = repo.join("game/kits.txt");
     let map_list = repo.join("host/hl-content/map-list.txt");
     println!("cargo:rerun-if-changed={}", table_path.display());
@@ -2390,4 +2410,5 @@ fn write_kit_table(repo: &std::path::Path, out_dir: &std::path::Path) {
         ),
     )
     .expect("write the kit table");
+    sets
 }

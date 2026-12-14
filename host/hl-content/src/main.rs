@@ -8,7 +8,6 @@ mod generators;
 mod hev;
 mod menu;
 mod sprites;
-#[cfg(test)]
 mod voice_window;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;

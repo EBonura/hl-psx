@@ -1171,6 +1171,9 @@ fn voice_keys(
     let mut seen = HashSet::new();
     let mut result = Vec::new();
     prepend_use_replies(&entities, sentences, &mut seen, &mut result)?;
+    // Extra refusals travel with the room. Preserve all original HSFX IDs
+    // and allocation floors, including the autonomous speech prefix.
+    result.retain(|entry| !entry.key.contains(":decline:"));
     // Hazard Course narration is the primary information channel. Generic
     // predisaster small talk otherwise forces t0a0 down to the 2.4 kHz
     // emergency profile even though that chatter is not part of the course.
@@ -1550,6 +1553,85 @@ fn prepend_use_replies(
         }
     }
     Ok(())
+}
+
+fn stage_replies(
+    valve: &Path,
+    map: &Path,
+    index: u16,
+    sentences: &HashMap<String, Vec<String>>,
+    planned: &[Planned<'_>],
+    blobs: &mut [Vec<u8>],
+) -> Result<Option<Vec<u8>>> {
+    use hl_format::voice_window::EXTRA;
+    let base: Vec<_> = planned
+        .iter()
+        .enumerate()
+        .filter_map(|(id, p)| p.entry.key.ends_with(":decline").then_some(id))
+        .collect();
+    if base.is_empty() {
+        return Ok(None);
+    }
+    let actors = bsp_entities(map)?;
+    let speakers = actors
+        .iter()
+        .filter(|a| {
+            spawnflags(a) & 256 != 0
+                && matches!(
+                    a.get("classname").map(String::as_str),
+                    Some("monster_scientist" | "monster_barney")
+                )
+        })
+        .count();
+    let mut replies = Vec::new();
+    prepend_use_replies(&actors, sentences, &mut HashSet::new(), &mut replies)?;
+    let mut incoming = Vec::new();
+    for r in replies {
+        if let Some((class, suffix)) = r.key.split_once(":decline:") {
+            let group = usize::from(class == "use:scientist");
+            let id = usize::from(EXTRA[group]) + suffix.parse::<usize>()? - 1;
+            incoming.push((
+                id,
+                concat_sources(valve, &r.wavs)?.ok_or_else(|| format!("missing {}", r.key))?,
+            ));
+        }
+    }
+    let lengths: Vec<_> = base.iter().map(|&i| blobs[i].len()).collect();
+    let optional: Vec<_> = planned
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            let e = p.entry;
+            (i + 1 < blobs.len()
+                && (e.class == MapAudioClass::Chatter
+                    || (e.class == MapAudioClass::Dialogue && e.key.starts_with("HOLO_"))))
+            .then_some((i, blobs[i].len()))
+        })
+        .collect();
+    // The final room and its kit are checked together by model_audit
+    // after the BSP cook. Do not trust a previous build's arena margins.
+    for hz in RATE_LADDER
+        .into_iter()
+        .filter(|r| (2400..=11025).contains(r))
+    {
+        let sizes: Vec<_> = incoming
+            .iter()
+            .map(|(_, s)| psau_size(s, hz, false))
+            .collect();
+        if let Some(pool) =
+            crate::voice_window::plan(speakers, &lengths, &sizes, &optional, usize::MAX)
+        {
+            let extra: Vec<_> = incoming
+                .iter()
+                .map(|(id, s)| (*id, cook_psau(s, hz, false)))
+                .collect();
+            let data = crate::voice_window::pack(index, &pool, blobs, &base, &extra, region_blob);
+            println!("  room {index}: {} staged replies at {hz} Hz, {} x {} B, {} SPU bytes recovered, {} arena bytes, moved {:?}",
+                extra.len(), pool.slots, pool.slot_bytes, pool.freed - pool.slots * pool.slot_bytes, data.len(), pool.moved);
+            return Ok(Some(data));
+        }
+    }
+    Err(format!("{}: no speech window fits", map.display()).into())
 }
 
 fn map_audio_keys(
@@ -4623,7 +4705,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         for ((key, _), blob) in wanted.iter().zip(cook_parallel(&jobs)) {
             blob_cache.insert(key.clone(), blob);
         }
-        let blobs: Vec<Vec<u8>> = planned
+        let mut blobs: Vec<Vec<u8>> = planned
             .iter()
             .zip(&rates)
             .map(|(p, &rate)| blob_cache[&blob_key(p, rate)].clone())
@@ -4634,21 +4716,27 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 return Err(format!("{map_name}: {} cooked out of order", p.entry.key).into());
             }
         }
-        let pack = hsfx(&blobs);
         let predicted = pack_overhead(planned.len())
             + planned
                 .iter()
                 .zip(&steps)
                 .map(|(p, &s)| p.bytes[s])
                 .sum::<usize>();
-        if pack.len() != predicted || pack.len() > budget {
+        let before = pack_overhead(blobs.len()) + blobs.iter().map(Vec::len).sum::<usize>();
+        let window = stage_replies(valve, &bsp, map_index as u16, sentences, &planned, &mut blobs)?;
+        let pack = hsfx(&blobs);
+        if before != predicted || pack.len() > before || before > budget {
             return Err(format!(
-                "{map_name}: predicted {predicted} byte pack encoded to {} bytes (SPU budget {budget})",
+                "{map_name}: predicted {predicted} bytes, encoded {before}, staged {} bytes (SPU budget {budget})",
                 pack.len()
             )
             .into());
         }
         let chunk = 3100 + map_index;
+        if let Some(data) = window {
+            fs::write(output.join(format!("window_{map_index}.hvw")), data)?;
+            manifest.push(format!("{map_index}|255|window:1"));
+        }
         let mut chunk_bytes = pack.clone();
         if !hev_block.is_empty() {
             // The suit block, then its offset as the chunk's last word.

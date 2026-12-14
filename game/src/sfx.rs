@@ -427,6 +427,37 @@ pub const fn speech_owner_logic(li: usize) -> u16 {
 /// The player's suit.
 pub const SPEECH_OWNER_PLAYER: u16 = 0xc000;
 
+#[cfg(hl_voice_windows)]
+static mut WINDOW: Option<hl_format::voice_window::Window<'static>> = None;
+
+// The room occupies its own region of WORLD_ARENA until play returns.
+// Clear even on a failed load, before the next menu, room or kit reuses it.
+#[cfg(hl_voice_windows)]
+pub struct SpeechScope;
+#[cfg(hl_voice_windows)]
+impl Drop for SpeechScope {
+    fn drop(&mut self) {
+        unsafe { bind_window(None) }
+    }
+}
+
+#[cfg(hl_voice_windows)]
+pub unsafe fn bind_window(window: Option<hl_format::voice_window::Window<'static>>) {
+    WINDOW = window;
+}
+
+#[cfg(hl_voice_windows)]
+pub unsafe fn has_window() -> bool {
+    matches!(WINDOW, Some(_))
+}
+
+#[cfg(hl_voice_windows)]
+#[inline(never)]
+unsafe fn staged(id: u8) -> Option<([u8; 2], psx_asset::Audio<'static>)> {
+    let window = WINDOW?;
+    Some((window.slots, psx_asset::Audio::from_bytes(window.clip(id)?).ok()?))
+}
+
 #[inline]
 pub unsafe fn play_voice_authored(
     local_id: u8,
@@ -436,11 +467,21 @@ pub unsafe fn play_voice_authored(
     owner: u16,
 ) -> u16 {
     trace(1, local_id, pos);
+    #[cfg(hl_voice_windows)]
+    if let Some((slots, audio)) = staged(local_id) {
+        let Some(spu) = (*core::ptr::addr_of_mut!(SPU)).as_mut() else { return 0 };
+        return state().play_staged_owned(spu, slots, &audio, pos, [volume_percent, packed_attenuation], owner);
+    }
     state().play_voice_owned(local_id, pos, volume_percent, packed_attenuation, owner)
 }
 
 #[inline]
 pub unsafe fn voice_ticks(local_id: u8) -> u16 {
+    #[cfg(hl_voice_windows)]
+    if let Some((_, audio)) = staged(local_id) {
+        return audio.sample_count().saturating_mul(20).div_ceil(audio.sample_rate_hz().max(1))
+            .clamp(1, u16::MAX as u32) as u16;
+    }
     state().voice_ticks(local_id)
 }
 
@@ -468,8 +509,7 @@ pub unsafe fn stop_speech(owner: u16) {
 
 #[inline]
 pub unsafe fn play_voice_world(local_id: u8, pos: [i32; 3], owner: u16) -> u16 {
-    trace(1, local_id, pos);
-    state().play_voice_world_owned(local_id, pos, owner)
+    play_voice_authored(local_id, pos, 100, 2, owner)
 }
 
 #[inline]

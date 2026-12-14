@@ -1984,6 +1984,24 @@ fn cook_models(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
     Ok(())
 }
 
+fn append_speech(room: &mut Vec<u8>, window: &[u8], map: u16) -> Result<()> {
+    use hl_format::voice_window::{split, FOOTER, TABLE};
+    if window.len() < TABLE + FOOTER || window.len() % 16 != 0 {
+        return Err(format!("invalid speech window for room {map}").into());
+    }
+    let original = room.len();
+    let start = original.next_multiple_of(16);
+    room.resize(start, 0);
+    room.extend_from_slice(window);
+    let end = room.len() - FOOTER;
+    room[end..end + 4].copy_from_slice(&u32::try_from(start)?.to_le_bytes());
+    room[end + 4..end + 8].copy_from_slice(&u32::try_from(original)?.to_le_bytes());
+    match split(room, map) {
+        Some((world, Some(_))) if world.len() == original => Ok(()),
+        _ => Err(format!("invalid speech footer for room {map}").into()),
+    }
+}
+
 fn cook_rooms(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
     let rooms = repository.join("data/rooms");
     let model_pack = repository.join("data/modelpack");
@@ -2016,6 +2034,7 @@ fn cook_rooms(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
         .args(&map_names);
     run(&mut transition, "generate transition prop hints")?;
     model_variants::cook_map_variants(repository, valve, bins, &map_names)?;
+    let manifest = fs::read_to_string(voices.join("manifest.txt"))?;
 
     for (index, map) in map_names.iter().enumerate() {
         let world = rooms.join(format!("room_{}.psxc", index * 2));
@@ -2047,6 +2066,13 @@ fn cook_rooms(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
             .status()?;
         if !status.success() {
             return Err(format!("cook map {map} failed with {status}").into());
+        }
+        let marker = format!("{index}|255|window:1");
+        if manifest.lines().any(|line| line == marker) {
+            let mut room = fs::read(&world)?;
+            let window = fs::read(voices.join(format!("window_{index}.hvw")))?;
+            append_speech(&mut room, &window, index as u16)?;
+            fs::write(&world, room)?;
         }
         println!("  room_{}/{} = {map}", index * 2, index * 2 + 1);
     }

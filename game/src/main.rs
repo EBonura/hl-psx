@@ -4312,6 +4312,7 @@ static mut MAP_VOICE_PREFIX: u8 = 0;
 const MAP_VOICE_SEATED_OFF: u8 = 0x40;
 static mut MAP_TALK_IDS: [u8; 6] = [u8::MAX; 6];
 // SENTENCEG picks without replacement across all speakers of each group.
+#[cfg(hl_voice_windows)]
 static mut DECLINE_LEFT: [u8; 2] = [0; 2];
 const _: () = assert!(room_budget::TALK_VOICES.len() == menu::MAPS.len());
 const TALKING_VOICE_ID_MASK: u8 = 0x3f;
@@ -14675,11 +14676,13 @@ fn logic_is_use_target(rec: map::LogicEnt) -> bool {
 #[optimize(size)]
 unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
     let group = usize::from(prop_is_scientist(PROP_KIND[pi]));
+    #[allow(unused_mut)]
     let mut voice = MAP_TALK_IDS[group * 3 + action as usize];
     if voice == u8::MAX {
         return;
     }
-    if voice & 0x80 != 0 {
+    #[cfg(hl_voice_windows)]
+    if action == 2 && sfx::has_window() {
         let mut left = DECLINE_LEFT[group];
         if left == 0 {
             left = (1 << (4 + group)) - 1;
@@ -14690,11 +14693,15 @@ unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
         }
         let offset = choices.trailing_zeros() as u8;
         DECLINE_LEFT[group] = left ^ (1 << offset);
-        voice = (voice & TALKING_VOICE_ID_MASK) + offset;
+        if offset != 0 {
+            voice = hl_format::voice_window::EXTRA[group] + offset - 1;
+        }
     }
     let duration = talker_say(voice, pi);
     TALKING_PROP = pi as u8;
-    TALKING_VOICE = voice;
+    // Alternate replies are outside the six-bit mouth index. Use the
+    // original alias for the envelope and the actual sample for timing.
+    TALKING_VOICE = MAP_TALK_IDS[group * 3 + action as usize];
     TALKING_UNTIL = now.wrapping_add(duration.max(1));
     prop_client_push_set(pi, false);
     // FollowerUse's lines talk to the player (m_hTalkTarget = m_hTargetEnt).
@@ -40875,6 +40882,9 @@ fn play_load_world(
     unsafe { invalidate_weapon_tri_cache() }
 
     let map_bytes = unsafe { streamed_map_bytes(map_len) };
+    #[cfg(hl_voice_windows)]
+    let (map_bytes, speech) = hl_format::voice_window::split(map_bytes, launch.room_id)
+        .unwrap_or((&[], None));
     // Map's field readers are intentionally unchecked on the PS1 hot path.
     // Reject an unknown or short header. HLMJ also checks its BSP/PVS row
     // bounds before exposing that format's tagged offsets to the hot path.
@@ -40909,6 +40919,8 @@ fn play_load_world(
     // falls through; the early returns above end the load themselves.
     diag_stage(0x0102, "MAP LOAD");
     let m = Map::load(map_bytes);
+    #[cfg(hl_voice_windows)]
+    unsafe { sfx::bind_window(speech) };
     #[cfg(feature = "semantic-input")]
     if semantic_player.begin_map(map_name).is_err() {
         panic!("HLINPUT1 map order mismatch");
@@ -41047,6 +41059,8 @@ fn play(
     #[cfg(feature = "route-follow")] follower: &mut route_follow::Follower,
 ) -> PlayExit {
     settings::apply_all(); // honour the options menu's screen offset + volumes
+    #[cfg(hl_voice_windows)]
+    let _speech_scope = sfx::SpeechScope;
     loadmark::begin();
     unsafe {
         // A charger voice is map-local. End it before any WORLD.PAK streaming
