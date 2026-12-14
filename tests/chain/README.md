@@ -223,7 +223,9 @@ name the same indices and move with them.
 
 `stage-c1a1d.route` (`tests/stage-c1a1d.toml`) starts from the real arrival (card `tests/cards/c1a1d-arrival.mcd`, which `stage-c1a1c-canal` saves) and ends with an `@save` on the return to c1a1c: its card
 is `tests/cards/c1a1c-return.mcd`, which `stage-c1a1c-return.route` (`tests/stage-c1a1c-return.toml`, tapes in `tapes-stage-r`) loads. That
-stage walks from the c1a1d arrival to the elevator and rides it to c1a2 (26 checks, about 75 s emulated). Two things it needed that the
+stage walks from the c1a1d arrival to the elevator and rides it to c1a2. Bind the route with `--map` for the exact retail link.
+Wait for the destination header (10037). When the kit sizes differ, the old c1a1c header (7305) can still be present after arrival.
+Two things it needed that the
 next maps will too: a door with no targetname opens when the player walks into it (`use` does nothing, so a "locked looking" door in a
 dark passage is probably a touch door), and a button is only used when the view is on it, so aim at the button with
 `@aim at=X,UP,Y` (a low or small button, here 48 above the floor and 8 wide, is missed with the view level; retail misses it too).

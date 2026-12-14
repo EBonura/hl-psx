@@ -58,7 +58,8 @@ map c1a1c next x
   @checkpoint inner-button
   @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1640 && i32(LOGIC_PLAYER_POS[0]) <= -1580 && i32(LOGIC_PLAYER_POS[2]) >= 1400"
   10 use
-  @wait sym=WORLD_ARENA offset=4 size=4 op=ne value=7305 timeout=200
+  # Retail kits displace the map headers. The old one can survive the transition.
+  @wait sym=WORLD_ARENA offset=4 size=4 op=eq value=10037 timeout=200
   60
   @checkpoint c1a2
   @assert sym=WORLD_ARENA offset=4 size=4 op=eq value=10037

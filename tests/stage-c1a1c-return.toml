@@ -80,6 +80,12 @@ expr="i16(LOGIC_PLAYER_HEALTH) >= 30"
 [[step.assert]]
 kind="expr"
 expr="i32(LOGIC_PLAYER_POS[0]) >= -1070 && i32(LOGIC_PLAYER_POS[0]) <= -960 && i32(LOGIC_PLAYER_POS[2]) >= 1370 && i32(LOGIC_PLAYER_POS[2]) <= 1470"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
 
 [[step]]
 label = "c1a1c controller tape 1"
@@ -238,6 +244,12 @@ kind = "card_unchanged"
 [[step.assert]]
 kind="expr"
 expr="i32(LOGIC_PLAYER_POS[0]) >= -1110 && i32(LOGIC_PLAYER_POS[0]) <= -1056 && i32(LOGIC_PLAYER_POS[2]) >= 1068 && i32(LOGIC_PLAYER_POS[2]) <= 1100"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
 
 [[step]]
 lstick = [128, 128]
@@ -290,6 +302,12 @@ kind = "card_unchanged"
 [[step.assert]]
 kind="expr"
 expr="i32(LOGIC_PLAYER_POS[0]) >= -1300 && i32(LOGIC_PLAYER_POS[0]) <= -1160"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
 
 [[step]]
 lstick = [128, 128]
@@ -349,6 +367,12 @@ kind = "card_unchanged"
 [[step.assert]]
 kind="expr"
 expr="i32(LOGIC_PLAYER_POS[0]) >= -1300 && i32(LOGIC_PLAYER_POS[0]) <= -1160 && i32(LOGIC_PLAYER_POS[2]) >= 1508"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
 
 [[step]]
 lstick = [128, 128]
@@ -591,6 +615,12 @@ kind = "card_unchanged"
 [[step.assert]]
 kind="expr"
 expr="i32(LOGIC_PLAYER_POS[0]) >= -1500 && i32(LOGIC_PLAYER_POS[0]) <= -1400 && i32(LOGIC_PLAYER_POS[2]) >= 1455 && i32(LOGIC_PLAYER_POS[2]) <= 1500"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
 
 [[step]]
 label = "c1a1c controller tape 10"
@@ -657,6 +687,12 @@ kind = "card_unchanged"
 [[step.assert]]
 kind="expr"
 expr="i32(LOGIC_PLAYER_POS[0]) >= -1560 && i32(LOGIC_PLAYER_POS[0]) <= -1470 && i32(LOGIC_PLAYER_POS[2]) <= 1400"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
 
 [[step]]
 lstick = [128, 128]
@@ -891,6 +927,12 @@ kind = "card_unchanged"
 [[step.assert]]
 kind="expr"
 expr="i32(LOGIC_PLAYER_POS[0]) >= -1640 && i32(LOGIC_PLAYER_POS[0]) <= -1580 && i32(LOGIC_PLAYER_POS[2]) >= 1400"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
 
 [[step]]
 label = "c1a1c controller tape 14"
@@ -901,7 +943,7 @@ timeout = 1240
 
 [[step]]
 sync = "poll"
-wait_until = { kind="ram", sym="WORLD_ARENA", offset=4, size=4, op="ne", value=7305 }
+wait_until = { kind="ram", sym="WORLD_ARENA", offset=4, size=4, op="eq", value=10037 }
 timeout = 1200
 
 [[step]]
@@ -929,4 +971,10 @@ value=10037
 [[step.assert]]
 kind="expr"
 expr="i16(LOGIC_PLAYER_HEALTH) >= 30"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
 # trailing wait of 0 ticks is replaced by the next block's load wait
