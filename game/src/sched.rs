@@ -1603,6 +1603,13 @@ unsafe fn follow_step(cx: &mut Ctx, range: u8, scared: bool) -> Step {
     };
     let r = range as i32;
     if d2 < r * r {
+        // RouteClear: the next departure must not resume the previous
+        // waypoint or wait out a failed step from the route just completed.
+        if prop_nav_cache_get(pi, PROP_NAV_SRC_SLOT) != NAV_NODE_NONE {
+            prop_nav_cache_invalidate(pi);
+        }
+        PROP_MOVE_COOLDOWN[pi] = 0;
+        MIND[pi] &= !MIND_RUN;
         PROP_STATE[pi] = PROP_STATE_IDLE;
         if scared {
             SHOW[pi] |= NO_CLIP;
