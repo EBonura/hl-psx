@@ -2307,6 +2307,36 @@ impl Map {
     #[inline(always)]
     pub fn cooked_group_plane(&self, group: usize) -> ([i16; 3], i32) {
         let packed = rd_u16_aligned(self.data, self.face_groups_off + group * FACE_GROUP_SZ);
+        self.unpack_group_plane(packed)
+    }
+
+    /// Test a cook-validated active face group without expanding an axial
+    /// normal. Keep the Q14 product's wrap before the arithmetic shift.
+    #[inline(always)]
+    pub fn group_faces_eye(&self, group: usize, eye: [i32; 3]) -> bool {
+        let packed = rd_u16_aligned(self.data, self.face_groups_off + group * FACE_GROUP_SZ);
+        let axis = (packed >> cooked::FACE_GROUP_TAG_SHIFT) & 3;
+        let c = match axis {
+            1 => eye[0],
+            2 => eye[1],
+            3 => eye[2],
+            _ => {
+                let (n, d) = self.unpack_group_plane(packed);
+                return super::dot_plane(n, eye) > d;
+            }
+        };
+        let plane = (packed & cooked::FACE_GROUP_INDEX_MASK) as usize;
+        let d = q5_to_world_nearest(self.axial_plane_dist(plane));
+        let (c, d) = if packed & cooked::FACE_GROUP_FLIP != 0 {
+            (c.wrapping_neg(), -d)
+        } else {
+            (c, d)
+        };
+        (c << PLANE_NORMAL_FRAC_BITS) >> PLANE_NORMAL_FRAC_BITS > d
+    }
+
+    #[inline(always)]
+    fn unpack_group_plane(&self, packed: u16) -> ([i16; 3], i32) {
         let flipped = packed & cooked::FACE_GROUP_FLIP != 0;
         let tag = (packed >> cooked::FACE_GROUP_TAG_SHIFT) & 3;
         let plane = (packed & cooked::FACE_GROUP_INDEX_MASK) as usize;

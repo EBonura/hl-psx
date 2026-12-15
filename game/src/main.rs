@@ -44848,8 +44848,7 @@ fn play(
                 let seal_hide = PVS_SEAL_HIDE;
                 for gi in 0..PVS_GROUP_COUNT {
                     let group = PVS_GROUP_ACTIVE[gi] as usize;
-                    let (plane_n, plane_d) = m.cooked_group_plane(group);
-                    let vis = dot_plane(plane_n, eye) > plane_d
+                    let vis = m.group_faces_eye(group, eye)
                         || (render_eye_under && PVS_GROUP_FACE[group] & PVS_GROUP_LIQUID != 0);
                     scratch_bit_assign(group_vis, gi, vis);
                     if vis && nbands > 1 {
