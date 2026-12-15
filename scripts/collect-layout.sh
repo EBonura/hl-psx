@@ -1,7 +1,7 @@
 #!/bin/bash
 # Collect the I-cache layout (game/pgo/hl-psx.layout) from scripted maps.
 #
-#   HLPSX_FRONTEND=/path/to/frontend scripts/collect-layout.sh MAP...
+#   HLPSX_FRONTEND=/path/to/frontend scripts/collect-layout.sh [--with-intro] MAP...
 #
 # `cargo hl-build pgo --polls` can only count the gameplay window of one input
 # tape, and a layout from one route made c1a2b 14% slower. This counts every
@@ -9,6 +9,8 @@
 # through the menu by scripts/mapnav.sh, the same maps `pgo --script` profiles) and
 # binds all of them to the link map in one layout, so no map is favoured.
 #
+# For a disc with the studio splash and movie, pass --with-intro before the maps.
+# This uses the ordinary Start presses from tests/save-tram.toml.
 # For a separate trial set HLPSX_LAYOUT_OUT to a new absolute filename.
 # Steps: `HLPSX_NO_LAYOUT=1 cargo hl-build pack --without-intro` (a link
 # without a layout, and a disc that boots straight to the title menu the map navigation
@@ -30,7 +32,12 @@ frontend=${HLPSX_FRONTEND:?set HLPSX_FRONTEND to the retained emulator frontend}
 disc="$repo/dist/hl-psx.cue"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-[ $# -gt 0 ] || { echo "usage: collect-layout.sh MAP[:from:to:name]..." >&2; exit 2; }
+with_intro=false
+if [[ ${1:-} == --with-intro ]]; then
+    with_intro=true
+    shift
+fi
+[ $# -gt 0 ] || { echo "usage: collect-layout.sh [--with-intro] MAP[:from:to:name]..." >&2; exit 2; }
 out=${HLPSX_LAYOUT_OUT:-"$repo/game/pgo/hl-psx.layout"}
 [[ $out = /* && ! -e $out ]] || { echo "set HLPSX_LAYOUT_OUT to a new absolute path" >&2; exit 2; }
 jobs=${LAYOUT_JOBS:-4}
@@ -53,7 +60,11 @@ fi
 
 count() {
     local p=$1 from=$2 to=$3 name=$4 pulses start ids
-    pulses=$("$repo/scripts/mapnav.sh" "$p")
+    if "$with_intro"; then
+        pulses="0x0008@100+8,0x0008@170+8,$("$repo/scripts/mapnav.sh" "$p" 998)"
+    else
+        pulses=$("$repo/scripts/mapnav.sh" "$p")
+    fi
     local launch=("$frontend" launch --path "$disc" --embedded-playtest --steps 40000000000
         --pad-pulses "$pulses" --no-memcard)
     watch_layout_headers "$work/order" "$p"
@@ -92,7 +103,13 @@ for spec in "$@"; do
     printf '%s\n' "$index $from $to $name" >>"$work/jobs"
 done
 while read -r index from to name; do
-    count "$index" "$from" "$to" "$name" </dev/null &
+    # A failed window invalidates the whole profile. Drain running jobs but
+    # avoid booting more discs, especially when the menu timing is wrong.
+    [[ ! -e "$work/failed" ]] || break
+    (
+        trap 'if (( $? != 0 )); then touch "$work/failed"; fi' EXIT
+        count "$index" "$from" "$to" "$name"
+    ) </dev/null &
     pids+=("$!")
     while [ "$(jobs -r | wc -l)" -ge "$jobs" ]; do sleep 1; done
 done <"$work/jobs"
