@@ -49,6 +49,24 @@ pub const BOX_HALF_WIDTH: i32 = 16;
 pub const SPIN_UP_TICKS: u8 = 44;
 /// m_flMaxSpin: the barrel spins down after 5 s without a target.
 pub const SPIN_HOLD_TICKS: u8 = 100;
+/// TURRET_MAXWAIT: an open gun sweeps for 15 s without a target, then closes.
+pub const SEARCH_TICKS: u16 = 300;
+/// The closing clip (the deploy clip run back at a third of its speed, sequence 4).
+pub const RETIRE_TICKS: u8 = 60;
+/// The turret whose closed, opening and firing poses are all cooked: it sweeps and closes.
+/// A sentry never closes (its m_flMaxWait is 1E6).
+pub const CLOSING_KIND: u8 = 22;
+
+/// How far open the gun is, 0 to `deploy_ticks`: closing while `retiring` ticks are left,
+/// opening until the `cooldown` before its first shot is down to the thinks after the clip.
+pub const fn opened(kind: u8, retiring: u8, cooldown: u8) -> u8 {
+    let full = deploy_ticks(kind);
+    if retiring != 0 {
+        return (retiring as u16 * full as u16 / RETIRE_TICKS as u16) as u8;
+    }
+    full.saturating_sub(cooldown.saturating_sub(DEPLOYED_SHOT_TICKS))
+}
+
 /// Retail turret that spins up (monster_turret); sentries and mini turrets
 /// have the inline SpinUpCall and are ready at once.
 pub const SPINNING_KIND: u8 = 21;
@@ -268,5 +286,15 @@ mod tests {
         assert!(bullet_hits(100, 50));
         assert!(!bullet_hits(DEG30 + 1, 600));
         assert!(can_fire(DEG30) && !can_fire(DEG30 + 1));
+    }
+
+    #[test]
+    fn a_gun_opens_before_its_first_shot_and_closes_over_three_seconds() {
+        let full = deploy_ticks(CLOSING_KIND);
+        assert_eq!(opened(CLOSING_KIND, 0, shot_ticks(CLOSING_KIND, SIGHT_EXTRA_TICKS)), 0);
+        assert_eq!(opened(CLOSING_KIND, 0, DEPLOYED_SHOT_TICKS + 5), full - 5);
+        assert_eq!(opened(CLOSING_KIND, 0, 0), full);
+        assert_eq!(opened(CLOSING_KIND, RETIRE_TICKS, 0), full);
+        assert_eq!(opened(CLOSING_KIND, 1, 0), 0);
     }
 }

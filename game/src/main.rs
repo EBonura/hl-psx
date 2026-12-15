@@ -16839,6 +16839,25 @@ fn prop_anim_frame(
         let clip = SEAT_SLOTS[sequence].min(md.clip_count().saturating_sub(1));
         return md.one_shot_clip_phase(clip, ticks, phase);
     }
+    if unsafe {
+        PROP_KIND[pi] == turret_aim::CLOSING_KIND
+            && state != PROP_STATE_DEAD
+            && PROP_DORMANT[pi] & PROP_RUNTIME_TURRET_DEPLOYED != 0
+    } {
+        // Opening, closing or open without firing: a pose of the deploy clip.
+        let full = turret_aim::deploy_ticks(turret_aim::CLOSING_KIND);
+        let open = unsafe {
+            turret_aim::opened(turret_aim::CLOSING_KIND, PROP_AI_TIMER[pi], prop_attack_cooldown(pi))
+        };
+        if open < full || state != PROP_STATE_ATTACK || hit_flash > 0 {
+            forget_clip();
+            return if pose {
+                md.one_shot_clip_phase(PROP_CLIP_MOVE, full as usize, open as usize)
+            } else {
+                (0, 0, 0)
+            };
+        }
+    }
     if state == PROP_STATE_IDLE && hit_flash == 0 {
         if let Some(first) = hl_format::map::heal_slot(unsafe { PROP_KIND[pi] }) {
             let left = unsafe { sched::healing_ticks(pi) };
@@ -21789,6 +21808,48 @@ unsafe fn turret_deploy(pi: usize, extra: u8) {
     prop_attack_cooldown_set(pi, prop_attack_cooldown(pi).max(wait));
 }
 
+/// CBaseTurret::SearchThink and Retire for an open turret with no target: it sweeps round and
+/// pings once a second for 15 s after it last had one, then swings back to its rest and
+/// closes. It looks for nobody while it closes; a gun without AUTOACTIVATE then stays off.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn turret_search(m: &Map, pi: usize) {
+    if PROP_DORMANT[pi] & PROP_RUNTIME_TURRET_DEPLOYED == 0 || PROP_HEALTH[pi] == 0 {
+        return;
+    }
+    if PROP_AI_TIMER[pi] != 0 {
+        PROP_AI_TIMER[pi] -= 1;
+        if PROP_AI_TIMER[pi] == 0 {
+            PROP_DORMANT[pi] &= !PROP_RUNTIME_TURRET_DEPLOYED;
+            if pi < m.n_props && m.prop(pi).0 & PROP_PREDISASTER_BIT != 0 {
+                PROP_DORMANT[pi] |= PROP_RUNTIME_TURRET_INACTIVE;
+            }
+        }
+        return;
+    }
+    let searched = SIM_NOW.wrapping_sub(PROP_DEATH_START[pi]);
+    if searched < turret_aim::SEARCH_TICKS && searched % 20 == 19 {
+        setpiece_sfx::play(hl_format::setpiece_audio::TU_PING, PROP_POS[pi]);
+    }
+    if SIM_NOW & 1 != 0 || prop_attack_cooldown(pi) > turret_aim::THINK_TICKS {
+        return;
+    }
+    let cur = prop_yaw_value(PROP_YAW[pi]);
+    let high = SIM_NOW & 2 != 0;
+    let goal = if searched < turret_aim::SEARCH_TICKS {
+        // The goal runs on ahead of the barrel as fast as it turns.
+        cur.wrapping_add(turret_aim::DEG30) & 0x0fff
+    } else {
+        let rest = prop_yaw_value(m.prop(pi).2 as u16);
+        if cur == rest {
+            PROP_AI_TIMER[pi] = turret_aim::RETIRE_TICKS;
+            return;
+        }
+        rest
+    };
+    PROP_YAW[pi] = prop_with_yaw(PROP_YAW[pi], turret_aim::swing(cur, goal, high));
+}
+
 /// The spinning turret's barrel winds down one tick per tick without a target.
 #[inline(never)]
 #[optimize(size)]
@@ -21945,6 +22006,16 @@ unsafe fn tick_shooter(
     let wake = if can_move { senses::LOOK_DISTANCE } else { range };
     let wake2 = wake.saturating_mul(wake);
 
+    if ty == turret_aim::CLOSING_KIND {
+        if PROP_AI_TARGET[pi] == PROP_TARGET_NONE || PROP_AI_TIMER[pi] != 0 {
+            turret_search(m, pi);
+        } else {
+            PROP_DEATH_START[pi] = SIM_NOW;
+        }
+        if PROP_AI_TIMER[pi] != 0 {
+            return;
+        }
+    }
     let reacquire = ai_reacquire(pi);
     let (target, visible) = if reacquire {
         let selected = retained_actor_target(m, sight_movers, pi, player_pos, nprops)
@@ -23715,7 +23786,10 @@ unsafe fn tick_props(
         }
         hev::set_kind(hev::actor_kind(ty));
         let voiced = monster_voice::voiced(ty);
-        let had_enemy = voiced && PROP_AI_TARGET[pi] != PROP_TARGET_NONE;
+        // A turret calls out only as it opens (AutoSearchThink), not for a target it finds again.
+        let had_enemy = voiced
+            && (PROP_AI_TARGET[pi] != PROP_TARGET_NONE
+                || (ai == AI_TURRET && PROP_DORMANT[pi] & PROP_RUNTIME_TURRET_DEPLOYED != 0));
         match ai {
             // Melee aliens (zombie/houndeye/bullsquid/ichy) reuse the headcrab
             // approach+bite AI; ranged/boss/flyer types render but don't move yet.

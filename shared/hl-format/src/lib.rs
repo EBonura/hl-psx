@@ -1339,7 +1339,9 @@ pub mod setpiece_audio {
     // IdleSound).
     pub const SLV_ALERT: u8 = 138;
     pub const SLV_IDLE: u8 = 139;
-    pub const COUNT: usize = 140;
+    // The turret's ping, once a second while it searches (CBaseTurret::Ping).
+    pub const TU_PING: u8 = 140;
+    pub const COUNT: usize = 141;
 
     /// Indexed by slot; within a tier, earlier slots are kept first.
     pub const SOUNDS: [Sound; COUNT] = [
@@ -1531,6 +1533,7 @@ pub mod setpiece_audio {
         sc("monster_cockroach", "roach/rch_walk.wav", 4),
         sc("monster_alien_slave", "aslave/slv_alert3.wav", 3),
         sc("monster_alien_slave", "aslave/slv_word1.wav", 3),
+        sc("monster_miniturret", "turret/tu_ping.wav", 3),
     ];
 }
 
