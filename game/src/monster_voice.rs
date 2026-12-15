@@ -17,7 +17,7 @@ pub const DIE: usize = 3;
 const N: u8 = 0xFF;
 
 /// (prop kind, [alert, idle, pain, die]) as set-piece slots.
-static CRIES: [(u8, [u8; 4]); 16] = [
+static CRIES: [(u8, [u8; 4]); 17] = [
     (0, [N, N, SP::SCI_PAIN, N]),
     (2, [SP::HC_ALERT, SP::HC_IDLE, N, N]),
     (59, [SP::HC_ALERT, SP::HC_IDLE, N, N]),
@@ -25,6 +25,7 @@ static CRIES: [(u8, [u8; 4]); 16] = [
     (55, [SP::ZO_ALERT, SP::ZO_IDLE, N, N]),
     (6, [N, SP::HE_IDLE, N, N]),
     (7, [SP::BC_IDLE, SP::BC_IDLE, N, N]),
+    (9, [SP::SLV_ALERT, SP::SLV_IDLE, N, N]),
     (10, [SP::AG_ALERT, SP::AG_IDLE, SP::AG_PAIN, SP::AG_DIE]),
     (11, [SP::CON_ALERT, SP::CON_IDLE, SP::CON_PAIN, SP::CON_DIE]),
     (12, [N, N, N, SP::BCL_DIE]),
@@ -44,6 +45,7 @@ const VOICED: Mask64 = Mask64::bit(0)
     .or(Mask64::bit(5))
     .or(Mask64::bit(6))
     .or(Mask64::bit(7))
+    .or(Mask64::bit(9))
     .or(Mask64::bit(10))
     .or(Mask64::bit(11))
     .or(Mask64::bit(19))
@@ -70,23 +72,38 @@ pub fn voiced(kind: u8) -> bool {
 }
 
 /// After an actor's own think: AlertSound on first sight of the enemy, the 1 in 100 per
-/// think IdleSound of CBaseMonster::RunAI while idle (a think every 5 ticks), and the
-/// footstep of a walker on its way.
+/// think IdleSound of CBaseMonster::RunAI while idle (a think every 2 ticks), a headcrab's
+/// 1 in 50 in combat (CHeadCrab::PrescheduleThink), and the footstep of a walker on its way.
 #[inline(never)]
 #[optimize(size)]
-pub unsafe fn think(kind: u8, pi: usize, had_enemy: bool, in_player_pvs: bool) {
+pub unsafe fn think(kind: u8, pi: usize, had_enemy: bool, may_idle: bool) {
     if crate::PROP_STATE[pi] == crate::PROP_STATE_MOVE {
         step(kind, pi, crate::SIM_NOW as u32, crate::PROP_POS[pi]);
     }
     if crate::PROP_AI_TARGET[pi] != crate::PROP_TARGET_NONE {
         if !had_enemy && kind != crate::PROP_TYPE_HOUNDEYE {
             cue(kind, ALERT, crate::PROP_POS[pi]);
+        } else if matches!(kind, 2 | 59) && idle_roll(pi, crate::SIM_NOW as u32) {
+            cue(kind, IDLE, crate::PROP_POS[pi]);
         }
-    } else if in_player_pvs
-        && crate::AI_TICK.wrapping_add(pi as u32) % 5 == 0
+    } else if may_idle
+        && crate::AI_TICK.wrapping_add(pi as u32) & 1 == 0
         && idle_roll(pi, crate::SIM_NOW as u32)
+        // CISlave::IdleSound speaks one time in three.
+        && (kind != 9 || (crate::SIM_NOW >> 1) % 3 == 0)
     {
         cue(kind, IDLE, crate::PROP_POS[pi]);
+    }
+}
+
+/// Whether a hit draws the pain cry, `roll` being 0..9: a vortigaunt's one time in three, a
+/// zombie's at either of two chances in three to stay quiet (its TakeDamage asks, then the
+/// base's), anyone else's always.
+pub fn cries_out(kind: u8, roll: u32) -> bool {
+    match kind {
+        5 | 55 => roll < 5,
+        9 => roll < 3,
+        _ => true,
     }
 }
 

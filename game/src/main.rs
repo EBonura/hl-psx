@@ -1098,10 +1098,11 @@ fn prop_talk_prisoner(m: &Map, pi: usize) -> bool {
 
 /// Cook flag, bit 10 of the type word: SF_MONSTER_WAIT_TILL_SEEN.
 const PROP_WAIT_TILL_SEEN_BIT: u16 = 0x0400;
-/// Cook flag, bit 9 of the type word: a scientist or Barney with SF_MONSTER_GAG.
+/// Cook flag, bit 9 of the type word: SF_MONSTER_GAG.
 const PROP_TALK_GAG_BIT: u16 = 0x0200;
 
-/// SF_MONSTER_GAG on a placed talk monster: CTalkMonster::FOkToSpeak always refuses.
+/// SF_MONSTER_GAG on a placed monster: CTalkMonster::FOkToSpeak always refuses, and
+/// CBaseMonster::RunAI plays no idle sound.
 #[inline]
 pub(crate) fn prop_talk_gag(m: &Map, pi: usize) -> bool {
     pi < m.n_props && m.prop(pi).0 & PROP_TALK_GAG_BIT != 0
@@ -20180,7 +20181,13 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         release_monster_loot(pi);
     } else if MON_PAIN_COOLDOWN == 0 {
         let v = prop_voice(PROP_KIND[pi], false);
-        if monster_voice::cue(PROP_KIND[pi], monster_voice::PAIN, PROP_POS[pi]) {
+        if !monster_voice::cries_out(PROP_KIND[pi], actor_rand(pi, 51, 9)) {
+        } else if prop_is_human(PROP_KIND[pi]) && {
+            // The cry takes the speaker's voice (CHAN_VOICE) from his own sentence.
+            sentence_stop(pi);
+            false
+        } {
+        } else if monster_voice::cue(PROP_KIND[pi], monster_voice::PAIN, PROP_POS[pi]) {
             MON_PAIN_COOLDOWN = 10;
         } else if v != SFX_NONE {
             sfx::play_world(v, PROP_POS[pi]);
@@ -23738,7 +23745,7 @@ unsafe fn tick_props(
             _ => species::idle_think(m, movers, pi, ty, player_pos, in_player_pvs, health, armor),
         }
         if voiced {
-            monster_voice::think(ty, pi, had_enemy, in_player_pvs);
+            monster_voice::think(ty, pi, had_enemy, in_player_pvs && !prop_talk_gag(m, pi));
         }
         pi += 1;
     }

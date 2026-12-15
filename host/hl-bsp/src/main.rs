@@ -5300,7 +5300,7 @@ const PROP_NAME_INCOMING_ONLY: u16 = 0x8000;
 const TALK_PRISONER: u16 = 0x0800;
 /// Type-word bit 10: SF_MONSTER_WAIT_TILL_SEEN (game main.rs PROP_WAIT_TILL_SEEN_BIT).
 const WAIT_TILL_SEEN: u16 = 0x0400;
-/// Type-word bit 9: a talk monster with SF_MONSTER_GAG (game main.rs PROP_TALK_GAG_BIT).
+/// Type-word bit 9: SF_MONSTER_GAG (game main.rs PROP_TALK_GAG_BIT).
 const TALK_GAG: u16 = 0x0200;
 
 /// Stable actor identity stored in PropRec's former padding word. Ordinary
@@ -12705,9 +12705,10 @@ fn collect_props_trimmed(
             } else {
                 0
             };
-        // SF_MONSTER_GAG (2): CTalkMonster::FOkToSpeak refuses every optional line.
+        // SF_MONSTER_GAG (2): CTalkMonster::FOkToSpeak refuses every optional line, and
+        // CBaseMonster::RunAI makes no idle sound.
         let talk_gag =
-            if matches!(cls, "monster_scientist" | "monster_barney") && spawnflags & 2 != 0 {
+            if cls.starts_with("monster_") && ty & DEAD == 0 && spawnflags & 2 != 0 {
                 TALK_GAG
             } else {
                 0

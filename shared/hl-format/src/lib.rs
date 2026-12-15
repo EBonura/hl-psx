@@ -1333,7 +1333,13 @@ pub mod setpiece_audio {
     // runs off (PickNewDest, one time in ten).
     pub const ROACH_SMASH: u8 = 136;
     pub const ROACH_WALK: u8 = 137;
-    pub const COUNT: usize = 138;
+    /// Past the last line of speech (and the roach's).
+    pub const LINES_END: u8 = 138;
+    // One word of the vortigaunt's SLV_ALERT2 and one of SLV_IDLE0 (CISlave::AlertSound,
+    // IdleSound).
+    pub const SLV_ALERT: u8 = 138;
+    pub const SLV_IDLE: u8 = 139;
+    pub const COUNT: usize = 140;
 
     /// Indexed by slot; within a tier, earlier slots are kept first.
     pub const SOUNDS: [Sound; COUNT] = [
@@ -1523,6 +1529,8 @@ pub mod setpiece_audio {
         sc("@scientist_post", "scientist/stop1.wav", 3),
         sc("monster_cockroach", "roach/rch_smash.wav", 3),
         sc("monster_cockroach", "roach/rch_walk.wav", 4),
+        sc("monster_alien_slave", "aslave/slv_alert3.wav", 3),
+        sc("monster_alien_slave", "aslave/slv_word1.wav", 3),
     ];
 }
 

@@ -3776,7 +3776,8 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 cue.bytes.drain(..from);
                 // A talker's line is speech: like a late sentence, never banked under
                 // SPEAKER_RATE_FLOOR.
-                if (hl_format::setpiece_audio::BA_HELLO as usize..hl_format::setpiece_audio::COUNT)
+                if (hl_format::setpiece_audio::BA_HELLO as usize
+                    ..hl_format::setpiece_audio::LINES_END as usize)
                     .contains(slot)
                 {
                     while cue.ladder.len() > 1 && *cue.ladder.last().unwrap() < SPEAKER_RATE_FLOOR {

@@ -2256,7 +2256,8 @@ unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
         let (s, c) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
         let fwd = (s * dx + c * dz) >> 12;
         let side = (c * dx - s * dz) >> 12;
-        if (0..=86).contains(&fwd) && side.abs() <= 32 {
+        let hit = (0..=86).contains(&fwd) && side.abs() <= 32;
+        if hit {
             let swing = skill_hit(if t & 64 != 0 {
                 Sk::ZombieBothSlash
             } else {
@@ -2284,19 +2285,12 @@ unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
                     },
                 );
             }
-            // The claws land with claw_strike; the second swipe of a bout (or the lone heavy
-            // one) adds the zombie's roar.
-            if setpiece_sfx::has(SP::ZO_CLAW) {
-                setpiece_sfx::play(SP::ZO_CLAW, pos);
-                if ev >= 2 {
-                    sfx::play_world(sfx::ZO_ATTACK, pos);
-                }
-            } else {
-                sfx::play_world(sfx::ZO_ATTACK, pos);
-            }
-        } else {
-            // A swing that finds nothing: claw_miss.
-            setpiece_sfx::play(SP::ZO_MISS, pos);
+        }
+        // claw_strike, or claw_miss for a swing that finds nothing; one swing in two, either
+        // way, with the zombie's roar.
+        setpiece_sfx::play(if hit { SP::ZO_CLAW } else { SP::ZO_MISS }, pos);
+        if hash(pi) & 1 == 0 || (hit && !setpiece_sfx::has(SP::ZO_CLAW)) {
+            sfx::play_world(sfx::ZO_ATTACK, pos);
         }
     }
     if left == 1 {
