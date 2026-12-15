@@ -57,7 +57,7 @@ func_tankcontrols|runtime|cooked controls box mounts its tank; dismount beyond 3
 func_tanklaser|approximated|tank AI and control; fires the compact hitscan instead of env_laser
 func_tankmortar|runtime|tank AI and control; one iMagnitude explosion per shot
 func_tankrocket|runtime|tank AI and control; fires rockets
-func_trackautochange|approximated|minimal junction button routing
+func_trackautochange|runtime|func_platrot motion, the cooked tram path carries the car
 func_trackchange|approximated|minimal junction button routing
 func_tracktrain|runtime|path-track moving brush
 func_train|runtime|path-corner moving brush

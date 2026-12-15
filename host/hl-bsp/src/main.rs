@@ -8018,8 +8018,8 @@ fn collect_entities(
             });
             continue;
         }
-        if cls == "func_platrot" {
-            // CFuncPlat::Setup defines position1 as the authored TOP and
+        if matches!(cls, "func_platrot" | "func_trackautochange") {
+            // CFuncPlat::Setup (CFuncTrackChange's too) defines position1 as the authored TOP and
             // position2.z = top.z - height. CFuncPlatRot then synchronizes its
             // full rotation to that linear travel time. Store the bottom as
             // the entity-local pivot so the runtime's ordinary 0..4096 phase
@@ -9055,7 +9055,7 @@ fn collect_logic_entities_with_lightstyles(
         }
         let kind = match cls {
             "light" | "light_spot" if dynamic_light_slot.is_some() => LOGIC_LIGHTSTYLE,
-            "func_door" | "func_plat" | "func_platrot" | "func_door_rotating"
+            "func_door" | "func_plat" | "func_platrot" | "func_trackautochange" | "func_door_rotating"
             | "momentary_door" => LOGIC_FUNC_DOOR,
             "func_button" | "func_rot_button" => LOGIC_FUNC_BUTTON,
             "momentary_rot_button" => LOGIC_MOMENTARY,
@@ -9180,7 +9180,7 @@ fn collect_logic_entities_with_lightstyles(
             // drives straight through (progression). The platform also becomes a
             // +use lever that fires its target -- the minimal runtime routing
             // control (the full rotate-the-platform rig is deferred).
-            "func_trackchange" | "func_trackautochange" => LOGIC_FUNC_BUTTON,
+            "func_trackchange" => LOGIC_FUNC_BUTTON,
             // Mountable guns: the whole func_tank family renders as its brush and
             // is +use-mounted at runtime (aim with the view, fire hitscan). Laser/
             // rocket/mortar variants degrade to a bullet tank (no special projectile).
@@ -9340,7 +9340,11 @@ fn collect_logic_entities_with_lightstyles(
         }
         let targetname = names.id(ent_value(block, "targetname"));
         let raw_spawnflags = parse_spawnflags(block);
-        let spawnflags = if cls == "func_platrot" {
+        let spawnflags = if cls == "func_trackautochange" {
+            // The tram's lift: the track's end fires it, it goes down with the car (which
+            // the cooked path carries) and stays there. STARTBOTTOM is 8.
+            32 | (raw_spawnflags & 8 == 0) as u16
+        } else if cls == "func_platrot" {
             // Plat bit 0 is TOGGLE, while the shared door state machine uses
             // bit 5. A named plat starts at its authored TOP/end angle.
             (if targetname != 0 { 1 } else { 0 }) | (if raw_spawnflags & 1 != 0 { 32 } else { 0 })
@@ -9361,7 +9365,7 @@ fn collect_logic_entities_with_lightstyles(
         let wait_default = match kind {
             // A plat returns after a fixed 3 s; a door's `wait` starts at zero
             // (an absent key shuts it again at once), unlike a button's 1 s.
-            LOGIC_FUNC_DOOR if matches!(cls, "func_plat" | "func_platrot") => 3.0,
+            LOGIC_FUNC_DOOR if matches!(cls, "func_plat" | "func_platrot" | "func_trackautochange") => 3.0,
             LOGIC_FUNC_DOOR => 0.0,
             LOGIC_FUNC_BUTTON => 1.0,
             LOGIC_TRIGGER_ONCE => -1.0,
@@ -9427,7 +9431,7 @@ fn collect_logic_entities_with_lightstyles(
         };
         let speed_default = match kind {
             LOGIC_FUNC_BUTTON => 40.0,
-            LOGIC_FUNC_DOOR if cls == "func_platrot" => 150.0,
+            LOGIC_FUNC_DOOR if matches!(cls, "func_platrot" | "func_trackautochange") => 150.0,
             LOGIC_FUNC_DOOR => 100.0,
             LOGIC_FUNC_TRAIN => 100.0,
             LOGIC_FUNC_TRACKTRAIN => 100.0,
@@ -9541,7 +9545,7 @@ fn collect_logic_entities_with_lightstyles(
             // The Blocked callback's damage: CBaseDoor's dmg (no default),
             // CFuncPlat's fixed 1.
             LOGIC_FUNC_DOOR => {
-                if matches!(cls, "func_plat" | "func_platrot") {
+                if matches!(cls, "func_plat" | "func_platrot" | "func_trackautochange") {
                     1
                 } else {
                     parse_f32_key(block, "dmg", 0.0).clamp(0.0, u16::MAX as f32) as u16
@@ -9945,7 +9949,7 @@ fn collect_logic_entities_with_lightstyles(
                     false,
                 ),
             ),
-            "func_plat" | "func_platrot" | "func_train" => (
+            "func_plat" | "func_platrot" | "func_trackautochange" | "func_train" => (
                 map_audio_id(
                     &voices,
                     map_index,
@@ -10910,41 +10914,6 @@ fn collect_logic_entities_with_lightstyles(
             out[ms_index].first_aux = first;
             out[ms_index].aux_count = members.len() as u8;
             out[ms_index].arg0 = members.len() as u16;
-        }
-    }
-
-    // GoldSrc links untargeted doors whose closed bounds touch: opening one
-    // half of a split door opens its partner(s). Group them here (union-find
-    // over AABB overlap) and stamp the group id into arg0 (doors otherwise
-    // leave it 0); the runtime activates the whole group on touch/use.
-    {
-        let door_idx: Vec<usize> = out
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| r.kind == LOGIC_FUNC_DOOR && r.targetname == 0)
-            .map(|(i, _)| i)
-            .collect();
-        let overlap = |a: &LogicRec, b: &LogicRec| -> bool {
-            (0..3).all(|k| a.mins[k] <= b.maxs[k] + 2 && b.mins[k] <= a.maxs[k] + 2)
-        };
-        let mut group_of = vec![usize::MAX; door_idx.len()];
-        let mut next_group = 1u16;
-        for i in 0..door_idx.len() {
-            for j in 0..i {
-                if overlap(&out[door_idx[i]], &out[door_idx[j]]) {
-                    if group_of[j] == usize::MAX {
-                        group_of[j] = next_group as usize;
-                        next_group += 1;
-                    }
-                    group_of[i] = group_of[j];
-                    break;
-                }
-            }
-        }
-        for (k, &di) in door_idx.iter().enumerate() {
-            if group_of[k] != usize::MAX {
-                out[di].arg0 = group_of[k] as u16;
-            }
         }
     }
 
@@ -24926,6 +24895,48 @@ mod tests {
         assert_eq!(rec.speed, 80);
         assert_eq!(rec.spawnflags, 1 | 32, "named TOP + SF_PLAT_TOGGLE");
         assert_eq!(logic.names[rec.targetname as usize - 1], "ele_2");
+    }
+
+    #[test]
+    fn tram_lift_rides_down_and_turns_with_the_car() {
+        // c0a0b's lift: the rail under the car, turned along the upper track at the top.
+        let ents = br#"{ "classname" "func_trackautochange" "model" "*1"
+            "origin" "-3543 3138 -489" "targetname" "goingdown" "bottomtrack" "lower1"
+            "toptrack" "upper1" "train" "train" "speed" "100" "rotation" "-90" "height" "1271" }"#;
+        let models = vec![0u8; 2 * SZ_MODEL];
+        let plat = &collect_entities(ents, &models, &[], &[], 1.0, 0)[0];
+        assert_eq!(plat.kind & 0xff, ENT_KIND_PLATROT);
+        assert_eq!(plat.origin, [-3543, -1760, 3138], "phase zero is the bottom");
+        assert_eq!(plat.mv, [-1024, 1271, 0], "phase one is the top, turned -90 degrees");
+        let logic = collect_logic_entities(
+            ents,
+            &models,
+            &[LOGIC_BRUSH_NONE, 7],
+            1.0,
+            &Default::default(),
+            &Default::default(),
+        )
+        .expect("logic cook");
+        let rec = &logic.ents[0];
+        assert_eq!((rec.kind, rec.brush, rec.speed), (LOGIC_FUNC_DOOR, 7, 100));
+        assert_eq!(rec.spawnflags, 1 | 32, "starts at the top and stays where it stops");
+    }
+
+    #[test]
+    fn touching_doors_do_not_open_together() {
+        let ents = br#"{ "classname" "func_door" "model" "*1" "dmg" "0" }
+            { "classname" "func_door" "model" "*2" "dmg" "0" }"#;
+        let models = vec![0u8; 3 * SZ_MODEL];
+        let logic = collect_logic_entities(
+            ents,
+            &models,
+            &[LOGIC_BRUSH_NONE, 7, 8],
+            1.0,
+            &Default::default(),
+            &Default::default(),
+        )
+        .expect("logic cook");
+        assert!(logic.ents.iter().all(|rec| rec.arg0 == 0), "arg0 is the crush damage");
     }
 
     #[test]
