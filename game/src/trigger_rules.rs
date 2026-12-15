@@ -134,6 +134,62 @@ pub const fn button_home(flags: u16, wait: i16) -> Option<ButtonHome> {
     }
 }
 
+/// What one use or touch of a button plays. CBaseButton::ButtonActivate sounds
+/// the button's own noise before it looks at the master, then the locked or
+/// unlocked sound if the map names one. ButtonUse's return stroke plays only
+/// the noise and never asks the master; ButtonTouch asks it first, silently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonCue {
+    pub noise: bool,
+    pub locked: bool,
+    pub unlocked: bool,
+}
+
+pub const fn button_cue(action: ButtonAction, master_ok: bool, touched: bool) -> ButtonCue {
+    let returning = matches!(action, ButtonAction::Return | ButtonAction::Release);
+    let locked = !master_ok && (touched || !returning);
+    ButtonCue {
+        noise: !(locked && touched),
+        locked,
+        unlocked: !locked && !returning,
+    }
+}
+
+// ----------------------------------------------------------------- doors
+
+/// CBaseDoor::DoorTouch: a player's touch opens only a door nothing targets,
+/// and only past its master. Any other touched door plays its locked sound.
+pub const fn door_touch_opens(named: bool, master_ok: bool) -> bool {
+    !named && master_ok
+}
+
+/// DOOR_SOUNDWAIT (3 s) and BUTTON_SOUNDWAIT (0.5 s) in 20 Hz ticks.
+pub const DOOR_LOCK_CUE_TICKS: u16 = 60;
+pub const BUTTON_LOCK_CUE_TICKS: u16 = 10;
+
+/// The last door or button that played a lock sound, and when.
+#[derive(Clone, Copy)]
+pub struct LockCue {
+    pub li: u16,
+    pub at: u16,
+}
+
+impl LockCue {
+    pub const NONE: Self = Self {
+        li: u16::MAX,
+        at: 0,
+    };
+
+    /// PlayLockSounds' debounce: true when `li` may sound again now.
+    pub fn due(&mut self, li: u16, now: u16, wait: u16) -> bool {
+        if self.li == li && now.wrapping_sub(self.at) < wait {
+            return false;
+        }
+        *self = Self { li, at: now };
+        true
+    }
+}
+
 // ------------------------------------------------------------- globalname
 
 /// The recent 16 global breakables stored on a card or at map entry.
@@ -434,6 +490,49 @@ mod tests {
         assert_eq!(push_sign(true, true), Some(-1));
         assert_eq!(push_sign(false, false), Some(1));
         assert_eq!(push_sign(false, true), None);
+    }
+
+    #[test]
+    fn a_locked_button_sounds_its_noise_then_only_an_authored_locked_sound() {
+        use ButtonAction::*;
+        // c1a0e *26: noise 9 and locked sound 2 while the motor cover is shut.
+        for action in [Press, Latch, Wait] {
+            let cue = button_cue(action, false, false);
+            assert!(cue.noise && cue.locked && !cue.unlocked);
+            let cue = button_cue(action, true, false);
+            assert!(cue.noise && !cue.locked && cue.unlocked);
+        }
+        // ButtonUse at the top returns with the noise alone, master or not.
+        for action in [Return, Release] {
+            for master in [false, true] {
+                let cue = button_cue(action, master, false);
+                assert!(cue.noise && !cue.locked && !cue.unlocked);
+            }
+        }
+        // ButtonTouch checks the master before any noise.
+        let cue = button_cue(Press, false, true);
+        assert!(!cue.noise && cue.locked);
+    }
+
+    #[test]
+    fn a_named_door_is_never_opened_by_touch() {
+        assert!(door_touch_opens(false, true));
+        assert!(!door_touch_opens(false, false));
+        // c1a0 *42 nevergonnaopen, c1a0d *50/*53 stall doors.
+        assert!(!door_touch_opens(true, true));
+        assert!(!door_touch_opens(true, false));
+    }
+
+    #[test]
+    fn a_locked_door_repeats_its_sound_every_three_seconds() {
+        let mut cue = LockCue::NONE;
+        let t0 = 65_530u16; // across the clock's wrap
+        assert!(cue.due(7, t0, DOOR_LOCK_CUE_TICKS));
+        for dt in 1..60 {
+            assert!(!cue.due(7, t0.wrapping_add(dt), DOOR_LOCK_CUE_TICKS));
+        }
+        assert!(cue.due(7, t0.wrapping_add(60), DOOR_LOCK_CUE_TICKS));
+        assert!(cue.due(8, t0.wrapping_add(61), DOOR_LOCK_CUE_TICKS));
     }
 
     #[test]

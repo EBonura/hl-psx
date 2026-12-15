@@ -9397,7 +9397,11 @@ fn logic_player_touch_candidate(rec: map::LogicEnt) -> bool {
         | map::LOGIC_TRIGGER_ENDSECTION => true,
         map::LOGIC_TRIGGER_CHANGELEVEL => (rec.spawnflags & SF_CHANGELEVEL_USE_ONLY) == 0,
         map::LOGIC_FUNC_BUTTON => (rec.spawnflags & SF_BUTTON_TOUCH_ONLY) != 0,
-        map::LOGIC_FUNC_DOOR => rec.targetname == 0 && (rec.spawnflags & SF_DOOR_USE_ONLY) == 0,
+        // A door something targets only answers with its locked sound.
+        map::LOGIC_FUNC_DOOR => {
+            (rec.targetname == 0 || rec.flags != u8::MAX)
+                && (rec.spawnflags & SF_DOOR_USE_ONLY) == 0
+        }
         map::LOGIC_TRIGGER_TELEPORT | map::LOGIC_TRIGGER_GRAVITY => {
             (rec.spawnflags & SF_TRIGGER_NOCLIENTS) == 0
         }
@@ -10910,39 +10914,35 @@ unsafe fn master_ok(_m: &Map, nlogic: usize, master_name: u16) -> bool {
     !found
 }
 
-unsafe fn logic_activate_door_linked(
+/// PlayLockSounds: the authored lock sound `id` of a door or button, at most
+/// once per `wait` ticks. Without an authored sound there is none.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn play_lock_cue(li: usize, rec: &map::LogicEnt, id: u8, now: u16, wait: u16) {
+    static mut LAST: trigger_rules::LockCue = trigger_rules::LockCue::NONE;
+    if id != u8::MAX && (*core::ptr::addr_of_mut!(LAST)).due(li as u16, now, wait) {
+        sfx::play_map_world(id, logic_center(*rec));
+    }
+}
+
+/// CBaseDoor::DoorTouch for the player. A door something targets never opens
+/// by touch: pushing against it plays its locked sound.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn logic_touch_door(
     m: &Map,
     nlogic: usize,
     nents: usize,
     li: usize,
     rec: map::LogicEnt,
-    use_type: u8,
+    now: u16,
 ) {
-    // Master lock: a mastered door won't open until its multisource is satisfied.
-    if !master_ok(m, nlogic, rec.arg1) {
-        if rec.flags != u8::MAX {
-            sfx::play_map_world(rec.flags, logic_center(rec));
-        } else {
-            sfx::play(sfx::DRY);
-        }
-        return;
-    }
-    logic_activate_door(nents, li, rec, use_type);
-    if rec.arg0 == 0 {
-        return;
-    }
-    let mut oi = 0usize;
-    while oi < nlogic {
-        if oi != li
-            && LOGIC_STATE[oi] != LOGIC_STATE_REMOVED
-            && LOGIC_KIND[oi] == map::LOGIC_FUNC_DOOR
-        {
-            let other = m.logic(oi);
-            if other.targetname == 0 && other.arg0 == rec.arg0 {
-                logic_activate_door(nents, oi, other, use_type);
-            }
-        }
-        oi += 1;
+    if trigger_rules::door_touch_opens(rec.targetname != 0, master_ok(m, nlogic, rec.arg1)) {
+        logic_activate_door(nents, li, rec, map::USE_TOGGLE);
+    } else if LOGIC_STATE[li] == LOGIC_STATE_BOTTOM
+        && phys::player_touched_mover(rec.brush as usize)
+    {
+        play_lock_cue(li, &rec, rec.flags, now, trigger_rules::DOOR_LOCK_CUE_TICKS);
     }
 }
 
@@ -11332,19 +11332,16 @@ unsafe fn logic_activate_button(
         return;
     };
     // Master lock: a mastered button is inert until its multisource is satisfied.
-    if !master_ok(m, nlogic, rec.arg1) {
-        if rec.sound1 != u8::MAX {
-            sfx::play_map_world(rec.sound1, logic_center(*rec));
-        } else {
-            sfx::play(sfx::DRY);
-        }
-        return;
-    }
-    if rec.sound0 != u8::MAX {
+    let cue = trigger_rules::button_cue(action, master_ok(m, nlogic, rec.arg1), from_touch);
+    if cue.noise && rec.sound0 != u8::MAX {
         sfx::play_map_world(rec.sound0, logic_center(*rec));
     }
-    if rec.flags != u8::MAX {
-        sfx::play_map_world(rec.flags, logic_center(*rec));
+    if cue.locked || cue.unlocked {
+        let id = if cue.locked { rec.sound1 } else { rec.flags };
+        play_lock_cue(li, rec, id, now, trigger_rules::BUTTON_LOCK_CUE_TICKS);
+    }
+    if cue.locked {
+        return;
     }
     match action {
         ButtonAction::Press => {
@@ -12836,7 +12833,12 @@ unsafe fn logic_use_entity_quiet(
                 );
             }
         }
-        map::LOGIC_FUNC_DOOR => logic_activate_door_linked(m, nlogic, nents, li, rec, use_type),
+        // CBaseDoor::Use on a mastered door that is still locked does nothing.
+        map::LOGIC_FUNC_DOOR => {
+            if master_ok(m, nlogic, rec.arg1) {
+                logic_activate_door(nents, li, rec, use_type);
+            }
+        }
         map::LOGIC_TANK => tank_use(li, use_type, now),
         map::LOGIC_MORTAR_FIELD => mortar::field_use(m, nlogic, rec, now),
         map::LOGIC_MULTI_MANAGER => {
@@ -15422,8 +15424,8 @@ unsafe fn logic_touch_triggers(
                     }
                 }
                 map::LOGIC_FUNC_DOOR => {
-                    if rec.targetname == 0 && (rec.spawnflags & SF_DOOR_USE_ONLY) == 0 {
-                        logic_activate_door_linked(m, nlogic, nents, li, rec, map::USE_TOGGLE);
+                    if (rec.spawnflags & SF_DOOR_USE_ONLY) == 0 {
+                        logic_touch_door(m, nlogic, nents, li, rec, now);
                     }
                 }
                 map::LOGIC_FUNC_BREAKABLE => {
@@ -19011,7 +19013,9 @@ unsafe fn monster_opens_door(m: &Map, movers: &[phys::Mover], pi: usize, goal: [
     if rec.targetname == 0 && rec.spawnflags & SF_DOOR_USE_ONLY == 0 {
         #[cfg(feature = "interaction-probe")]
         reference_trace::probe_vals(SIM_NOW as u32, "monster_door", &[pi as i32, li as i32]);
-        logic_activate_door_linked(m, m.n_logic, m.n_ents, li, rec, map::USE_TOGGLE);
+        if master_ok(m, m.n_logic, rec.arg1) {
+            logic_activate_door(m.n_ents, li, rec, map::USE_TOGGLE);
+        }
     }
     trigger_rules::wait_at_closed_door(
         rec.spawnflags,
