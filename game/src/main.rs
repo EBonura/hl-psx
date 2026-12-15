@@ -30823,9 +30823,8 @@ unsafe fn project_vert_fixed(m: &Map, i: usize) -> Projected {
 }
 
 #[inline(never)]
-unsafe fn cache_projected_vert(i: usize, frame: u16, v: Vec3I16, projected: Projected) {
+unsafe fn cache_projected_vert(i: usize, v: Vec3I16, projected: Projected) {
     scratch_set(i, fix_projected_vertex(v, projected));
-    VERT_FRAME[i] = frame as u8;
     note_room_projected(1);
 }
 
@@ -30833,8 +30832,9 @@ unsafe fn cache_projected_vert(i: usize, frame: u16, v: Vec3I16, projected: Proj
 #[inline(always)]
 unsafe fn proj_vert(m: &Map, i: usize, frame: u16) {
     if VERT_FRAME[i] != frame as u8 {
+        VERT_FRAME[i] = frame as u8;
         let v = m.vert(i);
-        cache_projected_vert(i, frame, v, project_vertex_scheduled(v));
+        cache_projected_vert(i, v, project_vertex_scheduled(v));
     }
 }
 
@@ -30853,19 +30853,12 @@ unsafe fn proj_quad_verts(m: &Map, indices: [usize; 4], frame: u16) {
     while corner < 4 {
         let index = indices[corner];
         if VERT_FRAME[index] != frame as u8 {
-            let mut duplicate = false;
-            let mut seen = 0usize;
-            while seen < count {
-                if missing[seen] == index {
-                    duplicate = true;
-                    break;
-                }
-                seen += 1;
-            }
-            if !duplicate {
-                missing[count] = index;
-                count += 1;
-            }
+            // Claim the slot immediately so repeated corners see a hit.
+            // Projection and cache writes finish before any caller can read
+            // the scratch array. Neither operation recurses into this walk.
+            VERT_FRAME[index] = frame as u8;
+            missing[count] = index;
+            count += 1;
         }
         corner += 1;
     }
@@ -30876,7 +30869,7 @@ unsafe fn proj_quad_verts(m: &Map, indices: [usize; 4], frame: u16) {
     let i0 = missing[0];
     let v0 = m.vert(i0);
     if count == 1 {
-        cache_projected_vert(i0, frame, v0, project_vertex_scheduled(v0));
+        cache_projected_vert(i0, v0, project_vertex_scheduled(v0));
         return;
     }
 
@@ -30890,15 +30883,15 @@ unsafe fn proj_quad_verts(m: &Map, indices: [usize; 4], frame: u16) {
         (i1, v1)
     };
     let projected = project_triangle_scheduled(v0, v1, v2);
-    cache_projected_vert(i0, frame, v0, projected[0]);
-    cache_projected_vert(i1, frame, v1, projected[1]);
+    cache_projected_vert(i0, v0, projected[0]);
+    cache_projected_vert(i1, v1, projected[1]);
     if count >= 3 {
-        cache_projected_vert(i2, frame, v2, projected[2]);
+        cache_projected_vert(i2, v2, projected[2]);
     }
     if count == 4 {
         let i3 = missing[3];
         let v3 = m.vert(i3);
-        cache_projected_vert(i3, frame, v3, project_vertex_scheduled(v3));
+        cache_projected_vert(i3, v3, project_vertex_scheduled(v3));
     }
 }
 
