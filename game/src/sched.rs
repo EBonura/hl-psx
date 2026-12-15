@@ -11,6 +11,7 @@
 use crate::sched_core::*;
 use crate::*;
 use hl_format::setpiece_audio as SP;
+use hl_format::voice_window::talk as lines;
 
 /// The table each actor runs (`S_*`).
 static mut SCHED: [u8; LIVE_PROPS] = [S_IDLE_STAND; LIVE_PROPS];
@@ -28,10 +29,13 @@ pub(crate) static mut WAIT_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 static mut LAST_POS: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
 /// Non-enemy movement destination, including the current follow route endpoint.
 static mut MOVE_GOAL: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
-/// m_iHintNode. No hint is ever found: the cook keeps no hint types, and CBaseMonster's
-/// FValidateHintType accepts none.
-static mut HINT: [u8; LIVE_PROPS] = [NO_HINT; LIVE_PROPS];
-const NO_HINT: u8 = 0xff;
+/// m_bitsSaid of a talk monster: bits 0-2 the follower's remarks on the player's wounds
+/// (half, a quarter and an eighth of full health), then its own two wound lines.
+static mut SAID: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+const SAID_WOUND: u8 = 1 << 3;
+const SAID_MORTAL: u8 = 1 << 4;
+/// m_nSpeak of a talk monster: the questions and remarks it has made.
+static mut SPOKE: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 /// The hits since the last think: monster_damage's conditions (the last hit's group, light,
 /// heavy) plus `HURT_BY_PLAYER` and `HURT_GAVE_ENEMY`. A think takes them and clears them
 /// (RunAI drops the damage conditions after MaintainSchedule).
@@ -80,14 +84,8 @@ const SQUAD_UNFORMED: u8 = 0xfe;
 static mut SLOT: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 const SLOT_HOUND_ATTACK: u8 = 7;
 const SLOT_SPLIT: u8 = 1 << 3;
-/// m_fearTime: the tick the scientist last saw its enemy or cowered. Barney keeps his talk
-/// memory here instead (`BA_*`): m_nSpeak and the wound lines said.
+/// m_fearTime: the tick the scientist last saw its enemy or cowered.
 static mut FEAR_TIME: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
-/// Barney's m_nSpeak (the lines he has made) in `FEAR_TIME`.
-const BA_SPEAK: u16 = 0x0fff;
-/// bit_saidWoundLight and bit_saidWoundHeavy.
-const BA_SAID_WOUND: u16 = 1 << 14;
-const BA_SAID_MORTAL: u16 = 1 << 15;
 /// m_hTalkTarget: who a talker looks at while it talks (`PROP_TARGET_PLAYER`, an actor
 /// index, `PROP_TARGET_NONE`).
 static mut TALK_TARGET: [u8; LIVE_PROPS] = [PROP_TARGET_NONE; LIVE_PROPS];
@@ -155,7 +153,6 @@ pub(crate) unsafe fn reset(pi: usize) {
     TASK[pi] = 0;
     MIND[pi] = 0;
     FAIL[pi] = SCHED_NONE;
-    HINT[pi] = NO_HINT;
     LAST_POS[pi] = [0; 3];
     HURT[pi] = 0;
     FLINCH_GUARD[pi] = 0;
@@ -172,11 +169,13 @@ pub(crate) unsafe fn reset(pi: usize) {
 }
 
 /// A new actor in this slot (map load, a monstermaker, a carried actor): `reset`, and
-/// Barney's talk memory is forgotten (a script's start keeps it, as m_bitsSaid does).
+/// its talk memory is forgotten (a script's start keeps it, as m_bitsSaid does).
 pub(crate) unsafe fn spawned(pi: usize) {
     reset(pi);
     scientist_logic::set_heal_remaining(&mut PROP_NEAR_ENTS[pi], AI_TICK, 0);
     FEAR_TIME[pi] = 0;
+    SAID[pi] = 0;
+    SPOKE[pi] = 0;
 }
 
 /// SetAnswerQuestion: talker `pi` was asked a question; outside a script it stops and
@@ -883,29 +882,9 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             MIND[pi] &= !MIND_GOAL_ENEMY;
             Step::Done
         }
-        T_FIND_HINTNODE => {
-            // FindHintNode: no node carries a hint this actor accepts.
-            if HINT[pi] == NO_HINT {
-                Step::Failed
-            } else {
-                Step::Done
-            }
-        }
-        T_CLEAR_HINTNODE => {
-            HINT[pi] = NO_HINT;
-            Step::Done
-        }
-        T_GET_PATH_TO_HINTNODE => {
-            if HINT[pi] == NO_HINT {
-                return Step::Failed;
-            }
-            let p = cx.m.nav_node(HINT[pi] as usize).pos;
-            MOVE_GOAL[pi] = [p[0] as i16, p[1] as i16, p[2] as i16];
-            MIND[pi] &= !MIND_GOAL_ENEMY;
-            Step::Done
-        }
-        // The hint's activity: never reached without a hint.
-        T_PLAY_ACTIVE_IDLE => Step::Done,
+        // FindHintNode: the cook keeps no hint types, so no node carries one.
+        T_FIND_HINTNODE | T_GET_PATH_TO_HINTNODE => Step::Failed,
+        T_CLEAR_HINTNODE | T_PLAY_ACTIVE_IDLE => Step::Done,
         T_FIND_COVER_FROM_ORIGIN | T_FIND_COVER_FROM_BEST_SOUND | T_FIND_COVER_FROM_ENEMY => {
             // FindCover from the threat's eye: its own origin, the best sound the species
             // listens for, or the enemy.
@@ -1031,10 +1010,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             Step::Done
         }
         T_TLK_SPEAK => {
-            // The scientist's question and remark are `sci_talk`'s.
-            if PROP_KIND[pi] == PROP_TYPE_BARNEY {
-                barney_idle_speak(cx);
-            }
+            idle_speak(cx);
             Step::Done
         }
         T_TLK_LOOK_AT_CLIENT | T_TLK_CLIENT_STARE | T_FACE_PLAYER => {
@@ -1191,13 +1167,15 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             }
         }
         T_TLK_RESPOND => {
-            // IdleRespond: the scientist's answer comes from `sci_talk` at the tick the
+            // IdleRespond. Before the disaster the scientist's answer comes from `sci_talk` at the tick the
             // question set (its measured gap); the task ends once it is said or dropped.
             if crate::prop_awaits_answer(pi) && cx.in_pvs {
-                Step::Running
-            } else {
-                Step::Done
+                return Step::Running;
             }
+            if !prop_scientist_flag(pi, PROP_SCI_PREDISASTER) {
+                remark(pi, lines::ANSWER, lines::ANSWERS, NO_LINE, 56 + (hash(pi) % 9) as u16);
+            }
+            Step::Done
         }
         T_TLK_EYECONTACT => {
             // While it stands and talks, it looks at its talk target (IdleHeadTurn; the body
@@ -1380,6 +1358,21 @@ unsafe fn say(pi: usize, slot: u8, ticks: u16) {
     prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
 }
 
+/// PlaySentence of one of `n` lines from `at` in the room's post-disaster talk
+/// (`hl_format::voice_window::talk`), or the bank's `slot` on a map without them.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn remark(pi: usize, at: u8, n: u8, slot: u8, ticks: u16) {
+    let id = lines::FIRST + line(pi, lines::SPEAKER, 0) + at + (hash(pi) >> 3) as u8 % n;
+    if !sfx::has_line(id) {
+        return say(pi, line(pi, slot, NO_LINE), ticks);
+    }
+    talk_for(pi, ticks);
+    crate::talker_line_lock(pi, ticks, id);
+    let _ = crate::talker_say(id, pi);
+    prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
+}
+
 /// Where talker `cx.pi` looks while it talks: the player's eye, its talk target's head, or
 /// nowhere (no target, or one that is gone).
 unsafe fn talk_target_pos(cx: &Ctx) -> Option<[i32; 3]> {
@@ -1528,49 +1521,52 @@ unsafe fn idle_hello(cx: &mut Ctx) {
     prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
 }
 
-/// FIdleSpeak for Barney (TASK_TLK_SPEAK): while he may speak, a question to a friend near
-/// and standing (three times in four; BA_QUESTION is not banked, so silent, and the
-/// friend's answer is not modelled: it only listens as long), else one time in two a
-/// remark to the player in talk range (BA_IDLE; none before the disaster); else he says
-/// nothing, keeps quiet for 3 s and opens the talk lock. The lines take 2.8 to 3.2 s (4.8
-/// to 5.2 s before the disaster). The player-hurt lines of a follower (BA_CUREA..C) are
-/// not modelled.
+/// FIdleSpeak (TASK_TLK_SPEAK): while it may speak, a follower remarks on the player's
+/// wounds, once each at half, a quarter and an eighth of full health (worst first); else a
+/// question to a friend near and standing (three times in four), who listens and answers;
+/// else one time in two a remark to the player in talk range; else it says nothing, keeps
+/// quiet for 3 s and opens the talk lock. The lines take 2.8 to 3.2 s (4.8 to 5.2 s before
+/// the disaster, when Barney has none and the scientist's are `sci_talk`'s).
+#[inline(never)]
 #[optimize(size)]
-unsafe fn barney_idle_speak(cx: &mut Ctx) {
+unsafe fn idle_speak(cx: &mut Ctx) {
     let pi = cx.pi;
-    if !ok_to_speak(cx) {
+    let pre = prop_scientist_flag(pi, PROP_SCI_PREDISASTER);
+    if (pre && PROP_KIND[pi] != PROP_TYPE_BARNEY) || !ok_to_speak(cx) {
         return;
     }
     let r = hash(pi);
-    let pre = prop_scientist_flag(pi, PROP_SCI_PREDISASTER);
     let ticks = (if pre { 96 } else { 56 }) + ((r >> 4) % 9) as u16;
+    if prop_scientist_flag(pi, PROP_SCI_FOLLOWING) {
+        let k = scientist_logic::player_hurt_remark(*cx.health, SAID[pi]);
+        if k < 3 {
+            SAID[pi] |= 1 << k;
+            TALK_TARGET[pi] = PROP_TARGET_PLAYER;
+            return remark(pi, lines::PLAYER_HURT + k, 1, NO_LINE, ticks);
+        }
+    }
     let friend = nearest_friend(cx.m, cx.sight, cx.nprops, pi);
     if friend != usize::MAX && PROP_STATE[friend] != PROP_STATE_MOVE && r % 100 < 75 {
         TALK_TARGET[pi] = friend as u8;
-        say(pi, NO_LINE, ticks);
-        // SetAnswerQuestion: the friend looks at him and talks as long.
+        if pre {
+            say(pi, NO_LINE, ticks);
+        } else {
+            remark(pi, lines::QUESTION, lines::QUESTIONS, NO_LINE, ticks);
+            answer_question(friend);
+        }
+        // SetAnswerQuestion: the friend looks at the asker and waits as long.
         TALK_TARGET[friend] = pi as u8;
         talk_for(friend, ticks);
-        barney_spoke(pi);
-        return;
-    }
-    if (r >> 8) & 1 != 0 && player_in_talk_range(cx) {
+    } else if (r >> 8) & 1 != 0 && player_in_talk_range(cx) {
         TALK_TARGET[pi] = PROP_TARGET_PLAYER;
         if !pre {
-            say(pi, SP::BA_IDLE, ticks);
+            remark(pi, lines::IDLE, lines::IDLES, SP::BA_IDLE, ticks);
         }
-        barney_spoke(pi);
-        return;
+    } else {
+        talk_for(pi, 60);
+        return crate::talker_lock_clear();
     }
-    talk_for(pi, 60);
-    crate::talker_lock_clear();
-}
-
-/// m_nSpeak++.
-unsafe fn barney_spoke(pi: usize) {
-    if FEAR_TIME[pi] & BA_SPEAK != BA_SPEAK {
-        FEAR_TIME[pi] += 1;
-    }
+    SPOKE[pi] = SPOKE[pi].saturating_add(1);
 }
 
 /// FOkToSpeak: not gagged, nobody else talking, the player alive and in its PVS, no enemy in sight.
@@ -1826,10 +1822,49 @@ unsafe fn barney_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: 
     barney_schedule(st, conds, mem, ahead, v)
 }
 
-/// CBarney::GetScheduleOfType: the talk monster's idle stand (CTalkMonster's: the greeting
-/// until he has greeted, the wound lines once each at three quarters and half health, the
-/// idle remark while he may speak one time in 2 m_nSpeak + 1, then the watch, stare and
-/// eye contact) and the leader's face; else the fixed tables.
+/// CTalkMonster::GetScheduleOfType's idle stand once the player is greeted: the wound lines
+/// once each at three quarters and half health, the idle remark while it may speak one time
+/// in 2 m_nSpeak + 1, then the watch, stare and eye contact, else the species' `stand`.
+/// Before the disaster a scientist's lines are `sci_talk`'s.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn idle_stand(cx: &mut Ctx, conds: u32, stand: u8) -> u8 {
+    let pi = cx.pi;
+    let r = hash(pi);
+    if prop_scientist_flag(pi, PROP_SCI_HELLO_SAID)
+        && (stand == S_IDLE_BA_STAND || !prop_scientist_flag(pi, PROP_SCI_PREDISASTER))
+    {
+        let (hp, max) = (PROP_HEALTH[pi] as u32, model_def(PROP_KIND[pi]).health as u32);
+        let (bit, slot) = if SAID[pi] & SAID_WOUND == 0 && hp * 4 <= max * 3 {
+            (SAID_WOUND, SP::BA_WOUND)
+        } else if SAID[pi] & SAID_MORTAL == 0 && hp * 2 <= max {
+            (SAID_MORTAL, SP::BA_MORTAL)
+        } else {
+            (0, 0)
+        };
+        if bit != 0 {
+            SAID[pi] |= bit;
+            let at = lines::WOUND + (bit == SAID_MORTAL) as u8;
+            remark(pi, at, 1, slot, 56 + ((r >> 2) % 9) as u16);
+            return stand;
+        }
+        if ok_to_speak(cx) && (r >> 6) % (2 * SPOKE[pi] as u32 + 1) == 0 {
+            return S_IDLE_SPEAK;
+        }
+    }
+    let stared = dist2_xz(cx.player_pos, PROP_POS[pi]) < TLK_STARE_DIST * TLK_STARE_DIST
+        && player_looks_at(pi);
+    talk_idle_stand(
+        talking(pi),
+        conds & C_SEE_CLIENT != 0,
+        ((r >> 4) % 7) as u8,
+        stared,
+        stand,
+    )
+}
+
+/// CBarney::GetScheduleOfType: the greeting until he has greeted, then the talk monster's
+/// idle stand, and the leader's face; else the fixed tables.
 unsafe fn barney_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
     let pi = cx.pi;
     let r = hash(pi);
@@ -1838,29 +1873,7 @@ unsafe fn barney_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
             if !prop_scientist_flag(pi, PROP_SCI_HELLO_SAID) {
                 return S_IDLE_HELLO;
             }
-            let (hp, max) = (PROP_HEALTH[pi] as u32, model_def(PROP_KIND[pi]).health as u32);
-            let mem = FEAR_TIME[pi];
-            if mem & BA_SAID_WOUND == 0 && hp * 4 <= max * 3 {
-                say(pi, SP::BA_WOUND, 56 + ((r >> 2) % 9) as u16);
-                FEAR_TIME[pi] |= BA_SAID_WOUND;
-                return S_IDLE_BA_STAND;
-            } else if mem & BA_SAID_MORTAL == 0 && hp * 2 <= max {
-                say(pi, SP::BA_MORTAL, 56 + ((r >> 2) % 9) as u16);
-                FEAR_TIME[pi] |= BA_SAID_MORTAL;
-                return S_IDLE_BA_STAND;
-            }
-            if ok_to_speak(cx) && (r >> 6) % (2 * (mem & BA_SPEAK) as u32 + 1) == 0 {
-                return S_IDLE_SPEAK;
-            }
-            let stared = dist2_xz(cx.player_pos, PROP_POS[pi]) < TLK_STARE_DIST * TLK_STARE_DIST
-                && player_looks_at(pi);
-            talk_idle_stand(
-                talking(pi),
-                conds & C_SEE_CLIENT != 0,
-                ((r >> 4) % 7) as u8,
-                stared,
-                S_IDLE_BA_STAND,
-            )
+            idle_stand(cx, conds, S_IDLE_BA_STAND)
         }
         SCHED_TARGET_FACE => barney_target_face(((r >> 2) % 100) as u8),
         _ => schedule_of_type(&BARNEY, ty, (r % 15) as u8, conds),
@@ -2105,17 +2118,7 @@ unsafe fn sci_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
     let pi = cx.pi;
     let r = hash(pi);
     let table = match ty {
-        SCHED_IDLE_STAND => {
-            let stared = dist2_xz(cx.player_pos, PROP_POS[pi]) < TLK_STARE_DIST * TLK_STARE_DIST
-                && player_looks_at(pi);
-            talk_idle_stand(
-                talking(pi),
-                conds & C_SEE_CLIENT != 0,
-                ((r >> 4) % 7) as u8,
-                stared,
-                S_IDLE_SCI_STAND,
-            )
-        }
+        SCHED_IDLE_STAND => idle_stand(cx, conds, S_IDLE_SCI_STAND),
         SCHED_TARGET_FACE => {
             if (r >> 2) % 100 < 2 {
                 S_IDLE_SPEAK_WAIT

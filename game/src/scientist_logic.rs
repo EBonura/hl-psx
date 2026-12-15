@@ -950,6 +950,19 @@ pub const fn heal_wanted(player_health: u16) -> bool {
     player_health > 0 && player_health <= HEAL_HEALTH_MAX
 }
 
+/// FIdleSpeak's remark on the player's wounds: the worst not yet `said` (bit 2 an eighth
+/// of full health or less, bit 1 a quarter, bit 0 half), or 3 for none.
+pub fn player_hurt_remark(health: u16, said: u8) -> u8 {
+    let mut k = 3u8;
+    while k > 0 {
+        k -= 1;
+        if health > 0 && health <= 50 >> k && said & 1 << k == 0 {
+            return k;
+        }
+    }
+    3
+}
+
 // ---------------------------------------------------------------------------
 // Barney shot by the player (CBarney::TakeDamage, CTalkMonster::IsFacing).
 //
@@ -1928,6 +1941,20 @@ mod tests {
         assert!(!heal_wanted(0));
         assert_eq!(healed_health(40, 25), 65);
         assert_eq!(healed_health(90, 25), 100);
+    }
+
+    #[test]
+    fn a_follower_remarks_on_the_players_wounds_once_each_worst_first() {
+        assert_eq!(player_hurt_remark(51, 0), 3);
+        assert_eq!(player_hurt_remark(50, 0), 0);
+        assert_eq!(player_hurt_remark(50, 0b001), 3);
+        assert_eq!(player_hurt_remark(25, 0b001), 1);
+        // A sudden drop: the worst line first, then the milder ones as FIdleSpeak falls through.
+        assert_eq!(player_hurt_remark(12, 0), 2);
+        assert_eq!(player_hurt_remark(12, 0b100), 1);
+        assert_eq!(player_hurt_remark(12, 0b110), 0);
+        assert_eq!(player_hurt_remark(12, 0b111), 3);
+        assert_eq!(player_hurt_remark(0, 0), 3);
     }
 
     #[optimize(size)]
