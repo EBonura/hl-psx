@@ -7821,7 +7821,6 @@ o e93e849ec014735d 75 800a7d30 hl_psx::phys::point_in_movers
 o df86c9d0869f6891 55 800a7e5c hl_psx::prop_hit_extent
 o e2020d019a73eeee 84 800a7f38 hl_psx::player_seen_by_waiter
 o 99de45c7a1964d70 37 800a8088 <psx_asset::hmd8::Model>::clip_rec
-o d6cd17391c1ce693 1197 800a811c hl_psx::logic_use_entity
 o 688b8ce1d0ebcae8 54 800a93d0 hl_format::title::mix
 o cac284ab9d1baf2a 517 800a94a8 <hl_psx::map::Map>::compile_visible_faces
 o d419627348afb09c 73 800a9cbc hl_psx::retained_actor_target
@@ -7963,7 +7962,6 @@ o 347c53c134f62984 21 800b9b70 hl_psx::phys::hull_blocked_fraction_movers
 o 27074abd30f9f207 123 800b9bc4 hl_psx::sched::look_at
 o a4dd557b456b86e5 55 800b9db0 hl_psx::sched_core::barney_schedule
 o 38d39ccbce6dcaba 36 800b9e8c hl_psx::sched_core::slave_schedule
-o ce29baf75a6b7dfd 133 800b9f1c hl_psx::sentence_accepts
 o 120b071b42d60b42 148 800ba130 hl_psx::sky_tri::{closure#0} @hl_psx
 o 37702332a972c0c5 43 800ba380 <psx_goldsrc::hsfx::Hsfx<91, 47, 48>>::play_map_loop_with_volume @hl_psx
 o dd7d105202af71f4 92 800ba42c hl_psx::sched::player_in_talk_range
