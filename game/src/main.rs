@@ -4289,10 +4289,8 @@ static mut GRUNT_GREN: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 static mut PROP_AI_TIMER: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 static mut PROP_AI_TARGET: [u8; MAX_PROPS] = [PROP_TARGET_NONE; MAX_PROPS];
 const TALKING_PROP_NONE: u8 = 0xff;
-/// `sentence_speaker`: the named speaker is dead and nobody else qualifies.
-const SENTENCE_SPEAKER_DEAD: u8 = 0xfe;
-/// `sentence_speaker`: candidates exist, none may speak now (AcceptableSpeaker).
-const SENTENCE_SPEAKER_REFUSED: u8 = 0xfc;
+/// `sentence_speaker`: nobody may speak now; FindThink asks again later.
+const SENTENCE_SPEAKER_RETRY: u8 = 0xfc;
 /// scripted_sentence spawnflags: only a follower of the player speaks; speak even when busy.
 const SF_SENTENCE_FOLLOWERS: u16 = 2;
 const SF_SENTENCE_INTERRUPT: u16 = 4;
@@ -12603,13 +12601,20 @@ unsafe fn logic_use_entity_step(
         // angular velocity. This makes c1a2's relay-authored USE_OFF stop the
         // already-running fan while preserving ordinary toggle behavior.
         map::LOGIC_SENTENCE => {
-            if LOGIC_STATE[li] != LOGIC_STATE_BOTTOM {
+            // A Use while a failed search waits to ask again restarts FindThink
+            // at once (m_active is still set); during the rearm cooldown it
+            // is ignored.
+            if LOGIC_STATE[li] != LOGIC_STATE_BOTTOM
+                && !(LOGIC_STATE[li] == LOGIC_STATE_WAITING && LOGIC_COUNTER[li] != 0)
+            {
                 return;
             }
+            LOGIC_COUNTER[li] = 0;
             let speaker = sentence_speaker(m, rec);
-            if speaker == SENTENCE_SPEAKER_REFUSED {
-                // FindThink found no acceptable speaker: it asks again m_flRepeat plus half a
-                // second later (the WAITING expiry uses the sentence again).
+            if speaker == SENTENCE_SPEAKER_RETRY {
+                // FindThink found no acceptable speaker: the one-shot stays, no
+                // target fires, and it asks again m_flRepeat plus half a second
+                // later (the WAITING expiry uses the sentence again).
                 let refire = if rec.aux_count != 0 {
                     m.logic_aux(rec.first_aux).delay_ticks
                 } else {
@@ -12617,7 +12622,7 @@ unsafe fn logic_use_entity_step(
                 };
                 LOGIC_STATE[li] = LOGIC_STATE_WAITING;
                 LOGIC_COUNTER[li] = 1;
-                LOGIC_NEXT[li] = now.wrapping_add(refire.saturating_add(10));
+                LOGIC_NEXT[li] = scientist_logic::sentence_retry_at(now, refire);
                 return;
             }
             // Disable re-entry before firing outputs, just as FindThink does.
@@ -12631,12 +12636,6 @@ unsafe fn logic_use_entity_step(
             // Emit from the selected actor (not the sentence marker) and keep
             // that actor's source mouth controller active for the sample's
             // exact cooked duration.
-            // CScriptedSentence::AcceptableSpeaker needs CanPlaySentence, at least IsAlive:
-            // when the named speaker is dead nobody speaks (the sentence keeps waiting).
-            if speaker == SENTENCE_SPEAKER_DEAD {
-                LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
-                return;
-            }
             let sound_pos = if speaker != TALKING_PROP_NONE {
                 PROP_POS[speaker as usize]
             } else {
@@ -15538,96 +15537,59 @@ unsafe fn logic_find_matching_prop(kind: u8, arg0: u16, origin: [i32; 3]) -> u8 
     LOGIC_PROP_NONE
 }
 
-/// Resolve scripted_sentence's speaker exactly by targetname when possible,
-/// then by the authored classname/radius search used by GoldSrc. Each candidate
-/// must be an acceptable speaker (CScriptedSentence::AcceptableSpeaker): with
-/// SF_SENTENCE_FOLLOWERS one that follows the player, and without
-/// SF_SENTENCE_INTERRUPT a talker free to speak (CTalkMonster::CanPlaySentence is
-/// FOkToSpeak). Candidates that exist but all refuse give `SENTENCE_SPEAKER_REFUSED`.
+/// Resolve scripted_sentence's speaker (CScriptedSentence::FindEntity, see
+/// `scientist_logic::find_sentence_speaker`): the named actor first, then the
+/// first prop of the selector class whose bounds lie inside the radius, in
+/// prop (entity) order. Each must be an acceptable speaker
+/// (CScriptedSentence::AcceptableSpeaker): with SF_SENTENCE_FOLLOWERS one that
+/// follows the player, and without SF_SENTENCE_INTERRUPT a talker free to speak
+/// (CTalkMonster::CanPlaySentence is FOkToSpeak). A prop index, `TALKING_PROP_NONE`
+/// for a named actor the port does not voice (the line plays at the sentence),
+/// or `SENTENCE_SPEAKER_RETRY` when nobody may speak now.
 #[optimize(size)]
 unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
-    let mut dead_named = false;
-    let mut refused = false;
-    if rec.arg1 != 0 {
-        let mut pi = 0usize;
-        while pi < nprops {
-            if PROP_ACTIVE[pi] != 0
-                && scientist_logic::named_sentence_matches(
-                    rec.arg1,
-                    PROP_NAME[pi],
-                    PROP_KIND[pi],
-                    prop_is_human(PROP_KIND[pi]),
-                )
-            {
-                if PROP_HEALTH[pi] != 0 {
-                    if sentence_accepts(m, rec, pi) {
-                        return pi as u8;
-                    }
-                    refused = true;
-                } else {
-                    dead_named = true;
-                }
-            }
-            pi += 1;
-        }
-    }
     let selector = m.logic_name(rec.arg1);
-    let required_kind = if selector.eq_ignore_ascii_case("monster_barney") {
-        Some(PROP_TYPE_BARNEY)
+    let class = if selector.eq_ignore_ascii_case("monster_barney") {
+        PROP_TYPE_BARNEY
     } else if selector.eq_ignore_ascii_case("monster_scientist") {
-        Some(PROP_TYPE_SCIENTIST)
+        PROP_TYPE_SCIENTIST
     } else if selector.eq_ignore_ascii_case("monster_sitting_scientist") {
-        Some(PROP_TYPE_SITTING_SCI)
-    } else if refused || dead_named {
-        // A named actor who cannot speak does not hand the line to an
-        // unrelated nearby scientist. FindThink retries the original name.
-        return SENTENCE_SPEAKER_REFUSED;
+        PROP_TYPE_SITTING_SCI
     } else {
-        None
+        // No prop kind is called that: only the name can match.
+        u8::MAX
     };
     let radius = rec.wait_ticks.max(1) as i32;
-    let radius2 = Wide::mul(radius, radius);
-    let mut best = TALKING_PROP_NONE;
-    let mut best_d2 = Wide::MAX;
-    let mut pi = 0usize;
-    while pi < nprops {
-        if PROP_ACTIVE[pi] != 0
-            && PROP_HEALTH[pi] != 0
-            && prop_is_human_hot_candidate(PROP_KIND[pi])
-        {
-            let kind_matches = match required_kind {
-                Some(PROP_TYPE_SCIENTIST) => prop_is_scientist(PROP_KIND[pi]),
-                Some(kind) => PROP_KIND[pi] == kind,
-                None => prop_is_human(PROP_KIND[pi]),
-            };
-            if kind_matches {
-                let p = PROP_POS[pi];
-                let (dx, dy, dz) = (
-                    p[0] - rec.origin[0],
-                    p[1] - rec.origin[1],
-                    p[2] - rec.origin[2],
-                );
-                let d2 = Wide::mul(dx, dx).mul_add(dy, dy).mul_add(dz, dz);
-                if d2 <= radius2 && d2 < best_d2 {
-                    if sentence_accepts(m, rec, pi) {
-                        best = pi as u8;
-                        best_d2 = d2;
-                    } else {
-                        refused = true;
-                    }
-                }
+    let found = scientist_logic::find_sentence_speaker(nprops, |pi| {
+        let kind = PROP_KIND[pi];
+        let active = PROP_ACTIVE[pi] != 0;
+        let named = active && rec.arg1 != 0 && PROP_NAME[pi] == rec.arg1;
+        let in_sphere = active
+            && class != u8::MAX
+            && if class == PROP_TYPE_SCIENTIST {
+                prop_is_scientist(kind)
+            } else {
+                kind == class
             }
+            && {
+                let (mins, maxs) = actor_collision_bounds(kind, PROP_POS[pi]);
+                scientist_logic::aabb_in_search_radius(rec.origin, mins, maxs, radius)
+            };
+        let alive = PROP_HEALTH[pi] != 0;
+        scientist_logic::SentenceCandidate {
+            named,
+            voiced: scientist_logic::sentence_voiced(kind, prop_is_human(kind)),
+            alive,
+            in_sphere,
+            accepts: (named || in_sphere) && alive && sentence_accepts(m, rec, pi),
         }
-        pi += 1;
+    });
+    match found {
+        scientist_logic::SentenceFind::Speaker(pi) => pi,
+        scientist_logic::SentenceFind::Ownerless => TALKING_PROP_NONE,
+        scientist_logic::SentenceFind::Retry => SENTENCE_SPEAKER_RETRY,
     }
-    if best == TALKING_PROP_NONE && refused {
-        return SENTENCE_SPEAKER_REFUSED;
-    }
-    if best == TALKING_PROP_NONE && dead_named {
-        return SENTENCE_SPEAKER_DEAD;
-    }
-    best
 }
 
 /// CScriptedSentence::AcceptableSpeaker for live candidate `pi` (a non-talker, the

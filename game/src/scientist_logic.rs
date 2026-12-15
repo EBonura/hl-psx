@@ -13,9 +13,81 @@ pub const PROP_TYPE_HOLO: u8 = 56;
 /// scientists and the G-Man can speak even though they never follow Gordon.
 #[inline(always)]
 pub fn named_sentence_matches(selector: u16, name: u16, kind: u8, standing_talker: bool) -> bool {
-    name == selector
-        && (standing_talker
-            || matches!(kind, PROP_TYPE_SITTING_SCI | crate::gman_damage::PROP_KIND | PROP_TYPE_HOLO))
+    name == selector && sentence_voiced(kind, standing_talker)
+}
+
+/// The kinds the port voices from the actor itself.
+#[inline(always)]
+pub fn sentence_voiced(kind: u8, standing_talker: bool) -> bool {
+    standing_talker
+        || matches!(kind, PROP_TYPE_SITTING_SCI | crate::gman_damage::PROP_KIND | PROP_TYPE_HOLO)
+}
+
+/// One live prop as `CScriptedSentence::FindEntity` sees it, in entity order.
+#[derive(Clone, Copy, Default)]
+pub struct SentenceCandidate {
+    /// Active, and its targetname is the sentence's `entity` name.
+    pub named: bool,
+    /// The port voices this kind from the actor itself (standing talkers,
+    /// seated scientists, the G-Man and the hologram).
+    pub voiced: bool,
+    pub alive: bool,
+    /// Active, of the selector's class, with its bounds inside the radius.
+    pub in_sphere: bool,
+    /// `AcceptableSpeaker`.
+    pub accepts: bool,
+}
+
+/// What a scripted_sentence's speaker search found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SentenceFind {
+    /// This prop speaks the line.
+    Speaker(u8),
+    /// Something may speak, but not as a talking actor: the line plays at the
+    /// sentence's own origin.
+    Ownerless,
+    /// Nobody may speak now: FindThink asks again `refire` plus half a second later.
+    Retry,
+}
+
+/// FindThink without a speaker thinks again m_flRepeat plus half a second
+/// (10 ticks at 20 Hz) later.
+#[inline(always)]
+pub const fn sentence_retry_at(now: u16, refire_ticks: u16) -> u16 {
+    now.wrapping_add(refire_ticks.saturating_add(10))
+}
+
+/// CScriptedSentence::FindEntity. The first live, acceptable prop named by
+/// the sentence speaks; otherwise the first acceptable prop of the selector
+/// class inside the radius, in entity order like UTIL_FindEntityInSphere
+/// (never the nearest). With nobody, FindThink does not consume a one-shot or
+/// fire the targets: it asks again `refire` plus half a second later, which
+/// is also how a refusing or dead named speaker keeps the sentence waiting.
+/// An unresolved name never borrows an unrelated human.
+#[optimize(size)]
+pub fn find_sentence_speaker(
+    n: usize,
+    mut at: impl FnMut(usize) -> SentenceCandidate,
+) -> SentenceFind {
+    let mut sphere = SentenceFind::Retry;
+    let mut i = 0;
+    while i < n {
+        let c = at(i);
+        if c.alive && c.accepts {
+            if c.named {
+                return if c.voiced {
+                    SentenceFind::Speaker(i as u8)
+                } else {
+                    SentenceFind::Ownerless
+                };
+            }
+            if c.in_sphere && sphere == SentenceFind::Retry {
+                sphere = SentenceFind::Speaker(i as u8);
+            }
+        }
+        i += 1;
+    }
+    sphere
 }
 
 /// StartSentence gives the exact "player" spelling a 4096-unit search.
@@ -1979,5 +2051,146 @@ mod tests {
             FearPhase::Startle
         );
         assert!(startle_screams(2) && !startle_screams(3));
+    }
+}
+
+#[cfg(test)]
+mod sentence_find_tests {
+    use super::*;
+
+    /// c1a0c's retinal_goodluck selects any monster_scientist within 300
+    /// units. Rows are props in entity order.
+    fn scientist(in_sphere: bool, accepts: bool, _d2: u32) -> SentenceCandidate {
+        SentenceCandidate {
+            named: false,
+            voiced: true,
+            alive: true,
+            in_sphere,
+            accepts,
+        }
+    }
+
+    fn find(rows: &[SentenceCandidate]) -> SentenceFind {
+        find_sentence_speaker(rows.len(), |i| rows[i])
+    }
+
+    #[test]
+    fn an_empty_radius_waits_instead_of_speaking_from_nowhere() {
+        // freak and console_guy at their consoles, cprguy across the map.
+        let rows = [
+            scientist(false, true, 600 * 600),
+            scientist(false, true, 640 * 640),
+            scientist(false, true, 900 * 900),
+        ];
+        assert_eq!(find(&rows), SentenceFind::Retry);
+        assert_eq!(find(&[]), SentenceFind::Retry);
+    }
+
+    #[test]
+    fn a_busy_scientist_in_the_radius_is_asked_again_later() {
+        assert_eq!(find(&[scientist(true, false, 10)]), SentenceFind::Retry);
+    }
+
+    #[test]
+    fn a_scientist_who_enters_after_a_failed_search_speaks() {
+        let mut rows = [scientist(false, true, 400 * 400)];
+        assert_eq!(find(&rows), SentenceFind::Retry);
+        rows[0].in_sphere = true;
+        assert_eq!(find(&rows), SentenceFind::Speaker(0));
+    }
+
+    #[test]
+    fn two_eligible_scientists_follow_entity_order_not_distance() {
+        // UTIL_FindEntityInSphere walks the edicts in order and FindEntity
+        // takes the first acceptable one, whichever is nearer.
+        let near_last = [scientist(true, true, 250 * 250), scientist(true, true, 20 * 20)];
+        assert_eq!(find(&near_last), SentenceFind::Speaker(0));
+        let near_first = [scientist(true, true, 20 * 20), scientist(true, true, 250 * 250)];
+        assert_eq!(find(&near_first), SentenceFind::Speaker(0));
+        // A refusing first candidate hands the line to the next acceptable one.
+        let busy_first = [scientist(true, false, 20 * 20), scientist(true, true, 250 * 250)];
+        assert_eq!(find(&busy_first), SentenceFind::Speaker(1));
+    }
+
+    #[test]
+    fn the_named_actor_wins_over_the_class_search() {
+        let mut rows = [scientist(true, true, 1), scientist(false, true, 9)];
+        rows[1].named = true;
+        assert_eq!(find(&rows), SentenceFind::Speaker(1));
+    }
+
+    #[test]
+    fn an_unresolved_name_never_borrows_a_nearby_human() {
+        // c2a5d's sci_speak names "scientist": no entity has that name and no
+        // class is called that, so nobody is in its sphere.
+        let rows = [scientist(false, true, 10)];
+        assert_eq!(find(&rows), SentenceFind::Retry);
+    }
+
+    #[test]
+    fn a_dead_named_speaker_keeps_the_sentence_waiting() {
+        let mut dead = scientist(false, true, 0);
+        dead.named = true;
+        dead.alive = false;
+        assert_eq!(find(&[dead]), SentenceFind::Retry);
+    }
+
+    #[test]
+    fn a_named_actor_the_port_does_not_voice_still_takes_the_line() {
+        // A named grunt or generic monster can play a sentence in GoldSrc
+        // (CanPlaySentence is IsAlive); the port plays it at the sentence.
+        let mut grunt = scientist(false, true, 0);
+        grunt.named = true;
+        grunt.voiced = false;
+        assert_eq!(find(&[scientist(true, true, 5), grunt]), SentenceFind::Ownerless);
+    }
+}
+
+#[cfg(test)]
+mod sentence_think_tests {
+    use super::*;
+
+    /// FindThink/DelayThink on a 20 Hz clock for c1a0c's retinal_goodluck:
+    /// refire 3 s, duration 3 s, SF_SENTENCE_ONCE, used once at tick 0. The
+    /// scientist reaches the radius at `arrives` (None: never). Returns the
+    /// ticks at which the line played and its target fired.
+    fn retinal(arrives: Option<u16>, until: u16) -> ([u16; 4], usize) {
+        let refire = 60;
+        let mut fired = [0u16; 4];
+        let mut count = 0;
+        let mut next = Some(0u16);
+        let mut t = 0u16;
+        while t <= until {
+            if next == Some(t) {
+                let here = arrives.is_some_and(|a| t >= a);
+                let row = SentenceCandidate {
+                    named: false,
+                    voiced: true,
+                    alive: true,
+                    in_sphere: here,
+                    accepts: true,
+                };
+                match find_sentence_speaker(1, |_| row) {
+                    SentenceFind::Retry => next = Some(sentence_retry_at(t, refire)),
+                    _ => {
+                        fired[count] = t;
+                        count += 1;
+                        // SF_SENTENCE_ONCE: removed, never rearmed.
+                        next = crate::logic_state::sentence_rearm(t, 120, true);
+                    }
+                }
+            }
+            t += 1;
+        }
+        (fired, count)
+    }
+
+    #[test]
+    fn the_retinal_line_and_its_target_fire_once_at_the_first_retry_with_a_speaker() {
+        assert_eq!(retinal(Some(0), 2000), ([0, 0, 0, 0], 1));
+        // Asked at 0, 70, 140: the scientist arriving at 100 speaks at 140.
+        assert_eq!(retinal(Some(100), 2000), ([140, 0, 0, 0], 1));
+        assert_eq!(retinal(None, 2000).1, 0, "nobody arrives: nothing fires");
+        assert_eq!(sentence_retry_at(u16::MAX - 5, 60), 64);
     }
 }
