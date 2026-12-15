@@ -57,6 +57,21 @@ wait = 900
 [[step]]
 checkpoint = "riding"
 golden = false
+# c0a0a one-shot title 42 has fired. The train has yet to reach 33.
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::LOGIC_STATE"
+offset = 42
+size = 1
+op = "eq"
+value = 255
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::LOGIC_STATE"
+offset = 33
+size = 1
+op = "eq"
+value = 0
 [[step.assert]]
 kind = "ram"
 sym = "mapsnap::TRAM"
@@ -153,12 +168,46 @@ wait_until = { kind = "ram", sym = "mapsnap::TRAM", offset = 28, size = 1, op = 
 timeout = 9000
 
 [[step]]
+checkpoint = "titles-restored"
+golden = false
+# Check the consumed sender before the train reaches the next trigger.
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::LOGIC_STATE"
+offset = 42
+size = 1
+op = "eq"
+value = 255
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::LOGIC_STATE"
+offset = 33
+size = 1
+op = "eq"
+value = 0
+
+[[step]]
 sync = "poll"
 wait = 30
 
 [[step]]
 checkpoint = "loaded-riding"
 golden = false
+# The next title can fire after load while the prior one stays consumed.
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::LOGIC_STATE"
+offset = 42
+size = 1
+op = "eq"
+value = 255
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::LOGIC_STATE"
+offset = 33
+size = 1
+op = "eq"
+value = 255
 [[step.assert]]
 kind = "not_flat"
 [[step.assert]]
