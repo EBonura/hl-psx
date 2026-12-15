@@ -25903,6 +25903,9 @@ static mut STUDIO_HIT_BOX: u8 = 0;
 fn hit_group_damage(ty: u8, hitbox: u8, dmg: u8, club: bool) -> u8 {
     let mut i = 0;
     unsafe { NEXT_HIT_GROUP = 0 };
+    if club && ty == PROP_TYPE_BARNACLE {
+        return model_def(ty).health; // CBarnacle::TakeDamage: a club takes all it has
+    }
     while i < skill_table::HIT_MASKS.len() {
         let (t, group, mask) = skill_table::HIT_MASKS[i];
         if t == ty && hitbox < 32 && mask >> hitbox & 1 != 0 {
