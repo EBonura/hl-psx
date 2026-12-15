@@ -459,7 +459,7 @@ func_platrot|stopsnd|cosmetic|-|-|cook: PLAT_MOVE_SOUNDS / PLAT_STOP_SOUNDS ordi
 func_platrot|volume|cosmetic|-|-|not read; plat sound volume
 func_pushable|@class|yes|cook:"func_pushable"|-|pushable brush and collision
 func_pushable|@kill|yes|game:fn logic_kill_targets|-
-func_pushable|buoyancy|yes|cook:buoyancy|-|cook: "buoyancy" * width * depth * 0.0005 into the pushable EntRec
+func_pushable|buoyancy|yes|cook:buoyancy|unit:pushable_lift_uses_padded_model_area_without_inflating_half_height|Integer skin times SET_MODEL padded width and depth times 0.0005 into the pushable EntRec
 func_pushable|delay|yes|cook:LOGIC_FUNC_BREAKABLE|-|cook: generic delay of the LOGIC_FUNC_BREAKABLE record (only a SF_PUSH_BREAKABLE pushable fires outputs)
 func_pushable|explodemagnitude|yes|cook:"friction"|-|friction is the horizontal speed cap
 func_pushable|explosion|no|-|-

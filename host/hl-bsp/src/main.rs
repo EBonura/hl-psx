@@ -7977,10 +7977,11 @@ fn collect_entities(
             }
             let collision_hull = pushable_collision_hull(mins, maxs);
             let leaves = entity_leafs(mins, maxs, lifted_hl, None, nodes, planes);
-            // CPushable::Spawn: pev->skin = buoyancy x width x depth x 0.0005,
-            // the per-unit-submerged lift SV_Physics_Step adds (FL_FLOAT).
-            // It rides above the half height in mv[1].
-            let buoyancy = (parse_f32_key(block, "buoyancy", 0.0) * sz[0] * sz[1] * 0.0005)
+            // CPushable::KeyValue stores buoyancy in integer pev->skin.
+            // Spawn multiplies it by the SET_MODEL area (one extra unit
+            // on each side), not the unpadded BSP dimensions.
+            let skin = parse_f32_key(block, "buoyancy", 0.0).trunc();
+            let buoyancy = (skin * (sz[0] + 2.0) * (sz[1] + 2.0) * 0.0005)
                 .clamp(0.0, 0x7fff as f32) as i32;
             out.push(EntRec {
                 submodel: submodel as u16,
@@ -24925,6 +24926,21 @@ mod tests {
         assert_eq!(rec.speed, 80);
         assert_eq!(rec.spawnflags, 1 | 32, "named TOP + SF_PLAT_TOGGLE");
         assert_eq!(logic.names[rec.targetname as usize - 1], "ele_2");
+    }
+
+    #[test]
+    fn pushable_lift_uses_padded_model_area_without_inflating_half_height() {
+        let ents = br#"{ "classname" "func_pushable" "model" "*1" "buoyancy" "30.9" }"#;
+        let mut models = vec![0u8; 2 * SZ_MODEL];
+        for (off, size) in [(12, 32.0f32), (16, 64.0), (20, 40.0)] {
+            let start = SZ_MODEL + off;
+            models[start..start + 4].copy_from_slice(&size.to_le_bytes());
+        }
+        let cooked = collect_entities(ents, &models, &[], &[], 1.0, 0);
+        let packed = cooked[0].mv[1];
+        // Integer skin 30 * padded area 34 * 66 * 0.0005 = 33.66.
+        assert_eq!(packed >> 16, 33);
+        assert_eq!(packed & 0xffff, 20);
     }
 
     #[test]
