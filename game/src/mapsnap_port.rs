@@ -3,7 +3,8 @@
 /// 9: scripted sequences, trains, where monsters and corpses stand, sprites
 /// an env_render changed. 10: the player's train. 11: multisource input masks.
 /// 12: outstanding scientist heal waits. 13: a scripted_sentence's pending
-/// FindThink retry or rearm cooldown. Formats 8 through 12 still load.
+/// FindThink retry or rearm cooldown, the actor a scripted sequence owns and
+/// the pose of a corpse. Formats 8 through 12 still load.
 const VERSION: u8 = 13;
 const VERSION_12: u8 = 12;
 const VERSION_11: u8 = 11;
@@ -127,6 +128,161 @@ impl Port {
         if self.read {
             *retry = word >> 15;
             *next = now.wrapping_add(word & 0x7fff);
+        }
+    }
+}
+
+/// What a capture says of a scripted_sequence that still exists and is not
+/// waiting for an actor, in its state byte: nothing (0, the state it has at
+/// rest) when it owns no actor, that its idle clip holds one, or which placed
+/// actor is moving or playing for it. GoldSrc saves that link both ways
+/// (m_pCine, m_hTargetEnt); without it a load cannot tell a sequence that has
+/// let its actor go from one still holding it, and the actor is taken back.
+pub const SCRIPT_IN_FLIGHT: u8 = 1;
+pub const SCRIPT_PRIMED: u8 = 0x0e;
+const SCRIPT_OWNER: u8 = 0x0f;
+// Below 0x80: the state section's zero runs start there.
+const _: () = assert!(SCRIPT_OWNER as usize + hl_format::snapshot::PROP_SLOTS <= 0x80);
+
+/// The state byte of a sequence that owns actor `pi`. `placed` is how many
+/// actors the map placed: one that came in with the player has no lasting
+/// index, so the load looks for it by name.
+#[inline(always)]
+pub const fn script_mark(pi: usize, primed: bool, placed: usize) -> u8 {
+    if primed {
+        SCRIPT_PRIMED
+    } else if pi < placed && pi < hl_format::snapshot::PROP_SLOTS {
+        SCRIPT_OWNER + pi as u8
+    } else {
+        SCRIPT_IN_FLIGHT
+    }
+}
+
+/// What a load does with a sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptResume {
+    /// Nothing: it owns nobody until it is used.
+    Rest,
+    /// Its idle clip takes its actor again.
+    Prime,
+    /// It starts again on this actor (CBaseMonster::Restore clears the
+    /// schedule, and TASK_WAIT_FOR_SCRIPT starts the play clip at frame 0).
+    Restart(usize),
+    /// It starts again on whatever actor CCineMonster::FindEntity finds.
+    Search,
+}
+
+/// Formats before 13 kept no link for a sequence at rest, so each one with an
+/// idle clip is primed again, as on a fresh start.
+#[inline(always)]
+pub const fn script_resume(state: u8, waiting: u8, ver: u8) -> ScriptResume {
+    if state == waiting || state == SCRIPT_IN_FLIGHT {
+        ScriptResume::Search
+    } else if state >= SCRIPT_OWNER && state < 0x80 {
+        ScriptResume::Restart((state - SCRIPT_OWNER) as usize)
+    } else if state == SCRIPT_PRIMED || (state == 0 && ver <= VERSION_12) {
+        ScriptResume::Prime
+    } else {
+        ScriptResume::Rest
+    }
+}
+
+/// The room bits 3 to 7 of a monster's extra byte have: what a corpse looks
+/// like. 0 its usual death, 1 to 30 the clip slot of another one
+/// (`pose_variants`), 31 a body that was fading away.
+const CORPSE_SHIFT: u8 = 3;
+pub const CORPSE_FADING: u8 = 31;
+
+#[inline(always)]
+pub const fn corpse_bits(look: u8) -> u8 {
+    look << CORPSE_SHIFT
+}
+
+#[inline(always)]
+pub const fn corpse_look(ext: u8) -> u8 {
+    ext >> CORPSE_SHIFT
+}
+
+#[cfg(test)]
+mod script_tests {
+    use super::*;
+
+    const WAITING: u8 = 4;
+    const REMOVED: u8 = 255;
+
+    /// A sequence of c1a0's argument: its idle clip, and the state.
+    #[derive(Clone, Copy)]
+    struct Seq {
+        idle: bool,
+        state: u8,
+    }
+
+    /// The map start over a capture: who each actor plays for afterwards.
+    fn load(seqs: &[Seq], ver: u8) -> Vec<(usize, bool)> {
+        let mut owner = Vec::new();
+        for prime in [false, true] {
+            for (i, s) in seqs.iter().enumerate() {
+                if s.state == REMOVED {
+                    continue;
+                }
+                let what = script_resume(s.state, WAITING, ver);
+                if (what == ScriptResume::Prime) != prime || what == ScriptResume::Rest {
+                    continue;
+                }
+                // One actor: the second taker finds it busy.
+                if owner.is_empty() && (!prime || s.idle) {
+                    owner.push((i, prime));
+                }
+            }
+        }
+        owner
+    }
+
+    /// c1a0's "arguments" scientist: `argument` (idle1, repeatable) has
+    /// handed him to `no1`, `con2`, `think`, `no2`, and `con2` plays.
+    #[test]
+    fn the_argument_goes_on_after_a_load() {
+        let mut seqs = [
+            Seq { idle: true, state: 0 },
+            Seq { idle: false, state: 0 },
+            Seq { idle: false, state: 0 },
+        ];
+        seqs[2].state = script_mark(7, false, 40);
+        assert_eq!(load(&seqs, VERSION), [(2, false)]);
+        // An older card only knows it was in flight; it must not lose him to
+        // the staged sequence either.
+        seqs[2].state = SCRIPT_IN_FLIGHT;
+        assert_eq!(load(&seqs, VERSION_12), [(2, false)]);
+    }
+
+    /// c1a1a's headcrab lies on its victim until it is hurt: its sequence
+    /// lets go, and a load does not put it back.
+    #[test]
+    fn a_released_actor_is_not_taken_back() {
+        assert_eq!(load(&[Seq { idle: true, state: 0 }], VERSION), []);
+        assert_eq!(load(&[Seq { idle: true, state: 0 }], VERSION_12), [(0, true)]);
+        let held = script_mark(3, true, 40);
+        assert_eq!(load(&[Seq { idle: true, state: held }], VERSION), [(0, true)]);
+    }
+
+    #[test]
+    fn marks_are_distinct_and_name_every_placed_actor() {
+        for pi in 0..hl_format::snapshot::PROP_SLOTS {
+            let mark = script_mark(pi, false, hl_format::snapshot::PROP_SLOTS);
+            assert!(mark < 0x80 && mark != 0 && mark != WAITING && mark != SCRIPT_PRIMED);
+            assert_eq!(script_resume(mark, WAITING, VERSION), ScriptResume::Restart(pi));
+        }
+        // An actor that rode in with the player.
+        let carried = script_mark(41, false, 40);
+        assert_eq!(script_resume(carried, WAITING, VERSION), ScriptResume::Search);
+        assert_eq!(script_resume(WAITING, WAITING, VERSION), ScriptResume::Search);
+    }
+
+    #[test]
+    fn a_corpse_look_leaves_the_other_announcements_alone() {
+        for look in 0..32 {
+            assert_eq!(corpse_look(corpse_bits(look) | 7), look);
+            assert_eq!(corpse_bits(look) & 7, 0);
         }
     }
 }

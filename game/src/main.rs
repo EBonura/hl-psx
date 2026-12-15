@@ -12105,16 +12105,17 @@ unsafe fn script_tick_studio_events(m: &Map, pi: usize, idle: bool) {
 /// clip until Use advances m_startTime. Encode that ownership in the existing
 /// script-mode high bit; no new actor array is required.
 #[link_section = ".text.overlay.load.script_prime_idle_actor"]
-unsafe fn script_prime_idle_actor(m: &Map, li: usize, rec: map::LogicEnt, pi: usize) {
-    script_assign_actor(m, li, rec, pi, 0);
+unsafe fn script_prime_idle_actor(m: &Map, li: usize, rec: map::LogicEnt, pi: usize, start: u16) {
+    script_assign_actor(m, li, rec, pi, start);
     PROP_SCRIPT_MODE[pi] = scientist_logic::script_primed_mode(PROP_SCRIPT_MODE[pi]);
     // The play gesture begins only when this same script is later fired. The
     // idle clip remains loaded and suspends ordinary AI while primed.
     PROP_SCRIPT_PLAY_CLIP[pi] = 0xFF;
     PROP_STATE[pi] = PROP_STATE_IDLE;
     // The gameplay clock is map-local, but SIM_NOW still contains the previous
-    // room's last tick while a changelevel initializes this room.
-    PROP_SCRIPT_PLAY_UNTIL[pi] = scientist_logic::SCRIPT_PRIME_DELAY_TICKS;
+    // room's last tick while a changelevel initializes this room. A restored
+    // map resumes its clock at `start`.
+    PROP_SCRIPT_PLAY_UNTIL[pi] = start.wrapping_add(scientist_logic::SCRIPT_PRIME_DELAY_TICKS);
 }
 
 /// Gate the staged half of a targeted scripted_sequence outside tick_props so
@@ -40315,50 +40316,102 @@ unsafe fn init_room_logic(
     // with m_iszIdle also starts CineThink: it possesses/moves its actor now,
     // then remains primed until the sequence targetname is fired. In a
     // restored map a sequence that has played is gone (CineCleanup removes a
-    // non-repeatable one) and one caught playing starts again.
-    let mut li = 0usize;
-    while li < nlogic {
-        let rec = m.logic(li);
-        if rec.kind == map::LOGIC_SCRIPTED && LOGIC_STATE[li] != LOGIC_STATE_REMOVED {
-            if restored && mapsnap::script_restart(li) {
-                logic_use_entity(
-                    m,
-                    nlogic,
-                    nents,
-                    li,
-                    map::USE_TOGGLE,
-                    mapsnap::tick(),
-                    0,
-                    logic_state::CALLER_NONE,
-                );
-            } else if rec.targetname == 0 {
-                let idle_only = scientist_logic::script_untargeted_idle_holds(
-                    rec.flags & map::LOGIC_SCRIPTED_HAS_IDLE != 0,
-                    rec.flags & map::LOGIC_SCRIPTED_HAS_PLAY != 0,
-                );
-                if idle_only {
-                    if let Some(pi) = script_find_actor(rec) {
-                        script_prime_idle_actor(m, li, rec, pi);
-                    }
+    // non-repeatable one), one caught playing starts again on the actor it
+    // has, and one that has let its actor go leaves it alone. Those with an
+    // actor go first: an idle clip must not take it from them.
+    let start = if restored { mapsnap::tick() } else { 0 };
+    let mut pass = 0;
+    while pass < 2 {
+        let mut li = 0usize;
+        while li < nlogic {
+            let rec = m.logic(li);
+            if rec.kind == map::LOGIC_SCRIPTED && LOGIC_STATE[li] != LOGIC_STATE_REMOVED {
+                let resume = if restored {
+                    mapsnap::script_resume_of(li)
                 } else {
-                    logic_use_entity(
-                        m,
-                        nlogic,
-                        nents,
-                        li,
-                        map::USE_TOGGLE,
-                        0,
-                        0,
-                        logic_state::CALLER_NONE,
-                    );
+                    mapsnap::ScriptResume::Prime
+                };
+                match resume {
+                    mapsnap::ScriptResume::Restart(pi)
+                        if pass == 0 && pi < PROP_COUNT && PROP_ACTIVE[pi] != 0 =>
+                    {
+                        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+                        script_assign_actor(m, li, rec, pi, start);
+                    }
+                    mapsnap::ScriptResume::Restart(_) | mapsnap::ScriptResume::Search
+                        if pass == 0 =>
+                    {
+                        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+                        script_start(m, nlogic, nents, li, start);
+                    }
+                    mapsnap::ScriptResume::Prime if pass == 1 => {
+                        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+                        let has_idle = rec.flags & map::LOGIC_SCRIPTED_HAS_IDLE != 0;
+                        if rec.targetname == 0
+                            && !scientist_logic::script_untargeted_idle_holds(
+                                has_idle,
+                                rec.flags & map::LOGIC_SCRIPTED_HAS_PLAY != 0,
+                            )
+                        {
+                            script_start(m, nlogic, nents, li, start);
+                        } else if has_idle {
+                            if let Some(pi) = script_find_actor(rec) {
+                                script_prime_idle_actor(m, li, rec, pi, start);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-            } else if rec.flags & map::LOGIC_SCRIPTED_HAS_IDLE != 0 {
-                if let Some(pi) = script_find_actor(rec) {
-                    script_prime_idle_actor(m, li, rec, pi);
-                }
+            } else if pass == 1 && restored && rec.kind == map::LOGIC_SCRIPTED {
+                script_restore_corpse(m, rec);
             }
+            li += 1;
         }
-        li += 1;
+        pass += 1;
+    }
+}
+
+/// Map start: scripted sequence `li` is used.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.script_start"]
+unsafe fn script_start(m: &Map, nlogic: usize, nents: usize, li: usize, now: u16) {
+    logic_use_entity(
+        m,
+        nlogic,
+        nents,
+        li,
+        map::USE_TOGGLE,
+        now,
+        0,
+        logic_state::CALLER_NONE,
+    );
+}
+
+/// The corpse a finished sequence left (SF_SCRIPT_LEAVECORPSE, `script_lay_corpse`)
+/// lies in its play clip's last frame again after a load.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.script_restore_corpse"]
+unsafe fn script_restore_corpse(m: &Map, rec: map::LogicEnt) {
+    // Only a clip with SCRIPT_EVENT_DEAD leaves one: an actor killed later
+    // fell in its own death pose.
+    if rec.spawnflags & SF_SCRIPT_LEAVECORPSE == 0
+        || rec.arg0 == 0
+        || !(1..rec.aux_count as usize)
+            .step_by(2)
+            .any(|ai| m.logic_aux(rec.first_aux as usize + ai).target == SCRIPT_DEAD_TARGET)
+    {
+        return;
+    }
+    let clip = script_clip_token_slot(m.logic_aux(rec.first_aux).target);
+    let n = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
+    let mut pi = 0;
+    while pi < n {
+        if PROP_ACTIVE[pi] != 0 && PROP_HEALTH[pi] == 0 && PROP_NAME[pi] == rec.arg0 {
+            PROP_SCRIPT_PLAY_CLIP[pi] = clip;
+        }
+        pi += 1;
     }
 }
 
