@@ -361,7 +361,7 @@ with card observation, run
         --tape-dir "$out/tapes"
     psoxide-gate run "$out/ordinary.toml" --no-hw --hardware real --out "$out/report"
 
-## Check pre-disaster replies
+## Check pre-disaster replies and lobby dialogue
 
 The reception desk exercise shares the tram ride with the chapter route.
 It asks the guard and a nearby scientist to follow. Each must decline,
@@ -371,17 +371,23 @@ for alternative lines, so the test also checks the count of unused lines.
 The two timings cover rapid interruption and waiting between requests.
 Neither checks the sound of the final mix.
 
+The lobby variant walks past all three seated speakers and stops by the
+glass for three lines from the conversation behind it. It checks the
+speaker's position and slot, active cue and intended listener for each.
+
 Use the same retail disc, compiler and symbols as above. Run from the
 repo root with a build that includes staged voices.
 
     out=$(mktemp -d)
-    for spaced in 0 1; do
-        awk -v spaced="$spaced" -f tests/chain/replies.awk \
-            tests/chain/inbound-anomalous.route > "$out/$spaced.route" || exit 1
-        /tmp/hlroute build "$out/$spaced.route" . "$out/$spaced.toml" \
+    for variant in 0 1 lobby; do
+        script=replies
+        if [ "$variant" = lobby ]; then script=lobby; fi
+        awk -v spaced="$variant" -f "tests/chain/$script.awk" \
+            tests/chain/inbound-anomalous.route > "$out/$variant.route" || exit 1
+        /tmp/hlroute build "$out/$variant.route" . "$out/$variant.toml" \
             --map "$PWD/build/ship/hl-psx.map" --disc "$PWD/build/ship/hl-psx.cue" \
             --symbols "$PWD/build/ship/hl-psx.map" --symbols "$PWD/build/ship/symbols.txt" \
-            --tape-dir "$out/tapes-$spaced" || exit 1
-        psoxide-gate run "$out/$spaced.toml" --no-hw --hardware real \
-            --out "$out/report-$spaced" || exit 1
+            --tape-dir "$out/tapes-$variant" || exit 1
+        psoxide-gate run "$out/$variant.toml" --no-hw --hardware real \
+            --out "$out/report-$variant" || exit 1
     done
