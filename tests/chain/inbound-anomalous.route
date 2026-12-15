@@ -2419,8 +2419,8 @@ map c1a1c next c1a1d
   # floor beside it, while from y <= -350 every downward swing breaks it (host test melee_trace_tests).
   @hold f127 duck until y<=-350 timeout=60
   10 duck
-  @assert expr="i32(LOGIC_PLAYER_POS[2]) <= -350"
   @checkpoint m-p0
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) <= -350"
   @probe
   @aim at=-1004,-2578,-372 timeout=60
   @checkpoint m-a0
