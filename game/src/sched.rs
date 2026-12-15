@@ -65,6 +65,8 @@ const TF_CLIENT_LOS: u8 = 1 << 2;
 const TF_TALKING: u8 = 1 << 3;
 /// The scientist is down in its crouch: the crouch idle shows until the crouchstand.
 const TF_CROUCHED: u8 = 1 << 4;
+/// The running line is a scripted_sentence's.
+const TF_LINE: u8 = 1 << 7;
 /// `FEAR_TIME` holds a time (m_fearTime has been set).
 const TF_FEARED: u8 = 1 << 5;
 /// Failed local move pending a fresh route. Only talk monsters use this bit.
@@ -157,8 +159,12 @@ pub(crate) unsafe fn reset(pi: usize) {
     HURT[pi] = 0;
     FLINCH_GUARD[pi] = 0;
     SHOW[pi] = NO_CLIP;
-    TALK[pi] = 0;
-    TALK_TARGET[pi] = PROP_TARGET_NONE;
+    // A script's start leaves m_flStopTalkTime, m_useTime and m_hTalkTarget alone.
+    TALK[pi] &= if crate::prop_is_human(PROP_KIND[pi]) {
+        TF_TALKING | TF_LINE
+    } else {
+        0
+    };
     SQUAD[pi] = SQUAD_UNFORMED;
     HEAD_WANT[pi] = 0;
     HEAD_YAW[pi] = 0;
@@ -172,6 +178,8 @@ pub(crate) unsafe fn reset(pi: usize) {
 /// its talk memory is forgotten (a script's start keeps it, as m_bitsSaid does).
 pub(crate) unsafe fn spawned(pi: usize) {
     reset(pi);
+    TALK[pi] = 0;
+    TALK_TARGET[pi] = PROP_TARGET_NONE;
     scientist_logic::set_heal_remaining(&mut PROP_NEAR_ENTS[pi], AI_TICK, 0);
     FEAR_TIME[pi] = 0;
     SAID[pi] = 0;
@@ -241,15 +249,27 @@ unsafe fn clear_schedule(pi: usize) {
     TASK[pi] = last | TS_COMPLETE << TASK_STATUS_SHIFT;
 }
 
-/// IsTalking: a line of its own, or the voice channel's.
-unsafe fn talking(pi: usize) -> bool {
-    if TALK[pi] & TF_TALKING != 0 {
+/// IsTalking: the last line's authored time still runs (m_flStopTalkTime).
+pub(crate) unsafe fn talking(pi: usize) -> bool {
+    if pi < LIVE_PROPS && TALK[pi] & TF_TALKING != 0 {
         if !time_reached(SIM_NOW, TALK_UNTIL[pi]) {
             return true;
         }
         TALK[pi] &= !TF_TALKING;
     }
-    prop_is_talking(pi, SIM_NOW)
+    false
+}
+
+/// m_useTime: a scripted_sentence's line runs, and +use is ignored (FollowerUse).
+pub(crate) unsafe fn in_scripted_line(pi: usize) -> bool {
+    talking(pi) && TALK[pi] & TF_LINE != 0
+}
+
+/// StopTalking.
+pub(crate) unsafe fn stop_talking(pi: usize) {
+    if pi < LIVE_PROPS && crate::prop_is_human(PROP_KIND[pi]) {
+        TALK[pi] &= !TF_TALKING;
+    }
 }
 
 /// CBaseMonster::TakeDamage's conditions for a monster on the engine: `cond` is
@@ -1345,17 +1365,13 @@ unsafe fn line(pi: usize, barney: u8, scientist: u8) -> u8 {
 #[inline(never)]
 #[optimize(size)]
 unsafe fn say(pi: usize, slot: u8, ticks: u16) {
-    talk_for(pi, ticks);
-    let id = if slot == NO_LINE {
-        u8::MAX
-    } else {
-        setpiece_sfx::id(slot)
-    };
-    crate::talker_line_lock(pi, ticks, id);
-    if id != u8::MAX {
-        sfx::play_map_world(id, PROP_POS[pi]);
+    if slot != NO_LINE {
+        let id = setpiece_sfx::id(slot);
+        if id != u8::MAX {
+            let _ = crate::talker_say(id, pi);
+        }
     }
-    prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
+    crate::talker_line(pi, crate::TALKING_VOICE_CUE | crate::TALKING_VOICE_AUTONOMOUS, ticks);
 }
 
 /// PlaySentence of one of `n` lines from `at` in the room's post-disaster talk
@@ -1367,10 +1383,8 @@ unsafe fn remark(pi: usize, at: u8, n: u8, slot: u8, ticks: u16) {
     if !sfx::has_line(id) {
         return say(pi, line(pi, slot, NO_LINE), ticks);
     }
-    talk_for(pi, ticks);
-    crate::talker_line_lock(pi, ticks, id);
     let _ = crate::talker_say(id, pi);
-    prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
+    crate::talker_line(pi, crate::TALKING_VOICE_CUE | crate::TALKING_VOICE_AUTONOMOUS, ticks);
 }
 
 /// Where talker `cx.pi` looks while it talks: the player's eye, its talk target's head, or
@@ -1466,13 +1480,13 @@ pub(crate) unsafe fn head_tick(pi: usize, player_pos: [i32; 3]) {
     HEAD_YAW[pi] = (now + (want - now).clamp(-HEAD_STEP, HEAD_STEP)) as i16;
 }
 
-/// The head turn to draw on actor `pi` (q12 off the body). A dead actor or one in a script
-/// holds its head straight.
+/// The head turn to draw on actor `pi` (q12 off the body). A dead actor holds its head
+/// straight.
 pub(crate) unsafe fn head_yaw(pi: usize) -> i16 {
     if pi >= LIVE_PROPS {
         return 0;
     }
-    if PROP_HEALTH[pi] == 0 || PROP_SCRIPT_MODE[pi] != 0 {
+    if PROP_HEALTH[pi] == 0 {
         HEAD_YAW[pi] = 0;
         HEAD_WANT[pi] = 0;
     }
@@ -1556,14 +1570,14 @@ unsafe fn idle_speak(cx: &mut Ctx) {
         }
         // SetAnswerQuestion: the friend looks at the asker and waits as long.
         TALK_TARGET[friend] = pi as u8;
-        talk_for(friend, ticks);
+        talk_for(friend, ticks, false);
     } else if (r >> 8) & 1 != 0 && player_in_talk_range(cx) {
         TALK_TARGET[pi] = PROP_TARGET_PLAYER;
         if !pre {
             remark(pi, lines::IDLE, lines::IDLES, SP::BA_IDLE, ticks);
         }
     } else {
-        talk_for(pi, 60);
+        talk_for(pi, 60, false);
         return crate::talker_lock_clear();
     }
     SPOKE[pi] = SPOKE[pi].saturating_add(1);
@@ -1925,10 +1939,13 @@ unsafe fn barney_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     Step::Running
 }
 
-/// Talk(`ticks`): its own line runs that long (IsTalking).
-unsafe fn talk_for(pi: usize, ticks: u16) {
-    TALK[pi] |= TF_TALKING;
-    TALK_UNTIL[pi] = SIM_NOW.wrapping_add(ticks);
+/// Talk(`ticks`): it talks that long (IsTalking; 3 s for no length), for a
+/// scripted_sentence or on its own.
+pub(crate) unsafe fn talk_for(pi: usize, ticks: u16, scripted: bool) {
+    if pi < LIVE_PROPS {
+        TALK[pi] = TALK[pi] & !TF_LINE | TF_TALKING | if scripted { TF_LINE } else { 0 };
+        TALK_UNTIL[pi] = SIM_NOW.wrapping_add(if ticks == 0 { 60 } else { ticks });
+    }
 }
 
 /// CScientist::Scream: while it may speak, the enemy as the talk target and

@@ -37,6 +37,8 @@ pub use combat_defs::{N_AMMO, N_WEAPONS};
 pub mod air_navigation;
 #[path = "../../../game/src/autoaim.rs"]
 pub mod autoaim;
+#[path = "../../../game/src/talk_lines.rs"]
+pub mod talk_lines;
 #[path = "../../../game/src/env_sound_audio.rs"]
 pub mod env_sound_audio;
 #[path = "../../../game/src/gonarch.rs"]

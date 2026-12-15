@@ -510,6 +510,12 @@ pub unsafe fn dialogue_pitch(percent: u8) {
     psx_spu::Voice::new(voice).set_pitch(psx_spu::Pitch::raw(pitch as u16));
 }
 
+/// Whether the line just started plays on the dialogue voice (else on the borrowed one).
+#[inline]
+pub unsafe fn on_dialogue_voice() -> bool {
+    state().speech_voice() == 15
+}
+
 /// Silence `owner`'s line: a speaker died mid-sentence (CTalkMonster::Killed
 /// calls StopTalking), or a friend is told to stop (ShutUpFriends).
 #[inline(never)]
