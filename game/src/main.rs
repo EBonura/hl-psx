@@ -13555,7 +13555,11 @@ unsafe fn tick_screen_fx(sim_frame_no: u32) {
             TITLE_TEXT_ID = 0;
         }
     }
-    if FADE_ACTIVE {
+    // Fade-in holds the opaque frame before the ramp. Fade-out uses the
+    // same authored hold after its ramp, including player_loadsaved.
+    if FADE_ACTIVE && FADE_IN && FADE_HOLD != 0 {
+        FADE_HOLD -= 1;
+    } else if FADE_ACTIVE {
         FADE_T = FADE_T.saturating_add(1);
         let total = if FADE_IN {
             FADE_DUR

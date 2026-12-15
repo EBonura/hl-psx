@@ -113,9 +113,9 @@ env_explosion|imagnitude|yes|cook:"iMagnitude"|-
 env_fade|@class|yes|cook:"env_fade"|-|screen fade logic
 env_fade|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_ENV_FADE record
 env_fade|@use|yes|game:LOGIC_ENV_FADE|run:roots-diff
-env_fade|duration|yes|cook:"holdtime"|-
-env_fade|flag:1|yes|cook:"holdtime"|-
-env_fade|holdtime|yes|cook:"holdtime"|-
+env_fade|duration|yes|game:FADE_DUR = rec.arg0.max(1)|run:tram-fade
+env_fade|flag:1|yes|game:FADE_IN = rec.arg1 & 1 != 0|run:tram-fade
+env_fade|holdtime|yes|game:FADE_HOLD -= 1|run:tram-fade
 env_fade|renderamt|partial|cook:"rendercolor"|-|only whether the colour is light
 env_fade|rendercolor|partial|cook:"rendercolor"|-|only whether the colour is light
 env_funnel|@class|yes|game:LOGIC_ENV_FUNNEL|-|one-shot authored funnel

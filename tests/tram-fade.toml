@@ -1,0 +1,102 @@
+# c0a0 starts fade_in and schedules the tram three seconds later.
+# At 20 simulation ticks per second, the black hold is 60 and the ramp 40.
+name = "hl-tram-fade"
+title = "New Game holds black before revealing the tram"
+disc = "build/ship/hl-psx.cue"
+symbols = ["build/ship/hl-psx.map", "build/ship/symbols.txt"]
+pad = "dualshock"
+max_ticks = 4500
+
+[[step]]
+label = "skip the studio splash, then the startup movie, if the disc has them (a disc without the movie ignores the second press)"
+wait = 100
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 62
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 200
+
+[[step]]
+label = "boot to the title"
+wait = 620
+
+[[step]]
+label = "title: New Game, default skill"
+press = ["cross"]
+hold = 12
+wait = 24
+
+[[step]]
+wait_until = { kind = "ram", sym = "hl_psx::FADE_ACTIVE", size = 1, op = "eq", value = 1 }
+timeout = 2000
+[[step]]
+wait_until = { kind = "ram", sym = "hl_psx::SIM_NOW", size = 2, op = "ge", value = 50 }
+timeout = 500
+[[step]]
+checkpoint = "opaque"
+golden = false
+# The title draws over the fade. Check the top third outside its letters.
+[[step.assert]]
+kind = "pixels"
+region = { x = 0, y = 0, w = 320, h = 80 }
+color = [0, 0, 0]
+color_tol = 2
+min_count = 25590
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::FADE_T"
+size = 2
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::FADE_HOLD"
+size = 2
+op = "between"
+value = 10
+value_hi = 18
+
+[[step]]
+wait_until = { kind = "ram", sym = "hl_psx::SIM_NOW", size = 2, op = "ge", value = 85 }
+timeout = 500
+[[step]]
+checkpoint = "revealing"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::FADE_T"
+size = 2
+op = "between"
+value = 18
+value_hi = 24
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::FADE_HOLD"
+size = 2
+op = "eq"
+value = 0
+
+[[step]]
+wait_until = { kind = "ram", sym = "hl_psx::SIM_NOW", size = 2, op = "ge", value = 111 }
+timeout = 500
+[[step]]
+checkpoint = "clear"
+golden = false
+[[step.assert]]
+kind = "frame_diff"
+from = "opaque"
+region = { x = 0, y = 0, w = 320, h = 80 }
+min_changed = 0.2
+[[step.assert]]
+kind = "ram"
+sym = "hl_psx::FADE_ACTIVE"
+size = 1
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "card_unchanged"
