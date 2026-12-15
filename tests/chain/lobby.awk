@@ -9,12 +9,36 @@ function line(label, p, x, y, cue, target) {
 }
 $1 == "@journey" {
     if (++headers != 1 || $0 !~ / prologue=new_game( |$)/ || $0 !~ / sync=poll( |$)/) exit 1
-    print "@journey name=hl-lobby title=\"Anomalous Materials greetings and conversation\" " substr($0, index($0, "prologue="))
+    print "@journey name=hl-lobby" (retry ? "-retry" : "") " title=\"Anomalous Materials greetings and conversation\" " substr($0, index($0, "prologue="))
     next
 }
 $1 == "map" { room = $2 }
 { print }
 room == "c1a0" && $1 == 17 && $2 == "f-127" && $3 == "s-80" {
+    if (retry) {
+        # Take the west corridor into the scientist's visibility set.
+        # In room 12, argue_1 is logic record 110. Its three-second
+        # refire plus half a second moves the attempt from 600 to 670.
+        print "  9 f127"
+        print "  10"
+        print "  27 s-127"
+        print "  @checkpoint pending-retry"
+        print "  @assert expr=\"u8(LOGIC_KIND[110]) == 31 && u8(LOGIC_STATE[110]) == 4 && u16(LOGIC_COUNTER[110]) == 1\""
+        print "  @assert expr=\"u16(LOGIC_NEXT[110]) == 670 && u16(SIM_NOW) >= 600 && u16(SIM_NOW) < 670\""
+        print "  12"
+        print "  36 f-127"
+        line("scientist-retry", 7, -364, -272, 27, 8)
+        print "  @assert expr=\"u16(LOGIC_COUNTER[110]) == 0 && u16(LOGIC_NEXT[110]) == 790\""
+        print "  9 f-127"
+        print "  10"
+        line("reply", 8, -360, -316, 28, 7)
+        print "  @wait expr=\"u8(TALKING_PROP) == 7\" timeout=180"
+        print "  2"
+        line("scientist-repeat", 7, -364, -272, 27, 8)
+        print "  @stop"
+        done = 1
+        exit
+    }
     # Cross trigger brushes 23, 24 and 25 from the aisle. Passing too
     # close to the first desk catches the chair and stops the walk.
     print "  @align s40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=310 hi=328 timeout=100"

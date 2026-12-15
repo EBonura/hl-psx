@@ -374,15 +374,22 @@ Neither checks the sound of the final mix.
 The lobby variant walks past all three seated speakers and stops by the
 glass for three lines from the conversation behind it. It checks the
 speaker's position and slot, active cue and intended listener for each.
+The retry variant instead walks down the west corridor. It checks the
+scientist's pending retry, the accepted line, the reply and the next
+exchange. The deadlines assume the current room 12 script and 20 Hz clock.
 
 Use the same retail disc, compiler and symbols as above. Run from the
 repo root with a build that includes staged voices.
 
     out=$(mktemp -d)
-    for variant in 0 1 lobby; do
+    for variant in 0 1 lobby retry; do
         script=replies
-        if [ "$variant" = lobby ]; then script=lobby; fi
-        awk -v spaced="$variant" -f "tests/chain/$script.awk" \
+        retry=0
+        case "$variant" in
+            lobby) script=lobby ;;
+            retry) script=lobby; retry=1 ;;
+        esac
+        awk -v retry="$retry" -v spaced="$variant" -f "tests/chain/$script.awk" \
             tests/chain/inbound-anomalous.route > "$out/$variant.route" || exit 1
         /tmp/hlroute build "$out/$variant.route" . "$out/$variant.toml" \
             --map "$PWD/build/ship/hl-psx.map" --disc "$PWD/build/ship/hl-psx.cue" \
