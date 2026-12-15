@@ -360,3 +360,28 @@ with card observation, run
         --symbols "$PWD/build/ship/hl-psx.map" --symbols "$PWD/build/ship/symbols.txt" \
         --tape-dir "$out/tapes"
     psoxide-gate run "$out/ordinary.toml" --no-hw --hardware real --out "$out/report"
+
+## Check pre-disaster replies
+
+The reception desk exercise shares the tram ride with the chapter route.
+It asks the guard and a nearby scientist to follow. Each must decline,
+remain independent, start a speech sample and use every choice in the
+room's reply group before recycling it. The cue holds the base ID even
+for alternative lines, so the test also checks the count of unused lines.
+The two timings cover rapid interruption and waiting between requests.
+Neither checks the sound of the final mix.
+
+Use the same retail disc, compiler and symbols as above. Run from the
+repo root with a build that includes staged voices.
+
+    out=$(mktemp -d)
+    for spaced in 0 1; do
+        awk -v spaced="$spaced" -f tests/chain/replies.awk \
+            tests/chain/inbound-anomalous.route > "$out/$spaced.route" || exit 1
+        /tmp/hlroute build "$out/$spaced.route" . "$out/$spaced.toml" \
+            --map "$PWD/build/ship/hl-psx.map" --disc "$PWD/build/ship/hl-psx.cue" \
+            --symbols "$PWD/build/ship/hl-psx.map" --symbols "$PWD/build/ship/symbols.txt" \
+            --tape-dir "$out/tapes-$spaced" || exit 1
+        psoxide-gate run "$out/$spaced.toml" --no-hw --hardware real \
+            --out "$out/report-$spaced" || exit 1
+    done
