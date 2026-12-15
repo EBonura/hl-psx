@@ -2331,14 +2331,15 @@ unsafe fn crab_attacks(cx: &mut Ctx) -> u32 {
     }
 }
 
-/// TASK_RANGE_ATTACK1's start (CHeadCrab::StartTask): the attack cry and the leap at the
-/// enemy. The flight and the bite run in `crab_pre`.
+/// TASK_RANGE_ATTACK1's start (CHeadCrab::StartTask): the attack cry and, the jump clips'
+/// event being on their first frame, the leap at the enemy's eyes. `prop_air_tick` flies it
+/// and `crab_flight` bites.
 #[optimize(size)]
 #[link_section = ".text.kit.crab.crab_task"]
 unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
     if started {
-        // The leap ended in `crab_pre`.
+        // The sequence ended in `crab_pre`.
         return Step::Done;
     }
     if cx.target == PROP_TARGET_NONE {
@@ -2346,8 +2347,15 @@ unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     }
     PROP_STATE[pi] = PROP_STATE_ATTACK;
     PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_TICKS;
-    CRAB_LEAP[pi] = leap_step(cx.pos, cx.aim);
-    CRAB_TOUCHED[pi] = false;
+    SAID[pi] = 0;
+    prop_face_point(pi, cx.aim);
+    let mut eye = core::array::from_fn(|k| cx.aim[k] - cx.pos[k]);
+    if cx.target == PROP_TARGET_PLAYER && LOGIC_PLAYER_HALF_HEIGHT != PLAYER_HULL_HALF_HEIGHT {
+        eye[1] -= VIEW_HEIGHT - CROUCH_VIEW_HEIGHT;
+    }
+    PROP_JUMP[pi].start();
+    PROP_JUMP[pi].launch(monsterjump::leap(eye), true);
+    prop_take_off(cx.m, pi);
     // The next bite is 2 s after the leap plus up to half a second of waiting.
     prop_attack_cooldown_set(
         pi,
@@ -2357,57 +2365,13 @@ unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     Step::Running
 }
 
-/// The leap once launched: CHeadCrab::HandleAnimEvent launches it once and LeapTouch bites
-/// what it meets in the air. The flight is the toss's, not the schedule's, so it takes the
-/// whole think until it lands; then RANGE_ATTACK1 is complete.
+/// The rest of the jump clip once the crab is down again; then RANGE_ATTACK1 is complete.
 #[optimize(size)]
 #[link_section = ".text.kit.crab.crab_pre"]
 unsafe fn crab_pre(cx: &mut Ctx) -> bool {
     let pi = cx.pi;
     if PROP_STATE[pi] != PROP_STATE_ATTACK || PROP_AI_TIMER[pi] == 0 {
         return false;
-    }
-    let target = PROP_AI_TARGET[pi];
-    if let Some(aim) = target_aim_point(target, cx.player_pos, cx.nprops) {
-        let in_flight = PROP_AI_TIMER[pi] > HEADCRAB_ATTACK_IMPACT_TICK;
-        if !in_flight {
-            prop_face_point(pi, aim);
-        }
-        if in_flight {
-            // The flight keeps the step it took at the launch, so a target that moves aside
-            // is missed.
-            let [sx, sz] = CRAB_LEAP[pi];
-            let speed = isqrt_i32(sx as i32 * sx as i32 + sz as i32 * sz as i32).max(1);
-            prop_try_step(cx.m, cx.movers, pi, sx as i32, sz as i32, speed, true);
-            if crab_leap_touches(pi, target, aim, cx.player_pos) {
-                // Touching the target in mid-air: the bite lands next tick.
-                PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_IMPACT_TICK + 1;
-                CRAB_TOUCHED[pi] = true;
-            }
-        } else if PROP_AI_TIMER[pi] == HEADCRAB_ATTACK_IMPACT_TICK {
-            let pos = PROP_POS[pi];
-            let kind = PROP_KIND[pi];
-            let from = prop_target(kind, pos);
-            // CHeadCrab::LeapTouch bites only on contact during the leap: a crab that lands
-            // beside a target that stepped aside does not bite.
-            if CRAB_TOUCHED[pi]
-                && dist2_xz(pos, aim) <= HEADCRAB_BITE_RANGE2
-                && melee_target_vertical_reachable(kind, pos, target, cx.player_pos, cx.nprops)
-                && actor_line_clear(cx.m, cx.sight, from, aim)
-            {
-                // Retail headcrab bite: sk_headcrab_dmg_bite, one hit per leap.
-                let damage = skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8);
-                #[cfg(feature = "interaction-probe")]
-                reference_trace::probe(
-                    SIM_NOW as u32,
-                    "melee",
-                    "",
-                    damage as i32 * 1000 + pi as i32,
-                );
-                damage_target(target, damage, pos, cx.health, cx.armor);
-                setpiece_sfx::play(SP::HC_BITE, pos);
-            }
-        }
     }
     PROP_AI_TIMER[pi] -= 1;
     if PROP_AI_TIMER[pi] == 0 {
@@ -2418,6 +2382,46 @@ unsafe fn crab_pre(cx: &mut Ctx) -> bool {
         }
     }
     true
+}
+
+/// A tick of crab `pi` in the air, flown from `before`: the jump clip plays on, and the
+/// first time it meets its enemy it bites (CHeadCrab::LeapTouch, one bite a leap, sk_headcrab
+/// _dmg_bite) and drops where it was.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.kit.crab.crab_flight"]
+pub(crate) unsafe fn crab_flight(
+    m: &Map,
+    pi: usize,
+    before: [i32; 3],
+    player_pos: [i32; 3],
+    nprops: usize,
+    health: &mut u16,
+    armor: &mut u16,
+) {
+    if PROP_STATE[pi] != PROP_STATE_ATTACK {
+        return;
+    }
+    // The last pose holds until it lands.
+    PROP_AI_TIMER[pi] = PROP_AI_TIMER[pi].saturating_sub(1).max(1);
+    let target = PROP_AI_TARGET[pi];
+    let Some(aim) = target_aim_point(target, player_pos, nprops) else {
+        return;
+    };
+    if SAID[pi] != 0 || !crab_leap_touches(pi, target, aim, player_pos) {
+        return;
+    }
+    SAID[pi] = 1;
+    let kind = PROP_KIND[pi];
+    let pos = PROP_POS[pi];
+    PROP_JUMP[pi].velocity[0] = 0;
+    PROP_JUMP[pi].velocity[2] = 0;
+    prop_set_pos_exact(m, pi, [before[0], pos[1], before[2]]);
+    let damage = skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8);
+    #[cfg(feature = "interaction-probe")]
+    reference_trace::probe(SIM_NOW as u32, "melee", "", damage as i32 * 1000 + pi as i32);
+    setpiece_sfx::play(SP::HC_BITE, pos);
+    damage_target(target, damage, pos, health, armor);
 }
 
 // ---- monster_bullchicken ----
@@ -2561,8 +2565,8 @@ unsafe fn crab_leap_touches(pi: usize, target: u8, aim: [i32; 3], player_pos: [i
     let (dx, dz) = ((pos[0] - player_pos[0]).abs(), (pos[2] - player_pos[2]).abs());
     let crab_low = pos[1];
     let crab_high = pos[1] + 24;
-    let player_low = player_pos[1] - PLAYER_HULL_HALF_HEIGHT;
-    let player_high = player_pos[1] + PLAYER_HULL_HALF_HEIGHT;
+    let player_low = player_pos[1] - LOGIC_PLAYER_HALF_HEIGHT;
+    let player_high = player_pos[1] + LOGIC_PLAYER_HALF_HEIGHT;
     dx <= 28 && dz <= 28 && crab_low <= player_high && crab_high >= player_low
 }
 

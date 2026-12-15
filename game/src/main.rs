@@ -1391,21 +1391,7 @@ const HEADCRAB_ATTACK_DAMAGE: u16 = 6;
 const HEADCRAB_ATTACK_COOLDOWN: u8 = 35;
 const HEADCRAB_ATTACK_TICKS: u8 = 21;
 const HEADCRAB_ATTACK_IMPACT_TICK: u8 = 13;
-/// A leaping headcrab's step per tick (x, z), set once at the launch (`leap_step`).
-static mut CRAB_LEAP: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
-/// Whether a leaping headcrab touched its target in the air this leap (CHeadCrab::LeapTouch).
-static mut CRAB_TOUCHED: [bool; LIVE_PROPS] = [false; LIVE_PROPS];
 
-/// The per-tick step of a headcrab leap from `from` at `aim`: the whole distance over the
-/// eight flight ticks, at most 650 units a second (CHeadCrab::HandleAnimEvent caps the
-/// launch speed), 32 a tick at 20 ticks a second.
-fn leap_step(from: [i32; 3], aim: [i32; 3]) -> [i16; 2] {
-    let flight = (HEADCRAB_ATTACK_TICKS - HEADCRAB_ATTACK_IMPACT_TICK) as i32;
-    let (dx, dz) = (aim[0] - from[0], aim[2] - from[2]);
-    let len = isqrt_i32(dx * dx + dz * dz).max(1);
-    let per_tick = (len / flight).clamp(1, 32);
-    [(dx * per_tick / len) as i16, (dz * per_tick / len) as i16]
-}
 const HEADCRAB_BITE_RANGE2: i32 = 48 * 48;
 const BARNEY_ATTACK_RANGE2: i32 = 1024 * 1024;
 /// m_flDistLook squared: every monster but the leech looks 2,048 units (MonsterInit), in
@@ -18015,6 +18001,16 @@ unsafe fn prop_air_tick(m: &Map, movers: &[phys::Mover], pi: usize) -> bool {
         momentum[0] = 0;
         momentum[2] = 0;
     }
+    if vy < 0 {
+        // A ceiling stops the rise.
+        let top = 2 * prop_hit_extent(ty).1;
+        let from = [cand[0], pos[1] + top, cand[2]];
+        let to = [cand[0], cand[1] + top, cand[2]];
+        if !phys::line_clear_world(m, from, to) || !phys::actor_line_clear_movers(m, movers, from, to) {
+            cand[1] = pos[1];
+            momentum[1] = gravity as i16;
+        }
+    }
     if vy > 0 {
         refresh_prop_near_ents(movers, pi);
         let landing = prop_spawn_floor_y_down(
@@ -20110,7 +20106,10 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         return;
     }
     if PROP_HEALTH[pi] == 0 {
-        PROP_JUMP[pi] = monsterjump::State::EMPTY;
+        // Killed in the air, the body keeps its flight (MOVETYPE_TOSS).
+        if !monsterjump::airborne(PROP_KIND[pi], PROP_DORMANT[pi]) {
+            PROP_JUMP[pi] = monsterjump::State::EMPTY;
+        }
         (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
         PROP_STATE[pi] = PROP_STATE_DEAD;
         PROP_DEATH_START[pi] = SIM_NOW; // play the death clip forward from now
@@ -23494,6 +23493,9 @@ unsafe fn tick_props(
                 continue;
             }
             prop_scientist_set_flag(pi, PROP_SCI_FOLLOWING, false);
+            if monsterjump::airborne(ty, PROP_DORMANT[pi]) {
+                prop_air_tick(m, movers, pi);
+            }
             if PROP_POSE_VARIANT[pi] & (pose_variants::ROOM_FORWARD | pose_variants::ROOM_BACKWARD)
                 != 0
             {
@@ -23520,7 +23522,14 @@ unsafe fn tick_props(
             continue;
         }
         if (PUSH_N != 0 || MONSTERJUMP_N != 0 || monsterjump::airborne(ty, PROP_DORMANT[pi]))
-            && prop_environment_move(m, movers, pi)
+            && {
+                let before = PROP_POS[pi];
+                let flying = prop_environment_move(m, movers, pi);
+                if flying && matches!(ty, PROP_TYPE_HEADCRAB | 59) {
+                    sched::crab_flight(m, pi, before, player_pos, nprops, health, armor);
+                }
+                flying
+            }
         {
             pi += 1;
             continue;
