@@ -8,9 +8,10 @@ use crate::map;
 use crate::semantic_input::{self, Sample};
 
 /// [logic index | tick of this try << 16 | pass << 28,
-///  how it was reached | submodel << 8 | room << 24]
+///  how it was reached | submodel << 8 | room << 24,
+///  the record's counter (a breakable's health, a charger's juice)]
 #[used]
-pub static mut HLPSX_SWEEP: [u32; 2] = [0; 2];
+pub static mut HLPSX_SWEEP: [u32; 3] = [0; 3];
 static mut AT: (u8, usize, u16) = (0, 0, 0);
 static mut ROOM: usize = usize::MAX;
 
@@ -32,7 +33,7 @@ unsafe fn try_of(m: &map::Map, li: usize) -> Option<(u8, u16)> {
         {
             (1, 40)
         }
-        map::LOGIC_FUNC_BREAKABLE => (2, 60),
+        map::LOGIC_FUNC_BREAKABLE => (2, 220),
         _ => return None,
     })
 }
@@ -105,6 +106,7 @@ pub unsafe fn step(
     let rec = m.logic(li);
     let ticks = try_of(m, li).map_or(1, |(_, n)| n);
     t += 1;
+    HLPSX_SWEEP[2] = crate::LOGIC_COUNTER[li] as u32;
     HLPSX_SWEEP[0] = li as u32 | (t as u32) << 16 | (pass as u32) << 28;
     if t > 4 && t < ticks - 5 {
         let use_only = rec.spawnflags & crate::SF_DOOR_USE_ONLY != 0;
@@ -118,7 +120,8 @@ pub unsafe fn step(
             _ => out.actions = semantic_input::ACTION_USE,
         }
     }
-    if t >= ticks {
+    let broken = pass == 2 && crate::LOGIC_STATE[li] == crate::LOGIC_STATE_REMOVED;
+    if t >= ticks || broken {
         li += 1;
         t = 0;
     }
@@ -189,10 +192,21 @@ unsafe fn place(
                                 crate::scientist_logic::nearest_aabb_delta(eye, lo, hi);
                             // A little past the surface, so the ray meets it.
                             let mid = [0, 1, 2].map(|i| (lo[i] + hi[i]) / 2 - eye[i]);
-                            let to = [0, 1, 2].map(|i| eye[i] + near[i] + (mid[i] - near[i]) / 4);
+                            let hit_it = rec.kind == map::LOGIC_FUNC_BREAKABLE;
+                            let deep = if hit_it { 12 } else { 4 };
+                            let to = [0, 1, 2]
+                                .map(|i| eye[i] + near[i] + (mid[i] - near[i]).clamp(-deep, deep));
+                            // A swing carries 32 units, use needs no line of sight.
                             let clear = match crate::phys::trace_line(m, movers, eye, to) {
-                                Some(hit) => hit.mover == ei as i32,
-                                None => true,
+                                Some(hit) => {
+                                    hit.mover == ei as i32
+                                        && (!hit_it
+                                            || (0..3)
+                                                .map(|i| (hit.pos[i] - eye[i]).pow(2))
+                                                .sum::<i32>()
+                                                <= 30 * 30)
+                                }
+                                None => !hit_it,
                             };
                             if want == 2 && !clear {
                                 continue;
