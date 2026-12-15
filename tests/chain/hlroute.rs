@@ -1266,7 +1266,7 @@ fn import(path: &Path) -> Result<String, String> {
 // ---------------------------------------------------------------------------
 // Compilation
 
-fn write_tape(path: &Path, samples: &[Sample]) -> Result<(), String> {
+fn tape_bytes(samples: &[Sample]) -> Result<Vec<u8>, String> {
     let mut b = Vec::with_capacity(16 + samples.len() * 6);
     b.extend_from_slice(b"PXITAPE2");
     b.extend_from_slice(&(samples.len() as u32).to_le_bytes());
@@ -1275,10 +1275,7 @@ fn write_tape(path: &Path, samples: &[Sample]) -> Result<(), String> {
     for s in samples {
         b.extend_from_slice(&encode(*s, &mut note)?);
     }
-    if let Some(p) = path.parent() {
-        fs::create_dir_all(p).map_err(|e| e.to_string())?;
-    }
-    fs::write(path, b).map_err(|e| format!("{}: {e}", path.display()))
+    Ok(b)
 }
 
 struct Opts {
@@ -1520,6 +1517,21 @@ fn round_trip(route: &mut Route, target: &str) -> Result<(), String> {
 }
 
 fn compile(o: &Opts) -> Result<(), String> {
+    let (blocks, samples) = generate(o, |path, bytes| {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+    })?;
+    println!("wrote {} ({} blocks, {} tape samples)", o.out.display(), blocks, samples);
+    Ok(())
+}
+
+// Build and verify use identical paths in the journey. Only build may write them.
+fn generate(
+    o: &Opts,
+    mut emit: impl FnMut(&Path, &[u8]) -> Result<(), String>,
+) -> Result<(usize, usize), String> {
     let text = fs::read_to_string(&o.route).map_err(|e| format!("{}: {e}", o.route.display()))?;
     let map_text = o.map.as_ref().map(|map| fs::read_to_string(map)
         .map_err(|e| format!("{}: {e}", map.display()))).transpose()?;
@@ -1683,7 +1695,7 @@ fn compile(o: &Opts) -> Result<(), String> {
         }
         let mut pending: Vec<Sample> = Vec::new();
         let mut piece = 0;
-        let flush = |t: &mut String, pending: &mut Vec<Sample>, piece: &mut usize, total: &mut usize| -> Result<(), String> {
+        let mut flush = |t: &mut String, pending: &mut Vec<Sample>, piece: &mut usize, total: &mut usize| -> Result<(), String> {
             if pending.is_empty() {
                 return Ok(());
             }
@@ -1692,7 +1704,7 @@ fn compile(o: &Opts) -> Result<(), String> {
                 probe_runs(t, pending)?;
             } else {
                 let file = format!("{}/{}-{:02}.pxtape", o.tape_dir, tape_key, *piece);
-                write_tape(&o.repo.join(&file), pending)?;
+                emit(&o.repo.join(&file), &tape_bytes(pending)?)?;
                 let _ = writeln!(t, "\n[[step]]\nlabel = \"{} controller tape {}\"\n{}tape = {file:?}\ntape_rebase = true\ntimeout = {}", block.map, *piece, sync.line(), pending.len() as u64 * 4 + 1200);
             }
             *total += pending.len();
@@ -1830,9 +1842,8 @@ fn compile(o: &Opts) -> Result<(), String> {
             t.insert_str(at, &table);
         }
     }
-    fs::write(&o.out, t).map_err(|e| format!("{}: {e}", o.out.display()))?;
-    println!("wrote {} ({} blocks, {} tape samples)", o.out.display(), route.blocks.len(), total_samples);
-    Ok(())
+    emit(&o.out, t.as_bytes())?;
+    Ok((route.blocks.len(), total_samples))
 }
 
 /// One block as a single poll-bound tape (trailing neutral kept) that starts
@@ -1909,21 +1920,13 @@ fn export(route: &Path, maps: &[String], out: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `hlroute verify ROUTE REPO TOML [--map P] [--disc P] [--symbols P] [--tape-dir D]`: compile the
-/// route into a scratch directory and compare the journey and every tape with the committed ones,
-/// byte for byte. A committed journey that no longer matches its route (an edited route or
-/// compiler with the old output left behind) fails here instead of as a red chain run.
+/// `hlroute verify ROUTE REPO TOML [--map P] [--disc P] [--symbols P] [--tape-dir D]`.
+/// Compare each generated buffer in memory. Joining an absolute tape directory to a
+/// scratch path would discard the scratch prefix and overwrite the reference tapes.
 fn verify(args: &[String]) -> Result<(), String> {
     let repo = PathBuf::from(&args[3]);
     let committed = PathBuf::from(&args[4]);
-    let scratch = std::env::temp_dir().join(format!("hlroute-verify-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&scratch);
-    fs::create_dir_all(scratch.join("tests/chain")).map_err(|e| e.to_string())?;
-    let ids = repo.join("tests/chain/map-ids.txt");
-    if ids.exists() {
-        fs::copy(&ids, scratch.join("tests/chain/map-ids.txt")).map_err(|e| e.to_string())?;
-    }
-    let mut o = Opts::new(PathBuf::from(&args[2]), scratch.clone(), scratch.join("out.toml"));
+    let mut o = Opts::new(PathBuf::from(&args[2]), repo, committed.clone());
     let mut symbols_given = false;
     let mut i = 5;
     while i + 1 < args.len() {
@@ -1938,22 +1941,15 @@ fn verify(args: &[String]) -> Result<(), String> {
         }
         i += 2;
     }
-    compile(&o)?;
-    let mut stale: Vec<String> = Vec::new();
-    let fresh = fs::read(&o.out).map_err(|e| e.to_string())?;
-    if fs::read(&committed).map_err(|e| format!("{}: {e}", committed.display()))? != fresh {
-        stale.push(committed.display().to_string());
-    }
-    let tapes = scratch.join(&o.tape_dir);
-    let mut names: Vec<_> = fs::read_dir(&tapes).map(|d| d.filter_map(|e| e.ok()).collect()).unwrap_or_default();
-    names.sort_by_key(|e| e.file_name());
-    for e in names {
-        let have = repo.join(&o.tape_dir).join(e.file_name());
-        if fs::read(&have).ok() != fs::read(e.path()).ok() {
-            stale.push(have.display().to_string());
+    let mut stale = Vec::new();
+    generate(&o, |path, expected| {
+        match fs::read(path) {
+            Ok(actual) if actual == expected => {}
+            Ok(_) => stale.push(path.display().to_string()),
+            Err(e) => stale.push(format!("{} ({e})", path.display())),
         }
-    }
-    let _ = fs::remove_dir_all(&scratch);
+        Ok(())
+    })?;
     if stale.is_empty() {
         println!("hlroute: {} matches its route", committed.display());
         Ok(())
@@ -2005,6 +2001,33 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verify_never_rewrites_an_absolute_tape_directory() {
+        let dir = std::env::temp_dir().join(format!("hlroute-readonly-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let route = dir.join("sample.route");
+        let out = dir.join("sample.toml");
+        let tapes = dir.join("tapes");
+        fs::write(&route, "@journey name=check title=Check prologue=new_game\nmap c0a0 next c0a0a id=6050\n  35 f127\n").unwrap();
+        let mut opts = Opts::new(route.clone(), dir.clone(), out.clone());
+        opts.tape_dir = tapes.display().to_string();
+        compile(&opts).unwrap();
+        let args = vec![
+            "hlroute".into(), "verify".into(), route.display().to_string(),
+            dir.display().to_string(), out.display().to_string(),
+            "--tape-dir".into(), opts.tape_dir,
+        ];
+        verify(&args).unwrap();
+        let tape = tapes.join("c0a0-00.pxtape");
+        fs::write(&tape, b"changed").unwrap();
+        assert!(verify(&args).unwrap_err().contains("c0a0-00.pxtape"));
+        assert_eq!(fs::read(&tape).unwrap(), b"changed");
+        fs::remove_file(&tape).unwrap();
+        assert!(verify(&args).unwrap_err().contains("c0a0-00.pxtape"));
+        assert!(!tape.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn elevator_round_trip_checks_the_saved_position_twice() {
