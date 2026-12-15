@@ -3873,10 +3873,48 @@ static mut WAVE_T: u8 = 0;
 /// offset is the brush's draw offset (local to world).
 static mut WATER_VOID_ON: bool = false;
 static mut WATER_VOID_OFF: [i32; 3] = [0; 3];
+/// First triangle of the water brush being emitted; its triangles are indexed
+/// from here in the memo below.
+static mut WATER_VOID_BASE: usize = 0;
+/// `water_tri_hidden` is a pure function of the map, the brush offset and the
+/// triangle, and the answer only changes when the brush moves. These bits keep
+/// it for the brush's first WATER_MEMO_TRIS triangles at the offset in
+/// WATER_MEMO_KEY (triangles past them are tested every time). Map load clears
+/// it (WATER_MEMO_VALID).
+const WATER_MEMO_TRIS: usize = 2048;
+static mut WATER_MEMO_KNOWN: [u32; WATER_MEMO_TRIS / 32] = [0; WATER_MEMO_TRIS / 32];
+static mut WATER_MEMO_HIDDEN: [u32; WATER_MEMO_TRIS / 32] = [0; WATER_MEMO_TRIS / 32];
+static mut WATER_MEMO_KEY: ([i32; 3], usize) = ([0; 3], 0);
+static mut WATER_MEMO_VALID: bool = false;
 
 #[inline(never)]
 #[optimize(size)]
 unsafe fn water_tri_hidden(m: &Map, tt: usize) -> bool {
+    let k = tt.wrapping_sub(WATER_VOID_BASE);
+    if k >= WATER_MEMO_TRIS {
+        return water_tri_in_rock(m, tt);
+    }
+    let key = (WATER_VOID_OFF, WATER_VOID_BASE);
+    if !WATER_MEMO_VALID || WATER_MEMO_KEY != key {
+        WATER_MEMO_KNOWN = [0; WATER_MEMO_TRIS / 32];
+        WATER_MEMO_KEY = key;
+        WATER_MEMO_VALID = true;
+    }
+    let (w, bit) = (k / 32, 1u32 << (k % 32));
+    if WATER_MEMO_KNOWN[w] & bit == 0 {
+        WATER_MEMO_KNOWN[w] |= bit;
+        if water_tri_in_rock(m, tt) {
+            WATER_MEMO_HIDDEN[w] |= bit;
+        } else {
+            WATER_MEMO_HIDDEN[w] &= !bit;
+        }
+    }
+    WATER_MEMO_HIDDEN[w] & bit != 0
+}
+
+/// The centroid test behind [`water_tri_hidden`].
+#[inline(always)]
+unsafe fn water_tri_in_rock(m: &Map, tt: usize) -> bool {
     let i = m.tri_idx(tt);
     let (a, b, c) = (
         m.vert(i[0] as usize),
@@ -30146,9 +30184,8 @@ fn camera_leaf(m: &Map, eye: [i32; 3]) -> i32 {
             return 0;
         }
         guard += 1;
-        let nd = m.node(idx as usize);
-        let side = dot12_q5(nd.n, eye) - nd.dist_q5;
-        let next = if side >= 0 { nd.c0 } else { nd.c1 };
+        let (side, c0, c1) = m.node_side_q5(idx as usize, eye);
+        let next = if side >= 0 { c0 } else { c1 };
         if next < 0 {
             return -next - 1;
         }
@@ -41058,6 +41095,7 @@ fn play_load_world(
         ENT_SOLID_COUNT = nents_early;
         WATER_ENT_N = 0;
         STATIC_LIQUID_STATE = [0; STATIC_LIQUID_MEMO];
+        WATER_MEMO_VALID = false;
         for ei in 0..nents_early {
             if ENT_CACHE[ei].kind == 6 {
                 if (WATER_ENT_N as usize) < (*core::ptr::addr_of!(WATER_ENT_LIST)).len() {
@@ -45334,6 +45372,7 @@ fn play(
                     map::tex_anim_select(alt_tex);
                     WATER_VOID_ON = e.kind == 6;
                     WATER_VOID_OFF = off;
+                    WATER_VOID_BASE = if nf > 0 { m.face_tris(ff).0 as usize } else { 0 };
                     for f in ff..ff + nf {
                         set_emit_brush_face(&m, f, e.blend, e.mv[1]);
                         let (first, cnt) = m.face_tris(f);

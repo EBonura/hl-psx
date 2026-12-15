@@ -1977,6 +1977,32 @@ impl Map {
         }
     }
 
+    /// Which side of node `i`'s plane `e` is on, as `dot12_q5(n, e) - dist_q5`
+    /// on the decoded node, and the node's two children. The same arithmetic
+    /// without the out-of-line [`Self::node`] returning a Node through memory;
+    /// an axial plane's two zero products are left out (they add nothing).
+    #[inline(always)]
+    pub fn node_side_q5(&self, i: usize, e: [i32; 3]) -> (i32, i32, i32) {
+        const SHIFT: i32 = PLANE_NORMAL_FRAC_BITS - 5;
+        let o = self.nodes_off + i * NODE_SZ;
+        let plane_ref = rd_u16(self.data, o);
+        let c0 = rd_i16(self.data, o + 2) as i32;
+        let c1 = rd_i16(self.data, o + 4) as i32;
+        let tag = plane_ref >> cooked::PLANE_REF_TAG_SHIFT;
+        let p = (plane_ref & cooked::PLANE_REF_INDEX_MASK) as usize;
+        let side = if tag != 0 {
+            ((e[tag as usize - 1] * PLANE_NORMAL_ONE) >> SHIFT) - self.axial_plane_dist(p)
+        } else {
+            let po = self.planes_off + p * PLANE_SZ;
+            ((rd_i16(self.data, po) as i32 * e[0]
+                + rd_i16(self.data, po + 2) as i32 * e[1]
+                + rd_i16(self.data, po + 4) as i32 * e[2])
+                >> SHIFT)
+                - rd_i32(self.data, po + 6)
+        };
+        (side, c0, c1)
+    }
+
     /// Distance word of axial plane `i` (cook-validated index). The table
     /// starts word aligned in the u32-aligned map buffer.
     #[inline(always)]
