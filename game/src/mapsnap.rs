@@ -316,12 +316,13 @@ unsafe fn phase_kept(ei: usize) -> bool {
 
 /// The world: logic states (zeros run-length coded, most records sit at their
 /// starting state), counters, brushes, sprites, lights, broken globals, the
-/// events still pending (their deadlines are absolute ticks) and the trains.
+/// events still pending (their deadlines are absolute ticks), the waits of
+/// scripted_sentences (ticks left from `tick`, the capture's clock) and the trains.
 /// `dead` says whether to take the broken globals back (a save point) or keep
 /// the live ones (walking back into a map).
 #[inline(never)]
 #[optimize(size)]
-unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
+unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool, tick: u16) {
     let mut ver = VERSION;
     p.b(&mut ver);
     if p.read {
@@ -411,6 +412,13 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool) {
             if c & HP != 0 {
                 p.w(core::ptr::addr_of_mut!(LOGIC_BREAK_HP[li]));
             }
+        } else if LOGIC_KIND[li] == map::LOGIC_SENTENCE {
+            p.sentence_wait(
+                LOGIC_STATE[li] == LOGIC_STATE_WAITING,
+                tick,
+                core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast(),
+                core::ptr::addr_of_mut!(LOGIC_NEXT[li]),
+            );
         }
         li += 1;
     }
@@ -787,7 +795,7 @@ unsafe fn mark_scripts_in_flight(on: bool) {
 unsafe fn walk_capture(p: &mut Port) {
     let (nlogic, nents, tick) = DIMS;
     mark_scripts_in_flight(true);
-    walk_world(p, nlogic as usize, nents as usize, false);
+    walk_world(p, nlogic as usize, nents as usize, false, tick);
     mark_scripts_in_flight(false);
     walk_props(p, None, tick);
 }
@@ -1010,7 +1018,7 @@ pub unsafe fn apply_world(m: &Map, nlogic: usize, nents: usize) {
     };
     let buf = store().as_mut_ptr().add(at);
     let mut p = Port::new(buf, len, 0, true);
-    walk_world(&mut p, nlogic, nents, save);
+    walk_world(&mut p, nlogic, nents, save, tick);
     if p.over {
         ARMED = NO_KEY;
         return;

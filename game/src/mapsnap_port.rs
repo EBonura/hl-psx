@@ -2,8 +2,10 @@
 /// 8: the map identity (hl_format::snapshot) and the broken globals lead.
 /// 9: scripted sequences, trains, where monsters and corpses stand, sprites
 /// an env_render changed. 10: the player's train. 11: multisource input masks.
-/// 12: outstanding scientist heal waits. Formats 8 through 11 still load.
-const VERSION: u8 = 12;
+/// 12: outstanding scientist heal waits. 13: a scripted_sentence's pending
+/// FindThink retry or rearm cooldown. Formats 8 through 12 still load.
+const VERSION: u8 = 13;
+const VERSION_12: u8 = 12;
 const VERSION_11: u8 = 11;
 const VERSION_10: u8 = 10;
 const VERSION_9: u8 = 9;
@@ -100,6 +102,28 @@ impl Port {
     }
 }
 
+impl Port {
+    /// Format 13: a scripted_sentence waiting to think again (a FindThink
+    /// retry, or the rearm cooldown, which GoldSrc keeps as its nextthink)
+    /// keeps the ticks left before it, bit 15 saying it is a retry. Only a
+    /// waiting sentence writes the word; older formats have none, and their
+    /// waits end at the load as before.
+    #[inline(always)]
+    unsafe fn sentence_wait(&mut self, waiting: bool, now: u16, retry: *mut u16, next: *mut u16) {
+        if self.ver <= VERSION_12 || !waiting {
+            return;
+        }
+        let left = (*next).wrapping_sub(now);
+        let left = if left >= 0x8000 { 0 } else { left.min(0x7fff) };
+        let mut word = left | ((*retry != 0) as u16) << 15;
+        self.w(&mut word);
+        if self.read {
+            *retry = word >> 15;
+            *next = now.wrapping_add(word & 0x7fff);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,5 +201,96 @@ mod tests {
         assert_eq!((mask, used, over), (0xffff_fffe, 4, false));
         assert!(multisource_toggle(mask, 32, 0, false, false).became_complete);
         assert!(restore(&mut bytes[..3], VERSION, false).2);
+    }
+}
+
+#[cfg(test)]
+mod sentence_wait_tests {
+    use super::*;
+    use crate::scientist_logic::{
+        find_sentence_speaker, sentence_retry_at, SentenceCandidate, SentenceFind,
+    };
+
+    /// Save at `saved`, load into a fresh map (counter 0, deadline 0 as
+    /// init leaves them), with the clock restored to `saved`.
+    fn round_trip(version: u8, waiting: bool, retry: u16, next: u16, saved: u16) -> (u16, u16, usize) {
+        let mut bytes = [0x5a; 4];
+        let (mut r, mut n) = (retry, next);
+        let mut writer = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, false);
+        unsafe { writer.sentence_wait(waiting, saved, &mut r, &mut n) };
+        let mut reader = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, true);
+        reader.ver = version;
+        let (mut r2, mut n2) = (0, 0);
+        unsafe { reader.sentence_wait(waiting, saved, &mut r2, &mut n2) };
+        assert_eq!(reader.at, writer.at.min(if version > 12 { 4 } else { 0 }));
+        (r2, n2, reader.at)
+    }
+
+    /// FindThink after the load, one think a tick: the tick the sentence
+    /// speaks and how many times it did, for the given candidates.
+    fn speaks(retry: u16, next: u16, from: u16, cands: &[SentenceCandidate]) -> (Option<u16>, u32) {
+        let (mut retry, mut next) = (retry, next);
+        let (mut first, mut times) = (None, 0);
+        let mut now = from;
+        while now != from.wrapping_add(400) {
+            if retry != 0 && now.wrapping_sub(next) < 0x8000 {
+                retry = 0;
+                match find_sentence_speaker(cands.len(), |i| cands[i]) {
+                    SentenceFind::Speaker(_) | SentenceFind::Ownerless => {
+                        first.get_or_insert(now);
+                        times += 1;
+                    }
+                    SentenceFind::Retry => {
+                        retry = 1;
+                        next = sentence_retry_at(now, 60);
+                    }
+                }
+            }
+            now = now.wrapping_add(1);
+        }
+        (first, times)
+    }
+
+    fn named() -> SentenceCandidate {
+        SentenceCandidate { named: true, voiced: true, alive: true, in_sphere: false, accepts: true }
+    }
+    fn in_radius() -> SentenceCandidate {
+        SentenceCandidate { named: false, voiced: true, alive: true, in_sphere: true, accepts: true }
+    }
+
+    #[test]
+    fn a_pending_retry_keeps_its_remaining_time_across_a_save() {
+        // Refused at 990 with m_flRepeat 3 s: FindThink is due at 990 + 70.
+        // Saved at 1000, so 60 ticks are left.
+        let due = sentence_retry_at(990, 60);
+        let (retry, next, used) = round_trip(VERSION, true, 1, due, 1000);
+        assert_eq!((retry, next, used), (1, due, 2));
+        for cands in [[named()], [in_radius()]] {
+            assert_eq!(speaks(retry, next, 1000, &cands), (Some(due), 1));
+        }
+    }
+
+    #[test]
+    fn the_rearm_cooldown_is_kept_without_a_retry() {
+        let (retry, next, used) = round_trip(VERSION, true, 0, 1100, 1000);
+        assert_eq!((retry, next, used), (0, 1100, 2));
+    }
+
+    #[test]
+    fn a_deadline_already_due_or_far_off_stays_bounded() {
+        // Overdue at the save: due again at once after the load.
+        assert_eq!(round_trip(VERSION, true, 1, 990, 1000).1, 1000);
+        // Longer than the field: capped, still in the future.
+        let (_, next, _) = round_trip(VERSION, true, 1, 1000u16.wrapping_add(0x7fff), 1000);
+        assert_eq!(next, 1000u16.wrapping_add(0x7fff));
+    }
+
+    #[test]
+    fn idle_sentences_and_older_formats_take_no_bytes() {
+        assert_eq!(round_trip(VERSION, false, 0, 0, 1000).2, 0);
+        for version in VERSION_8..VERSION {
+            let (retry, next, used) = round_trip(version, true, 1, 1060, 1000);
+            assert_eq!((retry, next, used), (0, 0, 0));
+        }
     }
 }

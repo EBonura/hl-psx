@@ -223,6 +223,8 @@ pub fn capture_bound(d: &[u8]) -> Option<usize> {
         counters += 2 * ((c & COUNTED != 0) as usize + (c & HP != 0) as usize);
         // Version 11 stores all 32 multisource inputs, including partial gates.
         counters += 4 * (kind == l::LOGIC_MULTISOURCE) as usize;
+        // Version 13 keeps a waiting scripted_sentence's ticks left.
+        counters += 2 * (kind == l::LOGIC_SENTENCE) as usize;
         // A door or button brush keeps its slide; one brush has one owner.
         slides +=
             (matches!(kind, l::LOGIC_FUNC_DOOR | l::LOGIC_FUNC_BUTTON) && brush < n_ents) as usize;
