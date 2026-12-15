@@ -208,3 +208,21 @@ fn view_frac(eye: [i32; 3], yaw: u16, pitch: i16, pos: [i32; 3]) -> i32 {
     let depth = (f[0] * (pos[0] - eye[0]) + f[1] * (pos[1] - eye[1]) + f[2] * (pos[2] - eye[2])) >> 12;
     psx_math::int32::mul_div_i32(depth, 4096, OLD_REACH)
 }
+
+#[test]
+fn the_route_stop_band_over_the_cover_breaks_it_from_either_height() {
+    let Some(m) = room() else { return };
+    let movers = [mover(m, COVER)];
+    // The chain steps to y <= -350 before it swings; it may stop a few units
+    // further, crouched on the floor or up on the cover, at the recorded aims.
+    for up in [-2559, -2550] {
+        for y in [-350, -353, -356, -360, -365] {
+            for x in [-1002, -998] {
+                for (yaw, pitch) in [(2031u16, -449i16), (U7.1, U7.2), (C8.1, C8.2), (2031, -500), (2031, -400)] {
+                    let hit = crowbar(m, &movers, [x, up, y], yaw, pitch).map(|h| h.mover);
+                    assert_eq!(hit, Some(COVER as i32), "{:?} yaw {yaw} pitch {pitch}", [x, up, y]);
+                }
+            }
+        }
+    }
+}

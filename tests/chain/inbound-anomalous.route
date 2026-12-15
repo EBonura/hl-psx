@@ -2415,6 +2415,11 @@ map c1a1c next c1a1d
   @probe
   @hold f127 duck until y<=-330 timeout=100
   10 duck
+  # Step over the cover before swinging: with the original swing (line, then head hull) a player at y -341 strikes the
+  # floor beside it, while from y <= -350 every downward swing breaks it (host test melee_trace_tests).
+  @hold f127 duck until y<=-350 timeout=60
+  10 duck
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) <= -350"
   @checkpoint m-p0
   @probe
   @aim at=-1004,-2578,-372 timeout=60
