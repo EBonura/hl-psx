@@ -40665,6 +40665,319 @@ struct TramArrival {
     pos: [i32; 3],
 }
 
+/// The player's tram as a map load leaves it (`play_tram_start`), handed to the frame loop.
+struct TramStart {
+    active: bool,
+    audio_li: u16,
+    speed: i32,
+    speed_remainder: i32,
+    player_attached: bool,
+    controlling: bool,
+    drive_axis_prev: i8,
+    player_left_stopped: bool,
+    walked_off: bool,
+    seg: usize,
+    seg_dist: i32,
+    ride_off: [i32; 3],
+    pre_from: [i32; 3],
+    pre_total: i32,
+    pre_left: i32,
+    actual_yaw_q28: i32,
+    target_yaw_q28: i32,
+    pending_push_q28: i32,
+    camera_frac_q16: u8,
+    controller_primed: bool,
+    prev_yaw: u16,
+    yaw_render: u16,
+    rider_local: [i32; 3],
+}
+
+/// Seat the player's tram for a map's start: a ride carried across a changelevel, a train a
+/// capture restores or the authored start, its turn controller and its first commands. Load-only
+/// code, so it runs from the load overlay.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.play_tram_start"]
+fn play_tram_start(
+    m: &Map,
+    launch: &RoomLaunch,
+    nlogic: usize,
+    player: &mut phys::Player,
+    tram_ref: [i32; 3],
+) -> TramStart {
+    let mut tram_active = false;
+    // The selected player tram uses the curved-path runtime rather than the
+    // shared brush-train pool, but it retains the same three authored sounds.
+    let mut tram_audio_li = u16::MAX;
+    let mut tram_audio_scan = 0usize;
+    while tram_audio_scan < nlogic {
+        let rec = m.logic(tram_audio_scan);
+        if rec.kind == map::LOGIC_FUNC_TRACKTRAIN
+            && rec.arg1 != 0
+            && rec.arg1 == unsafe { TRACKTRAIN_SUBMODEL }
+        {
+            tram_audio_li = tram_audio_scan as u16;
+            break;
+        }
+        tram_audio_scan += 1;
+    }
+    // Authored speed; path_track "speed" keys re-pace it per section as the
+    // ride passes them (tram_advance), exactly like CPathTrack.
+    let mut tram_speed = m.tram_speed.max(0);
+    let mut tram_speed_remainder = 0i32;
+    let mut tram_player_attached = false;
+    let mut tram_controlling = false;
+    let mut tram_drive_axis_prev = 0i8;
+    let mut tram_player_left_stopped = false;
+    // A rider who walks out of the moving car must stay off it. The broad
+    // acquisition radius would otherwise re-seat them on the very next tick.
+    let mut tram_walked_off = false;
+    // Fresh visits park at the map-authored func_tracktrain target. Upstream
+    // waypoints remain searchable only for a train carried across a transition.
+    let mut tram_seg = m.tram_start;
+    let mut tram_seg_dist = 0i32;
+    let mut ride_off = [0i32; 3];
+    // Ride-transfer approach leg: the car may arrive BEFORE the new map's
+    // chain starts (HL's transferred train drives toward its carried target
+    // track). While pre_left > 0 the car runs pre_from -> authored waypoint.
+    let mut tram_pre_from = [0i32; 3];
+    let mut tram_pre_total = 0i32;
+    let mut tram_pre_left = 0i32;
+    // GoldSrc keeps the global train's physical angle and angular controller
+    // through changelevels. Q28 preserves the sub-Q12 motion that its 16-bit
+    // svc_addangle flooring turns into the opening ride's visible view drift.
+    let carried_dynamics = unsafe { TRAM_DYNAMICS_CARRY };
+    // A restored save point or a map walked back into brings the train back
+    // where its capture left it, with its rider and turn controller: retail
+    // saves CFuncTrackTrain like any entity and the player's ground entity.
+    let tram_restored = unsafe { mapsnap::TRAM.flags & mapsnap::TRAM_RESTORED != 0 };
+    let tram_controller_carried =
+        (launch.riding || tram_restored) && carried_dynamics.meta & 0x20 != 0;
+    let authored_yaw_q28 = tram_authored_heading_q28(m);
+    let mut tram_actual_yaw_q28 = if tram_controller_carried {
+        carried_dynamics.actual_yaw_q28
+    } else {
+        authored_yaw_q28
+    };
+    let mut tram_target_yaw_q28 = if tram_controller_carried {
+        carried_dynamics.desired_yaw_q28
+    } else {
+        authored_yaw_q28
+    };
+    let mut tram_pending_push_q28 = if tram_controller_carried {
+        carried_dynamics.pending_push_q28
+    } else {
+        0
+    };
+    let mut tram_camera_frac_q16 = if tram_controller_carried {
+        (carried_dynamics.meta & 0x0f) as u8
+    } else {
+        0
+    };
+    let mut tram_controller_primed = tram_controller_carried && carried_dynamics.meta & 0x10 != 0;
+    let mut prev_tram_yaw = tram_logic::visible_yaw_q12(tram_actual_yaw_q28);
+    let mut tram_yaw_render = prev_tram_yaw;
+    let launch_ride_seat = logic_state::unpack_ride_seat(launch.ride_seat);
+    if launch.riding && m.n_way > 0 && m.tram_submodel > 0 {
+        tram_active = logic_state::carry_tram_active(launch.carry_count);
+        tram_player_attached = true;
+        // The car arrives exactly where the rider's seat offset says it is
+        // (carried across the changelevel). If that spot is on this map's
+        // chain, continue from there; otherwise drive the approach leg.
+        // Clamp the carried seat into the car interior: the descent can leave
+        // the rider sagged below the floor (no pitch on our car yet), and an
+        // out-of-body seat re-ejects them on arrival. The snap happens behind
+        // the loading screen.
+        let arrival = play_tram_arrival(
+            m,
+            launch_ride_seat,
+            player.pos,
+            tram_ref,
+            #[cfg(feature = "emulator-telemetry")]
+            tram_speed,
+        );
+        tram_seg = arrival.seg;
+        tram_seg_dist = arrival.seg_dist;
+        tram_pre_from = arrival.pre_from;
+        tram_pre_total = arrival.pre_total;
+        tram_pre_left = arrival.pre_left;
+        ride_off = arrival.ride_off;
+        player.pos = arrival.pos;
+    }
+    let restored_tram = unsafe { mapsnap::TRAM };
+    if tram_restored {
+        unsafe { mapsnap::TRAM.flags &= !mapsnap::TRAM_RESTORED };
+        let t = restored_tram;
+        tram_seg = (t.seg as usize).min(m.n_way.saturating_sub(1));
+        tram_seg_dist = t.seg_dist as i32;
+        tram_speed = t.speed as i32;
+        tram_speed_remainder = t.remainder as i32;
+        tram_pre_from = [
+            t.pre_from[0] as i32,
+            t.pre_from[1] as i32,
+            t.pre_from[2] as i32,
+        ];
+        tram_pre_total = t.pre_total;
+        tram_pre_left = t.pre_left;
+        tram_active = t.flags & mapsnap::TRAM_ACTIVE != 0;
+        tram_player_attached = t.flags & mapsnap::TRAM_ATTACHED != 0;
+        tram_controlling = t.flags & mapsnap::TRAM_CONTROLLING != 0;
+        tram_walked_off = t.flags & mapsnap::TRAM_WALKED_OFF != 0;
+        tram_player_left_stopped = t.flags & mapsnap::TRAM_LEFT_STOPPED != 0;
+        tram_drive_axis_prev = (t.flags >> 8) as u8 as i8;
+    }
+    if !tram_controller_carried {
+        tram_target_yaw_q28 = tram_desired_yaw_q28(
+            m,
+            tram_seg,
+            tram_seg_dist,
+            tram_pre_from,
+            tram_pre_total,
+            tram_pre_left,
+            tram_actual_yaw_q28,
+        );
+    }
+    let initial_tram_pos = tram_pos_ext(
+        m,
+        tram_seg,
+        tram_seg_dist,
+        tram_pre_from,
+        tram_pre_total,
+        tram_pre_left,
+    );
+    let mut tram_rider_local = tram_seat_to_local(player.pos, initial_tram_pos, prev_tram_yaw);
+    if tram_restored {
+        let r = restored_tram.rider;
+        tram_rider_local = [r[0] as i32, r[1] as i32, r[2] as i32];
+        ride_off = [
+            initial_tram_pos[0] - tram_ref[0],
+            initial_tram_pos[1] - tram_ref[1],
+            initial_tram_pos[2] - tram_ref[2],
+        ];
+    }
+    if tram_player_attached {
+        if launch.riding {
+            tram_rider_local[2] = tram_logic::clamp_transfer_rider_local_z(tram_rider_local[2]);
+        }
+        // Keep one stable car-local seat for the whole neutral ride. Repeating
+        // world->car->world with Q12 matrices every tick drifts several units
+        // even with symmetric rounding; by c0a0e that put the passenger just
+        // outside the stopped-car support edge.
+        player.pos = tram_seat_to_world(initial_tram_pos, tram_rider_local, prev_tram_yaw);
+    }
+    unsafe {
+        if let Some((use_type, speed)) = logic_take_tracktrain_command() {
+            // init_logic_state queues the selected func_tracktrain's authored
+            // startspeed here. GoldSrc's global transition overlay supersedes
+            // that spawn state; delayed trigger_auto commands arrive through
+            // the ordinary per-tick command path below and remain effective.
+            if tram_logic::should_apply_spawn_startspeed(launch.riding || tram_restored) {
+                let started =
+                    tram_apply_command(use_type, speed, &mut tram_active, &mut tram_speed);
+                if started {
+                    let train_pos = tram_pos_ext(
+                        m,
+                        tram_seg,
+                        tram_seg_dist,
+                        tram_pre_from,
+                        tram_pre_total,
+                        tram_pre_left,
+                    );
+                    tram_player_attached = tram_should_carry_player(player.pos, train_pos);
+                    if tram_player_attached {
+                        tram_rider_local = tram_seat_to_local(player.pos, train_pos, prev_tram_yaw);
+                    }
+                }
+            }
+        }
+    }
+    if tram_active {
+        unsafe { player_tram_audio_start(m, tram_audio_li, initial_tram_pos) };
+    }
+    TramStart {
+        active: tram_active,
+        audio_li: tram_audio_li,
+        speed: tram_speed,
+        speed_remainder: tram_speed_remainder,
+        player_attached: tram_player_attached,
+        controlling: tram_controlling,
+        drive_axis_prev: tram_drive_axis_prev,
+        player_left_stopped: tram_player_left_stopped,
+        walked_off: tram_walked_off,
+        seg: tram_seg,
+        seg_dist: tram_seg_dist,
+        ride_off,
+        pre_from: tram_pre_from,
+        pre_total: tram_pre_total,
+        pre_left: tram_pre_left,
+        actual_yaw_q28: tram_actual_yaw_q28,
+        target_yaw_q28: tram_target_yaw_q28,
+        pending_push_q28: tram_pending_push_q28,
+        camera_frac_q16: tram_camera_frac_q16,
+        controller_primed: tram_controller_primed,
+        prev_yaw: prev_tram_yaw,
+        yaw_render: tram_yaw_render,
+        rider_local: tram_rider_local,
+    }
+}
+
+/// The end of a map load: the first PVS cache from the spawn eye, the loading strip's end and,
+/// unless the last level's frame stays up, both display pages cleared. Load-only code, so it
+/// runs from the load overlay.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.play_load_finish"]
+fn play_load_finish(
+    fb: &mut DoubleBuffer,
+    m: &Map,
+    nents: usize,
+    initial_eye: [i32; 3],
+    player_pos: [i32; 3],
+    initial_train_hint: [i32; 3],
+    keep_frame: bool,
+) {
+    loadmark::mark(loadmark::at::LOGIC);
+    telemetry::stage_begin(telemetry::stage::ROOM_SURFACE_CACHE);
+    unsafe {
+        let initial_leaf = recover_camera_leaf(m, initial_eye, player_pos, initial_train_hint);
+        if valid_pvs_leaf(m, initial_leaf) {
+            let initial_eye_under = m.leaf_liquid(initial_leaf as usize) != 0;
+            diag_stage(0x0410, "PVS CACHE");
+            rebuild_pvs_cache(m, initial_leaf, nents, initial_eye, initial_eye_under, 0);
+            telemetry::counter(telemetry::counter::ROOM_SURFACE_CACHE_BUILDS, 1);
+            telemetry::counter(
+                telemetry::counter::ROOM_SURFACE_CACHE_BUILD_SURFACES,
+                PVS_FACE_COUNT as u32,
+            );
+            telemetry::counter(
+                telemetry::counter::ROOM_SURFACE_CACHE_BUILD_VERTICES,
+                PVS_TRI_REF_COUNT as u32,
+            );
+        }
+    }
+    telemetry::stage_end(telemetry::stage::ROOM_SURFACE_CACHE);
+    loadmark::mark(loadmark::at::SURFACES);
+
+    // Loading is over: the CD hook must not survive into gameplay, where the
+    // weapon-switch and model streams would redraw the strip over the world.
+    diag_stage(0x0420, "BUFFER CLEAR");
+    end_loading();
+    // Menu loading cards are drawn directly into the double buffers, so clear
+    // both pages once before the first gameplay frame -- otherwise sparse world
+    // coverage could leave a stale loading panel behind. On a level->level
+    // transition (keep_frame) we deliberately DON'T clear: the previous scene
+    // stays frozen (with the tiny overlay) until the first rendered frame of the
+    // new level swaps over it, so there is no black flash between levels.
+    if !keep_frame {
+        driver::with(|gpu| fb.clear(gpu, (0, 0, 0)));
+        driver::with(|gpu| gpu.wait_idle());
+        driver::with(|gpu| fb.swap(gpu));
+        driver::with(|gpu| fb.clear(gpu, (0, 0, 0)));
+        driver::with(|gpu| gpu.wait_idle());
+        driver::with(|gpu| fb.swap(gpu));
+    }
+}
+
 #[inline(never)]
 #[link_section = ".text.overlay.load.play_tram_arrival"]
 fn play_tram_arrival(
@@ -41617,139 +41930,34 @@ fn play(
         }
     }
     let mut flash_prev = false; // rising-edge latch for the flashlight toggle
-    let mut tram_active = false;
-    // The selected player tram uses the curved-path runtime rather than the
-    // shared brush-train pool, but it retains the same three authored sounds.
-    let mut tram_audio_li = u16::MAX;
-    let mut tram_audio_scan = 0usize;
-    while tram_audio_scan < nlogic {
-        let rec = m.logic(tram_audio_scan);
-        if rec.kind == map::LOGIC_FUNC_TRACKTRAIN
-            && rec.arg1 != 0
-            && rec.arg1 == unsafe { TRACKTRAIN_SUBMODEL }
-        {
-            tram_audio_li = tram_audio_scan as u16;
-            break;
-        }
-        tram_audio_scan += 1;
-    }
-    // Authored speed; path_track "speed" keys re-pace it per section as the
-    // ride passes them (tram_advance), exactly like CPathTrack.
-    let mut tram_speed = m.tram_speed.max(0);
-    let mut tram_speed_remainder = 0i32;
-    let mut tram_player_attached = false;
-    let mut tram_controlling = false;
-    let mut tram_drive_axis_prev = 0i8;
-    let mut tram_player_left_stopped = false;
-    // A rider who walks out of the moving car must stay off it. The broad
-    // acquisition radius would otherwise re-seat them on the very next tick.
-    let mut tram_walked_off = false;
-    // Fresh visits park at the map-authored func_tracktrain target. Upstream
-    // waypoints remain searchable only for a train carried across a transition.
-    let mut tram_seg = m.tram_start;
-    let mut tram_seg_dist = 0i32;
-    let mut ride_off = [0i32; 3];
-    // Ride-transfer approach leg: the car may arrive BEFORE the new map's
-    // chain starts (HL's transferred train drives toward its carried target
-    // track). While pre_left > 0 the car runs pre_from -> authored waypoint.
-    let mut tram_pre_from = [0i32; 3];
-    let mut tram_pre_total = 0i32;
-    let mut tram_pre_left = 0i32;
-    // GoldSrc keeps the global train's physical angle and angular controller
-    // through changelevels. Q28 preserves the sub-Q12 motion that its 16-bit
-    // svc_addangle flooring turns into the opening ride's visible view drift.
-    let carried_dynamics = unsafe { TRAM_DYNAMICS_CARRY };
-    // A restored save point or a map walked back into brings the train back
-    // where its capture left it, with its rider and turn controller: retail
-    // saves CFuncTrackTrain like any entity and the player's ground entity.
-    let tram_restored = unsafe { mapsnap::TRAM.flags & mapsnap::TRAM_RESTORED != 0 };
-    let tram_controller_carried =
-        (launch.riding || tram_restored) && carried_dynamics.meta & 0x20 != 0;
-    let authored_yaw_q28 = tram_authored_heading_q28(&m);
-    let mut tram_actual_yaw_q28 = if tram_controller_carried {
-        carried_dynamics.actual_yaw_q28
-    } else {
-        authored_yaw_q28
-    };
-    let mut tram_target_yaw_q28 = if tram_controller_carried {
-        carried_dynamics.desired_yaw_q28
-    } else {
-        authored_yaw_q28
-    };
-    let mut tram_pending_push_q28 = if tram_controller_carried {
-        carried_dynamics.pending_push_q28
-    } else {
-        0
-    };
-    let mut tram_camera_frac_q16 = if tram_controller_carried {
-        (carried_dynamics.meta & 0x0f) as u8
-    } else {
-        0
-    };
-    let mut tram_controller_primed = tram_controller_carried && carried_dynamics.meta & 0x10 != 0;
-    let mut prev_tram_yaw = tram_logic::visible_yaw_q12(tram_actual_yaw_q28);
-    let mut tram_yaw_render = prev_tram_yaw;
-    let launch_ride_seat = logic_state::unpack_ride_seat(launch.ride_seat);
-    if launch.riding && m.n_way > 0 && m.tram_submodel > 0 {
-        tram_active = logic_state::carry_tram_active(launch.carry_count);
-        tram_player_attached = true;
-        // The car arrives exactly where the rider's seat offset says it is
-        // (carried across the changelevel). If that spot is on this map's
-        // chain, continue from there; otherwise drive the approach leg.
-        // Clamp the carried seat into the car interior: the descent can leave
-        // the rider sagged below the floor (no pitch on our car yet), and an
-        // out-of-body seat re-ejects them on arrival. The snap happens behind
-        // the loading screen.
-        let arrival = play_tram_arrival(
-            &m,
-            launch_ride_seat,
-            player.pos,
-            tram_ref,
-            #[cfg(feature = "emulator-telemetry")]
-            tram_speed,
-        );
-        tram_seg = arrival.seg;
-        tram_seg_dist = arrival.seg_dist;
-        tram_pre_from = arrival.pre_from;
-        tram_pre_total = arrival.pre_total;
-        tram_pre_left = arrival.pre_left;
-        ride_off = arrival.ride_off;
-        player.pos = arrival.pos;
-    }
-    let restored_tram = unsafe { mapsnap::TRAM };
-    if tram_restored {
-        unsafe { mapsnap::TRAM.flags &= !mapsnap::TRAM_RESTORED };
-        let t = restored_tram;
-        tram_seg = (t.seg as usize).min(m.n_way.saturating_sub(1));
-        tram_seg_dist = t.seg_dist as i32;
-        tram_speed = t.speed as i32;
-        tram_speed_remainder = t.remainder as i32;
-        tram_pre_from = [
-            t.pre_from[0] as i32,
-            t.pre_from[1] as i32,
-            t.pre_from[2] as i32,
-        ];
-        tram_pre_total = t.pre_total;
-        tram_pre_left = t.pre_left;
-        tram_active = t.flags & mapsnap::TRAM_ACTIVE != 0;
-        tram_player_attached = t.flags & mapsnap::TRAM_ATTACHED != 0;
-        tram_controlling = t.flags & mapsnap::TRAM_CONTROLLING != 0;
-        tram_walked_off = t.flags & mapsnap::TRAM_WALKED_OFF != 0;
-        tram_player_left_stopped = t.flags & mapsnap::TRAM_LEFT_STOPPED != 0;
-        tram_drive_axis_prev = (t.flags >> 8) as u8 as i8;
-    }
-    if !tram_controller_carried {
-        tram_target_yaw_q28 = tram_desired_yaw_q28(
-            &m,
-            tram_seg,
-            tram_seg_dist,
-            tram_pre_from,
-            tram_pre_total,
-            tram_pre_left,
-            tram_actual_yaw_q28,
-        );
-    }
-    let initial_tram_pos = tram_pos_ext(
+    let TramStart {
+        active: mut tram_active,
+        audio_li: mut tram_audio_li,
+        speed: mut tram_speed,
+        speed_remainder: mut tram_speed_remainder,
+        player_attached: mut tram_player_attached,
+        controlling: mut tram_controlling,
+        drive_axis_prev: mut tram_drive_axis_prev,
+        player_left_stopped: mut tram_player_left_stopped,
+        walked_off: mut tram_walked_off,
+        seg: mut tram_seg,
+        seg_dist: mut tram_seg_dist,
+        ride_off: mut ride_off,
+        pre_from: mut tram_pre_from,
+        pre_total: mut tram_pre_total,
+        pre_left: mut tram_pre_left,
+        actual_yaw_q28: mut tram_actual_yaw_q28,
+        target_yaw_q28: mut tram_target_yaw_q28,
+        pending_push_q28: mut tram_pending_push_q28,
+        camera_frac_q16: mut tram_camera_frac_q16,
+        controller_primed: mut tram_controller_primed,
+        prev_yaw: mut prev_tram_yaw,
+        yaw_render: mut tram_yaw_render,
+        rider_local: mut tram_rider_local,
+    } = play_tram_start(&m, &launch, nlogic, &mut player, tram_ref);
+
+    let initial_eye = [player.pos[0], player.pos[1] + view_h_cur, player.pos[2]];
+    let initial_train_hint = tram_pos_ext(
         &m,
         tram_seg,
         tram_seg_dist,
@@ -41757,105 +41965,7 @@ fn play(
         tram_pre_total,
         tram_pre_left,
     );
-    let mut tram_rider_local = tram_seat_to_local(player.pos, initial_tram_pos, prev_tram_yaw);
-    if tram_restored {
-        let r = restored_tram.rider;
-        tram_rider_local = [r[0] as i32, r[1] as i32, r[2] as i32];
-        ride_off = [
-            initial_tram_pos[0] - tram_ref[0],
-            initial_tram_pos[1] - tram_ref[1],
-            initial_tram_pos[2] - tram_ref[2],
-        ];
-    }
-    if tram_player_attached {
-        if launch.riding {
-            tram_rider_local[2] = tram_logic::clamp_transfer_rider_local_z(tram_rider_local[2]);
-        }
-        // Keep one stable car-local seat for the whole neutral ride. Repeating
-        // world->car->world with Q12 matrices every tick drifts several units
-        // even with symmetric rounding; by c0a0e that put the passenger just
-        // outside the stopped-car support edge.
-        player.pos = tram_seat_to_world(initial_tram_pos, tram_rider_local, prev_tram_yaw);
-    }
-    unsafe {
-        if let Some((use_type, speed)) = logic_take_tracktrain_command() {
-            // init_logic_state queues the selected func_tracktrain's authored
-            // startspeed here. GoldSrc's global transition overlay supersedes
-            // that spawn state; delayed trigger_auto commands arrive through
-            // the ordinary per-tick command path below and remain effective.
-            if tram_logic::should_apply_spawn_startspeed(launch.riding || tram_restored) {
-                let started =
-                    tram_apply_command(use_type, speed, &mut tram_active, &mut tram_speed);
-                if started {
-                    let train_pos = tram_pos_ext(
-                        &m,
-                        tram_seg,
-                        tram_seg_dist,
-                        tram_pre_from,
-                        tram_pre_total,
-                        tram_pre_left,
-                    );
-                    tram_player_attached = tram_should_carry_player(player.pos, train_pos);
-                    if tram_player_attached {
-                        tram_rider_local = tram_seat_to_local(player.pos, train_pos, prev_tram_yaw);
-                    }
-                }
-            }
-        }
-    }
-    if tram_active {
-        unsafe { player_tram_audio_start(&m, tram_audio_li, initial_tram_pos) };
-    }
-
-    loadmark::mark(loadmark::at::LOGIC);
-    telemetry::stage_begin(telemetry::stage::ROOM_SURFACE_CACHE);
-    unsafe {
-        let initial_eye = [player.pos[0], player.pos[1] + view_h_cur, player.pos[2]];
-        let initial_train_hint = tram_pos_ext(
-            &m,
-            tram_seg,
-            tram_seg_dist,
-            tram_pre_from,
-            tram_pre_total,
-            tram_pre_left,
-        );
-        let initial_leaf = recover_camera_leaf(&m, initial_eye, player.pos, initial_train_hint);
-        if valid_pvs_leaf(&m, initial_leaf) {
-            let initial_eye_under = m.leaf_liquid(initial_leaf as usize) != 0;
-            diag_stage(0x0410, "PVS CACHE");
-            rebuild_pvs_cache(&m, initial_leaf, nents, initial_eye, initial_eye_under, 0);
-            telemetry::counter(telemetry::counter::ROOM_SURFACE_CACHE_BUILDS, 1);
-            telemetry::counter(
-                telemetry::counter::ROOM_SURFACE_CACHE_BUILD_SURFACES,
-                PVS_FACE_COUNT as u32,
-            );
-            telemetry::counter(
-                telemetry::counter::ROOM_SURFACE_CACHE_BUILD_VERTICES,
-                PVS_TRI_REF_COUNT as u32,
-            );
-        }
-    }
-    telemetry::stage_end(telemetry::stage::ROOM_SURFACE_CACHE);
-    loadmark::mark(loadmark::at::SURFACES);
-
-    // Loading is over: the CD hook must not survive into gameplay, where the
-    // weapon-switch and model streams would redraw the strip over the world.
-    diag_stage(0x0420, "BUFFER CLEAR");
-    end_loading();
-    // Menu loading cards are drawn directly into the double buffers, so clear
-    // both pages once before the first gameplay frame -- otherwise sparse world
-    // coverage could leave a stale loading panel behind. On a level->level
-    // transition (keep_frame) we deliberately DON'T clear: the previous scene
-    // stays frozen (with the tiny overlay) until the first rendered frame of the
-    // new level swaps over it, so there is no black flash between levels.
-    if !keep_frame {
-        driver::with(|gpu| fb.clear(gpu, (0, 0, 0)));
-        driver::with(|gpu| gpu.wait_idle());
-        driver::with(|gpu| fb.swap(gpu));
-        driver::with(|gpu| fb.clear(gpu, (0, 0, 0)));
-        driver::with(|gpu| gpu.wait_idle());
-        driver::with(|gpu| fb.swap(gpu));
-    }
+    play_load_finish(fb, &m, nents, initial_eye, player.pos, initial_train_hint, keep_frame);
 
     // Timer 1 counts HBlanks and resets at VBlank, as the SDK's old helper set it.
     psx_io::timers::set_mode(psx_io::timers::Timer::Timer1, 0x0103);
