@@ -21,8 +21,9 @@ static mut TASK: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 static mut MIND: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 /// The schedule type a failure runs (SET_FAIL_SCHEDULE), `SCHED_NONE` for SCHED_FAIL.
 static mut FAIL: [u8; LIVE_PROPS] = [SCHED_NONE; LIVE_PROPS];
-/// The tick a WAIT task ends.
-static mut WAIT_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+/// The tick a WAIT task ends. A grunt runs no tasks: its grenade clock (`hecu_grenades`),
+/// with its weapons.
+pub(crate) static mut WAIT_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 /// m_vecLastPosition (STORE_LASTPOSITION), the zero vector when clear.
 static mut LAST_POS: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
 /// Non-enemy movement destination, including the current follow route endpoint.
@@ -113,6 +114,18 @@ pub(crate) unsafe fn set_map(map_index: u16) {
 }
 /// m_flStopTalkTime for a line that has no cooked voice.
 static mut TALK_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
+
+/// The fields an own-think kind keeps its state in (`own_think`).
+#[inline(always)]
+pub(crate) unsafe fn own_fields(pi: usize) -> own_think::Fields<'static> {
+    own_think::Fields {
+        wait: &mut *core::ptr::addr_of_mut!(WAIT_UNTIL[pi]),
+        goal: &mut *core::ptr::addr_of_mut!(MOVE_GOAL[pi]),
+        last: &mut *core::ptr::addr_of_mut!(LAST_POS[pi]),
+        fear: &mut *core::ptr::addr_of_mut!(FEAR_TIME[pi]),
+        talk: &mut *core::ptr::addr_of_mut!(TALK_UNTIL[pi]),
+    }
+}
 
 /// The clip an engine task plays on actor `pi`, if any.
 #[inline(always)]
@@ -2390,7 +2403,7 @@ unsafe fn squid_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     let pi = cx.pi;
     let seen = species::acquire(cx.m, cx.sight, pi, cx.player_pos, cx.nprops, senses::LOOK_DISTANCE);
     if seen.is_some() {
-        species::SQUID_MEAL[pi].phase = squid_meal::Phase::None;
+        species::set_squid_meal(pi, squid_meal::Meal { phase: squid_meal::Phase::None, ..species::squid_meal_now(pi) });
     } else {
         PROP_AI_TIMER[pi] = 0;
         species::squid_forage(cx.m, cx.movers, cx.sight, pi, cx.nprops);
@@ -2402,7 +2415,7 @@ unsafe fn squid_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
 #[link_section = ".text.kit.squid.squid_busy"]
 unsafe fn squid_busy(cx: &mut Ctx) -> bool {
     cx.target == PROP_TARGET_NONE
-        && species::SQUID_MEAL[cx.pi].phase != squid_meal::Phase::None
+        && species::squid_meal_now(cx.pi).phase != squid_meal::Phase::None
 }
 
 /// The hop (suprisedhop) and the dance (seecrab) follow the meal clips in the roster.

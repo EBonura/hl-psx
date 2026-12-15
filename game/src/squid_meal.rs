@@ -41,7 +41,7 @@ pub struct Meal {
     pub hungry_at: u16,
     /// The food's position. World coordinates fit an i16 (GoldSrc's +-4096 bounds, as
     /// mapsnap stores them): 12 bytes a meal instead of 20.
-    food: [i16; 3],
+    pub food: [i16; 3],
 }
 
 impl Meal {
