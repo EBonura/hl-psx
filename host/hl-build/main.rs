@@ -2551,6 +2551,27 @@ fn profiling_maps(profile: GuestProfile<'_>) -> &'static str {
     }
 }
 
+/// The maps' identities (`hl_format::snapshot`) as the cards in players' hands hold them.
+/// A cook that changes one makes the game drop that map's saved progress: only for a list
+/// that really moved, and then with this table, in the same commit.
+#[test]
+fn cooked_maps_keep_the_identity_saved_cards_hold() {
+    let rooms = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/rooms");
+    let mut moved = Vec::new();
+    for (i, line) in include_str!("map-identities.txt").lines().enumerate() {
+        let (map, want) = line.split_once(' ').unwrap();
+        // Even files are the maps, in play order; the odd ones hold their textures.
+        let path = rooms.join(format!("room_{}.psxc", i * 2));
+        let cooked = fs::read(&path)
+            .unwrap_or_else(|e| panic!("{}: {e} (cook the assets first)", path.display()));
+        let id = hl_format::snapshot::identity(&cooked).unwrap();
+        if id.to_string() != want {
+            moved.push(format!("{map} {want} -> {id}"));
+        }
+    }
+    assert!(moved.is_empty(), "saved progress would be dropped on: {}", moved.join(", "));
+}
+
 #[test]
 fn symbol_rebinding_does_not_shrink_the_tape_arena() {
     let reserve = PGO_COLLECT_STACK_RESERVE;
