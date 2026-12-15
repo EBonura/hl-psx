@@ -139,9 +139,22 @@ A `@face` that has to turn through its last 59 units can stall in a chain (the s
 `@hold t60 until expr=...` with a wide window when the exact yaw does not matter.
 
 
-`hazard.route` (`tests/chain-hazard.toml`): title, Hazard Course row, t0a0 from the start lift through doors td1 and
-td2 and the observation hall to the catwalk north of it. That catwalk ends at the door of the swimming shaft (`waterout`),
-which opens from the water side; the course continues elsewhere and the rest of t0a0 is unwritten.
+`hazard.route` plays from the title through the first jumping and ducking lanes
+in t0a0. To include the combined crouch jumps, staggered platforms and vent
+into t0a0a, derive a poll-synchronous journey from that same walk. From the
+repo root, with the compiler above and a matching disc, map and symbols, run
+
+    out=$(mktemp -d)
+    sh tests/chain/hazard-exit.sh > "$out/exit.route" || exit 1
+    /tmp/hlroute build "$out/exit.route" . "$out/exit.toml" \
+        --map "$PWD/build/ship/hl-psx.map" --disc "$PWD/build/ship/hl-psx.cue" \
+        --symbols "$PWD/build/ship/hl-psx.map" --symbols "$PWD/build/ship/symbols.txt" \
+        --tape-dir "$out/tapes" || exit 1
+    psoxide-gate run "$out/exit.toml" --hardware real --no-hw --out "$out/report"
+
+The route checks the 12 obstacle lights in stages, then requires the second
+map’s header and full health.
+Keep the frame-timed ladder and its historical scores separate from this run.
 
 A closed-loop `@hold` that times out aborts the journey, so a leg that stops moving shows as a timeout with the value
 the word held. Keep every leg's timeout generous and its target a few units short of the retail position (the player
