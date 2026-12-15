@@ -309,3 +309,41 @@ Omit the option to run the original uninterrupted route.
 
 The argument can name any unique checkpoint on a card route. Select a
 point whose assertions should survive a manual save and 30 neutral polls.
+
+## Compare controller edits after one opening
+
+Use `build-probe` with `psoxide-gate probe-suffix` to test several endings to
+the same walk. It embeds the compensated DualShock inputs as runs of equal
+poll samples. The gate can then compare the entire prefix without reopening
+tapes. The journey must use poll sync. Save and reboot steps are rejected.
+The diagnostic omits card observation. Keep the regular journey for the
+final verdict, including the card checks.
+
+The scanner exercise asks the scientist to follow, stop and follow again.
+The single-use control takes the same path and asks once. Both check the
+speaker's follow bit, the selected reply and the scanner door. The cue ID
+does not verify audible playback. The two files must use the same disc,
+map, symbols and checkpoint prefix. From the repo root with the shipped
+build in `build/ship` and the compiler built as above, run
+
+    out=$(mktemp -d)
+    for single in 0 1; do
+        awk -v single="$single" -f tests/chain/scanner.awk \
+            tests/chain/inbound-anomalous.route > "$out/$single.route" || exit 1
+        /tmp/hlroute build-probe "$out/$single.route" . "$out/$single.toml" \
+            --map "$PWD/build/ship/hl-psx.map" --disc "$PWD/build/ship/hl-psx.cue" \
+            --symbols "$PWD/build/ship/hl-psx.map" --symbols "$PWD/build/ship/symbols.txt" || exit 1
+    done
+    psoxide-gate probe-suffix --after console-room --through retinal-door-open \
+        "$out/0.toml" "$out/1.toml"
+
+Add `--stdin` to keep the anchor alive for further edits. The gate replays
+the reference from its snapshot before accepting another file. The check
+includes machine state, timing and checkpoint output. For a cold replay
+with card observation, run
+
+    /tmp/hlroute build "$out/0.route" . "$out/ordinary.toml" \
+        --map "$PWD/build/ship/hl-psx.map" --disc "$PWD/build/ship/hl-psx.cue" \
+        --symbols "$PWD/build/ship/hl-psx.map" --symbols "$PWD/build/ship/symbols.txt" \
+        --tape-dir "$out/tapes"
+    psoxide-gate run "$out/ordinary.toml" --no-hw --hardware real --out "$out/report"
