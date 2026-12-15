@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! CCrowbar::Swing against a real cooked room: the c1a1c bridge cover
+//! (brush entity 66, a louvred grate the chain route breaks crouched from
+//! above). Needs the cook output (data/rooms); a source-only checkout skips.
+
+use crate::map::Map;
+use crate::phys::{self, Mover, RayHit};
+use psx_gte::math::Mat3I16;
+use std::path::PathBuf;
+
+/// c1a1c in play order (data/rooms/room_<2 * index>.psxc).
+const C1A1C_ROOM: &str = "data/rooms/room_30.psxc";
+const COVER: usize = 66;
+/// The swing's line (CCrowbar::Swing) and the reach the port used before.
+const LINE: i32 = 32;
+const OLD_REACH: i32 = 48;
+const CROUCH_VIEW_HEIGHT: i32 = 12;
+
+fn room() -> Option<&'static Map> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(C1A1C_ROOM);
+    let Ok(bytes) = std::fs::read(&path) else {
+        eprintln!("melee: {} not found, skipping (source-only checkout)", path.display());
+        return None;
+    };
+    // The game keeps the room in a u32-aligned buffer.
+    let words: Vec<u32> = bytes
+        .chunks(4)
+        .map(|c| {
+            let mut w = [0u8; 4];
+            w[..c.len()].copy_from_slice(c);
+            u32::from_le_bytes(w)
+        })
+        .collect();
+    let words: &'static [u32] = Box::leak(words.into_boxed_slice());
+    let data: &'static [u8] =
+        unsafe { core::slice::from_raw_parts(words.as_ptr().cast(), bytes.len()) };
+    Some(Box::leak(Box::new(Map::load(data))))
+}
+
+/// Brush entity `ei` as the per-tick mover table builds a static, unrotated one.
+fn mover(m: &Map, ei: usize) -> Mover {
+    let e = m.entity(ei);
+    Mover {
+        head: e.head,
+        head0: e.head0,
+        off: e.origin,
+        center: phys::mover_bounds_center(e.center, e.origin, 4096, 0, e.head0),
+        radius: psx_math::int32::isqrt_i32(e.r2),
+        id: ei as i32,
+        rc: 4096,
+        rs: 0,
+    }
+}
+
+/// main.rs's view_rotation without roll or punch: the forward row.
+fn forward(yaw: u16, pitch: i16) -> [i32; 3] {
+    let view_yaw = 0u16.wrapping_sub(yaw >> 4);
+    let r = Mat3I16::rotate_x((pitch >> 4) as u16).mul(&Mat3I16::rotate_y(view_yaw));
+    [r.m[2][0] as i32, r.m[2][1] as i32, r.m[2][2] as i32]
+}
+
+/// The crouched gun position and the point `reach` along the view
+/// (fire_hitscan's shot_ray_component with no spread).
+fn swing(pos: [i32; 3], yaw: u16, pitch: i16, reach: i32) -> ([i32; 3], [i32; 3]) {
+    let eye = [pos[0], pos[1] + CROUCH_VIEW_HEIGHT, pos[2]];
+    let f = forward(yaw, pitch);
+    let end = [
+        eye[0] + psx_math::int32::mul_div_i32(f[0], reach, 4096),
+        eye[1] + psx_math::int32::mul_div_i32(f[1], reach, 4096),
+        eye[2] + psx_math::int32::mul_div_i32(f[2], reach, 4096),
+    ];
+    (eye, end)
+}
+
+fn crowbar(m: &Map, movers: &[Mover], pos: [i32; 3], yaw: u16, pitch: i16) -> Option<RayHit> {
+    let (eye, end) = swing(pos, yaw, pitch, LINE);
+    phys::crowbar_world_hit(m, movers, eye, end)
+}
+
+fn old_line(m: &Map, movers: &[Mover], pos: [i32; 3], yaw: u16, pitch: i16) -> Option<RayHit> {
+    let (eye, end) = swing(pos, yaw, pitch, OLD_REACH);
+    phys::trace_line(m, movers, eye, end)
+}
+
+fn dist(a: [i32; 3], b: [i32; 3]) -> i32 {
+    let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    psx_math::int32::isqrt_i32(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+}
+
+/// The chain's two recorded swings (2 MiB emulator runs, tick logs of
+/// LOGIC_PLAYER_POS/YAW/PITCH at the first swing of step 2049): c8 missed for
+/// 600 ticks, u7 broke the cover with its first swing.
+const C8: ([i32; 3], u16, i16) = ([-998, -2559, -341], 2112, -447);
+const U7: ([i32; 3], u16, i16) = ([-997, -2559, -342], 2137, -439);
+/// The crouched player's floor beside the cover (feet: centre - 18).
+const FLOOR_UP: i32 = -2577;
+
+#[test]
+fn the_old_48_unit_line_decided_the_chain_by_slat_luck() {
+    let Some(m) = room() else { return };
+    let movers = [mover(m, COVER)];
+    // c8: the centre line passes between the louvres.
+    assert!(old_line(m, &movers, C8.0, C8.1, C8.2).is_none());
+    // u7: it meets a louvre, but farther than CCrowbar::Swing's 32-unit line.
+    let (eye, _) = swing(U7.0, U7.1, U7.2, LINE);
+    let hit = old_line(m, &movers, U7.0, U7.1, U7.2).expect("u7 line hit");
+    assert_eq!(hit.mover, COVER as i32);
+    assert!(dist(hit.pos, eye) > LINE, "{} units", dist(hit.pos, eye));
+}
+
+#[test]
+fn from_the_recorded_spots_the_original_swing_strikes_the_floor_beside_the_cover() {
+    let Some(m) = room() else { return };
+    let movers = [mover(m, COVER)];
+    for (name, (pos, yaw, pitch)) in [("c8", C8), ("u7", U7)] {
+        // The line falls a unit short of the louvres, the head hull meets the
+        // cover, and FindHullIntersection's nearest corner line ends on the
+        // world floor the player crouches on, so the world takes the blow.
+        let (eye, end) = swing(pos, yaw, pitch, LINE);
+        assert!(phys::trace_line(m, &movers, eye, end).is_none(), "{name}: line misses");
+        let hit = crowbar(m, &movers, pos, yaw, pitch).unwrap_or_else(|| panic!("{name}: no hit"));
+        assert_eq!((hit.mover, hit.pos[1]), (-1, FLOOR_UP), "{name}: {:?}", hit.pos);
+    }
+}
+
+#[test]
+fn over_the_cover_every_downward_swing_breaks_it() {
+    let Some(m) = room() else { return };
+    let movers = [mover(m, COVER)];
+    // Nine units further out over the louvres than the recorded spots.
+    let over = [-998, -2559, -350];
+    for pitch in [-900i16, -800, -700, -600, -500, -447, -400, -300] {
+        let hit = crowbar(m, &movers, over, U7.1, pitch).map(|h| h.mover);
+        assert_eq!(hit, Some(COVER as i32), "pitch {pitch}");
+    }
+}
+
+#[test]
+fn a_line_hit_wins_and_no_swing_strikes_through_solid() {
+    let Some(m) = room() else { return };
+    let movers = [mover(m, COVER)];
+    for pos in [C8.0, [-998, -2550, -390]] {
+        for yaw in (0..4096u16).step_by(64) {
+            for pitch in [-600i16, 0, 300] {
+                let (eye, end) = swing(pos, yaw, pitch, LINE);
+                let Some(hit) = phys::crowbar_world_hit(m, &movers, eye, end) else { continue };
+                if let Some(line) = phys::trace_line(m, &movers, eye, end) {
+                    assert_eq!((hit.pos, hit.mover), (line.pos, line.mover), "yaw {yaw}");
+                }
+                // Short of the struck point the way is clear of the world.
+                let short = [
+                    eye[0] + (hit.pos[0] - eye[0]) * 3 / 4,
+                    eye[1] + (hit.pos[1] - eye[1]) * 3 / 4,
+                    eye[2] + (hit.pos[2] - eye[2]) * 3 / 4,
+                ];
+                assert!(phys::line_clear_world(m, eye, short), "{pos:?} yaw {yaw} pitch {pitch}: {:?}", hit.pos);
+                // No farther than FindHullIntersection's longest line.
+                assert!(dist(hit.pos, eye) <= 2 * LINE + 29, "{pos:?} yaw {yaw}: {:?}", hit.pos);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wall_edge_only_the_hull_meets_is_struck_and_the_open_crawlway_is_not() {
+    let Some(m) = room() else { return };
+    let movers = [mover(m, COVER)];
+    // Over the cover, looking level along +x: the line runs clear, the head
+    // hull meets the wall 16 units to the side.
+    let over = [-998, -2550, -390];
+    let (eye, end) = swing(over, 1536, 0, LINE);
+    assert!(phys::trace_line(m, &movers, eye, end).is_none());
+    let hit = phys::crowbar_world_hit(m, &movers, eye, end).expect("wall edge struck");
+    assert_eq!(hit.mover, -1);
+    // FindHullIntersection: a corner line can end past the 32-unit line.
+    assert!(dist(hit.pos, eye) <= 2 * LINE + 29);
+    // Level along the crawlway from the recorded spot: nothing in reach.
+    let (eye, end) = swing(C8.0, 0, 0, LINE);
+    assert!(phys::crowbar_world_hit(m, &movers, eye, end).is_none());
+}
+
+#[test]
+fn an_actor_behind_the_struck_cover_is_not_hit() {
+    let Some(m) = room() else { return };
+    let movers = [mover(m, COVER)];
+    // fire_hitscan puts the world hit on its own 48-unit scale; an actor is
+    // only struck when its fraction is not beyond that.
+    let over = [-998, -2559, -350];
+    let (eye, end48) = swing(over, U7.1, -600, OLD_REACH);
+    let (_, end32) = swing(over, U7.1, -600, LINE);
+    let hit = phys::crowbar_world_hit(m, &movers, eye, end32).expect("cover");
+    assert_eq!(hit.mover, COVER as i32);
+    let limit = phys::frac_along(eye, end48, hit.pos);
+    let beyond = [
+        hit.pos[0] + (end48[0] - eye[0]) / 4,
+        hit.pos[1] + (end48[1] - eye[1]) / 4,
+        hit.pos[2] + (end48[2] - eye[2]) / 4,
+    ];
+    let before = [(eye[0] + hit.pos[0]) / 2, (eye[1] + hit.pos[1]) / 2, (eye[2] + hit.pos[2]) / 2];
+    assert!(phys::frac_along(eye, end48, beyond) > limit, "under the grate stays behind it");
+    assert!(phys::frac_along(eye, end48, before) <= limit, "in front of it is struck first");
+}

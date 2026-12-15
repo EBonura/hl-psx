@@ -217,7 +217,7 @@ unsafe fn pal_rgb555_at(base: *const u8, off: usize) -> (u8, u8, u8) {
 /// brightness curve. Costs 320 curve evaluations and runs only on map load and
 /// on a brightness change, so it is kept out of the hot text bucket.
 #[inline(never)]
-#[link_section = ".psx_cold.brightness"]
+#[cfg_attr(target_arch = "mips", link_section = ".psx_cold.brightness")]
 fn expand_light_palettes() {
     let base = unsafe { LIGHT_PAL_SRC };
     if base.is_null() {
@@ -749,7 +749,7 @@ mod tri_pair_tests {
 impl Map {
     /// Load overlay code (loadovl.rs): only the map load reads a header.
     #[optimize(size)]
-    #[link_section = ".text.overlay.load.map_load"]
+    #[cfg_attr(target_arch = "mips", link_section = ".text.overlay.load.map_load")]
     pub fn load(data: &'static [u8]) -> Map {
         let magic = rd_u32(data, cooked::HEADER_MAGIC_OFFSET);
         let n_verts = rd_u32(data, cooked::HEADER_VERT_COUNT_OFFSET) as usize;

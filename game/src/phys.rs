@@ -1570,6 +1570,85 @@ pub fn trace_line_skip(
     })
 }
 
+/// Half extents of head_hull and VEC_DUCK_HULL (-16,-16,-18)..(16,16,18), in
+/// the port's (x, up, y) order.
+const HEAD_HULL_HALF: [i32; 3] = [16, 18, 16];
+
+/// CCrowbar::Swing's world and brush part (crowbar.cpp). A line from the gun
+/// position `src` to `line_end` (32 units along the view); when it meets
+/// nothing, head_hull (hull 3) swept along the same segment, and for a hull
+/// hit FindHullIntersection: the line to twice the hull's end point, else the
+/// nearest hit of the lines to that point's eight duck-hull corners (first
+/// corner wins a tie, in the original's x, y, z loop order). A hull hit that
+/// none of those lines meets keeps the hull's end point and normal, as the
+/// original keeps the hull trace. Actors are not traced here. `frac` of the
+/// result is along whichever segment produced it, so callers use `pos`.
+#[inline(never)]
+#[optimize(size)]
+pub fn crowbar_world_hit(
+    map: &Map,
+    movers: &[Mover],
+    src: [i32; 3],
+    line_end: [i32; 3],
+) -> Option<RayHit> {
+    if let Some(hit) = trace_line(map, movers, src, line_end) {
+        return Some(hit);
+    }
+    if map.hull3_head < 0 {
+        return None;
+    }
+    let hull = trace_all(map, map.hull3_head, movers, src, line_end);
+    if hull.frac >= 4096 {
+        return None;
+    }
+    let mut hull_end = [0; 3];
+    let mut far = [0; 3];
+    for k in 0..3 {
+        hull_end[k] = src[k] + (((line_end[k] - src[k]) * hull.frac) >> 12);
+        far[k] = src[k] + 2 * (hull_end[k] - src[k]);
+    }
+    if let Some(hit) = trace_line(map, movers, src, far) {
+        return Some(hit);
+    }
+    let mut best: Option<RayHit> = None;
+    let mut best_d2 = i32::MAX;
+    for corner in 0..8u32 {
+        // GoldSrc loops x (i), y (j), z (k) with k innermost; its y is the
+        // port's third axis and its z the port's up axis.
+        let sign = |bit: u32| if corner & bit == 0 { -1 } else { 1 };
+        let end = [
+            far[0] + sign(4) * HEAD_HULL_HALF[0],
+            far[1] + sign(1) * HEAD_HULL_HALF[1],
+            far[2] + sign(2) * HEAD_HULL_HALF[2],
+        ];
+        if let Some(hit) = trace_line(map, movers, src, end) {
+            let d = [hit.pos[0] - src[0], hit.pos[1] - src[1], hit.pos[2] - src[2]];
+            let d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            if d2 < best_d2 {
+                best_d2 = d2;
+                best = Some(hit);
+            }
+        }
+    }
+    best.or(Some(RayHit { frac: hull.frac, pos: hull_end, normal: hull.normal, mover: hull.mover }))
+}
+
+/// How far along `src`..`end` the point `pos` lies, projected onto the
+/// segment, as a Q0.12 fraction (not clamped above 4096): the scale a melee
+/// swing compares actor hits against its world hit on.
+#[inline(never)]
+#[optimize(size)]
+pub fn frac_along(src: [i32; 3], end: [i32; 3], pos: [i32; 3]) -> i32 {
+    let d = [end[0] - src[0], end[1] - src[1], end[2] - src[2]];
+    let p = [pos[0] - src[0], pos[1] - src[1], pos[2] - src[2]];
+    let len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    let along = p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
+    if len2 <= 0 || along <= 0 {
+        return 0;
+    }
+    psx_math::int32::mul_div_i32(along, 4096, len2)
+}
+
 #[optimize(size)]
 /// Point sweep for a translated pushable face. Ordinary interaction/LOS rays
 /// treat `startsolid` as no hit, but that lets a box sample already quantized

@@ -17,6 +17,7 @@ psx-settings = { path = "../../.psoxide/sdk/crates/psx-settings", default-featur
 psx-hw = { path = "../../.psoxide/crates/psx-hw" }
 psx-spu = { path = "../../.psoxide/sdk/crates/psx-spu" }
 psx-sfx = { path = "../../.psoxide/sdk/crates/psx-sfx" }
+psx-gte = { path = "../../.psoxide/sdk/crates/psx-gte" }
 psx-math = { path = "../../.psoxide/sdk/crates/psx-math" }
 psx-pack = { path = "../../.psoxide/sdk/crates/psx-pack" }
 psx-segments = { path = "../../.psoxide/sdk/crates/psx-segments" }

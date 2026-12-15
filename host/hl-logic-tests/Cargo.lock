@@ -21,6 +21,7 @@ dependencies = [
  "psx-display",
  "psx-engine",
  "psx-goldsrc",
+ "psx-gte",
  "psx-hw",
  "psx-io",
  "psx-math",
