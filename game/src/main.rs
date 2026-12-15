@@ -32118,6 +32118,16 @@ const _: () = assert!(
         && QUAD_CTX_SCRATCH_OFFSET + core::mem::size_of::<QuadCtx>() <= scratchpad::SIZE
 );
 
+// The low half carries exactly once when x is in -352..=671. Subtract
+// that carry from the y bias. If x is out of range the low mask already
+// rejects the point, regardless of the carry. This is a sufficient bound
+// for GPU extent, never a reason to discard an off-box primitive.
+#[inline(always)]
+fn packed_extent_code(xy: u32) -> u32 {
+    const BIAS: u32 = ((136 - 1) << 16) | (0x8000 + 352);
+    (xy ^ 0x8000).wrapping_add(BIAS) & 0xfe00_fc00
+}
+
 #[inline(never)]
 unsafe fn try_emit_quad_ctx(
     cx: *const QuadCtx,
@@ -32163,15 +32173,17 @@ unsafe fn try_emit_quad_ctx(
     // shipping native-patch path emits only GT4s, but keeping one signature
     // avoids duplicating this hot dispatch function.
     let _ = np;
+    // Inside the GPU extent box neither coordinate can reach the GTE clamp.
+    let extent_code = packed_extent_code(pack_vertex_word(pa.sx, pa.sy))
+        | packed_extent_code(pack_vertex_word(pb.sx, pb.sy))
+        | packed_extent_code(pack_vertex_word(pc.sx, pc.sy))
+        | packed_extent_code(pack_vertex_word(pd.sx, pd.sy));
     let clamped = |q: &Projected| q.sx <= -1023 || q.sx >= 1023 || q.sy <= -1023 || q.sy >= 1023;
     if pa.sz < NEAR
         || pb.sz < NEAR
         || pc.sz < NEAR
         || pd.sz < NEAR
-        || clamped(&pa)
-        || clamped(&pb)
-        || clamped(&pc)
-        || clamped(&pd)
+        || (extent_code != 0 && (clamped(&pa) || clamped(&pb) || clamped(&pc) || clamped(&pd)))
     {
         // Tell the caller WHY. A cooked quad rejected here is geometrically
         // fine, it just needs clipping, so the native-patch walker can keep
@@ -32202,10 +32214,6 @@ unsafe fn try_emit_quad_ctx(
     // into the screen-space splitter, so the split route is cache-safe.
     // A shared fixed-box proof avoids exact per-triangle extrema for the
     // common case. Outliers retain both original tests and split decisions.
-    let extent_code = psx_engine::projection::gpu_extent_box_code([pa.sx, pa.sy])
-        | psx_engine::projection::gpu_extent_box_code([pb.sx, pb.sy])
-        | psx_engine::projection::gpu_extent_box_code([pc.sx, pc.sy])
-        | psx_engine::projection::gpu_extent_box_code([pd.sx, pd.sy]);
     if extent_code != 0
         && !render::quad_fits_gpu_xy(
             pack_vertex_word(pa.sx, pa.sy),
