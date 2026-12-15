@@ -367,10 +367,15 @@ pub fn chains(nodes: &[Node]) -> Result<Chains, String> {
 /// appended again: a map whose rooms are cooked a second time (`cook`'s corner-read retry)
 /// collects its logic twice.
 pub fn report(nodes: &[Node], map: &str) -> Result<Chains, String> {
+    let path = std::env::var_os("LOGIC_CHAIN_REPORT");
+    report_to(nodes, map, path.as_deref().map(std::path::Path::new))
+}
+
+fn report_to(nodes: &[Node], map: &str, path: Option<&std::path::Path>) -> Result<Chains, String> {
     let found = chains(nodes)?;
-    if let Some(path) = std::env::var_os("LOGIC_CHAIN_REPORT") {
+    if let Some(path) = path {
         use std::io::Write as _;
-        let held = std::fs::read_to_string(&path).unwrap_or_default();
+        let held = std::fs::read_to_string(path).unwrap_or_default();
         let held: std::collections::HashSet<&str> = held.lines().collect();
         let mut text = String::new();
         for shape in &found.shapes {
@@ -383,9 +388,9 @@ pub fn report(nodes: &[Node], map: &str) -> Result<Chains, String> {
         std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&path)
+            .open(path)
             .and_then(|mut file| file.write_all(text.as_bytes()))
-            .map_err(|error| format!("append {}: {error}", std::path::Path::new(&path).display()))?;
+            .map_err(|error| format!("append {}: {error}", path.display()))?;
     }
     Ok(found)
 }
@@ -552,13 +557,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("chains.txt");
         std::fs::write(&path, "").unwrap();
-        // No other test reads or writes this variable.
-        std::env::set_var("LOGIC_CHAIN_REPORT", &path);
+        // Other entity tests call report concurrently. Keep the path local.
         let nodes = [relay(5, 1), relay(1, 0)];
-        report(&nodes, "c1a0").unwrap();
-        report(&nodes, "c1a0").unwrap();
-        report(&nodes, "c1a1").unwrap();
-        std::env::remove_var("LOGIC_CHAIN_REPORT");
+        for map in ["c1a0", "c1a0", "c1a1"] {
+            report_to(&nodes, map, Some(&path)).unwrap();
+        }
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(text.lines().count(), 2, "{text}");
