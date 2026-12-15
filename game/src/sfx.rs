@@ -458,6 +458,16 @@ unsafe fn staged(id: u8) -> Option<([u8; 2], psx_asset::Audio<'static>)> {
     Some((window.slots, psx_asset::Audio::from_bytes(window.clip(id)?).ok()?))
 }
 
+/// The room's speech holds line `id`.
+pub unsafe fn has_line(id: u8) -> bool {
+    #[cfg(hl_voice_windows)]
+    if staged(id).is_some() {
+        return true;
+    }
+    let _ = id;
+    false
+}
+
 #[inline]
 pub unsafe fn play_voice_authored(
     local_id: u8,

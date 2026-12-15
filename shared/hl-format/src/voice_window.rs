@@ -2,9 +2,26 @@
 //! original room's end-relative door seals and sky boxes.
 pub const MAGIC: &[u8; 4] = b"HVW1";
 pub const EXTRA: [u8; 2] = [96, 99];
-pub const COUNT: usize = 103;
+pub const COUNT: usize = (talk::FIRST + 2 * talk::SPEAKER) as usize;
 pub const TABLE: usize = (COUNT * 4 + 15) & !15;
 pub const FOOTER: usize = 16;
+
+/// The talk monsters' lines after the disaster (CTalkMonster's groups): a scientist's
+/// `SPEAKER` lines from `FIRST`, then Barney's, each group at its offset.
+pub mod talk {
+    pub const FIRST: u8 = 103;
+    pub const SPEAKER: u8 = 12;
+    /// TLK_PLHURT1 to 3: the player at half, a quarter and an eighth of full health.
+    pub const PLAYER_HURT: u8 = 0;
+    /// TLK_WOUND, then TLK_MORTAL.
+    pub const WOUND: u8 = 3;
+    pub const IDLE: u8 = 5;
+    pub const IDLES: u8 = 2;
+    pub const QUESTION: u8 = 7;
+    pub const QUESTIONS: u8 = 2;
+    pub const ANSWER: u8 = 9;
+    pub const ANSWERS: u8 = 3;
+}
 
 #[derive(Clone, Copy)]
 pub struct Window<'a> {

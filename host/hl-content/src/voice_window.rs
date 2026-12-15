@@ -129,17 +129,17 @@ pub fn pack(
 
 #[test]
 fn reserve_a_second_slot_before_sharing_a_single_speakers_storage() {
-    let single = plan(1, &[6400], &[6400], &[], 13232).unwrap();
+    let single = plan(1, &[6400], &[6400], &[], TABLE + FOOTER + 12800).unwrap();
     assert_eq!(
         (single.slots, single.slot_bytes, single.freed),
         (1, 6384, 6384)
     );
     assert!(plan(2, &[6400], &[6400], &[], 50000).is_none());
     assert!(plan(1, &[6400], &[8000], &[(2, 8000)], 50000).is_none());
-    let pool = plan(1, &[6400], &[8000], &[(2, 8000), (3, 1648)], 24480).unwrap();
-    assert_eq!((pool.slots, pool.arena, pool.moved), (2, 24480, vec![2, 3]));
+    let pool = plan(1, &[6400], &[8000], &[(2, 8000), (3, 1648)], TABLE + FOOTER + 24048).unwrap();
+    assert_eq!((pool.slots, pool.arena, pool.moved), (2, TABLE + FOOTER + 24048, vec![2, 3]));
     assert_eq!(pool.freed, 2 * pool.slot_bytes);
-    assert!(plan(1, &[6400], &[8000], &[(2, 8000), (3, 1648)], 24479).is_none());
+    assert!(plan(1, &[6400], &[8000], &[(2, 8000), (3, 1648)], TABLE + FOOTER + 24047).is_none());
     assert!(plan(1, &[6400], &[8000], &[(2, 8000), (3, 1632)], 50000).is_none());
 }
 
@@ -155,7 +155,7 @@ fn room_speech_keeps_end_relative_world_data_and_rejects_bad_offsets() {
     let original = sample(64);
     let extra = sample(32);
     let mut bank = vec![original.clone(), sample(16)];
-    let pool = plan(1, &[96], &[64], &[], 592).unwrap();
+    let pool = plan(1, &[96], &[64], &[], TABLE + FOOTER + 160).unwrap();
     let mut appendix = pack(7, &pool, &mut bank, &[0], &[(96, extra.clone())], sample);
     let world = b"world-SKB2-DSL1";
     let mut room = world.to_vec();
@@ -170,7 +170,7 @@ fn room_speech_keeps_end_relative_world_data_and_rejects_bad_offsets() {
     assert_eq!(window.clip(0), Some(original.as_slice()));
     assert_eq!(window.clip(96), Some(extra.as_slice()));
     assert!(window.clip(1).is_none());
-    assert!(window.clip(103).is_none());
+    assert!(window.clip(COUNT as u8).is_none());
     assert!(split(&room, 8).is_none());
     assert_eq!(split(world, 7).unwrap().0, world);
     room[16 + TABLE + 8] = 0;
