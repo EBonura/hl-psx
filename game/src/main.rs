@@ -75,6 +75,7 @@ mod hev;
 mod proj_fx;
 mod proj_logic;
 mod pushable_transition;
+mod pushable_water;
 #[allow(dead_code)]
 mod senses;
 mod sentry_wake;
@@ -8107,26 +8108,12 @@ fn pushable_buoyancy(e: map::Ent) -> i32 {
 unsafe fn pushable_float_step(m: &Map, nents: usize, e: map::Ent, vy: i32) -> Option<i32> {
     let c = pushable_world_center(e, e.origin);
     let h = pushable_half_extents(e)[1];
-    let bottom = c[1] - h;
-    if !water_touch(m, nents, [c[0], bottom + 1, c[2]]) {
-        return None;
-    }
-    let depth = if water_touch(m, nents, [c[0], c[1] + h, c[2]]) {
-        2 * h
-    } else {
-        let (mut wet, mut dry) = (1, 2 * h);
-        let mut i = 0;
-        while i < 5 {
-            let mid = (wet + dry) / 2;
-            if water_touch(m, nents, [c[0], bottom + mid, c[2]]) {
-                wet = mid;
-            } else {
-                dry = mid;
-            }
-            i += 1;
-        }
-        (wet + dry) / 2
-    };
+    let sample = |dy| [c[0], c[1] + dy, c[2]];
+    let depth = pushable_water::depth(
+        h,
+        |dy| water_touch(m, nents, sample(dy)),
+        |dy| point_in_water(m, nents, sample(dy)),
+    )?;
     // Gravity (800 u/s^2) balances the lift at depth 800 / skin. GoldSrc
     // integrates the two undamped at 60-100 fps and the carts it spawns near
     // that depth bob by a unit or two (c2a4a's crates in the Xash capture);

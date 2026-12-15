@@ -83,6 +83,9 @@ pub mod segments;
 #[path = "../../../game/src/ground_logic.rs"]
 pub mod ground_logic;
 
+#[path = "../../../game/src/pushable_water.rs"]
+pub mod pushable_water;
+
 #[path = "../../../game/src/logic_state.rs"]
 pub mod logic_state;
 #[path = "../../../game/src/mapsnap_port.rs"]
