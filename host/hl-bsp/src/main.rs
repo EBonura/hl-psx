@@ -18850,7 +18850,8 @@ fn cook_mdl(
             }
         })
     };
-    let mouth_controller = if human_bodygroups { controller(4) } else { None };
+    let mouth_controller =
+        if human_bodygroups || model_name == "gman" { controller(4) } else { None };
     let head_controller = if human_bodygroups { controller(0) } else { None };
 
     // Textures: human models keep them in an external <base>T.mdl (numtextures==0).
