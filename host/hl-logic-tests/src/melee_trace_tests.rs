@@ -190,13 +190,21 @@ fn an_actor_behind_the_struck_cover_is_not_hit() {
     let (_, end32) = swing(over, U7.1, -600, LINE);
     let hit = phys::crowbar_world_hit(m, &movers, eye, end32).expect("cover");
     assert_eq!(hit.mover, COVER as i32);
-    let limit = phys::frac_along(eye, end48, hit.pos);
+    let limit = view_frac(eye, U7.1, -600, hit.pos);
     let beyond = [
         hit.pos[0] + (end48[0] - eye[0]) / 4,
         hit.pos[1] + (end48[1] - eye[1]) / 4,
         hit.pos[2] + (end48[2] - eye[2]) / 4,
     ];
     let before = [(eye[0] + hit.pos[0]) / 2, (eye[1] + hit.pos[1]) / 2, (eye[2] + hit.pos[2]) / 2];
-    assert!(phys::frac_along(eye, end48, beyond) > limit, "under the grate stays behind it");
-    assert!(phys::frac_along(eye, end48, before) <= limit, "in front of it is struck first");
+    assert!(view_frac(eye, U7.1, -600, beyond) > limit, "under the grate stays behind it");
+    assert!(view_frac(eye, U7.1, -600, before) <= limit, "in front of it is struck first");
+}
+
+/// fire_hitscan's scale for ranking a melee hit: depth along the view
+/// (dot12 of the forward row) over the 48-unit reach, Q0.12.
+fn view_frac(eye: [i32; 3], yaw: u16, pitch: i16, pos: [i32; 3]) -> i32 {
+    let f = forward(yaw, pitch);
+    let depth = (f[0] * (pos[0] - eye[0]) + f[1] * (pos[1] - eye[1]) + f[2] * (pos[2] - eye[2])) >> 12;
+    psx_math::int32::mul_div_i32(depth, 4096, OLD_REACH)
 }

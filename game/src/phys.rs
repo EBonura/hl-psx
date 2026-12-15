@@ -1633,22 +1633,6 @@ pub fn crowbar_world_hit(
     best.or(Some(RayHit { frac: hull.frac, pos: hull_end, normal: hull.normal, mover: hull.mover }))
 }
 
-/// How far along `src`..`end` the point `pos` lies, projected onto the
-/// segment, as a Q0.12 fraction (not clamped above 4096): the scale a melee
-/// swing compares actor hits against its world hit on.
-#[inline(never)]
-#[optimize(size)]
-pub fn frac_along(src: [i32; 3], end: [i32; 3], pos: [i32; 3]) -> i32 {
-    let d = [end[0] - src[0], end[1] - src[1], end[2] - src[2]];
-    let p = [pos[0] - src[0], pos[1] - src[1], pos[2] - src[2]];
-    let len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-    let along = p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
-    if len2 <= 0 || along <= 0 {
-        return 0;
-    }
-    psx_math::int32::mul_div_i32(along, 4096, len2)
-}
-
 #[optimize(size)]
 /// Point sweep for a translated pushable face. Ordinary interaction/LOS rays
 /// treat `startsolid` as no hit, but that lets a box sample already quantized

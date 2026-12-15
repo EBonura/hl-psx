@@ -26003,8 +26003,7 @@ unsafe fn fire_hitscan(
         eye[2] + shot_component(2),
     ];
     // A swing meets the world and brushes as CCrowbar::Swing does (a 32 unit
-    // line, then the head hull and FindHullIntersection), with the hit placed
-    // on this shot's own scale so actors further along it stay behind it.
+    // line, then the head hull and FindHullIntersection).
     let world_hit = if club_damage {
         let line_end = [
             eye[0] + mul_div_i32(end[0] - eye[0], CROWBAR_LINE, range.max(1)),
@@ -26012,7 +26011,8 @@ unsafe fn fire_hitscan(
             eye[2] + mul_div_i32(end[2] - eye[2], CROWBAR_LINE, range.max(1)),
         ];
         phys::crowbar_world_hit(m, movers, eye, line_end).map(|mut hit| {
-            hit.frac = phys::frac_along(eye, end, hit.pos);
+            // The depth along the view on the scale actor hits use below.
+            hit.frac = mul_div_i32(dot12(rot.m[2], hit.pos) + base_t[2], 4096, range.max(1));
             hit
         })
     } else {
