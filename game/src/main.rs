@@ -9739,36 +9739,57 @@ fn aabb_overlaps(amins: [i32; 3], amaxs: [i32; 3], bmins: [i32; 3], bmaxs: [i32;
 /// visibility false positives cost draw work, while false negatives make
 /// gameplay objects disappear.
 #[optimize(size)]
-fn box_touches_pvs_node(m: &Map, node: i32, mins: [i32; 3], maxs: [i32; 3], depth: u16) -> bool {
-    if node < 0 {
-        return pvs_leaf_visible(m, (-node - 1) as usize);
-    }
-    if node as usize >= m.n_nodes || depth > 256 {
-        return true; // malformed/cyclic tree: preserve the actor conservatively
-    }
-    let nd = m.node(node as usize);
-    let mut near = [0; 3];
-    let mut far = [0; 3];
-    let mut axis = 0usize;
-    while axis < 3 {
-        if nd.n[axis] >= 0 {
-            near[axis] = mins[axis];
-            far[axis] = maxs[axis];
-        } else {
-            near[axis] = maxs[axis];
-            far[axis] = mins[axis];
+fn box_touches_pvs_node(
+    m: &Map,
+    mut node: i32,
+    mins: [i32; 3],
+    maxs: [i32; 3],
+    mut depth: u16,
+) -> bool {
+    loop {
+        if node < 0 {
+            return pvs_leaf_visible(m, (-node - 1) as usize);
         }
-        axis += 1;
-    }
-    let min_side = dot12_q5(nd.n, near) - nd.dist_q5;
-    let max_side = dot12_q5(nd.n, far) - nd.dist_q5;
-    if min_side >= 0 {
-        box_touches_pvs_node(m, nd.c0, mins, maxs, depth + 1)
-    } else if max_side < 0 {
-        box_touches_pvs_node(m, nd.c1, mins, maxs, depth + 1)
-    } else {
-        box_touches_pvs_node(m, nd.c0, mins, maxs, depth + 1)
-            || box_touches_pvs_node(m, nd.c1, mins, maxs, depth + 1)
+        if node as usize >= m.n_nodes || depth > 256 {
+            return true;
+        }
+        let nd = m.visibility_node(node as usize);
+        let (min_side, max_side) = if nd.axis != 0 {
+            // The top two reference bits encode +X/+Y/+Z as 1..=3.
+            // Preserve the Q14 multiply's wrapping before converting to Q5.
+            let axis = (nd.axis - 1) as usize;
+            let side = |p: i32| {
+                p.wrapping_mul(map::PLANE_NORMAL_ONE) >> (map::PLANE_NORMAL_FRAC_BITS - 5)
+            };
+            (side(mins[axis]), side(maxs[axis]))
+        } else {
+            let mut near = [0; 3];
+            let mut far = [0; 3];
+            let mut axis = 0usize;
+            while axis < 3 {
+                if nd.n[axis] >= 0 {
+                    near[axis] = mins[axis];
+                    far[axis] = maxs[axis];
+                } else {
+                    near[axis] = maxs[axis];
+                    far[axis] = mins[axis];
+                }
+                axis += 1;
+            }
+            (dot12_q5(nd.n, near), dot12_q5(nd.n, far))
+        };
+        depth += 1;
+        // Recurse only for the front half of a straddling box.
+        if min_side - nd.dist_q5 >= 0 {
+            node = nd.c0 as i32;
+        } else {
+            if max_side - nd.dist_q5 >= 0
+                && box_touches_pvs_node(m, nd.c0 as i32, mins, maxs, depth)
+            {
+                return true;
+            }
+            node = nd.c1 as i32;
+        }
     }
 }
 

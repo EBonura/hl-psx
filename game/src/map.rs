@@ -1494,12 +1494,24 @@ impl Map {
     #[inline(always)]
     pub fn clipnode(&self, i: usize) -> ClipNode {
         let o = self.clipn_off + i * CLIPNODE_SZ;
+        self.tagged_node(o)
+    }
+
+    /// Both node tables start with a plane reference and two signed children.
+    /// Keep the axial tag for box tests instead of expanding a unit normal.
+    #[inline(always)]
+    pub fn visibility_node(&self, i: usize) -> ClipNode {
+        self.tagged_node(self.nodes_off + i * NODE_SZ)
+    }
+
+    #[inline(always)]
+    fn tagged_node(&self, o: usize) -> ClipNode {
         let plane_ref = rd_u16(self.data, o);
         // The tag picks the table: a generic node reads its 10-byte record,
         // an axial one only its distance word (its normal is the axis).
         let axis = (plane_ref >> cooked::PLANE_REF_TAG_SHIFT) as u8;
         let plane = (plane_ref & cooked::PLANE_REF_INDEX_MASK) as usize;
-        // Clipnode plane references are cook-validated. Decode the plane
+        // Both tables have cook-validated plane references. Decode the plane
         // directly here: routing this hot traversal through plane() kept a
         // bounds branch and an out-of-line call on every BSP node visit.
         let (n, dist_q5) = if axis == 0 {
