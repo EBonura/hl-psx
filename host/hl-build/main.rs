@@ -4004,7 +4004,8 @@ fn twin_key(repository: &Path, features: Option<&str>) -> Result<String> {
         Ok(())
     }
     let mut hasher = Sha256::new();
-    hasher.update(b"rebind-elf-v2");
+    hasher.update(b"rebind-elf-v3");
+    hasher.update(PGO_COLLECT_STACK_MIN.to_le_bytes());
     hasher.update(features.unwrap_or("").as_bytes());
     hasher.update(
         env::var("HLPSX_COLLECT_MAPS")
@@ -4039,31 +4040,17 @@ fn twin_key(repository: &Path, features: Option<&str>) -> Result<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-/// Build the ELF twin of the shipping code: the collect flags and no profile, linked as an ELF
-/// that keeps its DWARF, at a stack reserve that links.
+/// The symbol-only ELF never runs. Link once at the smallest permitted
+/// collection reserve, since retrying from the top recompiles the game
+/// just to recover the same symbols. Playable and tape links select their
+/// own stack budgets independently.
 fn compile_twin(repository: &Path, psoxide: &Path, features: Option<&str>) -> Result<PathBuf> {
-    let mut reserve = PGO_COLLECT_STACK_RESERVE;
-    loop {
-        match compile_game(
-            repository,
-            psoxide,
-            features,
-            GuestProfile::RebindElf(reserve),
-        ) {
-            Ok(exe) => return Ok(exe),
-            Err(error) => {
-                let message = error.to_string();
-                let Some(over) = overflowed_by(&message) else {
-                    return Err(error);
-                };
-                let wanted = reserve.saturating_sub(over.div_ceil(256) * 256);
-                if wanted < PGO_COLLECT_STACK_MIN {
-                    return Err(message.into());
-                }
-                reserve = wanted;
-            }
-        }
-    }
+    compile_game(
+        repository,
+        psoxide,
+        features,
+        GuestProfile::RebindElf(PGO_COLLECT_STACK_MIN),
+    )
 }
 
 /// A profile-guided link: the image, the hot call-site threshold it was
