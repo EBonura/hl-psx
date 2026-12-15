@@ -71,8 +71,8 @@ pub unsafe fn step(
         crate::LOGIC_PLAYER_SUIT = 1;
         if !weapons.owns(crate::W_CROWBAR) {
             weapons.give_weapon(crate::W_CROWBAR);
-            weapons.select(crate::W_CROWBAR);
         }
+        weapons.select(crate::W_CROWBAR);
         return (out, None);
     }
     let (mut pass, mut li, mut t) = AT;
