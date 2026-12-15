@@ -547,6 +547,8 @@ fn latest_sequence(staging: &mut [u8]) -> u32 {
 #[cfg(target_arch = "mips")]
 #[inline(never)]
 #[optimize(size)]
+// Only the title menu loads a save (`load_saved_room`), so it runs in the menu overlay.
+#[link_section = ".text.overlay.1.save_read_latest"]
 pub fn read_latest(staging: &mut [u8]) -> Result<Checkpoint, CardResult> {
     let mut best: Option<Checkpoint> = None;
     let mut err = CardResult::Failed;

@@ -34,6 +34,8 @@ pub fn descriptor(row: usize) -> Option<Descriptor> {
 /// A successful diagnostic target still uses `menu_start` in the caller.
 /// Earned requests fail closed until full state is verified. No guessed
 /// checkpoint or equipment enters the restore path.
+/// Only the title menu polls control requests, so it runs in the menu overlay.
+#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.1.segments_consume")]
 pub fn consume(request: &mut LaunchRequest) -> ConsumeResult<usize, core::convert::Infallible> {
     if *request == LaunchRequest::IDLE {
         return ConsumeResult::Idle;

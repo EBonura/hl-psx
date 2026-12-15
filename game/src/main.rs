@@ -4349,7 +4349,7 @@ static mut MAP_TALK_IDS: [u8; 6] = [u8::MAX; 6];
 // SENTENCEG picks without replacement across all speakers of each group.
 #[cfg(hl_voice_windows)]
 static mut DECLINE_LEFT: [u8; 2] = [0; 2];
-const _: () = assert!(room_budget::TALK_VOICES.len() == menu::MAPS.len());
+const _: () = assert!(room_budget::TALK_VOICE_MAPS == menu::MAPS.len());
 const TALKING_VOICE_ID_MASK: u8 = 0x3f;
 const TALKING_VOICE_AUTONOMOUS: u8 = 0x80;
 /// The talker's own line from the map bank (a set-piece slot, sched::say): the mouth

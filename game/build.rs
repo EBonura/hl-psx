@@ -2198,8 +2198,12 @@ fn main() {
     write_reference_checkpoint(&out_dir);
     write_probe_script(&out_dir);
     let talk_voices = talk_voice_layout(repo_root);
+    // TALK_VOICES and the model variant tables are read only by the load overlay
+    // (init_prop_state, stream_map_models), so they ride in its image instead of .data.
     let budget = format!(
-        "pub const TALK_VOICES: [[u8; 7]; {}] = {talk_voices:?};\n\
+        "pub const TALK_VOICE_MAPS: usize = {};\n\
+         #[cfg_attr(target_arch = \"mips\", link_section = \".rodata.overlay.load.talk_voices\")]\n\
+         pub static TALK_VOICES: [[u8; 7]; TALK_VOICE_MAPS] = {talk_voices:?};\n\
          pub const MAP_WORDS: usize = {map_words};\n\
          pub const MODEL_WORDS: usize = {model_words};\n\
          pub const MAX_VERTS: usize = {max_verts};\n\
@@ -2213,8 +2217,10 @@ fn main() {
          #[cfg(feature = \"debug-weapon-gallery\")]\n\
          pub const VIEWMODEL_TRIS: [u16; 15] = {viewmodel_tris:?};\n\
          pub const MODEL_STREAM_ORDER: [u8; {MODEL_TYPES}] = {model_stream_order:?};\n\
-         pub const MODEL_VARIANT_OFFSETS: [u16; {}] = {model_variant_offsets:?};\n\
-         pub const MODEL_VARIANT_BYTES: [u8; {}] = {model_variant_bytes:?};\n\
+         #[cfg_attr(target_arch = \"mips\", link_section = \".rodata.overlay.load.model_variant_offsets\")]\n\
+         pub static MODEL_VARIANT_OFFSETS: [u16; {}] = {model_variant_offsets:?};\n\
+         #[cfg_attr(target_arch = \"mips\", link_section = \".rodata.overlay.load.model_variant_bytes\")]\n\
+         pub static MODEL_VARIANT_BYTES: [u8; {}] = {model_variant_bytes:?};\n\
          #[cfg(feature = \"debug-regression-viewpoints\")]\n\
          pub const REGRESSION_VIEWPOINTS: [([i32; 3], u16, i16); 8] = {regression_viewpoints:?};\n\
          pub const MAX_FACES: usize = {max_faces};\n\
@@ -2299,8 +2305,9 @@ fn kit_link_script() -> String {
 /// room's texture chunk. The image, padded to a sector as psx-exe writes it, must decode in
 /// place inside the host with a margin of 1 KB (hl-build verifies the decode at that margin).
 /// Library functions only the load calls join it by their v0-mangled names (in .text.* or, as
-/// PGO cold code, .text.unlikely.*): the voice pack and PVS checks, the gameplay text atlas upload
-/// and the pack table's persistent rows, each called from the load's own code alone. A function
+/// PGO cold code, .text.unlikely.*): the voice pack and PVS checks, the gameplay text atlas upload,
+/// the pack table's persistent rows and the room's speech window split, each called from the load's
+/// own code alone. A function
 /// that only some links call from the load alone stays out: the display flip, for one, is called
 /// from `main` in the retail-arena link. (The face-run count of a streamed model stays resident
 /// too: its code has a load-delay hazard, which the image's patcher fixes and an overlay must
@@ -2319,6 +2326,7 @@ fn load_link_script(resident: bool) -> String {
      \x20           *(.text*._R*9hl_format8pvs_pair8validate .text*._R*9hl_format8pvs_pair13validate_room*)\n\
      \x20           *(.text*._R*6hltext21upload_gameplay_atlas)\n\
      \x20           *(.text*._R*12chunk_stream*24prime_persistent_entries*)\n\
+     \x20           *(.text*._R*9hl_format12voice_window5split)\n\
      \x20       }\n\
      \x20   }\n\
      \x20   __overlay_tail_end = .;\n\
