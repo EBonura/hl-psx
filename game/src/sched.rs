@@ -870,7 +870,13 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         // at once), so the ideal yaw is reached.
         T_FACE_IDEAL | T_FACE_ENEMY | T_FACE_HINTNODE => Step::Done,
         // The cry itself is monster_voice's, on the same think.
-        T_SOUND_WAKE => Step::Done,
+        T_SOUND_WAKE => {
+            // CBarney::AlertSound (BA_ATTACK3 is BA_IDLE's recording).
+            if PROP_KIND[pi] == PROP_TYPE_BARNEY && ok_to_speak(cx) {
+                say(pi, SP::BA_IDLE, 56 + (hash(pi) % 9) as u16);
+            }
+            Step::Done
+        }
         T_SET_SCHEDULE => {
             let table = (h.of_type)(cx, arg, 0);
             change(pi, table);
@@ -1009,14 +1015,14 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         }
         T_TLK_STOPSHOOTING => {
             // PlaySentence(TLK_NOSHOOT, 2.8 to 3.2 s), whether or not it may speak.
-            say(pi, line(pi, SP::BA_SCARED, NO_LINE), 56 + (hash(pi) % 9) as u16);
+            say(pi, line(pi, SP::BA_SCARED, SP::SC_PLFEAR), 56 + (hash(pi) % 9) as u16);
             Step::Done
         }
         T_TLK_STARE => {
             // FIdleStare: while it may speak, the stare line and its 5 to 7.5 s, then the
             // player as the talk target when he is in talk range.
             if ok_to_speak(cx) {
-                say(pi, line(pi, SP::BA_STARE, NO_LINE), 100 + (hash(pi) % 51) as u16);
+                remark(pi, lines::STARE, 1, SP::BA_STARE, 100 + (hash(pi) % 51) as u16);
                 TALK_TARGET[pi] = if player_in_talk_range(cx) {
                     PROP_TARGET_PLAYER
                 } else {

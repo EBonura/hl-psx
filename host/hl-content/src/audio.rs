@@ -1654,6 +1654,7 @@ fn post_talk_lines(
             (talk::PLAYER_HURT + 2, "CUREC"),
             (talk::WOUND, "WOUND0"),
             (talk::WOUND + 1, "MORTAL0"),
+            (talk::STARE, "STARE1"),
         ] {
             add(at, &format!("{tag}_{key}"), f64::INFINITY)?;
         }

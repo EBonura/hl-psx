@@ -10,7 +10,7 @@ pub const FOOTER: usize = 16;
 /// `SPEAKER` lines from `FIRST`, then Barney's, each group at its offset.
 pub mod talk {
     pub const FIRST: u8 = 103;
-    pub const SPEAKER: u8 = 12;
+    pub const SPEAKER: u8 = 13;
     /// TLK_PLHURT1 to 3: the player at half, a quarter and an eighth of full health.
     pub const PLAYER_HURT: u8 = 0;
     /// TLK_WOUND, then TLK_MORTAL.
@@ -21,6 +21,7 @@ pub mod talk {
     pub const QUESTIONS: u8 = 2;
     pub const ANSWER: u8 = 9;
     pub const ANSWERS: u8 = 3;
+    pub const STARE: u8 = 12;
 }
 
 #[derive(Clone, Copy)]
