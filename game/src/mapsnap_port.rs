@@ -106,11 +106,18 @@ impl Port {
     /// Format 13: a scripted_sentence waiting to think again (a FindThink
     /// retry, or the rearm cooldown, which GoldSrc keeps as its nextthink)
     /// keeps the ticks left before it, bit 15 saying it is a retry. Only a
-    /// waiting sentence writes the word; older formats have none, and their
-    /// waits end at the load as before.
+    /// waiting sentence writes the word. Older formats have none: their wait
+    /// ends at the load, due at the restored tick (a deadline left at 0 would
+    /// not come due until the clock wrapped for a save made at 0x8000 or later).
     #[inline(always)]
     unsafe fn sentence_wait(&mut self, waiting: bool, now: u16, retry: *mut u16, next: *mut u16) {
-        if self.ver <= VERSION_12 || !waiting {
+        if !waiting {
+            return;
+        }
+        if self.ver <= VERSION_12 {
+            if self.read {
+                *next = now;
+            }
             return;
         }
         let left = (*next).wrapping_sub(now);
@@ -286,11 +293,20 @@ mod sentence_wait_tests {
     }
 
     #[test]
+    fn an_older_save_waiting_past_tick_0x8000_is_due_at_the_load() {
+        // Format 12 kept no deadline: the load left it at 0, and with the clock
+        // restored to 0x9000 the wait would not end until the tick wrapped.
+        let (retry, next, used) = round_trip(VERSION_12, true, 1, 0x9100, 0x9000);
+        assert_eq!((retry, next, used), (0, 0x9000, 0));
+        assert!(0x9000u16.wrapping_sub(next) < 0x8000, "due at the load");
+    }
+
+    #[test]
     fn idle_sentences_and_older_formats_take_no_bytes() {
         assert_eq!(round_trip(VERSION, false, 0, 0, 1000).2, 0);
         for version in VERSION_8..VERSION {
             let (retry, next, used) = round_trip(version, true, 1, 1060, 1000);
-            assert_eq!((retry, next, used), (0, 0, 0));
+            assert_eq!((retry, next, used), (0, 1000, 0));
         }
     }
 }
