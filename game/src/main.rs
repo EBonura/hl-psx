@@ -121,6 +121,7 @@ mod leech;
 mod mapsnap;
 mod monster_voice;
 mod monster_damage;
+mod own_think;
 mod roach;
 mod sched;
 mod sched_core;
@@ -147,6 +148,7 @@ mod tentacle;
 mod throwable;
 mod trigger_rules;
 mod tripmine;
+use own_think::Roach;
 use osprey::{osprey_init, tick_osprey, OSPREY, OSPREY_TILT, PROP_TYPE_OSPREY};
 use psx_goldsrc::semantic_input;
 use tank::{
@@ -4323,7 +4325,6 @@ static mut PROP_LEAF: [i16; LIVE_PROPS] = [0; LIVE_PROPS];
 static mut PROP_STATE: [u8; LIVE_PROPS] = [PROP_STATE_IDLE; LIVE_PROPS];
 static mut PROP_ATTACK_COOLDOWN: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 // Tick at which each grunt may next throw a hand grenade.
-static mut GRUNT_GREN: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 static mut PROP_AI_TIMER: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 static mut PROP_AI_TARGET: [u8; MAX_PROPS] = [PROP_TARGET_NONE; MAX_PROPS];
 const TALKING_PROP_NONE: u8 = 0xff;
@@ -9989,7 +9990,7 @@ unsafe fn snapshot_transition_actors(m: &Map, nlogic: usize, landmark: LandmarkN
             prop_scientist_flag(pi, PROP_SCI_HELLO_SAID),
         );
         let carry_state = if kind == 8 {
-            hecu_grenades::carry_state(carry_base_state, hecu_grenades::weapons(GRUNT_GREN[pi]))
+            hecu_grenades::carry_state(carry_base_state, hecu_grenades::weapons(sched::WAIT_UNTIL[pi]))
         } else {
             carry_state
         };
@@ -10482,7 +10483,7 @@ unsafe fn restore_transition_actors(
         PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
         PROP_HEALTH[pi] = health;
         if kind == 8 {
-            GRUNT_GREN[pi] = hecu_grenades::clock(
+            sched::WAIT_UNTIL[pi] = hecu_grenades::clock(
                 hecu_grenades::carry_weapons(packed_state),
                 SIM_NOW.wrapping_add(hecu_grenades::CHECK_TICKS),
             );
@@ -10490,7 +10491,6 @@ unsafe fn restore_transition_actors(
         PROP_HIT_FLASH[pi] = 0;
         PROP_POSE_VARIANT[pi] = 0;
         PROP_FADING[pi] = 0;
-        species::SQUID_MEAL[pi] = squid_meal::Meal::NONE;
         PROP_DEATH_START[pi] = if health == 0 && !item {
             0u16.wrapping_sub(300)
         } else {
@@ -13345,8 +13345,8 @@ unsafe fn maker_make(
     // appearing on the floor.
     let kind = PROP_KIND[pi];
     if kind == 8 {
-        GRUNT_GREN[pi] = hecu_grenades::clock(
-            hecu_grenades::weapons(GRUNT_GREN[pi]),
+        sched::WAIT_UNTIL[pi] = hecu_grenades::clock(
+            hecu_grenades::weapons(sched::WAIT_UNTIL[pi]),
             (SIM_NOW as u16).wrapping_add(hecu_grenades::CHECK_TICKS),
         );
     }
@@ -16840,7 +16840,8 @@ fn prop_anim_frame(
         if !pose {
             return (0, 0, 0);
         }
-        let (sequence, start) = unsafe { ((SEAT_SEQ[pi] as usize).min(4), SEAT_START[pi]) };
+        let (sequence, start) = unsafe { own_think::seat(&sched::own_fields(pi)) };
+        let sequence = (sequence as usize).min(4);
         let ticks = SEAT_TICKS[sequence] as usize;
         let phase = ((sim_frame_no as u16).wrapping_sub(start) as usize).min(ticks - 1);
         let clip = SEAT_SLOTS[sequence].min(md.clip_count().saturating_sub(1));
@@ -19293,7 +19294,6 @@ unsafe fn release_loot(
             PROP_HIT_FLASH[pi] = 0;
             PROP_POSE_VARIANT[pi] = 0;
             PROP_FADING[pi] = 0;
-            species::SQUID_MEAL[pi] = squid_meal::Meal::NONE;
             PROP_DEATH_START[pi] = 0;
             PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
             PROP_AI_TIMER[pi] = 0;
@@ -20184,31 +20184,11 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
 /// The cockroach (CRoach): it keeps its own think instead of the actor AI; `roach` holds
 /// the decisions, this the per-roach state and the world (look, light, walk, sounds).
 const PROP_TYPE_ROACH: u8 = 14;
-/// m_iMode.
-static mut ROACH_MODE: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
-/// The tick of the next think, and of the last (the walk covers the time between).
-static mut ROACH_NEXT: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
-static mut ROACH_LAST: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
-/// m_flLastLightLevel, and whether the first think has taken it (m_fLightHacked).
-static mut ROACH_SETTLED: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
-static mut ROACH_LIT: [bool; LIVE_PROPS] = [false; LIVE_PROPS];
-/// The light here as last sampled, and where (x, z): taken again after a move or every
-/// eighth think, for switched lights.
-static mut ROACH_LIGHT: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
-static mut ROACH_LIGHT_AT: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
-/// m_Route[0] (x, z) and the walk's remainder in twentieths of a unit.
-static mut ROACH_GOAL: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
-static mut ROACH_REM: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 
-/// A spawned actor's own-think state (the roach's and the seated scientist's): fresh until
-/// its first tick.
-const ROACH_FRESH: u8 = 0xFF;
+/// A spawned actor's own-think state (`own_think`): fresh until its first tick.
 unsafe fn own_think_spawned(pi: usize) {
     if pi < LIVE_PROPS {
-        ROACH_MODE[pi] = ROACH_FRESH;
-        ROACH_LIT[pi] = false;
-        ROACH_REM[pi] = 0;
-        SEAT_SEQ[pi] = SEAT_FRESH;
+        own_think::fresh(sched::own_fields(pi));
     }
 }
 
@@ -20221,16 +20201,16 @@ unsafe fn actor_rand(pi: usize, salt: u32, n: u32) -> u32 {
 /// GETENTITYILLUM at the roach.
 #[inline(never)]
 #[link_section = ".text.kit.roach.roach_light"]
-unsafe fn roach_light(m: &Map, pi: usize, think: u32) -> u8 {
+unsafe fn roach_light(m: &Map, r: &mut Roach, pi: usize, think: u32) -> u8 {
     let pos = PROP_POS[pi];
-    let at = ROACH_LIGHT_AT[pi];
+    let at = r.light_at;
     if (pos[0] - at[0] as i32).abs() > 4 || (pos[2] - at[1] as i32).abs() > 4 || think & 7 == 0 {
-        ROACH_LIGHT[pi] = light_point(m, pos)
+        r.light = light_point(m, pos)
             .map(|l| l.0)
             .unwrap_or_else(|| leaf_room_light(m, PROP_LEAF[pi] as i32));
-        ROACH_LIGHT_AT[pi] = [pos[0] as i16, pos[2] as i16];
+        r.light_at = [pos[0] as i16, pos[2] as i16];
     }
-    ROACH_LIGHT[pi]
+    r.light
 }
 
 /// Look(150): anything alive within 150 units that the roach fears, through walls.
@@ -20269,8 +20249,8 @@ unsafe fn roach_sees_fear(pi: usize, nprops: usize) -> bool {
 /// flat), one time in ten with the skitter.
 #[inline(never)]
 #[link_section = ".text.kit.roach.roach_pick"]
-unsafe fn roach_pick(movers: &[phys::Mover], pi: usize, mode: u8) {
-    ROACH_MODE[pi] = mode;
+unsafe fn roach_pick(movers: &[phys::Mover], r: &mut Roach, pi: usize, mode: u8) {
+    r.mode = mode;
     let pos = PROP_POS[pi];
     let mut salt = 100u32;
     let goal = loop {
@@ -20285,7 +20265,7 @@ unsafe fn roach_pick(movers: &[phys::Mover], pi: usize, mode: u8) {
             break [pos[0] + dist, pos[2]];
         }
     };
-    ROACH_GOAL[pi] = [goal[0] as i16, goal[1] as i16];
+    r.goal = [goal[0] as i16, goal[1] as i16];
     if PROP_STATE[pi] != PROP_STATE_MOVE {
         PROP_STATE[pi] = PROP_STATE_MOVE;
         refresh_prop_near_ents(movers, pi);
@@ -20299,9 +20279,9 @@ unsafe fn roach_pick(movers: &[phys::Mover], pi: usize, mode: u8) {
 /// one step in eight; arriving, settle on the light there.
 #[inline(never)]
 #[link_section = ".text.kit.roach.roach_move"]
-unsafe fn roach_move(m: &Map, movers: &[phys::Mover], pi: usize, ticks: u16, think: u32) {
+unsafe fn roach_move(m: &Map, movers: &[phys::Mover], r: &mut Roach, pi: usize, ticks: u16, think: u32) {
     let pos = PROP_POS[pi];
-    let goal = ROACH_GOAL[pi];
+    let goal = r.goal;
     let (dx, dz) = (goal[0] as i32 - pos[0], goal[1] as i32 - pos[2]);
     let rate = (senses::turn_rate_q12(PROP_TYPE_ROACH) as u32 * ticks as u32).min(2048) as u16;
     PROP_YAW[pi] = prop_with_yaw(
@@ -20314,18 +20294,18 @@ unsafe fn roach_move(m: &Map, movers: &[phys::Mover], pi: usize, ticks: u16, thi
     if actor_rand(pi, 41, 8) == 1
         && !prop_try_step(m, movers, pi, dx, dz, roach::PROBE_UNITS, false)
     {
-        roach_pick(movers, pi, ROACH_MODE[pi]);
+        roach_pick(movers, r, pi, r.mode);
     }
-    let (step, rem) = roach::walk(ticks, ROACH_REM[pi]);
-    ROACH_REM[pi] = rem;
+    let (step, rem) = roach::walk(ticks, r.rem);
+    r.rem = rem;
     prop_try_step(m, movers, pi, dx, dz, step, false);
     if roach::arrives([pos[0], pos[2]], [goal[0] as i32, goal[1] as i32], step) {
         PROP_STATE[pi] = PROP_STATE_IDLE;
-        ROACH_SETTLED[pi] = roach_light(m, pi, think);
-        ROACH_MODE[pi] = roach::arrived_mode(ROACH_MODE[pi]);
+        r.settled = roach_light(m, r, pi, think);
+        r.mode = roach::arrived_mode(r.mode);
     }
-    if roach::skitters(ROACH_MODE[pi], actor_rand(pi, 42, 150)) {
-        roach_pick(movers, pi, roach::MODE_IDLE);
+    if roach::skitters(r.mode, actor_rand(pi, 42, 150)) {
+        roach_pick(movers, r, pi, roach::MODE_IDLE);
     }
 }
 
@@ -20352,54 +20332,69 @@ unsafe fn tick_roach(
         damage_prop(pi, PROP_HEALTH[pi], true);
         return;
     }
-    if ROACH_MODE[pi] == ROACH_FRESH {
+    let state = &mut Roach::load(&sched::own_fields(pi));
+    roach_think(m, movers, state, pi, nprops, player_pvs_current);
+    state.store(sched::own_fields(pi));
+}
+
+/// MonsterThink.
+#[inline(always)]
+unsafe fn roach_think(
+    m: &Map,
+    movers: &[phys::Mover],
+    r: &mut Roach,
+    pi: usize,
+    nprops: usize,
+    player_pvs_current: bool,
+) {
+    if r.mode == own_think::FRESH {
         // The first think waits a second for the lightmaps (m_fLightHacked).
-        ROACH_MODE[pi] = roach::MODE_IDLE;
-        ROACH_NEXT[pi] = SIM_NOW.wrapping_add(roach::FIRST_THINK);
-        ROACH_LAST[pi] = SIM_NOW;
+        r.mode = roach::MODE_IDLE;
+        r.next = SIM_NOW.wrapping_add(roach::FIRST_THINK);
+        r.last = SIM_NOW;
         return;
     }
-    if !time_reached(SIM_NOW, ROACH_NEXT[pi]) {
+    if !time_reached(SIM_NOW, r.next) {
         return;
     }
     let in_pvs = player_pvs_current
         && (PROP_LEAF[pi] <= 0 || pvs_leaf_visible(m, PROP_LEAF[pi] as usize));
-    ROACH_NEXT[pi] = SIM_NOW.wrapping_add(if in_pvs {
+    r.next = SIM_NOW.wrapping_add(if in_pvs {
         roach::THINK_NEAR
     } else {
         roach::THINK_FAR + actor_rand(pi, 0, roach::THINK_FAR_SPREAD) as u16
     });
-    let ticks = SIM_NOW.wrapping_sub(ROACH_LAST[pi]);
-    ROACH_LAST[pi] = SIM_NOW;
+    let ticks = SIM_NOW.wrapping_sub(r.last);
+    r.last = SIM_NOW;
     let think = AI_TICK.wrapping_add(pi as u32) >> 1;
-    if !ROACH_LIT[pi] {
-        ROACH_LIT[pi] = true;
-        ROACH_LIGHT_AT[pi] = [i16::MIN; 2];
-        ROACH_SETTLED[pi] = roach_light(m, pi, think);
+    if !r.lit {
+        r.lit = true;
+        r.light_at = [i16::MIN; 2];
+        r.settled = roach_light(m, r, pi, think);
     }
-    match ROACH_MODE[pi] {
+    match r.mode {
         roach::MODE_IDLE => {
             let look = actor_rand(pi, 2, 4);
             let bored = actor_rand(pi, 3, 150);
-            let light = roach_light(m, pi, think);
-            match roach::idle(look, bored, || in_pvs && roach_sees_fear(pi, nprops), light, ROACH_SETTLED[pi]) {
+            let light = roach_light(m, r, pi, think);
+            match roach::idle(look, bored, || in_pvs && roach_sees_fear(pi, nprops), light, r.settled) {
                 roach::Idle::Stay => {}
-                roach::Idle::Scared => roach_pick(movers, pi, roach::MODE_SCARED_BY_ENT),
-                roach::Idle::Bored => roach_pick(movers, pi, roach::MODE_BORED),
-                roach::Idle::Light => roach_pick(movers, pi, roach::MODE_SCARED_BY_LIGHT),
+                roach::Idle::Scared => roach_pick(movers, r, pi, roach::MODE_SCARED_BY_ENT),
+                roach::Idle::Bored => roach_pick(movers, r, pi, roach::MODE_BORED),
+                roach::Idle::Light => roach_pick(movers, r, pi, roach::MODE_SCARED_BY_LIGHT),
             }
         }
         roach::MODE_SCARED_BY_LIGHT => {
-            let light = roach_light(m, pi, think);
-            if light <= ROACH_SETTLED[pi] {
+            let light = roach_light(m, r, pi, think);
+            if light <= r.settled {
                 PROP_STATE[pi] = PROP_STATE_IDLE;
-                ROACH_SETTLED[pi] = light;
+                r.settled = light;
             }
         }
         _ => {}
     }
     if PROP_STATE[pi] == PROP_STATE_MOVE {
-        roach_move(m, movers, pi, ticks, think);
+        roach_move(m, movers, r, pi, ticks, think);
     }
 }
 
@@ -21867,7 +21862,7 @@ unsafe fn advance_grunt_grenade(pi: usize) -> bool {
                 0
             };
             let recovery = hecu_grenades::recovery_ticks(launcher, hard, roll);
-            GRUNT_GREN[pi] = hecu_grenades::reschedule(GRUNT_GREN[pi], SIM_NOW as u16, recovery);
+            sched::WAIT_UNTIL[pi] = hecu_grenades::reschedule(sched::WAIT_UNTIL[pi], SIM_NOW as u16, recovery);
             true
         }
     }
@@ -21883,13 +21878,13 @@ unsafe fn try_grunt_grenade(
 ) -> bool {
     if !matches!(PROP_STATE[pi], PROP_STATE_IDLE | PROP_STATE_ATTACK)
         || PROP_DORMANT[pi] & PROP_RUNTIME_AIRBORNE != 0
-        || !hecu_grenades::due(GRUNT_GREN[pi], SIM_NOW as u16)
+        || !hecu_grenades::due(sched::WAIT_UNTIL[pi], SIM_NOW as u16)
     {
         return false;
     }
-    GRUNT_GREN[pi] =
-        hecu_grenades::reschedule(GRUNT_GREN[pi], SIM_NOW as u16, hecu_grenades::CHECK_TICKS);
-    let Some(attack) = hecu_grenades::attack(hecu_grenades::weapons(GRUNT_GREN[pi])) else {
+    sched::WAIT_UNTIL[pi] =
+        hecu_grenades::reschedule(sched::WAIT_UNTIL[pi], SIM_NOW as u16, hecu_grenades::CHECK_TICKS);
+    let Some(attack) = hecu_grenades::attack(hecu_grenades::weapons(sched::WAIT_UNTIL[pi])) else {
         return false;
     };
     let launcher = attack == hecu_grenades::Attack::Launcher;
@@ -22306,10 +22301,8 @@ unsafe fn scientist_dialogue_local_id(
 }
 
 /// The seated scientist (CSittingScientist::SittingThink): its sequence (index into
-/// SEAT_SLOTS) and when it began; SEAT_FRESH until its first tick picks one at random.
-static mut SEAT_SEQ: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
-static mut SEAT_START: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
-const SEAT_FRESH: u8 = 0xFF;
+/// SEAT_SLOTS) and when it began (`own_think::seat`); FRESH until its first tick picks one
+/// at random.
 /// sitlookleft, sitlookright, sitscared, sitting2, sitting3: their roster slots and
 /// authored lengths in ticks.
 const SEAT_SLOTS: [usize; 5] = [0, 1, 2, 5, 6];
@@ -22409,8 +22402,7 @@ unsafe fn scientist_voice_local_id(map_index: u16, group: u8, code: u8, base_npr
 /// Start sequence `seq` from its first frame (ResetSequenceInfo, frame 0).
 #[inline]
 unsafe fn seat_play(pi: usize, seq: u8) {
-    SEAT_SEQ[pi] = seq;
-    SEAT_START[pi] = SIM_NOW;
+    own_think::set_seat(sched::own_fields(pi), seq, SIM_NOW);
 }
 
 /// sitlookleft or sitlookright, toward the side `at` is on.
@@ -22503,7 +22495,7 @@ unsafe fn tick_seated_kit(
     if pi >= LIVE_PROPS {
         return;
     }
-    if SEAT_SEQ[pi] == SEAT_FRESH {
+    if own_think::seat(&sched::own_fields(pi)).0 == own_think::FRESH {
         seat_play(pi, actor_rand(pi, 50, 5) as u8);
     }
     if SIM_NOW & 1 != 0 {
@@ -22514,8 +22506,9 @@ unsafe fn tick_seated_kit(
         sched::seat_head(pi, 0);
         return;
     }
-    let seq = SEAT_SEQ[pi].min(4) as usize;
-    if SIM_NOW.wrapping_sub(SEAT_START[pi]) < SEAT_TICKS[seq] {
+    let (seq, start) = own_think::seat(&sched::own_fields(pi));
+    let seq = seq.min(4) as usize;
+    if SIM_NOW.wrapping_sub(start) < SEAT_TICKS[seq] {
         return;
     }
     let i = actor_rand(pi, 51, 100);
@@ -23109,7 +23102,6 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         PROP_HIT_FLASH[i] = 0;
         PROP_POSE_VARIANT[i] = 0;
         PROP_FADING[i] = 0;
-        species::SQUID_MEAL[i] = squid_meal::Meal::NONE;
         PROP_DEATH_START[i] = 0;
         PROP_OCC_VIS[i] = PROP_OCC_VISIBLE | PROP_OCC_DIRTY;
         PROP_DORMANT[i] = 0;
@@ -23231,7 +23223,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         PROP_SCRIPT_PLAY_UNTIL[pi] = 0;
         PROP_KIND[pi] = kind;
         if kind == 8 {
-            GRUNT_GREN[pi] =
+            sched::WAIT_UNTIL[pi] =
                 hecu_grenades::clock(3, (SIM_NOW as u16).wrapping_add(hecu_grenades::CHECK_TICKS));
         }
         PROP_POS[pi] = org;
@@ -23273,7 +23265,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
         if rec.kind == map::LOGIC_GRUNT_EQUIPMENT && rec.arg1 <= 15 {
             let pi = rec.arg0 as usize;
             if pi < PROP_COUNT && PROP_KIND[pi] == 8 {
-                GRUNT_GREN[pi] = hecu_grenades::clock(
+                sched::WAIT_UNTIL[pi] = hecu_grenades::clock(
                     rec.arg1 as u8,
                     (SIM_NOW as u16).wrapping_add(hecu_grenades::CHECK_TICKS),
                 );

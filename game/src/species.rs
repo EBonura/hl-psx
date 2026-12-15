@@ -267,7 +267,7 @@ unsafe fn tick_grunt_kit(
     if try_grunt_grenade(m, sight, pi, aim, nprops) {
         return;
     }
-    let weapons = hecu_grenades::weapons(GRUNT_GREN[pi]);
+    let weapons = hecu_grenades::weapons(sched::WAIT_UNTIL[pi]);
     if weapons & 1 == 0 && weapons & 8 != 0 {
         // A shotgun marine (`weapons` bit 8 with no MP5): one blast of
         // `sk_hgrunt_pellets` pellets, each drawn in a 15 degree cone and worth
@@ -918,9 +918,19 @@ pub(crate) unsafe fn set_knock(k: [i32; 3]) {
     KNOCK = k;
 }
 
-/// Each bullsquid's meal (`squid_meal`).
-pub(crate) static mut SQUID_MEAL: [squid_meal::Meal; LIVE_PROPS] =
-    [squid_meal::Meal::NONE; LIVE_PROPS];
+/// Where each bullsquid's food is; the rest of its meal is in `own_think`.
+static mut SQUID_FOOD: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
+
+/// Bullsquid `pi`'s meal (`squid_meal`).
+#[inline(always)]
+pub(crate) unsafe fn squid_meal_now(pi: usize) -> squid_meal::Meal {
+    own_think::meal(&sched::own_fields(pi), SQUID_FOOD[pi])
+}
+#[inline(always)]
+pub(crate) unsafe fn set_squid_meal(pi: usize, m: squid_meal::Meal) {
+    SQUID_FOOD[pi] = m.food;
+    own_think::set_meal(sched::own_fields(pi), &m);
+}
 
 /// The nearest carcass scent within the squid's smell range: a monster or person that died
 /// in play within the last 30 s (a body burst to gibs leaves its meat there, bits_SOUND_MEAT
@@ -986,7 +996,7 @@ pub(crate) unsafe fn squid_forage(
     pi: usize,
     nprops: usize,
 ) {
-    let meal = SQUID_MEAL[pi];
+    let meal = squid_meal_now(pi);
     let scent = if meal.phase == squid_meal::Phase::None && ai_reacquire(pi) {
         nearest_carcass(m, sight, pi, nprops)
     } else {
@@ -994,7 +1004,7 @@ pub(crate) unsafe fn squid_forage(
     };
     let at_food = dist2_xz(PROP_POS[pi], meal.food()) <= squid_meal::REACH * squid_meal::REACH;
     let next = squid_meal::step(meal, SIM_NOW, scent, at_food);
-    SQUID_MEAL[pi] = next;
+    set_squid_meal(pi, next);
     #[cfg(feature = "interaction-probe")]
     if next.phase != meal.phase {
         crate::reference_trace::probe_vals(
@@ -1018,7 +1028,7 @@ pub(crate) unsafe fn squid_forage(
 
 /// The clip a bullsquid's meal plays (eat, sniff and walk follow its die1 in the roster).
 pub(crate) unsafe fn squid_meal_clip(pi: usize) -> Option<usize> {
-    match SQUID_MEAL[pi].phase {
+    match squid_meal_now(pi).phase {
         squid_meal::Phase::Eat => Some(8),
         squid_meal::Phase::Sniff => Some(9),
         squid_meal::Phase::Walk => Some(10),
