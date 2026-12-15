@@ -109,6 +109,8 @@ use psx_goldsrc::pushable;
 mod probe;
 #[cfg(feature = "reference-trace")]
 mod reference_trace;
+#[cfg(feature = "logic-sweep")]
+mod sweep;
 mod render;
 #[cfg(feature = "route-follow")]
 use psx_goldsrc::route_follow;
@@ -15359,7 +15361,7 @@ unsafe fn logic_touch_triggers(
                     #[cfg(feature = "interaction-probe")]
                     let probe_hold = probe::hold_changelevel();
                     #[cfg(not(feature = "interaction-probe"))]
-                    let probe_hold = false;
+                    let probe_hold = cfg!(feature = "logic-sweep");
                     let gated = if is_cl {
                         (rec.spawnflags & SF_CHANGELEVEL_USE_ONLY) != 0 || probe_hold
                     } else if is_end {
@@ -42042,6 +42044,27 @@ fn play(
                     stackprobe::measure();
                 }
             }
+            #[cfg(feature = "logic-sweep")]
+            let input_sample = {
+                let (sample, next) = unsafe {
+                    sweep::step(
+                        &m,
+                        map_name,
+                        nlogic,
+                        nents,
+                        sim_frame_no,
+                        &mut player,
+                        &mut yaw,
+                        &mut pitch,
+                        &mut health,
+                        &mut weapon,
+                    )
+                };
+                if let Some(room) = next {
+                    return PlayExit::Chapter(menu_launch(room));
+                }
+                sample
+            };
             #[cfg(feature = "interaction-probe")]
             if let Some((room, chapter)) = unsafe { probe::take_goto() } {
                 return PlayExit::Chapter(if chapter {

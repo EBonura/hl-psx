@@ -79,6 +79,9 @@ route-follow = ["reference-trace"]
 # Test only: set off c2a2e's exploding crates at a fixed tick and record the stack's depth
 # (tests/logic-chain-c2a2e.toml). The shipping code otherwise, unlike the probe's trace build.
 chain-probe = ["debug-map-boot"]
+# Test only: act on every button, charger, door and breakable of the opening's maps in turn
+# (game/src/sweep.rs). The shipping code otherwise; pack with HLPSX_BENCH_MAPS=0,...,17.
+logic-sweep = ["debug-map-boot"]
 # Scratch-only interaction probe: scripted teleports, target fires, inputs.
 interaction-probe = ["reference-trace"]
 # More probe ops (hp, follow, explode, weapon, club) and the leech and heal trace
