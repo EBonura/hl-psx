@@ -3474,14 +3474,15 @@ static mut WATER_ENT_N: u8 = 0;
 // water_touch's static-world half, memoised by exact point. Buoyant crates
 // sample the same points every tick while they rest, and the BSP leaf of a
 // point is a pure function of the loaded map, so a hit returns exactly what
-// the walk would. 0 = empty slot, 1 = dry, 2 = liquid; cleared at map load.
+// the walk would. 0 = empty slot, otherwise leaf liquid class + 1. Cleared at map load.
 const STATIC_LIQUID_MEMO: usize = 16;
 static mut STATIC_LIQUID_POS: [[i32; 3]; STATIC_LIQUID_MEMO] = [[0; 3]; STATIC_LIQUID_MEMO];
 static mut STATIC_LIQUID_STATE: [u8; STATIC_LIQUID_MEMO] = [0; STATIC_LIQUID_MEMO];
 
-/// Whether the world BSP leaf containing `pos` is water, slime or lava.
-#[inline(always)]
-unsafe fn static_liquid_at(m: &Map, pos: [i32; 3]) -> bool {
+/// Static contents shared by liquid and water-only probes. Moving brushes stay live.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn static_liquid_at(m: &Map, pos: [i32; 3]) -> u8 {
     // Multiplicative mix into the top bits: crate sample points sit on coarse
     // grids, so any slot taken from low coordinate bits collides.
     let mix = (pos[0] as u32).wrapping_mul(0x9e37_79b1)
@@ -3491,12 +3492,12 @@ unsafe fn static_liquid_at(m: &Map, pos: [i32; 3]) -> bool {
     let held = STATIC_LIQUID_POS[slot];
     if STATIC_LIQUID_STATE[slot] != 0 && held[0] == pos[0] && held[1] == pos[1] && held[2] == pos[2]
     {
-        return STATIC_LIQUID_STATE[slot] == 2;
+        return STATIC_LIQUID_STATE[slot] - 1;
     }
     let leaf = camera_leaf(m, pos);
-    let liquid = leaf >= 0 && m.leaf_liquid(leaf as usize) != 0;
+    let liquid = if leaf >= 0 { m.leaf_liquid(leaf as usize) } else { 0 };
     STATIC_LIQUID_POS[slot] = pos;
-    STATIC_LIQUID_STATE[slot] = if liquid { 2 } else { 1 };
+    STATIC_LIQUID_STATE[slot] = liquid + 1;
     liquid
 }
 
@@ -7371,9 +7372,11 @@ fn logic_valid_brush(brush: u16, nents: usize) -> Option<usize> {
 /// from the authoritative BSP leaf contents; authored func_water and moving
 /// water trains retain their live AABB path.
 unsafe fn water_touch(m: &Map, nents: usize, pos: [i32; 3]) -> bool {
-    if static_liquid_at(m, pos) {
-        return true;
-    }
+    static_liquid_at(m, pos) != 0 || brush_water_touch(nents, pos)
+}
+
+#[optimize(size)]
+unsafe fn brush_water_touch(nents: usize, pos: [i32; 3]) -> bool {
     let mut k = 0usize;
     while k < water_ent_count(nents) {
         if let Some(ei) = water_ent(k, nents) {
@@ -7404,16 +7407,10 @@ unsafe fn feet_in_water(m: &Map, nents: usize, pos: [i32; 3], half_height: i32) 
 #[inline(never)]
 #[optimize(size)]
 unsafe fn point_in_water(m: &Map, nents: usize, feet: [i32; 3]) -> bool {
-    let leaf = camera_leaf(m, feet);
-    let liquid = if leaf >= 0 {
-        m.leaf_liquid(leaf as usize)
-    } else {
-        0
-    };
-    if liquid != 0 {
-        return liquid == 1;
+    match static_liquid_at(m, feet) {
+        0 => brush_water_touch(nents, feet),
+        liquid => liquid == 1,
     }
-    water_touch(m, nents, feet)
 }
 
 /// The player's PM_CheckWater level (0 dry, 1 feet, 2 waist, 3 eyes) as of the
