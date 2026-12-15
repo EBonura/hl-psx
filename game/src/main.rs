@@ -1371,7 +1371,8 @@ const DEAD_VIEW_HEIGHT: i32 = -8;
 const DEAD_VIEW_ROLL: i32 = 80 * 4096 / 360;
 const PLAYER_START_ARMOR: u16 = 0;
 const HEV_MAX_ARMOR: u16 = 100;
-const CHARGER_RATE: u16 = 4; // health/armor points per use pulse (8-tick cadence)
+static mut HAS_CHARGER: bool = false;
+static mut CHARGER_LOOP_OWNER: u16 = u16::MAX;
 const PROP_LINK_MATCH_XZ_EPS: i32 = 24;
 const PROP_LINK_MATCH_Y_EPS: i32 = 96;
 const PROP_GROUND_PROBE_UP: i32 = 24;
@@ -9380,7 +9381,9 @@ fn logic_player_touch_candidate(rec: map::LogicEnt) -> bool {
 fn logic_pre_tick_candidate(kind: u8) -> bool {
     matches!(
         kind,
-        map::LOGIC_FUNC_DOOR
+        map::LOGIC_HEALTH_CHARGER
+            | map::LOGIC_HEV_CHARGER
+            | map::LOGIC_FUNC_DOOR
             | map::LOGIC_FUNC_BUTTON
             | map::LOGIC_TRIGGER_MULTIPLE
             | map::LOGIC_FUNC_ROTATING
@@ -14289,6 +14292,13 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
         } else {
             scan
         };
+        if matches!(LOGIC_KIND[li], map::LOGIC_HEALTH_CHARGER | map::LOGIC_HEV_CHARGER) {
+            if LOGIC_NEXT[li] != 0 && player_rules::charger_tick(&mut LOGIC_NEXT[li]) {
+                stop_charger(li);
+            }
+            scan += 1;
+            continue;
+        }
         if LOGIC_KIND[li] == map::LOGIC_ENV_SOUND {
             sound_room_think(m, nents, li, m.logic(li), now);
             scan += 1;
@@ -14761,6 +14771,14 @@ unsafe fn stop_follower(pi: usize, now: u16) {
     }
 }
 
+#[inline]
+unsafe fn stop_charger(li: usize) {
+    if CHARGER_LOOP_OWNER == li as u16 {
+        sfx::charger_stop();
+        CHARGER_LOOP_OWNER = u16::MAX;
+    }
+}
+
 #[inline(never)]
 #[optimize(size)]
 unsafe fn logic_try_use(
@@ -14775,7 +14793,7 @@ unsafe fn logic_try_use(
     health: &mut u16,
     armor: &mut u16,
     edge: bool,
-) -> u8 {
+) {
     let rot = view_rotation(yaw, pitch);
     let mut best = usize::MAX;
     let mut best_prop = usize::MAX;
@@ -14787,7 +14805,15 @@ unsafe fn logic_try_use(
     // (`// UNDONE: traceline ...`), so nearby debris must not hide a button.
     let mut li = 0usize;
     while li < nlogic {
-        if LOGIC_STATE[li] != LOGIC_STATE_REMOVED {
+        if LOGIC_STATE[li] != LOGIC_STATE_REMOVED
+            && matches!(
+                LOGIC_KIND[li],
+                map::LOGIC_FUNC_BUTTON
+                    | map::LOGIC_FUNC_DOOR
+                    | map::LOGIC_HEALTH_CHARGER
+                    | map::LOGIC_HEV_CHARGER
+            )
+        {
             let rec = m.logic(li);
             let mut mins = rec.mins;
             let mut maxs = rec.maxs;
@@ -14874,7 +14900,7 @@ unsafe fn logic_try_use(
     }
     if best_prop != usize::MAX {
         if !edge {
-            return 0;
+            return;
         }
         let following = prop_scientist_flag(best_prop, PROP_SCI_FOLLOWING);
         match scientist_logic::follow_use(
@@ -14931,33 +14957,32 @@ unsafe fn logic_try_use(
         #[cfg(feature = "reference-trace")]
         telemetry::debug_log("hl-psx: use picked logic target");
         match rec.kind {
-            // Wall chargers drain their juice into the player per use pulse. HL
-            // denies a charger to a suitless player (CWallHealth/CRecharge check
-            // WEAPON_SUIT) -- no suit, no charge (and the deny click).
-            map::LOGIC_HEALTH_CHARGER => {
-                if LOGIC_PLAYER_SUIT == 0 || LOGIC_COUNTER[best] == 0 {
-                    sfx::play(sfx::HEALTH_DENY); // empty / no-suit deny
+            map::LOGIC_HEALTH_CHARGER | map::LOGIC_HEV_CHARGER => {
+                use player_rules::ChargeCue;
+                let med = rec.kind == map::LOGIC_HEALTH_CHARGER;
+                let (value, limit) = if med {
+                    (health, PLAYER_START_HEALTH)
                 } else {
-                    if *health < PLAYER_START_HEALTH {
-                        let give = (CHARGER_RATE as i16).min(LOGIC_COUNTER[best]) as u16;
-                        let give = give.min(PLAYER_START_HEALTH - *health);
-                        *health += give;
-                        LOGIC_COUNTER[best] -= give as i16;
-                    }
-                    return sfx::CHARGER_HEALTH_LOOP;
+                    (armor, HEV_MAX_ARMOR)
+                };
+                let juice = &mut LOGIC_COUNTER[best];
+                if *juice <= 0 {
+                    stop_charger(best);
                 }
-            }
-            map::LOGIC_HEV_CHARGER => {
-                if LOGIC_PLAYER_SUIT == 0 || LOGIC_COUNTER[best] == 0 {
-                    sfx::play(sfx::SUIT_DENY);
-                } else {
-                    if *armor < HEV_MAX_ARMOR {
-                        let give = (CHARGER_RATE as i16).min(LOGIC_COUNTER[best]) as u16;
-                        let give = give.min(HEV_MAX_ARMOR - *armor);
-                        *armor += give;
-                        LOGIC_COUNTER[best] -= give as i16;
+                match player_rules::charger_use(
+                    &mut LOGIC_NEXT[best],
+                    juice,
+                    LOGIC_PLAYER_SUIT != 0,
+                    value,
+                    limit,
+                ) {
+                    ChargeCue::None => {}
+                    ChargeCue::Deny => sfx::play(if med { sfx::HEALTH_DENY } else { sfx::SUIT_DENY }),
+                    ChargeCue::Start => sfx::play(if med { sfx::MEDSHOT } else { sfx::SUIT }),
+                    ChargeCue::Loop => {
+                        CHARGER_LOOP_OWNER = best as u16;
+                        sfx::play(if med { sfx::CHARGER_HEALTH_LOOP } else { sfx::CHARGER_HEV_LOOP });
                     }
-                    return sfx::CHARGER_HEV_LOOP;
                 }
             }
             _ if !edge => {}
@@ -14981,7 +15006,6 @@ unsafe fn logic_try_use(
         // 0.4 volume (the empty-clip click is the same sample).
         sfx::play_vol(sfx::DRY, 2);
     }
-    0
 }
 
 /// CBaseTrigger::TeleportTouch for the player.
@@ -15712,6 +15736,8 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
     TRAM_NODE_ALT = [0; 8];
     TRAM_NODE_OFF = [0; 8];
     SHOOTABLE_BUTTONS = 0;
+    HAS_CHARGER = false;
+    CHARGER_LOOP_OWNER = u16::MAX;
     let mut wi = 0usize;
     while wi < m.n_way.min(256) {
         if m.way_flags(wi) & cooked::PATH_TRACK_DISABLED != 0 {
@@ -15893,8 +15919,15 @@ unsafe fn init_logic_state(m: &Map, nlogic: usize, nents: usize, now: u16) {
                 delay
             }
             // Chargers store their remaining juice here (never counters).
-            map::LOGIC_HEALTH_CHARGER => skill_value(Sk::HealthCharger) as i16,
-            map::LOGIC_HEV_CHARGER => skill_value(Sk::SuitCharger) as i16,
+            map::LOGIC_HEALTH_CHARGER | map::LOGIC_HEV_CHARGER => {
+                HAS_CHARGER = true;
+                let skill = if rec.kind == map::LOGIC_HEALTH_CHARGER {
+                    Sk::HealthCharger
+                } else {
+                    Sk::SuitCharger
+                };
+                skill_value(skill) as i16
+            }
             // Breakables need LOGIC_BREAK_HP for live HP, so preserve their
             // targetname's raw u16 bits in this otherwise-unused counter slot.
             map::LOGIC_FUNC_BREAKABLE | map::LOGIC_FUNC_GUNTARGET => rec.targetname as i16,
@@ -41536,10 +41569,7 @@ fn play(
         suit_equipped = e.suit_equipped;
         pending_vm_switch = e.pending_vm_switch;
     }
-    let mut use_cooldown: u8 = 0;
     let mut use_was_held = false; // press edge: impulse objects react to the press only
-    let mut charger_sound: u8 = 0;
-    let mut charger_intro_ticks: u8 = 0;
 
     // Tracktrain mover: the BSP cooker stores the train's path_track chain, and
     // the logic system toggles it through the func_tracktrain targetname.
@@ -42316,13 +42346,11 @@ fn play(
                     panel_li += 1;
                 }
             }
-            // PlayerUse: a door, button or scientist reacts to the press; only
-            // a continuous-use object (chargers, valve wheels, a cart being
-            // pulled) follows the held button, at the cooldown's cadence.
-            let (use_edge, want_use, next_cooldown) =
-                player_rules::use_phase(use_held_raw, use_was_held, use_cooldown);
+            // Impulse objects still require a press. Continuous chargers recheck
+            // the aimed target while held, with a separate clock on each brush.
+            let use_edge = use_held_raw && !use_was_held;
+            let want_use = use_edge || (use_held_raw && unsafe { HAS_CHARGER });
             use_was_held = use_held_raw;
-            use_cooldown = next_cooldown;
             let (mut fwd, mut strafe, mut turn, mut look) = (
                 input_sample.forward as i32,
                 input_sample.strafe as i32,
@@ -43606,7 +43634,6 @@ fn play(
                         | (tram_drive_axis_prev as u8 as u16) << 8,
                 };
                 mapsnap::note_dims(nlogic, nents, sim_frame_no as u16);
-                let mut charger_pulse = 0u8;
                 if use_edge && MOUNTED_TANK >= 0 {
                     // Any use press while mounted dismounts (works even if the
                     // player has swung the view off the tank brush).
@@ -43634,7 +43661,7 @@ fn play(
                     } else {
                         LOGIC_ACTIVATOR = 1;
                         if !(use_edge && tank_try_control(&m, nlogic, player.pos)) {
-                            charger_pulse = logic_try_use(
+                            logic_try_use(
                                 &m,
                                 nlogic,
                                 nents,
@@ -43653,39 +43680,7 @@ fn play(
                 if MOUNTED_TANK >= 0 && !tank_still_controlled(player.pos) {
                     MOUNTED_TANK = -1;
                 }
-                if charger_pulse != 0 {
-                    if charger_sound != charger_pulse {
-                        // GoldSrc plays a short acceptance sample, waits 0.56 s,
-                        // then starts the static charging bed. Keeping that bed
-                        // on the reserved voice prevents each health increment
-                        // from restarting it.
-                        sfx::charger_stop();
-                        sfx::play(if charger_pulse == sfx::CHARGER_HEALTH_LOOP {
-                            sfx::MEDSHOT
-                        } else {
-                            sfx::SUIT
-                        });
-                        charger_sound = charger_pulse;
-                        charger_intro_ticks = 12;
-                    }
-                } else if !use_held_raw || want_use {
-                    // Between successful eight-tick charge pulses, leave the
-                    // same decoder running. A failed pulse (full/depleted/lost
-                    // aim) or button release ends it without an ADSR tail.
-                    if charger_sound != 0 {
-                        sfx::charger_stop();
-                        charger_sound = 0;
-                        charger_intro_ticks = 0;
-                    }
-                }
-                if charger_sound != 0 && charger_intro_ticks > 0 {
-                    charger_intro_ticks -= 1;
-                    if charger_intro_ticks == 0 {
-                        sfx::play(charger_sound);
-                    }
-                }
-                // Hold-to-turn valve wheels: ramp while +use is held (raw, not
-                // the edge-triggered want_use), independent of tank/train.
+                // Hold-to-turn valve wheels independently of the aimed use target.
                 if use_held_raw && MOUNTED_TANK < 0 {
                     tick_momentary(&m, nlogic, nents, player.pos, eye, yaw, pitch);
                 }

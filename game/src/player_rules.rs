@@ -279,17 +279,75 @@ pub fn step_tick(
 
 // ---------------------------------------------------------------------- use
 
-/// Ticks between pulses of a held use button (chargers, valve wheels).
-pub const USE_PULSE_TICKS: u8 = 8;
+/// CWallHealth and CRecharge each own their clock. At 20 Hz the next use
+/// must be strictly later than +0.1 s: ticks 1 and 2 are both too early.
+/// Pack the transfer wait, sound deadline and Off think into LOGIC_NEXT.
+/// Decrementing here avoids stale absolute deadlines on long visits.
+const CHARGE_WAIT: u16 = 3;
+const SOUND_SHIFT: u16 = 2;
+const OFF_SHIFT: u16 = 6;
+const LOOPING: u16 = 1 << 9;
 
-/// One tick of the use button: `(edge, want, cooldown)`. `edge` is the press
-/// (what a door, a button or a scientist reacts to, with no cooldown), `want`
-/// whether a use is due (the press, or the held button's next pulse).
-pub const fn use_phase(held: bool, was_held: bool, cooldown: u8) -> (bool, bool, u8) {
-    let left = cooldown.saturating_sub(1);
-    let edge = held && !was_held;
-    let want = held && (left == 0 || edge);
-    (edge, want, if want { USE_PULSE_TICKS } else { left })
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChargeCue {
+    None,
+    Deny,
+    Start,
+    Loop,
+}
+
+/// Before PlayerUse. A false return leaves the reserved voice untouched.
+#[inline]
+pub fn charger_tick(clock: &mut u16) -> bool {
+    let wait = (*clock & 3).saturating_sub(1);
+    let sound = ((*clock >> SOUND_SHIFT) & 15).saturating_sub(1);
+    let off = ((*clock >> OFF_SHIFT) & 7).saturating_sub(1);
+    let active = *clock & LOOPING;
+    *clock = wait | (sound << SOUND_SHIFT) | (off << OFF_SHIFT);
+    if off > 0 {
+        *clock |= active;
+    }
+    off == 0 && active != 0
+}
+
+#[inline]
+pub fn charger_use(
+    clock: &mut u16,
+    juice: &mut i16,
+    suit: bool,
+    value: &mut u16,
+    limit: u16,
+) -> ChargeCue {
+    let sound_due = *clock & (15 << SOUND_SHIFT) == 0;
+    if !suit || *juice <= 0 {
+        if *juice <= 0 {
+            *clock &= (1 << OFF_SHIFT) - 1;
+        }
+        if sound_due {
+            *clock |= 13 << SOUND_SHIFT; // 0.62 s
+            return ChargeCue::Deny;
+        }
+        return ChargeCue::None;
+    }
+    let idle = *clock & (7 << OFF_SHIFT) == 0;
+    *clock = (*clock & !(7 << OFF_SHIFT)) | (5 << OFF_SHIFT); // Off at 0.25 s
+    if *clock & 3 != 0 {
+        return ChargeCue::None;
+    }
+    *clock |= CHARGE_WAIT;
+    if *value < limit {
+        *value += 1;
+        *juice -= 1;
+    }
+    if idle {
+        *clock = (*clock & !(15 << SOUND_SHIFT)) | (12 << SOUND_SHIFT); // 0.56 s
+        ChargeCue::Start
+    } else if sound_due && *clock & LOOPING == 0 {
+        *clock |= LOOPING;
+        ChargeCue::Loop
+    } else {
+        ChargeCue::None
+    }
 }
 
 // ------------------------------------------------------------------ ladders
@@ -682,31 +740,38 @@ mod tests {
     }
 
     #[test]
-    fn use_edge_is_the_press_and_pulses_follow_the_hold() {
-        // a tap: one edge, one want
-        let (e, w, c) = use_phase(true, false, 0);
-        assert!(e && w);
-        assert_eq!(c, USE_PULSE_TICKS);
-        // held on: no more edges, a pulse every USE_PULSE_TICKS
-        let mut c = c;
-        let mut pulses = 0;
-        for _ in 0..40 {
-            let (e, w, next) = use_phase(true, true, c);
-            assert!(!e);
-            if w {
-                pulses += 1;
+    fn charger_clock_survives_repress_and_is_local_to_the_brush() {
+        let mut clock = [0; 2];
+        let mut juice = [36, 36];
+        let mut hp = 65;
+        for (tick, station) in [0, 1, 0, 0].into_iter().enumerate() {
+            for c in &mut clock {
+                charger_tick(c);
             }
-            c = next;
+            charger_use(&mut clock[station], &mut juice[station], true, &mut hp, 100);
+            assert_eq!(hp, [66, 67, 67, 68][tick]);
         }
-        assert_eq!(pulses, 5);
-        // released: nothing
-        let (e, w, _) = use_phase(false, true, 3);
-        assert!(!e && !w);
-        // a second tap inside the cooldown is still a press
-        let (_, _, c) = use_phase(true, false, 0);
-        let (_, _, c) = use_phase(false, true, c);
-        let (e, w, _) = use_phase(true, false, c);
-        assert!(e && w);
+        assert_eq!(juice, [34, 35]);
+    }
+
+    #[test]
+    fn charger_sounds_follow_the_station_deadlines() {
+        let (mut clock, mut juice, mut armor) = (0, 36, 0);
+        for tick in 0..=17 {
+            assert_eq!(charger_tick(&mut clock), tick == 17);
+            if tick <= 12 {
+                let cue = charger_use(&mut clock, &mut juice, true, &mut armor, 100);
+                assert_eq!(
+                    cue,
+                    match tick {
+                        0 => ChargeCue::Start,
+                        12 => ChargeCue::Loop,
+                        _ => ChargeCue::None,
+                    }
+                );
+            }
+        }
+        assert_eq!((armor, juice, clock), (5, 31, 0));
     }
 
     #[test]
