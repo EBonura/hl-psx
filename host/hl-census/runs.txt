@@ -4,4 +4,4 @@ roots-diff|every player-activated target fired on the retail game and the port, 
 kills|every monster with a TriggerTarget killed on the port, target fire checked (hl-census kills, check-kills)
 solidity|retail SOLID_NOT brushes against the cooked collision hulls (hl-census solidity)
 levels|changelevel graph: destinations, landmarks, reachability (hl-census levels)
-tram-fade|New Game holds black before the tram reveal, then clears the view (tests/tram-fade.toml)
+tram-fade|New Game verifies env_fade flag 1, holdtime and duration via FADE_IN, FADE_HOLD and FADE_T (tests/tram-fade.toml)
