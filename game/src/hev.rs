@@ -582,10 +582,12 @@ unsafe fn stage(sentence: u8, part: u8, word: u8) -> Option<u16> {
     let dest = slot_take(SLOT_USED, need, SLOT_BYTES)?;
     let spu = crate::sfx::spu()?;
     let addr = SLOT + dest;
+    let t0 = crate::packet_probe::copy_start();
     let landed = spu.upload_adpcm(SpuAddr::new(addr), body).is_ok()
         && spu
             .upload_adpcm(SpuAddr::new(addr + (body.len() as u32 + 15 & !15)), parking_tail())
             .is_ok();
+    crate::packet_probe::copy_end(t0, need);
     SLOT_USED = dest + need;
     landed.then_some((addr / 8) as u16)
 }

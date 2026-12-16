@@ -137,6 +137,8 @@ pub mod sentry_wake;
 
 #[path = "../../../game/src/hev.rs"]
 pub mod hev;
+#[path = "../../../game/src/packet_probe.rs"]
+pub mod packet_probe;
 
 /// Each rewritten 64-bit site against the former wide form, verbatim.
 #[cfg(test)]

@@ -140,6 +140,7 @@ mod save;
 mod scientist_logic;
 mod talk_lines;
 mod loadmark;
+mod packet_probe;
 mod loadovl;
 mod scratchpad;
 mod segments;
@@ -3947,6 +3948,9 @@ static mut MODEL_PACKET_DROPS: u32 = 0;
 
 #[inline(always)]
 unsafe fn note_render_packet_drop(model: bool) {
+    if model {
+        packet_probe::actor_drop();
+    }
     #[cfg(any(feature = "emulator-telemetry", feature = "performance-telemetry"))]
     {
         RENDER_PACKET_DROPS = RENDER_PACKET_DROPS.saturating_add(1);
@@ -41644,6 +41648,7 @@ fn play_load_world(
     // falls through; the early returns above end the load themselves.
     diag_stage(0x0102, "MAP LOAD");
     let m = Map::load(map_bytes);
+    packet_probe::map_begin();
     #[cfg(hl_voice_windows)]
     unsafe { sfx::bind_window(speech) };
     #[cfg(feature = "semantic-input")]
@@ -46292,6 +46297,12 @@ fn play(
             }
             let model_packet_words = model_packets.used_words;
             let model_packet_count = model_packets.packet_count;
+            packet_probe::actor_pass(
+                (model_packet_capacity * 4) as u32,
+                (tail_words * 4) as u32,
+                (model_packet_words * 4) as u32,
+                use_model_tail,
+            );
             drop(model_packets);
             if let Some(reservation) = model_packet_reservation {
                 let _ = reservation
