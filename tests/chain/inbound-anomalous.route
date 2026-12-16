@@ -2233,7 +2233,8 @@ map c1a1b next c1a1c
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=0 value_hi=100
   @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
   @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
-  @align f40+duck sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=2382 hi=2392 timeout=120
+  # x 2392 is inside the window but the hull then catches an edge at y -1134 going south (i6e-i6o); i6a passed from 2388
+  @align f40+duck sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=2382 hi=2388 timeout=120
   10
   @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=-1166 hi=-1156 timeout=120
   10
