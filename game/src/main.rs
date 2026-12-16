@@ -4115,16 +4115,23 @@ unsafe fn blend_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMa
     }
     let key = tex as u32 | ((blend as u32) << 16);
     if BLEND_PACKET_KEY != key {
-        let mode = match blend {
-            2 => psx_gpu::material::BlendMode::Add,
-            EMIT_BLEND_ADD_QUARTER => psx_gpu::material::BlendMode::AddQuarter,
-            _ => psx_gpu::material::BlendMode::Average,
-        };
-        BLEND_PACKET =
-            TexturedGouraudPacketMaterial::from_texture(slot.material.with_blend_mode(mode));
-        BLEND_PACKET_KEY = key;
+        refresh_blend_packet(slot, blend, key);
     }
     BLEND_PACKET
+}
+
+/// `blend_packet_of`'s miss: a new texture or blend class. Out of line so the inlined
+/// hit test is all the quad and triangle cores carry.
+#[cold]
+#[inline(never)]
+unsafe fn refresh_blend_packet(slot: &TexSlot, blend: u8, key: u32) {
+    let mode = match blend {
+        2 => psx_gpu::material::BlendMode::Add,
+        EMIT_BLEND_ADD_QUARTER => psx_gpu::material::BlendMode::AddQuarter,
+        _ => psx_gpu::material::BlendMode::Average,
+    };
+    BLEND_PACKET = TexturedGouraudPacketMaterial::from_texture(slot.material.with_blend_mode(mode));
+    BLEND_PACKET_KEY = key;
 }
 
 #[inline(always)]
@@ -4138,6 +4145,14 @@ unsafe fn sway_uv(w: u16) -> u16 {
     let u = u0.wrapping_add(WAVE_TAB[((v0 as usize >> 2) + t) & 15] as u8);
     let v = v0.wrapping_add(WAVE_TAB[((u0 as usize >> 2) + t + 4) & 15] as u8);
     u as u16 | ((v as u16) << 8)
+}
+
+/// `sway_uv` of a quad's four corners, out of line: only turbulent (water) faces sway,
+/// and the quad core keeps just the test.
+#[cold]
+#[inline(never)]
+unsafe fn sway_uv4(uv: [u16; 4]) -> [u16; 4] {
+    [sway_uv(uv[0]), sway_uv(uv[1]), sway_uv(uv[2]), sway_uv(uv[3])]
 }
 
 #[inline(always)]
@@ -32526,12 +32541,7 @@ unsafe fn try_emit_quad_ctx(
         shade_world_rgb(&mut qrgb, &p);
     }
     let uv = if EMIT_POLICY.wave() {
-        [
-            sway_uv(corners[1].uv),
-            sway_uv(corners[0].uv),
-            sway_uv(corners[2].uv),
-            sway_uv(corners[3].uv),
-        ]
+        sway_uv4([corners[1].uv, corners[0].uv, corners[2].uv, corners[3].uv])
     } else {
         [corners[1].uv, corners[0].uv, corners[2].uv, corners[3].uv]
     };
