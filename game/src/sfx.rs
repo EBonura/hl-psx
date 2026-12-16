@@ -427,6 +427,12 @@ pub const fn speech_owner_logic(li: usize) -> u16 {
 /// The player's suit.
 pub const SPEECH_OWNER_PLAYER: u16 = 0xc000;
 
+/// The SPU, once the first bank load made it (hev.rs copies staged words with it).
+#[inline(always)]
+pub unsafe fn spu() -> Option<&'static mut psx_spu::Spu> {
+    (*core::ptr::addr_of_mut!(SPU)).as_mut()
+}
+
 #[cfg(hl_voice_windows)]
 static mut WINDOW: Option<hl_format::voice_window::Window<'static>> = None;
 
@@ -444,11 +450,13 @@ impl Drop for SpeechScope {
 #[cfg(hl_voice_windows)]
 pub unsafe fn bind_window(window: Option<hl_format::voice_window::Window<'static>>) {
     WINDOW = window;
+    // The suit's staged words live in the same window and go with it.
+    crate::hev::bind_room(window.and_then(|window| window.hev()));
 }
 
 #[cfg(hl_voice_windows)]
 pub unsafe fn has_window() -> bool {
-    matches!(WINDOW, Some(_))
+    matches!(WINDOW, Some(window) if window.talks())
 }
 
 #[cfg(hl_voice_windows)]

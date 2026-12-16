@@ -3,7 +3,12 @@
 pub const MAGIC: &[u8; 4] = b"HVW1";
 pub const EXTRA: [u8; 2] = [96, 99];
 pub const COUNT: usize = (talk::FIRST + 2 * talk::SPEAKER) as usize;
-pub const TABLE: usize = (COUNT * 4 + 15) & !15;
+/// The table entry after the lines: the suit's words (an `hl_format::hev` block of
+/// the words the map stages instead of keeping in SPU RAM), last in the window.
+pub const HEV: usize = COUNT;
+pub const TABLE: usize = ((HEV + 1) * 4 + 15) & !15;
+/// `slots` of a window that carries no talk lines (only the suit's words).
+pub const NO_SLOT: u8 = u8::MAX;
 pub const FOOTER: usize = 16;
 
 /// The talk monsters' lines after the disaster (CTalkMonster's groups): a scientist's
@@ -59,6 +64,20 @@ impl<'a> Window<'a> {
         }
         clip.get(..len)
     }
+
+    /// The window holds talk lines (a window can carry only the suit's words).
+    pub fn talks(self) -> bool {
+        self.slots[0] != NO_SLOT
+    }
+
+    /// The suit's staged words: from the table's `HEV` offset to the window's end.
+    pub fn hev(self) -> Option<&'a [u8]> {
+        let at = word(self.data.get(..TABLE)?, HEV * 4)?;
+        if at < TABLE || at & 15 != 0 {
+            return None;
+        }
+        self.data.get(at..)
+    }
 }
 
 pub fn split(room: &[u8], map: u16) -> Option<(&[u8], Option<Window<'_>>)> {
@@ -79,6 +98,9 @@ pub fn split(room: &[u8], map: u16) -> Option<(&[u8], Option<Window<'_>>)> {
         data: room.get(start..end)?,
         slots: [footer[8], footer[9]],
     };
+    if window.slots == [NO_SLOT; 2] {
+        return Some((room.get(..len)?, Some(window)));
+    }
     for slot in window.slots {
         if slot >= EXTRA[0] {
             return None;

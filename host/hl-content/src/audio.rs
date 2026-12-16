@@ -1634,6 +1634,28 @@ fn stage_replies(
 /// Later rooms have to show the space first. c1a1b is held to 106 KB: the audit's
 /// c1a1f->c1a1b row (actors carried in from c1a1f) leaves the weapon cache 888 B short
 /// once the room takes a sixteenth reply (114464 B); fifteen (108272 B) fit.
+/// Maps whose suit words are staged in the room arena (hev.rs), and the most arena
+/// they may take: the room grows by that much, and every byte comes off the arena
+/// tail the studio actors' packet stream borrows (main.rs, the actor pass), so the
+/// allowance keeps that tail at or above the whole packet buffer (1432 slots of 14
+/// words, 80192 B) and actors can never get less room than without it. The tail is
+/// the model audit's weapon-cache margin less the face region's unused bytes, at
+/// its smallest over the map's own load and every transition into it (model audit
+/// with transitions, 16 Dec): c1a0d 214620 B (from c1a0), c1a0e 224876 B (from
+/// c1a0b), c1a1a 352468 B (from c1a1), c1a1c 189968 B (from c1a1b). The model audit
+/// checks the rule again on the cooked rooms. c1a0c (79824 B) and c1a2 (44312 B)
+/// are under the packet buffer, so they stage nothing until their actor load is
+/// measured.
+const SUIT_ROOM_MAPS: [(&str, usize); 4] = [
+    ("c1a0d", 214_620 - 80_192),
+    ("c1a0e", 224_876 - 80_192),
+    ("c1a1a", 352_468 - 80_192),
+    ("c1a1c", 189_968 - 80_192),
+];
+/// The window's table and footer, and the padding before the window and after
+/// the words (each under 16 B), out of the allowance.
+const SUIT_ROOM_OVERHEAD: usize =
+    hl_format::voice_window::TABLE + hl_format::voice_window::FOOTER + 32;
 const POST_TALK_MAPS: [(&str, usize); 4] =
     [("c1a0c", 176 << 10), ("c1a1", 176 << 10), ("c1a1b", 106 << 10), ("c1a1f", 170 << 10)];
 /// Only the groups' shorter lines: they end within their speaker's 2.8 to 3.2 s, and more
@@ -3625,7 +3647,31 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             .map(|(&key, &rate)| (key, pre_cue_relaxed.get(key).map_or(rate, |&r| rate.min(r))))
             .collect();
         // The suit's own sentences, from what this map can make it say.
-        let hev_wanted = crate::hev::wanted(map_name, &bsp_entities(&bsp)?, &map_classes(&bsp)?);
+        let mut hev_wanted = crate::hev::wanted(map_name, &bsp_entities(&bsp)?, &map_classes(&bsp)?);
+        // A map with room arena to spare stages the suit's words there and keeps
+        // only a slot in SPU RAM: every sentence the arena holds, by priority.
+        let suit_room = SUIT_ROOM_MAPS
+            .iter()
+            .find(|(map, _)| *map == map_name)
+            .map(|&(_, bytes)| bytes - SUIT_ROOM_OVERHEAD);
+        if let Some(cap) = suit_room {
+            let kept = hev_words.ram_fit(&hev_wanted, cap);
+            println!(
+                "  {map_name}: suit words staged in the room, {} of {} B arena, {}",
+                hev_words.ram_cost(&kept),
+                cap,
+                crate::hev::describe(&hev_wanted, &kept)
+            );
+            hev_wanted = kept;
+        }
+        let suit_block = |chosen: &[u8]| -> (Vec<u8>, u32, Vec<u8>) {
+            if suit_room.is_some() {
+                hev_words.staged(chosen)
+            } else {
+                let (block, spu) = hev_words.block(chosen);
+                (block, spu, Vec::new())
+            }
+        };
         // The map's own audio comes first: when it cannot keep the base
         // disc's rates beside the suit block, the block gives up its last
         // sentence and the map is planned again.
@@ -3653,15 +3699,20 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         let mut late_floor: HashMap<String, u32> = HashMap::new();
         let (mut seated_off, mut seated_tried) = (false, false);
         'hev: loop {
-        let mut hev_chosen = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP);
+        let mut hev_chosen = if suit_room.is_some() {
+            hev_wanted.clone()
+        } else {
+            hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP)
+        };
         hev_chosen.extend(hev_extra.iter().copied());
         hev_chosen.truncate(hev_keep);
-        let (hev_block, hev_spu) = if hev_chosen.is_empty() {
-            (Vec::new(), 0)
+        let (hev_block, hev_spu, hev_room) = if hev_chosen.is_empty() {
+            (Vec::new(), 0, Vec::new())
         } else {
-            hev_words.block(&hev_chosen)
+            suit_block(&hev_chosen)
         };
         if keys.is_empty() {
+            assert!(hev_room.is_empty(), "{map_name}: staged suit words need a voice chunk with a bank");
             if !hev_block.is_empty() {
                 // No dialogue or loops, but the suit still speaks.
                 let chunk = 3100 + map_index;
@@ -4683,7 +4734,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             }) {
                 let mut with = hev_chosen.clone();
                 with.push(s);
-                let cost = hev_words.spu_cost(&with).saturating_sub(hev_spu) as usize;
+                let cost = suit_block(&with).1.saturating_sub(hev_spu) as usize;
                 if cost <= spare_after {
                     // Spare SPU takes it without a trial (below).
                     break;
@@ -4713,7 +4764,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // SPU RAM the bank leaves over goes to the suit: the sentences the block cap
         // left out join in priority order while they fit those bytes. The bank's
         // rates are already settled, so nothing else changes.
-        let (hev_block, hev_spu) = {
+        let (hev_block, hev_spu, hev_room) = {
             let cap = hev_spu + spare_after as u32;
             let mut grown = hev_chosen.clone();
             for &s in &hev_wanted {
@@ -4721,7 +4772,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     continue;
                 }
                 grown.push(s);
-                if hev_words.spu_cost(&grown) > cap {
+                if suit_block(&grown).1 > cap {
                     grown.pop();
                 }
             }
@@ -4731,9 +4782,9 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     grown.len() - hev_chosen.len()
                 );
                 hev_chosen = grown;
-                hev_words.block(&hev_chosen)
+                suit_block(&hev_chosen)
             } else {
-                (hev_block, hev_spu)
+                (hev_block, hev_spu, hev_room)
             }
         };
         // What the suit leaves goes to the speaker's announcements, then to rates
@@ -4860,7 +4911,10 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 .map(|(p, &s)| p.bytes[s])
                 .sum::<usize>();
         let before = pack_overhead(blobs.len()) + blobs.iter().map(Vec::len).sum::<usize>();
-        let window = stage_replies(valve, &bsp, map_index as u16, sentences, &planned, &mut blobs)?;
+        let mut window = stage_replies(valve, &bsp, map_index as u16, sentences, &planned, &mut blobs)?;
+        if !hev_room.is_empty() {
+            window = Some(crate::voice_window::append_hev(window, map_index as u16, &hev_room));
+        }
         let pack = hsfx(&blobs);
         if before != predicted || pack.len() > before || before > budget {
             return Err(format!(

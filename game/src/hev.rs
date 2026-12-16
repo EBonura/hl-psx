@@ -14,6 +14,14 @@
 //! words the map does not carry is never asked for: it takes no place in the
 //! queue and no no-repeat time.
 //!
+//! A map with room arena to spare keeps its words in the room's speech window
+//! instead (`hl_format::voice_window::HEV`) and only a slot in SPU RAM: each
+//! word is copied into the slot on the tick it starts, after the words the
+//! sentence already said there, so no word is written over one that plays and
+//! a tick copies one word at most. The slot is the suit's own, so NPC talk
+//! (the dialogue voices and their slots) sounds beside it, as CHAN_STATIC and
+//! CHAN_VOICE do in the original.
+//!
 //! RAM is the constraint here: no search loops, no per-word tables beyond the
 //! three small arrays, and every routine is built for size.
 
@@ -231,6 +239,23 @@ static mut WORD_LEAD: [u8; WORD_COUNT] = [0; WORD_COUNT];
 static mut WORD_TICKS: [u8; WORD_COUNT] = [0; WORD_COUNT];
 /// Bit per sentence: every word of it is loaded.
 static mut READY: Mask64 = Mask64::EMPTY;
+/// Bit per word: it is staged in the room, and its `WORD_ADDR` is its offset in
+/// `ROOM` in 4 byte units instead of an SPU address.
+static mut STAGED: Mask64 = Mask64::EMPTY;
+/// The room's block of staged words (empty when none is bound).
+static mut ROOM: &[u8] = &[];
+/// The slot staged words are copied into: SPU byte address, size, and how much
+/// of it the sentence being spoken has filled.
+static mut SLOT: u32 = 0;
+static mut SLOT_BYTES: u32 = 0;
+static mut SLOT_USED: u32 = 0;
+/// The suit's voice was last keyed on a word in the slot: it may still be
+/// reading it (or its parking block), so the slot is not written until the
+/// voice is silenced.
+static mut SLOT_KEYED: bool = false;
+/// SPU address (8 byte units) of each part of the sentence being spoken, set
+/// as the part starts.
+static mut PART_ADDR: [u16; table::MAX_PARTS] = [0; table::MAX_PARTS];
 
 static mut SUIT: Suit = Suit::new();
 /// Sentence being spoken (`NO_WORD` = none), its next part and when the
@@ -328,13 +353,27 @@ pub fn spu_bytes(chunk: &[u8]) -> u32 {
 #[cfg_attr(target_arch = "mips", link_section = ".text.overlay.load.hev_unload")]
 pub unsafe fn unload() {
     // The words are about to be overwritten; silence a sentence in flight.
+    silence();
+    WORD_ADDR = [0; WORD_COUNT];
+    READY = Mask64::EMPTY;
+    STAGED = Mask64::EMPTY;
+    ROOM = &[];
+    SLOT_BYTES = 0;
+    SPEAKING = NO_WORD;
+    (*core::ptr::addr_of_mut!(SUIT)).clear_queue();
+}
+
+/// Key the suit's voice off at once (no word, no slot read is heard after it).
+fn silence() {
     let voice = Voice::new(VOICE);
     voice.set_volume(Volume::SILENCE, Volume::SILENCE);
     Voice::release(voice.mask());
-    WORD_ADDR = [0; WORD_COUNT];
-    READY = Mask64::EMPTY;
-    SPEAKING = NO_WORD;
-    (*core::ptr::addr_of_mut!(SUIT)).clear_queue();
+    unsafe { SLOT_KEYED = false };
+}
+
+#[inline(always)]
+fn rd_u16(d: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes([d[o], d[o + 1]])
 }
 
 /// Upload the chunk's suit block to SPU RAM from `base` up (16 byte aligned,
@@ -376,6 +415,68 @@ pub unsafe fn load(spu: &mut Spu, chunk: &[u8], base: u32) {
         }
         word += 1;
     }
+    // Staged words (`bind_room`) are copied into the slot after the resident ones.
+    SLOT = next;
+    SLOT_BYTES = rd_u16(block, 6) as u32 * 16;
+    refresh_ready();
+}
+
+/// The room's staged words (`voice_window::Window::hev`), or none when the room
+/// goes. Words the chunk keeps in SPU RAM stay; a sentence in flight that
+/// needs a word of a room that went stops.
+///
+/// # Safety
+/// Serialized with `tick` and every other user of the suit's voice.
+#[inline(never)]
+#[cfg_attr(target_arch = "mips", optimize(size))]
+#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.load.hev_bind_room")]
+pub unsafe fn bind_room(block: Option<&'static [u8]>) {
+    if bind_words(block) {
+        silence();
+    }
+}
+
+/// `bind_room` without the voice: answers whether the sentence in flight lost a
+/// word and was stopped (its voice still has to be silenced).
+unsafe fn bind_words(block: Option<&'static [u8]>) -> bool {
+    let mut word = 0;
+    while word < WORD_COUNT {
+        if (*core::ptr::addr_of!(STAGED)).test(word) {
+            WORD_ADDR[word] = 0;
+        }
+        word += 1;
+    }
+    STAGED = Mask64::EMPTY;
+    ROOM = &[];
+    if let Some(block) = block {
+        if SLOT_BYTES != 0 && block.len() >= table::directory_bytes(WORD_COUNT) && block[..4] == table::MAGIC {
+            let mut word = 0;
+            while word < WORD_COUNT {
+                let entry = table::directory_bytes(0) + word * table::ENTRY_BYTES;
+                let (off, len) = (rd_u32(block, entry), rd_u32(block, entry + 4));
+                let at = (off & 0xFF_FFFF) as usize;
+                if len & 0xFF_FFFF != 0 && WORD_ADDR[word] == 0 && at % 4 == 0 && at < 1 << 18 {
+                    (*core::ptr::addr_of_mut!(STAGED)).set(word);
+                    WORD_ADDR[word] = (at / 4) as u16;
+                    WORD_RATE[word] = rd_u32(block, at + 16) as u16;
+                    WORD_LEAD[word] = (off >> 24) as u8;
+                    WORD_TICKS[word] = (len >> 24) as u8;
+                }
+                word += 1;
+            }
+            ROOM = block;
+        }
+    }
+    refresh_ready();
+    if SPEAKING != NO_WORD && !can_say(SPEAKING) {
+        SPEAKING = NO_WORD;
+        return true;
+    }
+    false
+}
+
+/// Mark every sentence whose words are all here (resident or staged).
+unsafe fn refresh_ready() {
     let mut sentence = 0;
     while sentence < SENTENCE_COUNT {
         let mut ready = true;
@@ -435,18 +536,68 @@ pub unsafe fn tick(worn: bool) {
     #[cfg(feature = "reference-trace")]
     crate::reference_trace::hev(TICK as u16, SPEAKING, PART, word);
     let w = word as usize;
+    let addr = if (*core::ptr::addr_of!(STAGED)).test(w) {
+        match stage(SPEAKING, PART, word) {
+            Some(addr) => addr,
+            None => {
+                // The slot cannot take it (the cooker sized it, so never): stop.
+                SPEAKING = NO_WORD;
+                return;
+            }
+        }
+    } else {
+        WORD_ADDR[w]
+    };
+    PART_ADDR[PART as usize] = addr;
+    SLOT_KEYED = (*core::ptr::addr_of!(STAGED)).test(w);
     OneShot::new(
-        Sample::resident(
-            SpuAddr::new(WORD_ADDR[w] as u32 * 8),
-            WORD_RATE[w] as u32,
-            0,
-        ),
+        Sample::resident(SpuAddr::new(addr as u32 * 8), WORD_RATE[w] as u32, 0),
         Volume::linear(1, VOLUME_DEN),
     )
     .play(Voice::new(VOICE));
     PART += 1;
     // The next word waits out this one and the silence before itself.
     PART_END = TICK + WORD_TICKS[w] as u32 + lead(word_at(SPEAKING, PART));
+}
+
+/// The SPU address (8 byte units) of staged `word`, part `part` of `sentence`:
+/// where an earlier part of the sentence put it (a repeated tone), else copied
+/// from the room into the slot after what the sentence used so far.
+#[inline(never)]
+#[cfg_attr(target_arch = "mips", optimize(size))]
+unsafe fn stage(sentence: u8, part: u8, word: u8) -> Option<u16> {
+    let mut earlier = 0;
+    while earlier < part {
+        if word_at(sentence, earlier) == word {
+            return Some(PART_ADDR[earlier as usize]);
+        }
+        earlier += 1;
+    }
+    let at = WORD_ADDR[word as usize] as usize * 4;
+    let entry = table::directory_bytes(0) + word as usize * table::ENTRY_BYTES;
+    let room: &[u8] = *core::ptr::addr_of!(ROOM);
+    let len = (rd_u32(room, entry + 4) & 0xFF_FFFF) as usize;
+    let body = room.get(at + 32..at + len)?;
+    let need = (body.len() as u32 + 15 & !15) + PARKING_TAIL.len() as u32;
+    let dest = slot_take(SLOT_USED, need, SLOT_BYTES)?;
+    let spu = crate::sfx::spu()?;
+    let addr = SLOT + dest;
+    let landed = spu.upload_adpcm(SpuAddr::new(addr), body).is_ok()
+        && spu
+            .upload_adpcm(SpuAddr::new(addr + (body.len() as u32 + 15 & !15)), parking_tail())
+            .is_ok();
+    SLOT_USED = dest + need;
+    landed.then_some((addr / 8) as u16)
+}
+
+/// Where in a slot of `cap` bytes a word of `need` bytes goes when `used` are
+/// taken, if it fits.
+const fn slot_take(used: u32, need: u32, cap: u32) -> Option<u32> {
+    if used + need <= cap {
+        Some(used)
+    } else {
+        None
+    }
 }
 
 /// Word `part` of `sentence`, `NO_WORD` past its end.
@@ -469,6 +620,11 @@ unsafe fn lead(word: u8) -> u32 {
 
 /// Begin `sentence`: its first word plays once the silence before it has passed.
 unsafe fn start(sentence: u8) {
+    // The slot is written from its start again: nothing may still read it.
+    if SLOT_KEYED {
+        silence();
+    }
+    SLOT_USED = 0;
     SPEAKING = sentence;
     PART = 0;
     PART_END = TICK + lead(word_at(sentence, 0));
@@ -632,6 +788,72 @@ mod tests {
             take_pending();
             assert_eq!(take_kind(), Kind::Generic);
         }
+    }
+
+    /// A room block carrying `words` (each a PSAU of `bytes` ADPCM bytes).
+    fn room_block(words: &[u8], bytes: usize) -> &'static [u8] {
+        let mut block = vec![0u8; table::directory_bytes(WORD_COUNT)];
+        block[..4].copy_from_slice(&table::MAGIC);
+        for &w in words {
+            let at = block.len();
+            let entry = table::directory_bytes(0) + w as usize * table::ENTRY_BYTES;
+            block[entry..entry + 4].copy_from_slice(&(at as u32 | 2 << 24).to_le_bytes());
+            block[entry + 4..entry + 8].copy_from_slice(&((bytes + 32) as u32 | 9 << 24).to_le_bytes());
+            let mut sample = vec![0u8; bytes + 32];
+            sample[16..20].copy_from_slice(&3200u32.to_le_bytes());
+            block.extend_from_slice(&sample);
+        }
+        Box::leak(block.into_boxed_slice())
+    }
+
+    #[test]
+    fn staged_words_come_and_go_with_the_room() {
+        unsafe {
+            WORD_ADDR = [0; WORD_COUNT];
+            SPEAKING = NO_WORD;
+            // A chunk with no slot takes no staged words.
+            SLOT_BYTES = 0;
+            let block = room_block(&[table::W_BOOP160, table::W_MINOR_FRACTURE], 64);
+            assert!(!bind_words(Some(block)));
+            assert!(!can_say(table::S_DMG4));
+            SLOT_BYTES = 4096;
+            assert!(!bind_words(Some(block)));
+            assert!(can_say(table::S_DMG4));
+            assert!(!can_say(table::S_DMG5));
+            assert_eq!((WORD_RATE[table::W_BOOP160 as usize], WORD_LEAD[table::W_BOOP160 as usize]), (3200, 2));
+            assert_eq!(WORD_TICKS[table::W_MINOR_FRACTURE as usize], 9);
+            // The room goes mid-sentence: the sentence stops, no word stays.
+            SPEAKING = table::S_DMG4;
+            assert!(bind_words(None));
+            assert_eq!(SPEAKING, NO_WORD);
+            assert!(!can_say(table::S_DMG4));
+            assert_eq!(WORD_ADDR, [0; WORD_COUNT]);
+            // A word the chunk keeps in SPU RAM stays when the room goes.
+            WORD_ADDR[table::W_BOOP160 as usize] = 0x300;
+            assert!(!bind_words(Some(block)));
+            assert!(!(*core::ptr::addr_of!(STAGED)).test(table::W_BOOP160 as usize));
+            assert!(can_say(table::S_DMG4));
+            bind_words(None);
+            assert_eq!(WORD_ADDR[table::W_BOOP160 as usize], 0x300);
+            WORD_ADDR = [0; WORD_COUNT];
+        }
+    }
+
+    #[test]
+    fn a_repeated_tone_plays_from_where_the_sentence_put_it() {
+        unsafe {
+            PART_ADDR = [0x411, 0, 0, 0];
+            // Part 2 of "boop, boop, boop, minor fracture" is the boop of part 0.
+            assert_eq!(stage(table::S_DMG4, 2, table::W_BOOP160), Some(0x411));
+        }
+    }
+
+    #[test]
+    fn a_word_takes_the_slot_after_the_sentence_s_earlier_words() {
+        assert_eq!(slot_take(0, 768, 8384), Some(0));
+        assert_eq!(slot_take(768, 4400, 8384), Some(768));
+        assert_eq!(slot_take(768, 7632, 8384), None);
+        assert_eq!(slot_take(752, 7632, 8384), Some(752));
     }
 
     #[test]

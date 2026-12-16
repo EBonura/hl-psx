@@ -13,7 +13,7 @@
 //! block's offset from the chunk start:
 //!
 //! ```text
-//! "HEVB"  u16 word_count  u16 reserved  u32 spu_bytes
+//! "HEVB"  u16 word_count  u16 slot/16    u32 spu_bytes
 //! word_count x (u32 offset, u32 length)   bits 0..23 of each: offset from the
 //!                                         block start and length (0 = word not
 //!                                         in this map); bits 24..31: the ticks
@@ -22,6 +22,12 @@
 //!                                         silence after it
 //! PSAU samples
 //! ```
+//!
+//! A map with room arena to spare stages its words instead: the chunk's block
+//! then lists no word and only reserves a slot (`slot` bytes, the most one
+//! sentence's words take together), and a second block of the same layout,
+//! in the room's speech window (`voice_window::HEV`), carries the words. Each
+//! sentence's words are copied from it into the slot when it starts.
 //!
 //! `spu_bytes` is the SPU RAM the words take once uploaded one after the
 //! other from the end of the dialogue pack, each rounded to a 16 byte block

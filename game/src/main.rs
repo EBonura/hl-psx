@@ -1629,6 +1629,14 @@ const ZERO_QUAD_PACKET: QuadTexturedGouraud = QuadTexturedGouraud {
 #[link_section = ".bss.load_host"]
 static mut PRIMITIVE_PACKETS: PrimitivePacketScratch<MAX_RENDER_PACKETS> =
     PrimitivePacketScratch::ZERO;
+// The model audit (host/hl-build model_audit.rs ACTOR_PACKET_BUFFER_BYTES) keeps the
+// actor packet tail of a room with staged suit words at or above this buffer.
+#[cfg(not(any(
+    feature = "reference-trace",
+    feature = "performance-telemetry",
+    feature = "emulator-telemetry"
+)))]
+const _: () = assert!(core::mem::size_of::<PrimitivePacketScratch<SHIP_RENDER_PACKETS>>() == 80_192);
 
 /// The split for a room's texture chunk: the load overlay off its end, then the code kits.
 fn take_texture_tails(chunk: &[u32], len: usize) -> usize {

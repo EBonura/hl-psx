@@ -230,6 +230,9 @@ const VIEWMODEL_COUNT: usize = 15;
 const VIEWMODEL_SORT_TRIS: usize = 1_152;
 const VIEWMODEL_SORT_BUCKETS: usize = 64;
 const VIEWMODEL_CACHE_GUARD_WORDS: usize = 0;
+/// The shipping primitive packet buffer (main.rs SHIP_RENDER_PACKETS slots of
+/// PRIMITIVE_PACKET_SLOT_WORDS): 1432 x 14 words.
+const ACTOR_PACKET_BUFFER_BYTES: usize = 1432 * 14 * 4;
 const C4A3_GARG_MODEL_CHUNK: usize = 1816;
 const C4A3_GARG_TEXTURE_CHUNK: usize = 1916;
 const C4A1B_GARG_MODEL_CHUNK: usize = 1817;
@@ -1875,6 +1878,16 @@ fn audit_weapon_cache_tail(
         "map_or_transition,destination,world_words,model_resident_words,combined_tail_bytes,required_bytes,margin_bytes\n",
     );
     let mut minimum = None::<(&str, usize)>;
+    // Rooms whose speech window carries the suit's words (hev.rs).
+    let suit_rooms = (0..maps.len())
+        .map(|index| -> Result<bool> {
+            let room = fs::read(rooms.join(format!("room_{}.psxc", index * 2)))?;
+            Ok(matches!(
+                hl_format::voice_window::split(&room, index as u16),
+                Some((_, Some(window))) if window.hev().is_some()
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
     for row in rows {
         let destination = row
             .label
@@ -1902,6 +1915,23 @@ fn audit_weapon_cache_tail(
             .into());
         }
         let margin = combined_words - required_words;
+        // A room carrying the suit's staged words grew into the tail the actor
+        // packet stream borrows (main.rs: the tail past the weapon cache, less the
+        // face region's unused words). It must still hold the whole packet buffer,
+        // so actors never get less room than they had without the words.
+        if suit_rooms[index] {
+            let actor_words = margin
+                .saturating_sub(room_budget::FACE_REGION_WORDS.saturating_sub(row.face_words));
+            if actor_words * 4 < ACTOR_PACKET_BUFFER_BYTES {
+                return Err(format!(
+                    "{}: the suit's staged words leave the actor packet tail {} B, under the {} B packet buffer",
+                    row.label,
+                    actor_words * 4,
+                    ACTOR_PACKET_BUFFER_BYTES
+                )
+                .into());
+            }
+        }
         if minimum.is_none_or(|(_, current)| margin < current) {
             minimum = Some((&row.label, margin));
         }

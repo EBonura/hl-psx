@@ -1,6 +1,6 @@
 //! Budget speech copied from the room arena on demand. Count one ADPCM
 //! parking block for each live SPU slot, and keep each full PSAU in RAM.
-use hl_format::voice_window::{COUNT, FOOTER, MAGIC, TABLE};
+use hl_format::voice_window::{COUNT, FOOTER, HEV, MAGIC, NO_SLOT, TABLE};
 
 #[derive(Debug)]
 pub struct Plan {
@@ -125,6 +125,69 @@ pub fn pack(
     data.extend_from_slice(MAGIC);
     assert_eq!(data.len(), pool.arena);
     data
+}
+
+/// Add the suit's staged words (`hl_format::hev` block) to the map's window, last,
+/// or make a window that carries only them. The map builder fills in the first two
+/// footer words, as for any window.
+pub fn append_hev(window: Option<Vec<u8>>, map: u16, block: &[u8]) -> Vec<u8> {
+    let mut data = window.unwrap_or_else(|| {
+        let mut data = vec![0; TABLE];
+        data.extend_from_slice(&[0; 8]);
+        data.extend_from_slice(&[NO_SLOT; 2]);
+        data.extend_from_slice(&map.to_le_bytes());
+        data.extend_from_slice(MAGIC);
+        data
+    });
+    assert!(data.len() >= TABLE + FOOTER && data.len() % 16 == 0);
+    assert_eq!(&data[HEV * 4..HEV * 4 + 4], &[0; 4], "the window already has suit words");
+    let footer = data.split_off(data.len() - FOOTER);
+    let offset = data.len() as u32;
+    data[HEV * 4..HEV * 4 + 4].copy_from_slice(&offset.to_le_bytes());
+    data.extend_from_slice(block);
+    data.resize(data.len().next_multiple_of(16), 0);
+    data.extend_from_slice(&footer);
+    data
+}
+
+#[test]
+fn suit_words_ride_in_a_window_with_or_without_talk() {
+    use hl_format::voice_window::split;
+    let block = b"HEVB-suit-words-17".to_vec();
+    let mut room = b"world".to_vec();
+    room.resize(16, 0);
+    let mut window = append_hev(None, 9, &block);
+    let end = window.len() - FOOTER;
+    window[end..end + 4].copy_from_slice(&16u32.to_le_bytes());
+    window[end + 4..end + 8].copy_from_slice(&5u32.to_le_bytes());
+    room.extend_from_slice(&window);
+    let (body, window) = split(&room, 9).unwrap();
+    assert_eq!(body, b"world");
+    let window = window.unwrap();
+    assert!(!window.talks());
+    assert_eq!(&window.hev().unwrap()[..block.len()], block.as_slice());
+    assert!(window.clip(0).is_none());
+    // A window with talk lines keeps them and gains the words.
+    fn sample(bytes: usize) -> Vec<u8> {
+        let mut blob = vec![0; bytes + 32];
+        blob[..4].copy_from_slice(b"PSAU");
+        blob[8..12].copy_from_slice(&((bytes + 20) as u32).to_le_bytes());
+        blob
+    }
+    let mut bank = vec![sample(64), sample(16)];
+    let pool = plan(1, &[96], &[64], &[], TABLE + FOOTER + 160).unwrap();
+    let talk = pack(7, &pool, &mut bank, &[0], &[(96, sample(32))], sample);
+    let mut window = append_hev(Some(talk), 7, &block);
+    let end = window.len() - FOOTER;
+    window[end..end + 4].copy_from_slice(&16u32.to_le_bytes());
+    window[end + 4..end + 8].copy_from_slice(&5u32.to_le_bytes());
+    let mut room = b"world".to_vec();
+    room.resize(16, 0);
+    room.extend_from_slice(&window);
+    let window = split(&room, 7).unwrap().1.unwrap();
+    assert!(window.talks());
+    assert!(window.clip(96).is_some());
+    assert_eq!(&window.hev().unwrap()[..block.len()], block.as_slice());
 }
 
 #[test]

@@ -191,7 +191,67 @@ impl Cooked {
     /// The block for `sentences`: header, directory, words. Returns the bytes
     /// and the SPU RAM they take.
     pub fn block(&self, sentences: &[u8]) -> (Vec<u8>, u32) {
-        let used = self.word_set(sentences);
+        self.encode(&self.word_set(sentences), 0)
+    }
+
+    /// Room arena bytes the words of `sentences` take when staged (each PSAU whole,
+    /// plus the block's header and directory).
+    pub fn ram_cost(&self, sentences: &[u8]) -> usize {
+        hev::directory_bytes(WORD_COUNT)
+            + self
+                .word_set(sentences)
+                .iter()
+                .zip(&self.words)
+                .map(|(used, word)| match (used, word) {
+                    (true, Some(w)) => w.blob.len(),
+                    _ => 0,
+                })
+                .sum::<usize>()
+    }
+
+    /// The prefix of `wanted` (priority order) whose words fit `cap` bytes of room
+    /// arena, with sentences whose words are missing skipped.
+    pub fn ram_fit(&self, wanted: &[u8], cap: usize) -> Vec<u8> {
+        let mut kept: Vec<u8> = Vec::new();
+        for &s in wanted {
+            if !self.sentence_ready(s) {
+                continue;
+            }
+            kept.push(s);
+            if self.ram_cost(&kept) > cap {
+                kept.pop();
+            }
+        }
+        kept
+    }
+
+    /// SPU RAM of the slot staged words are copied into: the most any one
+    /// sentence's words take together, each once (a repeated tone is copied once).
+    pub fn slot_bytes(&self, sentences: &[u8]) -> u32 {
+        sentences
+            .iter()
+            .map(|&s| self.spu_cost(&[s]))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Every word of `sentences` staged from the room: the voice chunk's block
+    /// keeps no word, only the slot (its SPU bytes, and the slot size in 16 byte
+    /// units in the header's second half-word), and the room block carries the
+    /// words. Returns (chunk block, SPU bytes, room block).
+    pub fn staged(&self, sentences: &[u8]) -> (Vec<u8>, u32, Vec<u8>) {
+        let slot = self.slot_bytes(sentences);
+        let (chunk, spu) = self.encode(&[false; WORD_COUNT], slot);
+        let (room, _) = self.encode(&self.word_set(sentences), 0);
+        // The game keeps a staged word's offset in 4 byte units in a u16.
+        assert!(room.len() < 1 << 18, "staged suit words over 256 KiB");
+        (chunk, spu, room)
+    }
+
+    /// Header, directory and the words marked in `used`, then `slot` SPU bytes
+    /// for staged words after them.
+    fn encode(&self, used: &[bool], slot: u32) -> (Vec<u8>, u32) {
+        assert!(slot % 16 == 0 && slot / 16 <= u16::MAX as u32, "suit slot size");
         let mut spu = 0u32;
         let mut offset = hev::directory_bytes(WORD_COUNT);
         let mut directory = Vec::with_capacity(WORD_COUNT * hev::ENTRY_BYTES);
@@ -209,10 +269,11 @@ impl Cooked {
                 _ => directory.extend_from_slice(&[0; hev::ENTRY_BYTES]),
             }
         }
+        spu += slot;
         let mut block = Vec::with_capacity(offset);
         block.extend_from_slice(&hev::MAGIC);
         block.extend_from_slice(&(WORD_COUNT as u16).to_le_bytes());
-        block.extend_from_slice(&0u16.to_le_bytes());
+        block.extend_from_slice(&((slot / 16) as u16).to_le_bytes());
         block.extend_from_slice(&spu.to_le_bytes());
         block.extend_from_slice(&directory);
         block.extend_from_slice(&payload);
