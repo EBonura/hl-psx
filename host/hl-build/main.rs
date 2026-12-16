@@ -2694,6 +2694,12 @@ fn compile_game(
             "-Zdebug-info-for-profiling".to_string(),
             "-Cstrip=none".to_string(),
         ]);
+        const SINK_SPILLS: &str = "-Cllvm-args=-sink-insts-to-avoid-spills";
+        // Give the symbol-only twin the same spill reduction as retail (see below).
+        // This recovered 5,744 B on a link that overflowed by 1,784 B on map 93.
+        if matches!(profile, GuestProfile::RebindElf(_)) {
+            flags.push(SINK_SPILLS.to_string());
+        }
         if let GuestProfile::Use(samples, hot_callsite_threshold)
         | GuestProfile::UseElf(samples, hot_callsite_threshold) = profile
         {
@@ -2717,7 +2723,7 @@ fn compile_game(
             // two-instruction address next to its use. 2026-12-11, retail link at
             // threshold 600: free RAM 168 -> 4,184 B, static stack bound 14,984 ->
             // 14,384 B.
-            flags.push("-Cllvm-args=-sink-insts-to-avoid-spills".to_string());
+            flags.push(SINK_SPILLS.to_string());
             flags.push(format!(
                 "-Cllvm-args=-hot-callsite-threshold={hot_callsite_threshold}"
             ));
@@ -4028,7 +4034,7 @@ fn twin_key(repository: &Path, features: Option<&str>) -> Result<String> {
         Ok(())
     }
     let mut hasher = Sha256::new();
-    hasher.update(b"rebind-elf-v3");
+    hasher.update(b"rebind-elf-v4");
     hasher.update(PGO_COLLECT_STACK_MIN.to_le_bytes());
     hasher.update(features.unwrap_or("").as_bytes());
     hasher.update(
