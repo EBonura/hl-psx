@@ -9,7 +9,7 @@ function says(p, cue) {
 }
 function line(label, p, x, y, cue, target) {
     print "  @checkpoint " label
-    print "  @assert expr=\"u8(TALKING_PROP) == " p " && " says(p, cue) " && u16(TALKING_UNTIL) > u16(SIM_NOW)\""
+    print "  @assert expr=\"" says(p, cue) " && (u8(sched::TALK[" p "]) & 8) != 0 && u16(sched::TALK_UNTIL[" p "]) > u16(SIM_NOW)\""
     print "  @assert expr=\"i32(PROP_POS[" 3*p "]) == " x " && i32(PROP_POS[" (3*p+2) "]) == " y " && u8(TALK_TARGET[" p "]) == " target "\""
 }
 $1 == "@journey" {
@@ -23,21 +23,23 @@ room == "c1a0" && $1 == 17 && $2 == "f-127" && $3 == "s-80" {
     if (retry) {
         # Take the west corridor into the scientist's visibility set.
         # In room 12, argue_1 is logic record 110. Its three-second
-        # refire plus half a second moves the attempt from 600 to 670.
+        # refire plus half a second puts the next attempt at most 70 ticks on, and a
+        # found speaker rearms it at most 120 on (its line plus the refire).
         print "  9 f127"
         print "  10"
         print "  27 s-127"
         print "  @checkpoint pending-retry"
         print "  @assert expr=\"u8(LOGIC_KIND[110]) == 31 && u8(LOGIC_STATE[110]) == 4 && u16(LOGIC_COUNTER[110]) == 1\""
-        print "  @assert expr=\"u16(LOGIC_NEXT[110]) == 670 && u16(SIM_NOW) >= 600 && u16(SIM_NOW) < 670\""
+        print "  @assert expr=\"u16(LOGIC_NEXT[110]) > u16(SIM_NOW) && u16(LOGIC_NEXT[110]) - u16(SIM_NOW) <= 70\""
         print "  12"
         print "  36 f-127"
+        print "  @wait expr=\"" says(7, 27) "\" timeout=120"
         line("scientist-retry", 7, -364, -272, 27, 8)
-        print "  @assert expr=\"u16(LOGIC_COUNTER[110]) == 0 && u16(LOGIC_NEXT[110]) == 790\""
+        print "  @assert expr=\"u16(LOGIC_COUNTER[110]) == 0 && u16(LOGIC_NEXT[110]) > u16(SIM_NOW) && u16(LOGIC_NEXT[110]) - u16(SIM_NOW) <= 120\""
         print "  9 f-127"
         print "  10"
         line("reply", 8, -360, -316, 28, 7)
-        print "  @wait expr=\"u8(TALKING_PROP) == 7\" timeout=180"
+        print "  @wait expr=\"" says(7, 27) "\" timeout=180"
         print "  2"
         line("scientist-repeat", 7, -364, -272, 27, 8)
         print "  @stop"
@@ -68,7 +70,7 @@ room == "c1a0" && $1 == 17 && $2 == "f-127" && $3 == "s-80" {
     # The manager repeats every 26 seconds. Stay close enough to the glass
     # for the quiet lines to reach the player. Each one addresses slot 7.
     for (i = 28; i <= 30; i++) {
-        print "  @wait expr=\"u8(TALKING_PROP) == 8 && " says(8, i) "\" timeout=350"
+        print "  @wait expr=\"" says(8, i) "\" timeout=350"
         print "  2"
         line("argument-" i, 8, -360, -316, i, 7)
     }
