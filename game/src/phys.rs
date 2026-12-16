@@ -1462,8 +1462,12 @@ pub fn line_clear_movers_visual(
 /// clip hull, but render-node indices are never interpreted as clipnode ids.
 fn trace_point_all(map: &Map, movers: &[Mover], p1: [i32; 3], p2: [i32; 3], skip: i32) -> Trace {
     let mut best = trace_nodes(map, 0, p1, p2);
+    // The segment's box once, then the inlined mover test: the same comparisons as
+    // `mover_may_touch_segment`, which this loop called out of line for every mover of every trace.
+    let low = [p1[0].min(p2[0]), p1[1].min(p2[1]), p1[2].min(p2[2])];
+    let high = [p1[0].max(p2[0]), p1[1].max(p2[1]), p1[2].max(p2[2])];
     for mv in movers {
-        if mv.id == skip || !mover_may_touch_segment(mv, p1, p2) {
+        if mv.id == skip || !mover_may_touch_bounds(mv, &low, &high) {
             continue;
         }
         let point_head = mv.point_head();
@@ -3442,4 +3446,38 @@ pub fn probe_pos_supported(map: &Map, pos: [i32; 3], crouch: bool) -> bool {
     }
     let t = trace(map, head, pos, [pos[0], pos[1] - 40, pos[2]]);
     !t.startsolid && t.frac < 4096
+}
+
+#[cfg(test)]
+mod mover_box_tests {
+    use super::*;
+
+    /// The trace loop's hoisted box test answers exactly as the per-mover segment test.
+    #[test]
+    fn the_hoisted_segment_box_matches_the_segment_test() {
+        let mut s = 0x1234_5678u32;
+        let mut r = |m: i32| {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            (s % (2 * m as u32 + 1)) as i32 - m
+        };
+        for _ in 0..200_000 {
+            let mv = Mover {
+                head: 0,
+                head0: 0,
+                off: [0; 3],
+                center: [r(300), r(300), r(300)],
+                radius: r(80),
+                id: 0,
+                rc: 4096,
+                rs: 0,
+            };
+            let p1 = [r(400), r(400), r(400)];
+            let p2 = [r(400), r(400), r(400)];
+            let low = [p1[0].min(p2[0]), p1[1].min(p2[1]), p1[2].min(p2[2])];
+            let high = [p1[0].max(p2[0]), p1[1].max(p2[1]), p1[2].max(p2[2])];
+            assert_eq!(mover_may_touch_segment(&mv, p1, p2), mover_may_touch_bounds(&mv, &low, &high));
+        }
+    }
 }
