@@ -25503,6 +25503,28 @@ unsafe fn queue_impact_marks(
             );
             g += 1;
         }
+        // Every grid corner once ((n + 1)^2 of them, at most 25), shared by the pieces around it.
+        let mut grid = [decal_light::ClipVert::default(); 25];
+        let mut gk = 0usize;
+        let mut cj = 0;
+        while cj <= n {
+            let (w, rb) = row[cj as usize];
+            let mut ci = 0;
+            while ci <= n {
+                let (u, ca) = col[ci as usize];
+                let mut v = centre;
+                let mut axis = 0;
+                while axis < 3 {
+                    v[axis] += (ca[axis] + rb[axis]) / 127;
+                    axis += 1;
+                }
+                grid[gk] = decal_light::ClipVert { v, uv: [u, w] };
+                gk += 1;
+                ci += 1;
+            }
+            cj += 1;
+        }
+        let stride = (n + 1) as usize;
         let mut piece = 0;
         'piece: while piece < n * n {
             let (gi, gj) = (piece % n, piece / n);
@@ -25511,20 +25533,13 @@ unsafe fn queue_impact_marks(
             let mut k = 0usize;
             while k < 4 {
                 // Corners in order round the piece: (0,0) (1,0) (1,1) (0,1).
-                let ci = gi + ((k ^ (k >> 1)) & 1) as i32;
-                let cj = gj + ((k >> 1) & 1) as i32;
-                let (u, ca) = col[ci as usize];
-                let (w, rb) = row[cj as usize];
-                let mut v = centre;
-                let mut axis = 0;
-                while axis < 3 {
-                    v[axis] += (ca[axis] + rb[axis]) / 127;
-                    axis += 1;
-                }
-                if v[2] > far {
+                let ci = gi as usize + ((k ^ (k >> 1)) & 1);
+                let cj = gj as usize + ((k >> 1) & 1);
+                let c = grid[cj * stride + ci];
+                if c.v[2] > far {
                     continue 'piece;
                 }
-                quad[k] = decal_light::ClipVert { v, uv: [u, w] };
+                quad[k] = c;
                 k += 1;
             }
             let mut cut = [decal_light::ClipVert::default(); 6];
