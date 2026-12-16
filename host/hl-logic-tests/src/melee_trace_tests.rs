@@ -289,3 +289,33 @@ fn a_trace_from_the_box_node_over_the_near_movers_matches_the_full_trace() {
 fn world_depth(w: phys::WorldStart) -> u8 {
     w.depth()
 }
+
+/// tick_shard's per-tick start cache: short world-only traces through it match trace_line.
+#[test]
+fn shard_traces_through_the_cell_start_cache_match_root_traces() {
+    let Some(m) = room() else { return };
+    let mut s = 0x2545_f491u32;
+    let mut r = |n: i32| {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        (s % (2 * n as u32 + 1)) as i32 - n
+    };
+    let (mut deep, mut hits) = (0, 0);
+    for _ in 0..500 {
+        // One burst: a centre and shards round it, several ticks of short steps.
+        let mut cache = phys::WorldStartCache::new();
+        let c = [r(1500) - 700, r(300) - 2500, r(1500) - 900];
+        for _ in 0..40 {
+            let a = [c[0] + r(48), c[1] + r(48), c[2] + r(48)];
+            let b = [a[0] + r(40), a[1] + r(40), a[2] + r(40)];
+            let w = cache.start_for(m, a, b);
+            let key = |h: phys::RayHit| (h.frac, h.pos, h.normal, h.mover);
+            let full = phys::trace_line(m, &[], a, b);
+            assert_eq!(full.map(key), phys::trace_line_at(m, &[], a, b, -1, w).map(key), "{a:?} {b:?}");
+            deep += (w.depth() > 0) as i32;
+            hits += full.is_some() as i32;
+        }
+    }
+    assert!(deep > 5000 && hits > 100, "{deep} {hits}");
+}

@@ -659,6 +659,54 @@ pub fn world_start_for_box(map: &Map, low: [i32; 3], high: [i32; 3]) -> WorldSta
     at
 }
 
+/// Box starts for one batch of short segments (a tick's shards): segments from the same 64-unit
+/// cell share the start of a 128-unit box round that cell, computed once. A segment that leaves
+/// its cell's box starts at the root. Built per batch on the stack, so no map change can stale it.
+pub struct WorldStartCache {
+    cells: [[i32; 3]; 4],
+    starts: [WorldStart; 4],
+    used: u8,
+    next: u8,
+}
+
+impl WorldStartCache {
+    pub const fn new() -> Self {
+        Self { cells: [[0; 3]; 4], starts: [WorldStart { head: 0, depth: 0 }; 4], used: 0, next: 0 }
+    }
+
+    /// The start for the segment `p1..p2` (root when it does not fit its cell's box).
+    #[optimize(size)]
+    pub fn start_for(&mut self, map: &Map, p1: [i32; 3], p2: [i32; 3]) -> WorldStart {
+        let cell = [p1[0] >> 6, p1[1] >> 6, p1[2] >> 6];
+        let mut low = [0i32; 3];
+        let mut high = [0i32; 3];
+        for k in 0..3 {
+            low[k] = (cell[k] << 6) - 32;
+            high[k] = (cell[k] << 6) + 95;
+            if p2[k] < low[k] || p2[k] > high[k] {
+                return WorldStart { head: 0, depth: 0 };
+            }
+        }
+        for j in 0..self.used as usize {
+            if self.cells[j] == cell {
+                return self.starts[j];
+            }
+        }
+        let start = world_start_for_box(map, low, high);
+        let j = if (self.used as usize) < self.cells.len() {
+            self.used += 1;
+            self.used as usize - 1
+        } else {
+            let j = self.next as usize;
+            self.next = (self.next + 1) & 3;
+            j
+        };
+        self.cells[j] = cell;
+        self.starts[j] = start;
+        start
+    }
+}
+
 #[optimize(size)]
 #[inline(never)]
 fn trace_nodes_at(map: &Map, start: WorldStart, p1: [i32; 3], p2: [i32; 3]) -> Trace {
