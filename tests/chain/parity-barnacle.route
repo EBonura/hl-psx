@@ -181,7 +181,8 @@ map c1a2 next x
   @probe
   @assert sym=PROP_STATE offset=2 size=1 op=between value=0 value_hi=255
   @hold l127 until sym=LOGIC_PLAYER_PITCH size=2 signed=true op=ge value=850 timeout=40
-  @wait expr="i32(LOGIC_PLAYER_POS[1]) >= -366" timeout=100
+  # The haul is 4 units a tick (80 u/s): -375 leaves the same 8 to 9 ticks before the mouth (-342) that -366 left at 3.
+  @wait expr="i32(LOGIC_PLAYER_POS[1]) >= -375" timeout=100
   @hold attack until sym=PROP_HEALTH offset=2 size=1 op=eq value=0 timeout=4
   @checkpoint k2
   @probe
