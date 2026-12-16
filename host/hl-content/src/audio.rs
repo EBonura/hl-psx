@@ -1631,9 +1631,11 @@ fn stage_replies(
 /// The opening's maps after the disaster whose talk monsters bring their own lines
 /// (`voice_window::talk`), and the most room arena those may take: what speech at 5500 Hz
 /// needs, under the spare space the model audit reports (c1a1b 129 KB, c1a1f 182 KB).
-/// Later rooms have to show the space first.
+/// Later rooms have to show the space first. c1a1b is held to 106 KB: the audit's
+/// c1a1f->c1a1b row (actors carried in from c1a1f) leaves the weapon cache 888 B short
+/// once the room takes a sixteenth reply (114464 B); fifteen (108272 B) fit.
 const POST_TALK_MAPS: [(&str, usize); 4] =
-    [("c1a0c", 176 << 10), ("c1a1", 176 << 10), ("c1a1b", 120 << 10), ("c1a1f", 170 << 10)];
+    [("c1a0c", 176 << 10), ("c1a1", 176 << 10), ("c1a1b", 106 << 10), ("c1a1f", 170 << 10)];
 /// Only the groups' shorter lines: they end within their speaker's 2.8 to 3.2 s, and more
 /// of them fit.
 const POST_TALK_SECONDS: f64 = 2.6;
