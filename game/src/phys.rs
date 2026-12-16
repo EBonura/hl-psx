@@ -612,6 +612,9 @@ pub struct WorldStart {
 }
 
 impl WorldStart {
+    /// The world tree's root: the walk every plain trace takes.
+    pub const ROOT: WorldStart = WorldStart { head: 0, depth: 0 };
+
     /// How many nodes below the root the walk begins.
     pub fn depth(self) -> u8 {
         self.depth

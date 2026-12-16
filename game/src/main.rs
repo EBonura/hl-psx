@@ -17574,7 +17574,7 @@ fn prop_floor_y(m: &Map, pi: usize, pos: [i32; 3]) -> Option<i32> {
 /// in the editor rely on HL's DROP_TO_FLOOR (any distance); they use a deep range
 /// so the HEV suit / weapons settle on the floor instead of floating in mid-air.
 fn prop_floor_y_down(m: &Map, pi: usize, pos: [i32; 3], down: i32) -> Option<i32> {
-    prop_floor_y_down_among(m, pi, pos, down, None)
+    prop_floor_y_down_among(m, pi, pos, down, None, phys::WorldStart::ROOT)
 }
 
 /// Whether brush ent `ei` can hold a floor in the column at (`x`, `z`) between `bottom` and
@@ -17602,6 +17602,7 @@ unsafe fn floor_column_ent(ei: usize, x: i32, z: i32, bottom: i32, top: i32, sla
 
 /// `prop_floor_y_down`. Without a shortlist the column's brush ents come from `among` when
 /// given (every ent that can touch the column, in ent order), else from the full ent set.
+/// `world` starts the world trace: the root, or a box start for a box holding the column.
 #[optimize(size)]
 fn prop_floor_y_down_among(
     m: &Map,
@@ -17609,6 +17610,7 @@ fn prop_floor_y_down_among(
     pos: [i32; 3],
     down: i32,
     among: Option<&[u16]>,
+    world: phys::WorldStart,
 ) -> Option<i32> {
     let (x, z) = (pos[0], pos[2]);
     let top = pos[1] + PROP_GROUND_PROBE_UP;
@@ -17705,7 +17707,8 @@ fn prop_floor_y_down_among(
     }
     // World floor: one render-node hull-0 segment trace, no stepped scan.
     let span_t0 = crate::loadmark::span_start();
-    let world_y = phys::trace_line(m, &[], [x, top, z], [x, bottom, z]).map(|h| h.pos[1]);
+    let world_y =
+        phys::trace_line_at(m, &[], [x, top, z], [x, bottom, z], -1, world).map(|h| h.pos[1]);
     crate::loadmark::span_end(crate::loadmark::span::FLOOR_WORLD_TRACE, span_t0);
     if ncol == 0 {
         return world_y;
@@ -17791,13 +17794,25 @@ fn prop_spawn_floor_y_down(
             among = Some(&near[..n_near]);
         }
     }
+    // All nine columns lie in one box: begin their world traces at its node once (the same
+    // result as from the root, phys::world_start_for_box).
+    let world = phys::world_start_for_box(
+        m,
+        [pos[0] - r, pos[1] - down, pos[2] - r],
+        [pos[0] + r, pos[1] + PROP_GROUND_PROBE_UP, pos[2] + r],
+    );
     let mut best = None;
     let mut i = 0usize;
     while i < offsets.len() {
         let (dx, dz) = offsets[i];
-        if let Some(y) =
-            prop_floor_y_down_among(m, pi, [pos[0] + dx, pos[1], pos[2] + dz], down, among)
-        {
+        if let Some(y) = prop_floor_y_down_among(
+            m,
+            pi,
+            [pos[0] + dx, pos[1], pos[2] + dz],
+            down,
+            among,
+            world,
+        ) {
             if best.is_none_or(|current| y > current) {
                 best = Some(y);
             }

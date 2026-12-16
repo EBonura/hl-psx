@@ -319,3 +319,33 @@ fn shard_traces_through_the_cell_start_cache_match_root_traces() {
     }
     assert!(deep > 5000 && hits > 100, "{deep} {hits}");
 }
+
+/// prop_spawn_floor_y_down's nine columns: from the start of a box holding all of them, each
+/// downward world trace matches the root trace.
+#[test]
+fn floor_columns_from_their_box_start_match_root_traces() {
+    let Some(m) = room() else { return };
+    let mut s = 0x6a09_e667u32;
+    let mut r = |n: i32| {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        (s % (2 * n as u32 + 1)) as i32 - n
+    };
+    let (mut deep, mut hits) = (0, 0);
+    for _ in 0..3000 {
+        let pos = [r(1500) - 700, r(300) - 2500, r(1500) - 900];
+        let rad = r(24).abs();
+        let down = r(200);
+        let w = phys::world_start_for_box(m, [pos[0] - rad, pos[1] - down, pos[2] - rad], [pos[0] + rad, pos[1] + 24, pos[2] + rad]);
+        for (dx, dz) in [(0, 0), (-rad, 0), (rad, 0), (0, -rad), (0, rad), (-rad, -rad), (-rad, rad), (rad, -rad), (rad, rad)] {
+            let (a, b) = ([pos[0] + dx, pos[1] + 24, pos[2] + dz], [pos[0] + dx, pos[1] - down, pos[2] + dz]);
+            let key = |h: phys::RayHit| (h.frac, h.pos, h.normal, h.mover);
+            let full = phys::trace_line(m, &[], a, b);
+            assert_eq!(full.map(key), phys::trace_line_at(m, &[], a, b, -1, w).map(key), "{a:?} {b:?}");
+            hits += full.is_some() as i32;
+        }
+        deep += (w.depth() > 0) as i32;
+    }
+    assert!(deep > 500 && hits > 500, "{deep} {hits}");
+}
