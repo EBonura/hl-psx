@@ -12513,8 +12513,13 @@ fn collect_props_trimmed(
             }
             // CBreakable::Die creates its spawnobject at the brush's centre
             // (VecBModelOrigin). Cook the item as a dormant slot that the
-            // breakable releases when it shatters.
-            "func_breakable" => {
+            // breakable releases when it shatters. A func_pushable is a
+            // CBreakable too: with SF_PUSH_BREAKABLE it dies the same way and
+            // drops its spawnobject (c1a1c's crates hold batteries, a pistol
+            // and a clip).
+            "func_breakable" | "func_pushable"
+                if cls == "func_breakable" || parse_spawnflags(block) & SF_PUSH_BREAKABLE != 0 =>
+            {
                 let (Some(kind), Some(submodel)) = (
                     ent_value(block, "spawnobject")
                         .and_then(|v| v.trim().parse::<u16>().ok())
@@ -26711,6 +26716,27 @@ mod tests {
         assert_eq!(ty, 48 | LOOT_SLOT_FLAGS, "item_healthkit, dormant loot");
         assert_eq!(name, BREAKABLE_LOOT_KEY | 1);
         assert_eq!(origin, to_world([0.0, 0.0, 32.0], 1.0), "bounds centre");
+    }
+
+    #[test]
+    fn a_breakable_pushable_cooks_its_spawnobject_and_a_plain_one_does_not() {
+        // CPushable derives from CBreakable: SF_PUSH_BREAKABLE (128) lets it die
+        // and drop its spawnobject (c1a1c's crates *104 and *107 hold batteries).
+        let ents = br#"
+        { "classname" "func_pushable" "model" "*1" "spawnobject" "1" "spawnflags" "128" }
+        { "classname" "func_pushable" "model" "*1" "spawnobject" "1" "spawnflags" "0" }
+        "#;
+        let mut models = vec![0u8; 2 * SZ_MODEL];
+        for (offset, value) in [(0usize, -16.0f32), (4, -16.0), (8, 0.0), (12, 16.0), (16, 16.0), (20, 32.0)] {
+            let at = SZ_MODEL + offset;
+            models[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let props = collect_props(ents, &[], &[], &models, 1.0, &mut Vec::new(), &mut Vec::new());
+        assert_eq!(props.len(), 1, "only the breakable pushable cooks a slot");
+        let (ty, origin, _, _, name, _) = props[0];
+        assert_eq!(ty, 4 | LOOT_SLOT_FLAGS, "item_battery, dormant loot");
+        assert_eq!(name, BREAKABLE_LOOT_KEY | 1);
+        assert_eq!(origin, to_world([0.0, 0.0, 16.0], 1.0), "bounds centre");
     }
 
     #[test]
