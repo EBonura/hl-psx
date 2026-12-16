@@ -1964,6 +1964,13 @@ map c1a1b next c1a1c
   @checkpoint hend
   @probe
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=0 value_hi=100
+  # A headcrab waits in the canal under the hole and leaps up through it at the player on the rim (it is within 256 of him,
+  # and the retail CheckRangeAttack1 counts the full 3D distance): four bites on d16d and i2o while the route stood still.
+  # Step back to the north wall so a leap in flight misses, shoot it once it is up on the floor, then face +x again.
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-658 timeout=10
+  @fight near=150 kind=2 below=60 above=60 aimup=6 for=300 sleep=1 until="count(i in 0..113: u8(PROP_KIND[i]) == 2 && u8(PROP_ACTIVE[i]) != 0 && u8(PROP_HEALTH[i]) != 0 && (let dx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in dx * dx + dy * dy) <= 90000) == 0"
+  @level
+  @face 1018 left
   # the rim: at y -691 the hull already overhangs the 44x48 hole (x 1536..1580, y -736..-688) and slides in off centre. Align x from the north, then go south into it
   @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-672 timeout=40
   10
