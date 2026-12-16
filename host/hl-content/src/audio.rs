@@ -2650,9 +2650,10 @@ fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
 /// suit's room: attacks, cries, pain and fear (0) before idle noises (1) before
 /// footsteps (2).
 fn spare_rank(wav: &str) -> u8 {
-    if wav.contains("step") {
+    let player_step = wav.starts_with("player/pl_") && !wav.contains("pain");
+    if wav.contains("step") || player_step {
         2
-    } else if wav.contains("idle") {
+    } else if wav.contains("idle") || wav.starts_with("debris/") || !wav.contains('/') {
         1
     } else {
         0
@@ -3667,7 +3668,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             .map(|(&key, &rate)| (key, pre_cue_relaxed.get(key).map_or(rate, |&r| rate.min(r))))
             .collect();
         // The suit's own sentences, from what this map can make it say.
-        let mut hev_wanted = crate::hev::wanted(map_name, &bsp_entities(&bsp)?, &map_classes(&bsp)?);
+        let hev_wanted = crate::hev::wanted(map_name, &bsp_entities(&bsp)?, &map_classes(&bsp)?);
         // A map with room arena to spare stages the suit's words there and keeps
         // only a slot in SPU RAM: every sentence the arena holds, by priority.
         let suit_room = SUIT_ROOM_MAPS
@@ -3681,14 +3682,11 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             .iter()
             .find(|(map, _)| *map == map_name)
             .map(|&(_, bytes)| bytes - SUIT_ROOM_OVERHEAD);
-        let suit_staged = suit_room.is_some() || suit_split.is_some();
-        // The SPU the suit block took before its words moved to the room: what a
-        // staged map's bank had to do without (see `suit_freed` below).
-        let unstaged_suit_spu = if suit_staged {
-            hev_words.block(&hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP)).1 as usize
-        } else {
-            0
-        };
+        // The map is planned as if the suit kept its block in SPU RAM, so every
+        // other sound gets the rate and the place it has without staging; the
+        // sentences the room holds and the SPU the move frees are settled after
+        // the plan (`suit_staged_set`, below).
+        let mut suit_staged_set: Vec<u8> = Vec::new();
         if let Some(cap) = suit_room {
             let kept = hev_words.ram_fit(&hev_wanted, cap);
             println!(
@@ -3697,7 +3695,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 cap,
                 crate::hev::describe(&hev_wanted, &kept)
             );
-            hev_wanted = kept;
+            suit_staged_set = kept;
         }
         let mut suit_resident: Vec<u8> = Vec::new();
         if let Some(cap) = suit_split {
@@ -3711,17 +3709,11 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 cap,
                 crate::hev::describe(&hev_wanted, &kept)
             );
-            hev_wanted = kept;
+            suit_staged_set = kept;
         }
         let suit_block = |chosen: &[u8]| -> (Vec<u8>, u32, Vec<u8>) {
-            if suit_split.is_some() {
-                hev_words.split(&suit_resident, chosen)
-            } else if suit_room.is_some() {
-                hev_words.staged(chosen)
-            } else {
-                let (block, spu) = hev_words.block(chosen);
-                (block, spu, Vec::new())
-            }
+            let (block, spu) = hev_words.block(chosen);
+            (block, spu, Vec::new())
         };
         // The map's own audio comes first: when it cannot keep the base
         // disc's rates beside the suit block, the block gives up its last
@@ -3750,11 +3742,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         let mut late_floor: HashMap<String, u32> = HashMap::new();
         let (mut seated_off, mut seated_tried) = (false, false);
         'hev: loop {
-        let mut hev_chosen = if suit_staged {
-            hev_wanted.clone()
-        } else {
-            hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP)
-        };
+        let mut hev_chosen = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP);
         hev_chosen.extend(hev_extra.iter().copied());
         hev_chosen.truncate(hev_keep);
         let (hev_block, hev_spu, hev_room) = if hev_chosen.is_empty() {
@@ -3938,6 +3926,9 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // stay out of the allocation, so every other sound gets exactly the rate
         // it would get without them, and they take what is left afterwards.
         let mut spare: Vec<Planned<'_>> = Vec::new();
+        // The set-piece samples this plan leaves out: a staged suit's freed SPU
+        // brings them back (below).
+        let mut dropped_planned: Vec<Planned<'_>> = Vec::new();
         // A sample the base disc (hl-psx e03e9bc) also placed is never spare: it keeps
         // its rate floor, so it joins the allocation like the rest of the map's sounds.
         let spare_keys: Vec<String> = joined
@@ -3951,40 +3942,6 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             }
         }
         joined.retain(|(tier, key)| *tier < 4 || reference.contains_key(key.as_str()));
-        // The SPU a staged suit gave back (the block it would take here, less its
-        // slot). It goes to the map's silent set pieces before any rate rises: a
-        // missing sound is worse than a lower rate. Every other sample keeps at
-        // least the rate it has without the gain, as the plan with `budget -
-        // suit_freed` gives it (the allocation only lowers a rate for less room).
-        let suit_freed = unstaged_suit_spu.saturating_sub(hev_spu as usize);
-        let mut freed_left = suit_freed;
-        if suit_freed > 0 {
-            // A creature's bite, cries and pain and a scientist's pain, fear and
-            // dying cry first, idle noises next, footsteps last.
-            spare.sort_by_key(|p| spare_rank(&p.entry.wavs[0]));
-            let mut rest = Vec::new();
-            for mut p in spare.drain(..) {
-                let lowest = *p.bytes.last().unwrap();
-                let grow = pack_overhead(planned.len() + 1) - pack_overhead(planned.len());
-                if spare_rank(&p.entry.wavs[0]) == 0
-                    && lowest + grow <= freed_left
-                    && planned.len() < RUNTIME_MAX_MAP_AUDIO
-                {
-                    freed_left -= lowest + grow;
-                    // At its own lowest accepted rate: the rest of the gain is for
-                    // the cues, then for rates.
-                    let rate = *p.ladder.last().unwrap();
-                    p.ladder = vec![rate];
-                    p.bytes = vec![lowest];
-                    setpiece_kept.push(format!("{} (suit room)", p.entry.wavs[0]));
-                    joined.push((4, p.entry.key.clone()));
-                    planned.push(p);
-                } else {
-                    rest.push(p);
-                }
-            }
-            spare = rest;
-        }
         // The capped tier-3 cues are allocated against everything else only if that leaves
         // the map's speech at the rates it has without them (see below).
         let mut cues: Vec<Planned<'_>> = Vec::new();
@@ -4444,15 +4401,10 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             // the room it gained to its cues first: the dialogue rates held against
             // them are those of a plan that leaves every pending cue its floor, so
             // the extra room does not raise speech and then keep the cues out.
-            // So does a map whose suit moved to the room, up to what that gave back.
-            let core_moved = reference_core_chunk(map_index) != resident_core_chunk(map_index);
-            if (core_moved || freed_left > 0) && !pending.is_empty() {
-                let mut reserve: usize = pending.iter().map(|c| c.bytes.last().copied().unwrap_or(0)).sum::<usize>()
+            if reference_core_chunk(map_index) != resident_core_chunk(map_index) && !pending.is_empty() {
+                let reserve: usize = pending.iter().map(|c| c.bytes.last().copied().unwrap_or(0)).sum::<usize>()
                     + pack_overhead(planned.len() + pending.len())
                     - pack_overhead(planned.len());
-                if !core_moved {
-                    reserve = reserve.min(freed_left);
-                }
                 alloc_budget.set(budget.saturating_sub(reserve));
                 let mut scratch = planned.clone();
                 let held = allocate(&mut scratch)?;
@@ -4538,6 +4490,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                         cue.bytes.last().copied().unwrap_or(0),
                         cue.ladder.last().copied().unwrap_or(0)
                     ));
+                    dropped_planned.push(cue);
                 }
             }
             if pass == 1 && joined_here == 0 && !suit_relaxed {
@@ -4557,6 +4510,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 cue.bytes.last().copied().unwrap_or(0),
                 cue.ladder.last().copied().unwrap_or(0)
             ));
+            dropped_planned.push(cue);
         }
         for p in planned.iter().filter(|p| cue_keys.contains(&p.entry.key)) {
             setpiece_kept.push(format!("{} (cue)", p.entry.wavs[0]));
@@ -4664,12 +4618,15 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                     steps.push(step);
                     planned.push(p);
                 }
-                _ => setpiece_dropped.push(format!(
-                    "{} (no spare SPU: needs {} B at its lowest rate, {} B left)",
-                    p.entry.wavs[0],
-                    p.bytes.last().copied().unwrap_or(0),
-                    budget.saturating_sub(used)
-                )),
+                _ => {
+                    setpiece_dropped.push(format!(
+                        "{} (no spare SPU: needs {} B at its lowest rate, {} B left)",
+                        p.entry.wavs[0],
+                        p.bytes.last().copied().unwrap_or(0),
+                        budget.saturating_sub(used)
+                    ));
+                    dropped_planned.push(p);
+                }
             }
         }
         let spare_after = budget.saturating_sub(
@@ -4854,7 +4811,31 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         // SPU RAM the bank leaves over goes to the suit: the sentences the block cap
         // left out join in priority order while they fit those bytes. The bank's
         // rates are already settled, so nothing else changes.
-        let (hev_block, hev_spu, hev_room) = {
+        // The plan is settled with the suit's block in SPU RAM; now its words move
+        // to the room (all of them, or those past the resident ones) and only a
+        // slot stays, when that holds every sentence the block had in less SPU.
+        let moved = (suit_room.is_some() || suit_split.is_some())
+            .then(|| {
+                if suit_split.is_some() {
+                    hev_words.split(&suit_resident, &suit_staged_set)
+                } else {
+                    hev_words.staged(&suit_staged_set)
+                }
+            })
+            .filter(|m| {
+                m.1 <= hev_spu + spare_after as u32
+                    && hev_chosen.iter().all(|s| suit_staged_set.contains(s))
+            });
+        let suit_moved = moved.is_some();
+        let (hev_block, hev_spu, hev_room) = if let Some(moved) = moved {
+            println!(
+                "  {map_name}: suit words move to the room: {} sentences, SPU {} -> {} B",
+                suit_staged_set.len(),
+                hev_spu,
+                moved.1
+            );
+            moved
+        } else {
             let cap = hev_spu + spare_after as u32;
             let mut grown = hev_chosen.clone();
             for &s in &hev_wanted {
@@ -4877,9 +4858,45 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 (hev_block, hev_spu, hev_room)
             }
         };
+        // The bank may grow into what the suit gave up.
+        let budget = budget + hev_spu_planned.saturating_sub(hev_spu) as usize;
         // What the suit leaves goes to the speaker's announcements, then to rates
         // above the class tops.
         let mut left = (spare_after as u32 + hev_spu_planned).saturating_sub(hev_spu) as usize;
+        // The SPU the suit's move frees goes first to the set-piece samples the plan
+        // left out, each at its lowest accepted rate, by importance (a missing
+        // sound is worse than a lower rate); every other sample keeps its rate.
+        // Only the freed bytes: what the bank left before the move goes on as it
+        // did (new samples, the speaker's lines, then rates).
+        let mut freed = hev_spu_planned.saturating_sub(hev_spu) as usize;
+        if suit_moved {
+            dropped_planned.sort_by_key(|p| spare_rank(&p.entry.wavs[0]));
+            let (mut back, mut out) = (Vec::new(), Vec::new());
+            for p in dropped_planned.drain(..) {
+                let overhead = pack_overhead(planned.len() + 1) - pack_overhead(planned.len());
+                let step = p.ladder.len() - 1;
+                if p.bytes[step] + overhead <= freed.min(left) && planned.len() < RUNTIME_MAX_MAP_AUDIO {
+                    left -= p.bytes[step] + overhead;
+                    freed -= p.bytes[step] + overhead;
+                    back.push(format!("{} {} Hz {} B", p.entry.wavs[0], p.ladder[step], p.bytes[step]));
+                    candidates.push(psx_audio_cook::rate::Candidate {
+                        bytes: p.bytes.clone(),
+                        loss: vec![0.0; p.ladder.len()],
+                        weight: 0.0,
+                        max_step: step,
+                    });
+                    steps.push(step);
+                    planned.push(p);
+                } else {
+                    out.push(format!("{} {} B", p.entry.wavs[0], p.bytes[step] + overhead));
+                }
+            }
+            println!(
+                "  {map_name}: the suit's freed SPU brings back [{}] still out [{}], {freed} B of it left",
+                back.join(", "),
+                out.join(", ")
+            );
+        }
         // The new samples first, each at the highest rate of its ladder that fits.
         let mut late_missed = false;
         for p in after_suit {
@@ -5158,6 +5175,8 @@ mod tests {
         wavs.sort_by_key(|w| spare_rank(w));
         assert_eq!(&wavs[2..], ["headcrab/hc_idle1.wav", "common/npc_step1.wav"]);
         assert_eq!(spare_rank("scientist/sci_fear1.wav"), 0);
+        assert_eq!(spare_rank("player/pl_metal1.wav"), 2);
+        assert_eq!(spare_rank("player/pl_fallpain3.wav"), 0);
     }
 
     #[test]
