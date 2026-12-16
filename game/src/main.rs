@@ -25485,6 +25485,24 @@ unsafe fn queue_impact_marks(
         let reach = (xw * half[0]).max(yw * half[1]) / 254;
         let n = ((reach + 11) / 12).clamp(1, 4);
         let span = [cell[2] as i32 - 1, cell[3] as i32 - 1];
+        // The grid's n + 1 columns and rows once (neighbouring pieces share corners):
+        // each corner then adds a column term and a row term, the same integers as before.
+        let mut col = [(0i32, [0i32; 3]); 5];
+        let mut row = [(0i32, [0i32; 3]); 5];
+        let mut g = 0;
+        while g <= n {
+            let a = x0 + xw * g / n;
+            let b = y0 + yw * g / n;
+            col[g as usize] = (
+                cell[0] as i32 + span[0] * (a + 127) / 254,
+                [ax[0][0] * a, ax[0][1] * a, ax[0][2] * a],
+            );
+            row[g as usize] = (
+                cell[1] as i32 + span[1] * (b + 127) / 254,
+                [ax[1][0] * b, ax[1][1] * b, ax[1][2] * b],
+            );
+            g += 1;
+        }
         let mut piece = 0;
         'piece: while piece < n * n {
             let (gi, gj) = (piece % n, piece / n);
@@ -25495,24 +25513,18 @@ unsafe fn queue_impact_marks(
                 // Corners in order round the piece: (0,0) (1,0) (1,1) (0,1).
                 let ci = gi + ((k ^ (k >> 1)) & 1) as i32;
                 let cj = gj + ((k >> 1) & 1) as i32;
-                let a = x0 + xw * ci / n;
-                let b = y0 + yw * cj / n;
+                let (u, ca) = col[ci as usize];
+                let (w, rb) = row[cj as usize];
                 let mut v = centre;
                 let mut axis = 0;
                 while axis < 3 {
-                    v[axis] += (ax[0][axis] * a + ax[1][axis] * b) / 127;
+                    v[axis] += (ca[axis] + rb[axis]) / 127;
                     axis += 1;
                 }
                 if v[2] > far {
                     continue 'piece;
                 }
-                quad[k] = decal_light::ClipVert {
-                    v,
-                    uv: [
-                        cell[0] as i32 + span[0] * (a + 127) / 254,
-                        cell[1] as i32 + span[1] * (b + 127) / 254,
-                    ],
-                };
+                quad[k] = decal_light::ClipVert { v, uv: [u, w] };
                 k += 1;
             }
             let mut cut = [decal_light::ClipVert::default(); 6];
