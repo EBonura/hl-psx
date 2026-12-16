@@ -1,0 +1,212 @@
+//! The broken scanner fires !NA8 twice. Its sentence must be admitted after
+//! normal allocation, or the extra space is spent on unrelated samples first.
+use super::*;
+use sha2::{Digest, Sha256};
+
+// Pin the supplied BSPs in campaign order, including every entity lump, all
+// transition volumes and the long-jump pickup's source map. A different release
+// needs a fresh carry audit before the core can be changed.
+const CAMPAIGN: &str = "1df6b99b57848d59d7603f70a56bbb6e946a20e642b485366169dd4ceb7f0989";
+const PROFILE_TABLE: &str = "98ccfffb81e0894e9a9b658223a8aaa4bd4ff885842a2a31316cbad9de21bd20";
+const CORE: &str = "21d7f1e2c40714c015bdd914329ee6803254a5c3b204121dcd4e747feddff4a2";
+const ROOM: &str = "9ce280daa3031bc2be0214b54541444dec01cc90088cffeb924e767a6034453b";
+const NA8: &str = "d9197153831e292b4259b346bb9c1f2502fae6f079730d312c90403dd021e65a";
+const RATE: u32 = 4000;
+
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn audited_maps(valve: &Path, maps: &str) -> Result<bool> {
+    if !maps
+        .split_whitespace()
+        .eq(include_str!("../../map-list.txt").split_whitespace())
+    {
+        return Ok(false);
+    }
+    let mut hash = Sha256::new();
+    for map in maps.split_whitespace() {
+        let path = valve.join("maps").join(format!("{map}.bsp"));
+        if !path.is_file() {
+            return Ok(false);
+        }
+        hash.update(fs::read(path)?);
+    }
+    Ok(format!("{:x}", hash.finalize()) == CAMPAIGN)
+}
+
+// Slot 18 (suitchargeok1) can only be emitted by a wall charger or the
+// long-jump fallback. Core 3088 serves c1a0b/c/e only. None has a charger.
+// The only campaign module is in c3a2d, outside the outgoing transition
+// volume and outside the return landmark's PVS (leaf 525 excludes 41,172).
+// A battery uses slot 17. Preserve all sample numbers and both staging slots.
+fn exchange(core: &[u8], room: &[u8], line: Vec<u8>) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+    if digest(core) != CORE
+        || digest(room) != ROOM
+        || digest(&line) != NA8
+        || SOUNDS[18] != ("suit", "items/suitchargeok1.wav")
+    {
+        return Ok(None);
+    }
+    let mut resident = hsfx_entries(core)?;
+    let end = room.len() - 4;
+    let offset = u32::from_le_bytes(room[end..].try_into()?) as usize;
+    let mut clips = hsfx_entries(&room[..offset])?;
+    let silent = cook_psau(&silent_source(), 5000, false);
+    // An HSFX clip consumes its length less 16 bytes on the SPU. Charge the
+    // entire new clip plus its directory row, even before this allowance.
+    if clips.len() != 55 || silent.len() + line.len() + 8 > resident[18].len() {
+        return Ok(None);
+    }
+    resident[18] = silent;
+    clips.push(line);
+    let mut bank = hsfx(&clips);
+    let next = u32::try_from(bank.len())?;
+    bank.extend_from_slice(&room[offset..end]);
+    bank.extend_from_slice(&next.to_le_bytes());
+    Ok(Some((hsfx(&resident), bank)))
+}
+
+pub(super) fn restore(
+    valve: &Path,
+    maps: &str,
+    sfx: &Path,
+    output: &Path,
+    manifest: &mut Vec<String>,
+    unbanked: &mut Vec<String>,
+    rates: &mut Vec<String>,
+) -> Result<()> {
+    if !unbanked.iter().any(|s| s == "9|NA8")
+        || manifest
+            .iter()
+            .any(|s| s.starts_with("9|55|") || (s.starts_with("9|") && s.ends_with("|NA8")))
+        || digest(&fs::read(sfx.join("chunk_3052.psxa"))?) != PROFILE_TABLE
+        || !audited_maps(valve, maps)?
+    {
+        return Ok(());
+    }
+    let sentences = load_sentences(valve)?;
+    let Some(words) = sentences.get("NA8") else {
+        return Ok(());
+    };
+    let Some(source) = concat_sources(valve, words)? else {
+        return Ok(());
+    };
+    let line = cook_psau(&source, RATE, false);
+    let len = line.len();
+    let core_path = sfx.join("chunk_3088.psxa");
+    let room_path = output.join("chunk_3109.psxa");
+    let Some((core, room)) = exchange(&fs::read(&core_path)?, &fs::read(&room_path)?, line)? else {
+        eprintln!("c1a0c: audio differs from the audited scanner profile, leaving banks unchanged");
+        return Ok(());
+    };
+    let loss = psx_audio_cook::rate::band_loss(&source.wav.samples, source.wav.rate, &[RATE]);
+    fs::write(core_path, core)?;
+    fs::write(room_path, room)?;
+    unbanked.retain(|s| s != "9|NA8");
+    manifest.push("9|55|NA8".into());
+    rates.push(format!(
+        "c1a0c|55|NA8|dialogue|{RATE}|{len}|{:.2}|{:.2}|{}",
+        source.seconds(),
+        loss[0],
+        words.join("+")
+    ));
+    println!("c1a0c: broken airlock NA8 bound to voice 55 ({len} B at {RATE} Hz)");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn different_campaign_cannot_claim_scanner_space() {
+        assert!(!audited_maps(Path::new("."), "c1a0c").unwrap());
+        assert!(exchange(b"other", b"", vec![]).unwrap().is_none());
+    }
+
+    #[test]
+    #[ignore = "requires original game, fresh scratch path and the chapter SFX banks"]
+    fn original_airlock() -> Result<()> {
+        let valve = std::path::PathBuf::from(std::env::var("HL_VALVE")?);
+        let scratch = std::path::PathBuf::from(std::env::var("HL_AIRLOCK_SCRATCH")?);
+        let original = std::path::PathBuf::from(std::env::var("HL_ENV_SOUND_COOKED_DATA")?);
+        fs::create_dir(&scratch)?;
+        let sfx = scratch.join("sfx");
+        fs::create_dir(&sfx)?;
+        for id in [3000, 3050, 3051] {
+            let file = format!("chunk_{id}.psxa");
+            fs::copy(original.join("sfx").join(&file), sfx.join(file))?;
+        }
+        let output = scratch.join("voices");
+        let maps = include_str!("../../map-list.txt");
+        cook_voices(&valve, maps, &output, |i| i == 9)?;
+        let original_core = hsfx_entries(&fs::read(original.join("sfx/chunk_3088.psxa"))?)?;
+        let core = hsfx_entries(&fs::read(sfx.join("chunk_3088.psxa"))?)?;
+        assert_eq!(core.len(), original_core.len());
+        for (i, (old, new)) in original_core.iter().zip(&core).enumerate() {
+            assert_eq!(old == new, i != 18);
+        }
+        assert_eq!(core[18].len(), 48);
+        let bank = fs::read(output.join("chunk_3109.psxa"))?;
+        let original_bank = fs::read(original.join("voices/chunk_3109.psxa"))?;
+        let clips = hsfx_entries(&bank)?;
+        assert_eq!(clips.len(), 56);
+        assert!(clips[..55] == hsfx_entries(&original_bank)?);
+        assert_eq!(digest(&clips[55]), NA8);
+        let suit = |b: &[u8]| u32::from_le_bytes(b[b.len() - 4..].try_into().unwrap()) as usize;
+        assert!(
+            bank[suit(&bank)..bank.len() - 4]
+                == original_bank[suit(&original_bank)..original_bank.len() - 4]
+        );
+        assert!(
+            fs::read(output.join("window_9.hvw"))?
+                == fs::read(original.join("voices/window_9.hvw"))?
+        );
+        assert!(fs::read_to_string(output.join("manifest.txt"))?
+            .lines()
+            .any(|s| s == "9|55|NA8"));
+        assert!(!fs::read_to_string(output.join("unbanked.txt"))?
+            .lines()
+            .any(|s| s == "9|NA8"));
+        // A different entity census must keep the old bank *and* the old binding.
+        // Use a scratch BSP with a long-jump pickup instead of the health kit.
+        #[cfg(unix)]
+        {
+            let dir = scratch.join("maps");
+            fs::create_dir(&dir)?;
+            for map in maps.split_whitespace() {
+                let name = format!("{map}.bsp");
+                let path = valve.join("maps").join(&name);
+                if map == "c1a0c" {
+                    let mut bsp = fs::read(path)?;
+                    let at = bsp
+                        .windows(15)
+                        .position(|w| w == br#"item_healthkit""#)
+                        .unwrap();
+                    bsp[at..at + 15].copy_from_slice(br#"item_longjump" "#);
+                    fs::write(dir.join(name), bsp)?;
+                } else {
+                    std::os::unix::fs::symlink(path.canonicalize()?, dir.join(name))?;
+                }
+            }
+            let mut missed = vec!["9|NA8".to_owned()];
+            let (mut ids, mut rates) = (vec![], vec![]);
+            let absent = scratch.join("no-output");
+            // No sound sources or output directory exist in this second fixture.
+            // Only the early guard can return successfully.
+            assert!(!audited_maps(&scratch, maps)?);
+            restore(
+                &scratch,
+                maps,
+                &sfx,
+                &absent,
+                &mut ids,
+                &mut missed,
+                &mut rates,
+            )?;
+            assert!(ids.is_empty() && rates.is_empty() && missed == ["9|NA8"]);
+            assert!(!absent.exists());
+        }
+        Ok(())
+    }
+}

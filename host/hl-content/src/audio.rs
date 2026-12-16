@@ -3549,7 +3549,13 @@ fn reference_rates(table: &'static str, map: &str) -> HashMap<&'static str, u32>
         .collect()
 }
 
+mod airlock;
+
 pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
+    cook_voices(valve, map_list, output, |_| true)
+}
+
+fn cook_voices(valve: &Path, map_list: &str, output: &Path, include: impl Fn(usize) -> bool) -> Result<()> {
     const RUNTIME_MAX_MAP_AUDIO: usize = 96;
     fs::create_dir_all(output)?;
     for entry in fs::read_dir(output)? {
@@ -3578,7 +3584,8 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
     // takes a contiguous run of maps (neighbouring maps share sounds) with its own
     // caches, and the per-map rows are joined in map order, so the output is the
     // same for any thread count (HL_VOICES_THREADS, default 1).
-    let all_maps: Vec<(usize, &str)> = map_list.split_whitespace().enumerate().collect();
+    let all_maps: Vec<(usize, &str)> = map_list.split_whitespace().enumerate()
+        .filter(|(index, _)| include(*index)).collect();
     let threads = std::env::var("HL_VOICES_THREADS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -5146,6 +5153,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         unbanked.extend(u);
         rates_report.extend(r);
     }
+    airlock::restore(valve, map_list, &sfx_dir, output, &mut manifest, &mut unbanked, &mut rates_report)?;
     fs::write(output.join("manifest.txt"), manifest.join("\n") + "\n")?;
     // What the bank audit left out, so the map cook keeps those entities (silent) and
     // the map's logic, and with it its saved-progress identity, does not change.

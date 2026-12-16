@@ -8,6 +8,7 @@ description = "Rust-only Half-Life to hl-psx content compiler"
 [workspace]
 
 [dependencies]
+sha2 = "0.10"
 hl-format = { path = "../../shared/hl-format" }
 image = { version = "0.25", default-features = false, features = ["tga"] }
 psx-audio-cook = { path = "../../.psoxide/crates/psx-audio-cook" }
