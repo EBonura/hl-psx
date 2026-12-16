@@ -386,7 +386,7 @@ pub struct Breath {
     /// Health taken by drowning so far, and how much of it was handed back.
     pub drowned: u16,
     pub restored: u16,
-    /// Ticks to the next recovery pulse (the original checks every 2 s).
+    /// Ticks before the next two-second drowning or recovery check is due.
     pub recover_clock: u8,
 }
 
@@ -425,11 +425,20 @@ impl Breath {
         if !alive {
             return (0, 0);
         }
+        // WaterMove precedes CheckTimeBasedDamage. DMG_DROWN itself is
+        // time-based, so the first hit starts the clock underwater. A
+        // fresh dive clears DMG_DROWNRECOVER but leaves m_tbdPrev alone.
+        let due = self.recover_clock == 0;
+        if !due {
+            self.recover_clock -= 1;
+        }
         if under {
-            self.recover_clock = 0;
             if self.air > 0 {
                 self.air -= 1;
                 return (0, 0);
+            }
+            if due {
+                self.recover_clock = 2 * HZ as u8 - 1;
             }
             if self.pain_clock > 0 {
                 self.pain_clock -= 1;
@@ -443,14 +452,11 @@ impl Breath {
         self.air = AIR_TICKS;
         self.dmg = 2;
         self.pain_clock = 0;
-        if self.drowned > self.restored {
-            if self.recover_clock == 0 {
-                self.recover_clock = 2 * HZ as u8 - 1;
-                let give = (self.drowned - self.restored).min(10);
-                self.restored += give;
-                return (0, give);
-            }
-            self.recover_clock -= 1;
+        if due && self.drowned > self.restored {
+            self.recover_clock = 2 * HZ as u8 - 1;
+            let give = (self.drowned - self.restored).min(10);
+            self.restored += give;
+            return (0, give);
         }
         (0, 0)
     }
@@ -837,6 +843,48 @@ mod tests {
             }
         }
         assert_eq!(at, [241, 261, 281]);
+    }
+
+    #[test]
+    fn c1a1b_grate_redip_cannot_accelerate_recovery() {
+        // First injury is tick 0. Six hits, then 13 dry ticks, six
+        // submerged, then up again (the flood and grate in c1a1b).
+        let mut b = Breath::new();
+        for _ in 0..AIR_TICKS + 117 {
+            b.tick(true, true);
+        }
+        assert_eq!(b.drowned, 27);
+        for tick in 117..=200 {
+            let under = (130..136).contains(&tick);
+            let heal = match tick {
+                120 | 160 => 10,
+                200 => 7,
+                _ => 0,
+            };
+            assert_eq!(b.tick(under, true), (0, heal), "tick {tick}");
+        }
+        assert_eq!(b.restored, 27);
+    }
+
+    #[test]
+    fn a_redip_keeps_the_deadline_and_pays_overdue_health_only_on_surfacing() {
+        let mut b = Breath::new();
+        for _ in 0..AIR_TICKS + 80 {
+            b.tick(true, true);
+        }
+        assert_eq!(b.tick(false, true), (0, 10));
+        for submerged in 1..=48 {
+            let mut dip = b;
+            let next = 40.max(submerged + 1);
+            for tick in 1..next {
+                assert_eq!(
+                    dip.tick(tick <= submerged, true),
+                    (0, 0),
+                    "dip {submerged}, tick {tick}"
+                );
+            }
+            assert_eq!(dip.tick(false, true), (0, 7));
+        }
     }
 
     #[test]
