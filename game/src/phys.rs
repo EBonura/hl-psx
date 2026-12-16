@@ -3419,7 +3419,7 @@ impl Player {
 }
 
 /// Probe-only: true when the standing player hull at `pos` is clear of the world brushes.
-#[cfg(feature = "interaction-probe")]
+#[cfg(any(feature = "interaction-probe", feature = "logic-sweep"))]
 pub fn probe_pos_free(map: &Map, pos: [i32; 3], crouch: bool) -> bool {
     let head = if crouch {
         map.hull3_head
@@ -3430,7 +3430,7 @@ pub fn probe_pos_free(map: &Map, pos: [i32; 3], crouch: bool) -> bool {
 }
 
 /// Probe-only: the hull at `pos` is free and a floor lies within 40 units below it.
-#[cfg(feature = "interaction-probe")]
+#[cfg(any(feature = "interaction-probe", feature = "logic-sweep"))]
 pub fn probe_pos_supported(map: &Map, pos: [i32; 3], crouch: bool) -> bool {
     let head = if crouch {
         map.hull3_head
