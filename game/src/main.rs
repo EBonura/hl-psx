@@ -32333,7 +32333,7 @@ unsafe fn try_emit_quad_corners(
         affine_previous_level,
         native_patch,
     };
-    try_emit_quad_ctx(&cx, corners, blocked_edges, patch_state)
+    try_emit_quad_ctx(&cx, &corners, blocked_edges, patch_state)
 }
 
 /// What every quad of one face shares. The patch walker emits a face's quads
@@ -32379,7 +32379,7 @@ fn packed_extent_code(xy: u32) -> u32 {
 #[inline(never)]
 unsafe fn try_emit_quad_ctx(
     cx: *const QuadCtx,
-    corners: [map::PackedLoopVert; 4],
+    corners: &[map::PackedLoopVert; 4],
     blocked_edges: u8,
     patch_state: usize,
 ) -> bool {
@@ -32533,7 +32533,7 @@ unsafe fn try_emit_quad_ctx(
             packets,
             m,
             tex,
-            corners,
+            *corners,
             frame,
             np,
             false,
@@ -32630,7 +32630,7 @@ unsafe fn try_emit_quad_ctx(
                 packets,
                 m,
                 tex,
-                corners,
+                *corners,
                 frame,
                 np,
                 false,
@@ -36415,13 +36415,13 @@ unsafe fn emit_world_face_patches(
             {
                 SEAM_CENSUS_TINT = SEAM_CENSUS_PATCH_TRI;
             }
-            emit_patch_triangle(cx, corners, counts);
+            emit_patch_triangle(cx, &corners, counts);
             patch += 1;
             continue;
         }
         WORLD_QUAD_NEEDS_SOFT_SPLIT = false;
         WORLD_QUAD_DEPTH_SPLIT = false;
-        if try_emit_quad_ctx(cx, corners, blocked_edges, base + patch * 4) {
+        if try_emit_quad_ctx(cx, &corners, blocked_edges, base + patch * 4) {
             counts.note_emitted(2);
             patch += 1;
             continue;
@@ -36430,7 +36430,7 @@ unsafe fn emit_world_face_patches(
         {
             SEAM_CENSUS_TINT = SEAM_CENSUS_PATCH_FALLBACK;
         }
-        emit_patch_fallback(cx, corners, counts);
+        emit_patch_fallback(cx, &corners, counts);
         patch += 1;
     }
     EMIT_POLICY = saved_policy;
@@ -36440,7 +36440,7 @@ unsafe fn emit_world_face_patches(
 #[inline(never)]
 unsafe fn emit_patch_triangle(
     cx: *const QuadCtx,
-    corners: [map::PackedLoopVert; 4],
+    corners: &[map::PackedLoopVert; 4],
     counts: &mut WorldCounters,
 ) {
     let QuadCtx {
@@ -36471,7 +36471,7 @@ unsafe fn emit_patch_triangle(
 #[inline(never)]
 unsafe fn emit_patch_fallback(
     cx: *const QuadCtx,
-    corners: [map::PackedLoopVert; 4],
+    corners: &[map::PackedLoopVert; 4],
     counts: &mut WorldCounters,
 ) {
     let QuadCtx {
@@ -36492,7 +36492,7 @@ unsafe fn emit_patch_fallback(
             packets,
             m,
             tex,
-            corners,
+            *corners,
             frame,
             np,
             false,
@@ -36504,7 +36504,7 @@ unsafe fn emit_patch_fallback(
     }
     if WORLD_DEPTH_SPLIT_PX_Q3 != 0
         && WORLD_QUAD_DEPTH_SPLIT
-        && emit_depth_split_quad(packets, m, tex, corners, frame, nq)
+        && emit_depth_split_quad(packets, m, tex, *corners, frame, nq)
     {
         counts.note_emitted(2);
         return;
