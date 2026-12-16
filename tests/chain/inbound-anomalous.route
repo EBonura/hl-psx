@@ -691,10 +691,11 @@ map c1a1 next c1a1a
   @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=124 timeout=40
   @hold f111 s-62 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=150 timeout=49
   @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1032 timeout=40
-  # Line up on the doorway's x before the labs1 trigger (y 1080 to 1088): the door only opens while the player touches that
-  # volume, so settling inside it for a build-dependent time can leave the door shut when the strafe starts.
+  # The low-friction floor keeps the lateral slide going during the strafe. On i7co,
+  # aim just east of the labs1 trigger. Starting at x=224 reaches x=190 at y=1088
+  # without waiting on the pursuing headcrab or drifting left of the door.
   @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1062 timeout=40
-  @align f40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=190 hi=206 timeout=100 settle=10
+  @align f30 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=222 hi=235 timeout=100 settle=3
   @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1250 timeout=100
   @checkpoint c1a1-north-corridor
   @probe
