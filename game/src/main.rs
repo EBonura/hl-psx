@@ -4343,10 +4343,8 @@ static mut DECLINE_LEFT: [u8; 2] = [0; 2];
 const _: () = assert!(room_budget::TALK_VOICE_MAPS == menu::MAPS.len());
 const TALKING_VOICE_ID_MASK: u8 = 0x3f;
 const TALKING_VOICE_AUTONOMOUS: u8 = 0x80;
-/// The talker's own line from the map bank (a set-piece slot, sched::say): the mouth
-/// follows the sample until `TALKING_CUE_END`.
+/// The talker's own line from the map bank (a set-piece slot, sched::say).
 const TALKING_VOICE_CUE: u8 = 0x40;
-static mut TALKING_CUE_END: u16 = 0;
 /// Who is heard on each of the two speech voices and until when: every speaker's own
 /// mouth follows its own sample, also while another one talks over it.
 static mut MOUTHS: [talk_lines::Mouth; 2] = [talk_lines::Mouth::SHUT; 2];
@@ -14751,6 +14749,8 @@ fn logic_is_use_target(rec: map::LogicEnt) -> bool {
 
 #[inline(never)]
 #[optimize(size)]
+// `now` and the line's `duration` feed only the reference trace.
+#[cfg_attr(not(feature = "reference-trace"), allow(unused_variables))]
 unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
     let group = usize::from(prop_is_scientist(PROP_KIND[pi]));
     #[allow(unused_mut)]
@@ -14775,7 +14775,6 @@ unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
         }
     }
     let duration = talker_say(voice, pi);
-    TALKING_CUE_END = now.wrapping_add(duration);
     let ticks = if action == 2 {
         40
     } else {
