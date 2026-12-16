@@ -170,7 +170,7 @@ Fixed: B11 (6e9e343); S22 (6e9e343); B11 (6e9e343).
 | S14 Fear memory duration | Port forgets a threat after 4 s of not seeing it; retail 15 s. Scientists come out of hiding too early. | open |
 | S15 Following but scared: stay with the player, do not flee (SCHED_TAR | Port: a following scientist abandons you when a headcrab appears. Retail: stays at your side unless the relationship is hate/dislike AND combat state takes over. Breaks e | open |
 | S16 React to danger/combat sounds (startle every 3 s, take cover from  | Scientists ignore explosions and gunfire they cannot see. | open |
-| S21 Player damage provokes the scientist and ends following | Port also provokes from blast/splash damage the player caused. A scientist caught in your grenade stops following forever. | open |
+| S21 Player damage provokes the scientist and ends following | A blast the player caused no longer provokes a scientist (CScientist::TakeDamage tests the inflictor, a grenade); Barney and the friends' warning still go by the attacker, as CBarney and CTalkMonster do. Code only, not yet played | fixed in code |
 | S30 Walking through closed doors (CAP_OPEN_DOORS / AUTO_DOORS opens do | Followers wait on the near side of a closed door that you opened and that re-closed; they path only through what the player left open. Not seen in a repro here: UNVERIFIE | open |
 | B10 Hit locations on Barney: head x`sk_monster_head` (3), chest/stomac | Head x3 matches; the chest/stomach 0.5 and the helmet rule are missing, so Barney dies faster to body shots. | open |
 | B13 Cover when badly hurt (SCHED_TAKE_COVER_FROM_ENEMY on heavy damage | Barney trades shots to the death. | open |

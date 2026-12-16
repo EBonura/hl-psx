@@ -19837,6 +19837,10 @@ static mut ALERT_FRIENDS: u8 = 255;
 /// by tick_props; 255 when none.
 static mut FRIEND_SHOT: u8 = 255;
 
+/// The damage being dealt is a blast's (RadiusDamage: the inflictor is the grenade,
+/// not the player).
+static mut BLAST_DAMAGE: bool = false;
+
 /// The player hurt a talk monster. CScientist::TakeDamage provokes at once.
 /// CBarney::TakeDamage only does when he meant it (see barney_hurt_reaction).
 #[inline(never)]
@@ -20169,7 +20173,13 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
     if MONSTER_TRIGGER_END != 0 {
         monster_damage_ai_triggers(pi);
     }
-    if player_inflicted && prop_is_human(PROP_KIND[pi]) {
+    // CScientist::TakeDamage provokes only when the player is the inflictor (his bullets
+    // and swings), not his grenade's blast; CBarney::TakeDamage and the friends' warning
+    // go by the attacker, which a blast the player caused still is.
+    if player_inflicted
+        && prop_is_human(PROP_KIND[pi])
+        && !(BLAST_DAMAGE && PROP_KIND[pi] != PROP_TYPE_BARNEY)
+    {
         talk_hurt_by_player(pi);
     }
     if player_inflicted
@@ -27809,7 +27819,9 @@ unsafe fn radius_damage(m: &Map, pos: [i32; 3], damage: u8, radius: i32, player_
                     pi += 1;
                     continue;
                 }
+                BLAST_DAMAGE = true;
                 damage_prop(pi, dmg, player_inflicted);
+                BLAST_DAMAGE = false;
             }
         }
         pi += 1;
