@@ -13302,34 +13302,40 @@ unsafe fn maker_make(
     }
     if found == usize::MAX && rec.arg0 != 1 {
         // The stock ran out (four on a map over the live-prop cap, or an
-        // endless maker). A maker making more fades its
-        // dead children (m_fFadeChildren); once a corpse has lain five
-        // seconds, remake that copy at the maker for the next monster.
+        // endless maker). A maker making more fades its dead children
+        // (m_fFadeChildren) and makes the next one at once (MakeMonster), so
+        // the copy of the child dead longest is remade at the maker now, even
+        // before its corpse would have faded: the next monster is never late.
+        let mut best: Option<u16> = None;
+        let mut pick = usize::MAX;
         let mut pi = 0usize;
         while pi < n {
-            if PROP_MAKER[pi] == tag
-                && PROP_ACTIVE[pi] != 0
-                && PROP_HEALTH[pi] == 0
-                && SIM_NOW.wrapping_sub(PROP_DEATH_START[pi]) > 100
-            {
-                PROP_HEALTH[pi] = prop_start_health(PROP_KIND[pi]);
-                PROP_DEATH_START[pi] = 0; // alive: no flinch remembered yet
-                PROP_POSE_VARIANT[pi] = 0;
-                PROP_STATE[pi] = PROP_STATE_IDLE;
-                PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
-                PROP_AI_TIMER[pi] = 0;
-                PROP_SCRIPT_MODE[pi] = 0;
-                PROP_SCRIPT_LI[pi] = u16::MAX;
-                PROP_ANIM_CLIP[pi] = PROP_ANIM_CLIP_FRESH;
-                PROP_POS[pi] = rec.origin;
-                PROP_JUMP[pi] = monsterjump::State::EMPTY;
-                (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
-                PROP_ACTIVE[pi] = 0;
-                PROP_DORMANT[pi] = PROP_RUNTIME_DORMANT_STOCK;
-                found = pi;
-                break;
+            if PROP_MAKER[pi] == tag && PROP_ACTIVE[pi] != 0 && PROP_HEALTH[pi] == 0 {
+                let age = SIM_NOW.wrapping_sub(PROP_DEATH_START[pi]) as u16;
+                if logic_state::corpse_is_older(age, best) {
+                    best = Some(age);
+                    pick = pi;
+                }
             }
             pi += 1;
+        }
+        if pick != usize::MAX {
+            let pi = pick;
+            PROP_HEALTH[pi] = prop_start_health(PROP_KIND[pi]);
+            PROP_DEATH_START[pi] = 0; // alive: no flinch remembered yet
+            PROP_POSE_VARIANT[pi] = 0;
+            PROP_STATE[pi] = PROP_STATE_IDLE;
+            PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
+            PROP_AI_TIMER[pi] = 0;
+            PROP_SCRIPT_MODE[pi] = 0;
+            PROP_SCRIPT_LI[pi] = u16::MAX;
+            PROP_ANIM_CLIP[pi] = PROP_ANIM_CLIP_FRESH;
+            PROP_POS[pi] = rec.origin;
+            PROP_JUMP[pi] = monsterjump::State::EMPTY;
+            (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
+            PROP_ACTIVE[pi] = 0;
+            PROP_DORMANT[pi] = PROP_RUNTIME_DORMANT_STOCK;
+            found = pi;
         }
     }
     if found == usize::MAX {

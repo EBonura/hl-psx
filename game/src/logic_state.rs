@@ -134,6 +134,17 @@ pub const fn blast_reaches(blast_in_water: bool, victim_level: u8, line_clear: b
     line_clear
 }
 
+/// Which dead child a monstermaker remakes once its cooked stock is used up:
+/// the one dead longest (`age` ticks against the best so far), however short
+/// that is, so the next child comes when MakeMonster would make it.
+#[inline(always)]
+pub const fn corpse_is_older(age: u16, best: Option<u16>) -> bool {
+    match best {
+        None => true,
+        Some(b) => age > b,
+    }
+}
+
 /// An env_beam's Use (CLightning, effects.cpp). A beam that stays drawn (life 0) toggles on
 /// every Use (ToggleUse). A strike beam (life above 0) toggles through StrikeUse, which drops
 /// its Use after the first toggle unless SF_BEAM_TOGGLE (spawnflag 2) is set. Both obey
@@ -402,6 +413,35 @@ pub const fn multisource_restore_inventory(
         bits | (1u32 << member_index)
     } else {
         bits
+    }
+}
+
+#[cfg(test)]
+mod maker_remake_tests {
+    use super::corpse_is_older;
+
+    #[optimize(size)]
+    #[test]
+    fn the_child_dead_longest_is_remade_even_a_fresh_one() {
+        // Ages of a maker's dead children, in prop order.
+        let pick = |ages: &[u16]| {
+            let mut best = None;
+            let mut at = None;
+            for (i, &a) in ages.iter().enumerate() {
+                if corpse_is_older(a, best) {
+                    best = Some(a);
+                    at = Some(i);
+                }
+            }
+            at
+        };
+        assert_eq!(pick(&[40, 250, 7]), Some(1));
+        // A child that died this tick is remade at once (retail makes the next
+        // child the moment the maker thinks; the old port waited 100 ticks).
+        assert_eq!(pick(&[0]), Some(0));
+        assert_eq!(pick(&[]), None);
+        // Ties keep the first in prop order.
+        assert_eq!(pick(&[9, 9]), Some(0));
     }
 }
 
