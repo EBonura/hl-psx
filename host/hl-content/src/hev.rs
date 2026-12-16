@@ -9,7 +9,8 @@
 //! resident core no longer carries the three suit lines this replaces.
 
 use crate::audio::{
-    concat_sources, cook_psau, level_kept_db, CORE_LEVEL_LIMIT_DB, HEV_RATE_FLOOR, HEV_RATE_TOP,
+    canonical_word, concat_sources, cook_psau, level_kept_db, original_sentences, CORE_LEVEL_LIMIT_DB,
+    HEV_RATE_FLOOR, HEV_RATE_TOP,
 };
 use crate::generators::Entity;
 use crate::Result;
@@ -28,6 +29,11 @@ pub struct WordCook {
     pub blob: Vec<u8>,
     /// SPU RAM the uploaded word takes, parking block included.
     pub spu: u32,
+    /// Ticks (1/20 s) of silence before the stored sample.
+    pub lead: u8,
+    /// Ticks from the stored sample's start to the next word: the sample and the
+    /// silence after it.
+    pub ticks: u8,
 }
 
 pub struct Cooked {
@@ -41,17 +47,70 @@ fn spu_bytes(blob: &[u8]) -> u32 {
     blocks * 16 + PARK_BYTES
 }
 
+/// A sample at or under this (16-bit scale) is silence: the fvox words are 8-bit
+/// recordings, whose step is 256, so this is their last two steps of noise.
+const WORD_QUIET: f64 = 512.0;
+
+/// The word's silence in ticks, and the source cut to what is heard: `(lead,
+/// ticks)` where `lead` whole ticks of leading silence are cut and `ticks` is
+/// the rest of the original length (rounded up, as the game times a word),
+/// trailing silence included. Only whole ticks are cut at the start, so the
+/// word still starts when the original's audio does.
+fn trim_word(source: &mut crate::audio::Source) -> (u8, u8) {
+    let rate = source.wav.rate.max(1) as usize;
+    let x = &source.wav.samples;
+    let n = x.len();
+    let total = (n * 20).div_ceil(rate);
+    let Some(first) = x.iter().position(|v| v.abs() > WORD_QUIET) else {
+        return (0, total.min(255) as u8);
+    };
+    let last = x.iter().rposition(|v| v.abs() > WORD_QUIET).unwrap_or(first);
+    let lead = (first * 20 / rate).min(255);
+    let cut = lead * rate / 20;
+    source.wav.samples = x[cut..=last].to_vec();
+    let ticks = total - lead;
+    debug_assert!((source.wav.samples.len() * 20).div_ceil(rate) <= ticks);
+    (lead as u8, ticks.min(255) as u8)
+}
+
+/// Every sentence of the table must be the original's (sentences.txt): the
+/// same words, pauses and VOX parameters in the same order once its words are
+/// laid end to end. A table that disagrees stops the cook.
+fn check_against_original(valve: &Path) -> Result<()> {
+    let Some(original) = original_sentences(valve)? else {
+        return Ok(());
+    };
+    for id in 0..SENTENCE_COUNT as u8 {
+        let name = format!("HEV_{}", sentence_name(id));
+        let Some(theirs) = original.get(&name) else {
+            return Err(format!("suit sentence {name} is not in sentences.txt").into());
+        };
+        let theirs: Vec<String> = theirs.iter().map(|w| canonical_word(w)).collect();
+        let ours: Vec<String> = SENTENCES[id as usize]
+            .iter()
+            .filter(|&&w| w != NO_WORD)
+            .flat_map(|&w| WORDS[w as usize].iter().map(|p| canonical_word(p)))
+            .collect();
+        if theirs != ours {
+            return Err(format!("suit sentence {name}: the table says {ours:?}, sentences.txt {theirs:?}").into());
+        }
+    }
+    Ok(())
+}
+
 impl Cooked {
     /// Cook every word of the table once. A word whose recordings are missing
     /// from this install is absent, and so is every sentence that needs it.
     pub fn new(valve: &Path) -> Result<Self> {
+        check_against_original(valve)?;
         let mut words = Vec::with_capacity(WORD_COUNT);
         for wavs in WORDS {
             let wavs: Vec<String> = wavs.iter().map(|w| w.to_string()).collect();
-            let Some(source) = concat_sources(valve, &wavs)? else {
+            let Some(mut source) = concat_sources(valve, &wavs)? else {
                 words.push(None);
                 continue;
             };
+            let (lead, ticks) = trim_word(&mut source);
             // Lowest rate that keeps CORE_LEVEL_LIMIT_DB of the energy.
             let rate = [
                 HEV_RATE_TOP,
@@ -73,7 +132,13 @@ impl Cooked {
             .unwrap_or(HEV_RATE_TOP.min(source.wav.rate));
             let blob = cook_psau(&source, rate, false);
             let spu = spu_bytes(&blob);
-            words.push(Some(WordCook { rate, blob, spu }));
+            words.push(Some(WordCook {
+                rate,
+                blob,
+                spu,
+                lead,
+                ticks,
+            }));
         }
         Ok(Self { words })
     }
@@ -134,8 +199,9 @@ impl Cooked {
         for (index, word) in self.words.iter().enumerate() {
             match (used[index], word) {
                 (true, Some(w)) => {
-                    directory.extend_from_slice(&(offset as u32).to_le_bytes());
-                    directory.extend_from_slice(&(w.blob.len() as u32).to_le_bytes());
+                    assert!(offset < 1 << 24 && w.blob.len() < 1 << 24, "suit block over 16 MiB");
+                    directory.extend_from_slice(&(offset as u32 | (w.lead as u32) << 24).to_le_bytes());
+                    directory.extend_from_slice(&(w.blob.len() as u32 | (w.ticks as u32) << 24).to_le_bytes());
                     payload.extend_from_slice(&w.blob);
                     offset += w.blob.len();
                     spu += w.spu;
@@ -301,6 +367,39 @@ pub fn wanted(map_name: &str, entities: &[Entity], classes: &HashSet<String>) ->
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_word_keeps_its_time_without_its_silence() {
+        // 1 s at 2000 Hz: 0.12 s of silence, 0.5 s of sound, 0.38 s of silence.
+        let mut samples = vec![0.0f64; 2000];
+        for v in &mut samples[240..1240] {
+            *v = 8000.0;
+        }
+        let mut source = crate::audio::Source {
+            wav: psx_audio_cook::Wav {
+                rate: 2000,
+                samples,
+                loop_start: None,
+                loop_end: None,
+                bits: 16,
+            },
+            has_loop_metadata: false,
+        };
+        let (lead, ticks) = trim_word(&mut source);
+        // Two whole ticks (0.1 s) are cut at the start, the 0.02 s left of the
+        // silence stays, so the sound starts when it did; the word still ends
+        // the second after it began.
+        assert_eq!((lead, ticks), (2, 18));
+        assert_eq!(source.wav.samples.len(), 1240 - 200);
+        assert_eq!(source.wav.samples[40], 8000.0);
+        // A word of silence keeps all of its time and loses nothing.
+        let mut quiet = crate::audio::Source {
+            wav: psx_audio_cook::Wav { rate: 2000, samples: vec![100.0; 300], loop_start: None, loop_end: None, bits: 16 },
+            has_loop_metadata: false,
+        };
+        assert_eq!(trim_word(&mut quiet), (0, 3));
+        assert_eq!(quiet.wav.samples.len(), 300);
+    }
+
     fn classes(list: &[&str]) -> HashSet<String> {
         list.iter().map(|s| s.to_string()).collect()
     }
@@ -354,8 +453,8 @@ pub fn report(valve: &Path) -> Result<()> {
     for (index, word) in cooked.words.iter().enumerate() {
         match word {
             Some(w) => println!(
-                "word {index:2} {:>5} Hz {:>6} SPU bytes  {}",
-                w.rate, w.spu, WORDS[index][0]
+                "word {index:2} {:>5} Hz {:>6} SPU bytes  lead {:>2} ticks {:>3}  {}",
+                w.rate, w.spu, w.lead, w.ticks, WORDS[index].join(" ")
             ),
             None => println!("word {index:2} missing {}", WORDS[index][0]),
         }

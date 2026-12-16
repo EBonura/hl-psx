@@ -924,6 +924,23 @@ fn reference_core_chunk(map_index: usize) -> u32 {
 /// sound does not cut the others, so its cost is recorded instead.
 const VOX_PAUSES: bool = false;
 
+/// sentences.txt as VOX reads it, pause words included, or `None` when the
+/// install has none.
+pub(crate) fn original_sentences(valve: &Path) -> Result<Option<HashMap<String, Vec<String>>>> {
+    let path = valve.join("sound/sentences.txt");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text: String = fs::read(path)?.iter().map(|&b| b as char).collect();
+    Ok(Some(parse_sentences(&text)))
+}
+
+/// A sentence word in one spelling: its path below `sound/` and its VOX
+/// parameters, if any, as [`parse_sentences`] writes them.
+pub(crate) fn canonical_word(word: &str) -> String {
+    format!("{}{}", normalized_sound_path(word), VoxParams::of_word(word).suffix())
+}
+
 fn load_sentences(valve: &Path) -> Result<HashMap<String, Vec<String>>> {
     let path = valve.join("sound/sentences.txt");
     if !path.exists() {

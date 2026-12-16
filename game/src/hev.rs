@@ -222,9 +222,12 @@ pub fn react(
 // ---- the words in SPU RAM ----
 
 /// Where each word of the table sits in SPU RAM, in 8 byte units (0 = the map
-/// does not carry it), at what rate, and how many ticks it lasts.
+/// does not carry it), at what rate, how many ticks of silence come before it
+/// and how many ticks it lasts with the silence after it (the block stores no
+/// silence, `hl_format::hev`).
 static mut WORD_ADDR: [u16; WORD_COUNT] = [0; WORD_COUNT];
 static mut WORD_RATE: [u16; WORD_COUNT] = [0; WORD_COUNT];
+static mut WORD_LEAD: [u8; WORD_COUNT] = [0; WORD_COUNT];
 static mut WORD_TICKS: [u8; WORD_COUNT] = [0; WORD_COUNT];
 /// Bit per sentence: every word of it is loaded.
 static mut READY: Mask64 = Mask64::EMPTY;
@@ -351,10 +354,10 @@ pub unsafe fn load(spu: &mut Spu, chunk: &[u8], base: u32) {
     let mut word = 0;
     while word < WORD_COUNT {
         let entry = table::directory_bytes(0) + word * table::ENTRY_BYTES;
-        let (off, len) = (
-            rd_u32(block, entry) as usize,
-            rd_u32(block, entry + 4) as usize,
-        );
+        let (off, len) = (rd_u32(block, entry), rd_u32(block, entry + 4));
+        WORD_LEAD[word] = (off >> 24) as u8;
+        WORD_TICKS[word] = (len >> 24) as u8;
+        let (off, len) = ((off & 0xFF_FFFF) as usize, (len & 0xFF_FFFF) as usize);
         if len != 0 {
             // A PSAU sample: 12 byte asset header, 20 byte audio header (rate
             // at +4, samples at +8, ADPCM blocks at +12), then the blocks.
@@ -362,7 +365,6 @@ pub unsafe fn load(spu: &mut Spu, chunk: &[u8], base: u32) {
             let rate = rd_u32(sample, 16);
             WORD_ADDR[word] = (next / 8) as u16;
             WORD_RATE[word] = rate as u16;
-            WORD_TICKS[word] = ((rd_u32(sample, 20) * 20 + rate - 1) / rate).min(255) as u8;
             let body = spu.upload_adpcm(SpuAddr::new(next), &sample[32..]);
             next += (len as u32 - 32 + 15) & !15;
             let tail = spu.upload_adpcm(SpuAddr::new(next), parking_tail());
@@ -403,9 +405,7 @@ pub unsafe fn request(sentence: u8, repeat_secs: u16) {
 /// Speak `sentence` at once, outside the queue (EMIT_SOUND_SUIT).
 pub unsafe fn say_now(sentence: u8) {
     if can_say(sentence) {
-        SPEAKING = sentence;
-        PART = 0;
-        PART_END = TICK;
+        start(sentence);
     }
 }
 
@@ -422,18 +422,12 @@ pub unsafe fn tick(worn: bool) {
     if !worn {
         (*core::ptr::addr_of_mut!(SUIT)).clear_queue();
     } else if let Some(sentence) = (*core::ptr::addr_of_mut!(SUIT)).tick(SPEAKING == NO_WORD) {
-        SPEAKING = sentence;
-        PART = 0;
-        PART_END = TICK;
+        start(sentence);
     }
     if SPEAKING == NO_WORD || TICK < PART_END {
         return;
     }
-    let word = if (PART as usize) < table::MAX_PARTS {
-        SENTENCES[SPEAKING as usize][PART as usize]
-    } else {
-        NO_WORD
-    };
+    let word = word_at(SPEAKING, PART);
     if word == NO_WORD {
         SPEAKING = NO_WORD;
         return;
@@ -451,7 +445,33 @@ pub unsafe fn tick(worn: bool) {
     )
     .play(Voice::new(VOICE));
     PART += 1;
-    PART_END = TICK + WORD_TICKS[w] as u32;
+    // The next word waits out this one and the silence before itself.
+    PART_END = TICK + WORD_TICKS[w] as u32 + lead(word_at(SPEAKING, PART));
+}
+
+/// Word `part` of `sentence`, `NO_WORD` past its end.
+fn word_at(sentence: u8, part: u8) -> u8 {
+    if (part as usize) < table::MAX_PARTS {
+        SENTENCES[sentence as usize][part as usize]
+    } else {
+        NO_WORD
+    }
+}
+
+/// Ticks of silence before `word` (none after the last word).
+unsafe fn lead(word: u8) -> u32 {
+    if word == NO_WORD {
+        0
+    } else {
+        WORD_LEAD[word as usize] as u32
+    }
+}
+
+/// Begin `sentence`: its first word plays once the silence before it has passed.
+unsafe fn start(sentence: u8) {
+    SPEAKING = sentence;
+    PART = 0;
+    PART_END = TICK + lead(word_at(sentence, 0));
 }
 
 #[cfg(test)]
