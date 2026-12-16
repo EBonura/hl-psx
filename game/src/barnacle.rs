@@ -1,7 +1,7 @@
-//! monster_barnacle: the ceiling ambusher. Behaviour follows retail Half-Life as
-//! measured under the Xash3D reference (c1a2, medium skill): prey that stays in
-//! the tongue column is hooked, hauled up at about 53 units per second until it
-//! reaches the barnacle's mouth, killed there, and chewed for two seconds. The
+//! monster_barnacle: the ceiling ambusher. Prey that stays in the tongue column
+//! is hooked, hauled up at 80 units per second (barnacle.cpp BarnacleThink:
+//! BARNACLE_PULL_SPEED, 8 units per 0.1 s think) until it reaches the
+//! barnacle's mouth, killed there, and chewed for two seconds. The
 //! hooked player cannot walk away; shooting the barnacle drops him.
 
 use crate::*;
@@ -16,8 +16,8 @@ const TONGUE_RATE: i32 = 4;
 /// Sim tick the level's first barnacle was seen on (a gap means a new level).
 static mut BORN: u16 = 0;
 static mut LAST_SEEN: u16 = 0;
-/// Lift per tick (53 u/s at 20 Hz).
-const LIFT: i32 = 3;
+/// Lift per tick: BARNACLE_PULL_SPEED (8) per 0.1 s think is 80 u/s, 4 a 20 Hz tick.
+const LIFT: i32 = 4;
 /// Horizontal pull toward the barnacle's axis per tick.
 const PULL_XZ: i32 = 1;
 /// Where the victim's origin stops, below the barnacle origin.
