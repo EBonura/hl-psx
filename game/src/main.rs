@@ -13082,13 +13082,19 @@ unsafe fn logic_use_entity_quiet(
             }
         }
         map::LOGIC_BEAM => {
-            // Toggled beam: flip drawn/hidden. USE_ON/OFF force it, else toggle.
-            LOGIC_STATE[li] = match use_type {
-                map::USE_ON => LOGIC_STATE_TOP,
-                map::USE_OFF => LOGIC_STATE_BOTTOM,
-                _ if LOGIC_STATE[li] == LOGIC_STATE_TOP => LOGIC_STATE_BOTTOM,
-                _ => LOGIC_STATE_TOP,
-            };
+            // Drawn (TOP) or hidden. A strike beam (life above 0) without SF_BEAM_TOGGLE takes
+            // its first Use only (CLightning::StrikeUse); LOGIC_COUNTER (0 at load, saved with
+            // the map) marks that Use spent.
+            let strike = m.logic_aux(rec.first_aux as usize + 1).delay_ticks & 0xFF != 0;
+            let (lit, spent) = logic_state::beam_use(
+                LOGIC_STATE[li] == LOGIC_STATE_TOP,
+                LOGIC_COUNTER[li] != 0,
+                use_type,
+                strike,
+                rec.spawnflags & 2 != 0,
+            );
+            LOGIC_STATE[li] = if lit { LOGIC_STATE_TOP } else { LOGIC_STATE_BOTTOM };
+            LOGIC_COUNTER[li] = spent as i16;
         }
         map::LOGIC_ENV_GLOBAL => {
             // Set the persistent global. triggermode: 0 off, 1 on, 2 toggle.

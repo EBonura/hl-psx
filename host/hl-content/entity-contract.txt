@@ -56,7 +56,7 @@ ambient_generic|spinup|cosmetic|-|-|pitch, fade and LFO shaping of the sound
 ambient_generic|volstart|cosmetic|-|-|pitch, fade and LFO shaping of the sound
 env_beam|@class|yes|cook:"env_beam"|-|compact beam logic
 env_beam|@kill|yes|game:fn logic_kill_targets|-
-env_beam|@use|partial|game:LOGIC_BEAM|run:roots-diff|every Use toggles; retail CLightning::StrikeUse (a strike beam, life > 0, without SF_BEAM_TOGGLE) takes only its first Use and ignores the rest
+env_beam|@use|yes|game:fn beam_use|run:roots-diff|ToggleUse for drawn beams; a strike beam (life above 0) without SF_BEAM_TOGGLE takes its first Use only (StrikeUse), unit:a_strike_beam_without_the_toggle_flag_takes_one_use. SF_BEAM_RING strike-at-life-0 not modelled (no shipped ring beam is targeted)
 env_beam|boltwidth|yes|cook:BoltWidth|-|cook: "BoltWidth" in the env_beam collector (width_hl, half-width)
 env_beam|damage|yes|cook:BeamDamage|-|cook: "damage" into the extended beam record; game: tick_beams BEAM_EXT damage (strike or dt scaled)
 env_beam|flag:1|yes|cook:START_ON beams draw from load|-|cook: start_on = spawnflags & 1 in the env_beam collector; game: LOGIC_BEAM state
