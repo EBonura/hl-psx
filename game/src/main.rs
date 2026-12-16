@@ -4115,16 +4115,23 @@ unsafe fn blend_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMa
     }
     let key = tex as u32 | ((blend as u32) << 16);
     if BLEND_PACKET_KEY != key {
-        let mode = match blend {
-            2 => psx_gpu::material::BlendMode::Add,
-            EMIT_BLEND_ADD_QUARTER => psx_gpu::material::BlendMode::AddQuarter,
-            _ => psx_gpu::material::BlendMode::Average,
-        };
-        BLEND_PACKET =
-            TexturedGouraudPacketMaterial::from_texture(slot.material.with_blend_mode(mode));
-        BLEND_PACKET_KEY = key;
+        refresh_blend_packet(slot, blend, key);
     }
     BLEND_PACKET
+}
+
+/// `blend_packet_of`'s miss: a new texture or blend class. Out of line so the inlined
+/// hit test is all the quad and triangle cores carry.
+#[cold]
+#[inline(never)]
+unsafe fn refresh_blend_packet(slot: &TexSlot, blend: u8, key: u32) {
+    let mode = match blend {
+        2 => psx_gpu::material::BlendMode::Add,
+        EMIT_BLEND_ADD_QUARTER => psx_gpu::material::BlendMode::AddQuarter,
+        _ => psx_gpu::material::BlendMode::Average,
+    };
+    BLEND_PACKET = TexturedGouraudPacketMaterial::from_texture(slot.material.with_blend_mode(mode));
+    BLEND_PACKET_KEY = key;
 }
 
 #[inline(always)]
@@ -4138,6 +4145,14 @@ unsafe fn sway_uv(w: u16) -> u16 {
     let u = u0.wrapping_add(WAVE_TAB[((v0 as usize >> 2) + t) & 15] as u8);
     let v = v0.wrapping_add(WAVE_TAB[((u0 as usize >> 2) + t + 4) & 15] as u8);
     u as u16 | ((v as u16) << 8)
+}
+
+/// `sway_uv` of a quad's four corners, out of line: only turbulent (water) faces sway,
+/// and the quad core keeps just the test.
+#[cold]
+#[inline(never)]
+unsafe fn sway_uv4(uv: [u16; 4]) -> [u16; 4] {
+    [sway_uv(uv[0]), sway_uv(uv[1]), sway_uv(uv[2]), sway_uv(uv[3])]
 }
 
 #[inline(always)]
@@ -13067,13 +13082,19 @@ unsafe fn logic_use_entity_quiet(
             }
         }
         map::LOGIC_BEAM => {
-            // Toggled beam: flip drawn/hidden. USE_ON/OFF force it, else toggle.
-            LOGIC_STATE[li] = match use_type {
-                map::USE_ON => LOGIC_STATE_TOP,
-                map::USE_OFF => LOGIC_STATE_BOTTOM,
-                _ if LOGIC_STATE[li] == LOGIC_STATE_TOP => LOGIC_STATE_BOTTOM,
-                _ => LOGIC_STATE_TOP,
-            };
+            // Drawn (TOP) or hidden. A strike beam (life above 0) without SF_BEAM_TOGGLE takes
+            // its first Use only (CLightning::StrikeUse); LOGIC_COUNTER (0 at load, saved with
+            // the map) marks that Use spent.
+            let strike = m.logic_aux(rec.first_aux as usize + 1).delay_ticks & 0xFF != 0;
+            let (lit, spent) = logic_state::beam_use(
+                LOGIC_STATE[li] == LOGIC_STATE_TOP,
+                LOGIC_COUNTER[li] != 0,
+                use_type,
+                strike,
+                rec.spawnflags & 2 != 0,
+            );
+            LOGIC_STATE[li] = if lit { LOGIC_STATE_TOP } else { LOGIC_STATE_BOTTOM };
+            LOGIC_COUNTER[li] = spent as i16;
         }
         map::LOGIC_ENV_GLOBAL => {
             // Set the persistent global. triggermode: 0 off, 1 on, 2 toggle.
@@ -13281,34 +13302,40 @@ unsafe fn maker_make(
     }
     if found == usize::MAX && rec.arg0 != 1 {
         // The stock ran out (four on a map over the live-prop cap, or an
-        // endless maker). A maker making more fades its
-        // dead children (m_fFadeChildren); once a corpse has lain five
-        // seconds, remake that copy at the maker for the next monster.
+        // endless maker). A maker making more fades its dead children
+        // (m_fFadeChildren) and makes the next one at once (MakeMonster), so
+        // the copy of the child dead longest is remade at the maker now, even
+        // before its corpse would have faded: the next monster is never late.
+        let mut best: Option<u16> = None;
+        let mut pick = usize::MAX;
         let mut pi = 0usize;
         while pi < n {
-            if PROP_MAKER[pi] == tag
-                && PROP_ACTIVE[pi] != 0
-                && PROP_HEALTH[pi] == 0
-                && SIM_NOW.wrapping_sub(PROP_DEATH_START[pi]) > 100
-            {
-                PROP_HEALTH[pi] = prop_start_health(PROP_KIND[pi]);
-                PROP_DEATH_START[pi] = 0; // alive: no flinch remembered yet
-                PROP_POSE_VARIANT[pi] = 0;
-                PROP_STATE[pi] = PROP_STATE_IDLE;
-                PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
-                PROP_AI_TIMER[pi] = 0;
-                PROP_SCRIPT_MODE[pi] = 0;
-                PROP_SCRIPT_LI[pi] = u16::MAX;
-                PROP_ANIM_CLIP[pi] = PROP_ANIM_CLIP_FRESH;
-                PROP_POS[pi] = rec.origin;
-                PROP_JUMP[pi] = monsterjump::State::EMPTY;
-                (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
-                PROP_ACTIVE[pi] = 0;
-                PROP_DORMANT[pi] = PROP_RUNTIME_DORMANT_STOCK;
-                found = pi;
-                break;
+            if PROP_MAKER[pi] == tag && PROP_ACTIVE[pi] != 0 && PROP_HEALTH[pi] == 0 {
+                let age = SIM_NOW.wrapping_sub(PROP_DEATH_START[pi]) as u16;
+                if logic_state::corpse_is_older(age, best) {
+                    best = Some(age);
+                    pick = pi;
+                }
             }
             pi += 1;
+        }
+        if pick != usize::MAX {
+            let pi = pick;
+            PROP_HEALTH[pi] = prop_start_health(PROP_KIND[pi]);
+            PROP_DEATH_START[pi] = 0; // alive: no flinch remembered yet
+            PROP_POSE_VARIANT[pi] = 0;
+            PROP_STATE[pi] = PROP_STATE_IDLE;
+            PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
+            PROP_AI_TIMER[pi] = 0;
+            PROP_SCRIPT_MODE[pi] = 0;
+            PROP_SCRIPT_LI[pi] = u16::MAX;
+            PROP_ANIM_CLIP[pi] = PROP_ANIM_CLIP_FRESH;
+            PROP_POS[pi] = rec.origin;
+            PROP_JUMP[pi] = monsterjump::State::EMPTY;
+            (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
+            PROP_ACTIVE[pi] = 0;
+            PROP_DORMANT[pi] = PROP_RUNTIME_DORMANT_STOCK;
+            found = pi;
         }
     }
     if found == usize::MAX {
@@ -17559,7 +17586,7 @@ fn prop_floor_y(m: &Map, pi: usize, pos: [i32; 3]) -> Option<i32> {
 /// in the editor rely on HL's DROP_TO_FLOOR (any distance); they use a deep range
 /// so the HEV suit / weapons settle on the floor instead of floating in mid-air.
 fn prop_floor_y_down(m: &Map, pi: usize, pos: [i32; 3], down: i32) -> Option<i32> {
-    prop_floor_y_down_among(m, pi, pos, down, None)
+    prop_floor_y_down_among(m, pi, pos, down, None, phys::WorldStart::ROOT)
 }
 
 /// Whether brush ent `ei` can hold a floor in the column at (`x`, `z`) between `bottom` and
@@ -17587,6 +17614,7 @@ unsafe fn floor_column_ent(ei: usize, x: i32, z: i32, bottom: i32, top: i32, sla
 
 /// `prop_floor_y_down`. Without a shortlist the column's brush ents come from `among` when
 /// given (every ent that can touch the column, in ent order), else from the full ent set.
+/// `world` starts the world trace: the root, or a box start for a box holding the column.
 #[optimize(size)]
 fn prop_floor_y_down_among(
     m: &Map,
@@ -17594,6 +17622,7 @@ fn prop_floor_y_down_among(
     pos: [i32; 3],
     down: i32,
     among: Option<&[u16]>,
+    world: phys::WorldStart,
 ) -> Option<i32> {
     let (x, z) = (pos[0], pos[2]);
     let top = pos[1] + PROP_GROUND_PROBE_UP;
@@ -17690,7 +17719,8 @@ fn prop_floor_y_down_among(
     }
     // World floor: one render-node hull-0 segment trace, no stepped scan.
     let span_t0 = crate::loadmark::span_start();
-    let world_y = phys::trace_line(m, &[], [x, top, z], [x, bottom, z]).map(|h| h.pos[1]);
+    let world_y =
+        phys::trace_line_at(m, &[], [x, top, z], [x, bottom, z], -1, world).map(|h| h.pos[1]);
     crate::loadmark::span_end(crate::loadmark::span::FLOOR_WORLD_TRACE, span_t0);
     if ncol == 0 {
         return world_y;
@@ -17776,13 +17806,25 @@ fn prop_spawn_floor_y_down(
             among = Some(&near[..n_near]);
         }
     }
+    // All nine columns lie in one box: begin their world traces at its node once (the same
+    // result as from the root, phys::world_start_for_box).
+    let world = phys::world_start_for_box(
+        m,
+        [pos[0] - r, pos[1] - down, pos[2] - r],
+        [pos[0] + r, pos[1] + PROP_GROUND_PROBE_UP, pos[2] + r],
+    );
     let mut best = None;
     let mut i = 0usize;
     while i < offsets.len() {
         let (dx, dz) = offsets[i];
-        if let Some(y) =
-            prop_floor_y_down_among(m, pi, [pos[0] + dx, pos[1], pos[2] + dz], down, among)
-        {
+        if let Some(y) = prop_floor_y_down_among(
+            m,
+            pi,
+            [pos[0] + dx, pos[1], pos[2] + dz],
+            down,
+            among,
+            world,
+        ) {
             if best.is_none_or(|current| y > current) {
                 best = Some(y);
             }
@@ -21292,8 +21334,8 @@ static mut PROP_NEAR_ENTS: [[u16; 8]; MAX_PROPS] = [[0; 8]; MAX_PROPS];
 static mut PROP_NEAR_COUNT: [u8; MAX_PROPS] = [0xFF; MAX_PROPS];
 const PROP_NEAR_SLACK: i32 = 96; // covers max step + door travel between refreshes
 
-/// Per-class pain/death vocal (SFX_NONE = silent; scientists keep quiet
-/// rather than borrowing a wrong species' bark).
+/// Per-class pain/death vocal from the core (SFX_NONE = none here; the scientist's
+/// sci_pain cries come from monster_voice's set-piece table).
 fn prop_voice(kind: u8, dying: bool) -> u8 {
     match kind {
         1 => {
@@ -21662,6 +21704,10 @@ unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, npro
     }
     let pos = PROP_POS[pi];
     let from = prop_target(PROP_TYPE_SCIENTIST, pos);
+    // CBaseMonster::Look sees only what FInViewCone passes: VIEW_FIELD_WIDE, all
+    // but the rear 90 degrees, so a crab right behind a scientist goes unseen.
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let (fx, fz) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
     let mut best = PROP_TARGET_NONE;
     let mut best_d2 = LOOK_RANGE2;
     let hot_count = prop_hotlist_count(PROP_KIND[nprops], nprops);
@@ -21681,7 +21727,15 @@ unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, npro
             && prop_is_combat_hostile(PROP_KIND[ti])
         {
             let d2 = dist2_xz(pos, PROP_POS[ti]);
-            if d2 < best_d2 {
+            if d2 < best_d2
+                && senses::in_view_cone(
+                    PROP_KIND[pi],
+                    fx,
+                    fz,
+                    PROP_POS[ti][0] - pos[0],
+                    PROP_POS[ti][2] - pos[2],
+                )
+            {
                 let to = prop_target(PROP_KIND[ti], PROP_POS[ti]);
                 if actor_sight_clear(m, movers, from, to) {
                     best = ti as u8;
@@ -25121,8 +25175,23 @@ unsafe fn mark_clip(m: &Map, pos: [i32; 3], n: [i32; 3], half: i32) -> u32 {
     if half <= 1 {
         return decal_light::CLIP_FULL;
     }
-    let movers = &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)];
+    let all_movers = &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)];
     let (up, across) = decal_axes(n);
+    // Every probe below lies in one box round `pos` (|s|, |t| <= half): reach the box's node of
+    // the world tree once and keep only the movers that can touch the box. Each trace then gives
+    // the result the full walk over every mover gives (phys::world_start_for_box,
+    // phys::movers_near_box).
+    let mut ext = [0i32; 3];
+    let mut k = 0;
+    while k < 3 {
+        ext[k] = (((across[k].abs() + up[k].abs()) * half) >> 12) + ((n[k].abs() * 6) >> 12) + 4;
+        k += 1;
+    }
+    let low = [pos[0] - ext[0], pos[1] - ext[1], pos[2] - ext[2]];
+    let high = [pos[0] + ext[0], pos[1] + ext[1], pos[2] + ext[2]];
+    let world = phys::world_start_for_box(m, low, high);
+    let mut near = [phys::ZERO_MOVER; 8];
+    let movers = phys::movers_near_box(all_movers, low, high, &mut near).unwrap_or(all_movers);
     // `pos` sits 2 units off the surface: trace from 4 above it to 4 below.
     let on = |s: i32, t: i32| -> bool {
         let mut a = [0i32; 3];
@@ -25134,7 +25203,7 @@ unsafe fn mark_clip(m: &Map, pos: [i32; 3], n: [i32; 3], half: i32) -> u32 {
             b[k] = q - ((n[k] * 6) >> 12);
             k += 1;
         }
-        match phys::trace_line(m, movers, a, b) {
+        match phys::trace_line_at(m, movers, a, b, -1, world) {
             Some(h) => {
                 let facing = (h.normal[0] * n[0] + h.normal[1] * n[1] + h.normal[2] * n[2]) >> 12;
                 facing > 3900 && (1280..=2816).contains(&h.frac)
@@ -25603,6 +25672,46 @@ unsafe fn queue_impact_marks(
         let reach = (xw * half[0]).max(yw * half[1]) / 254;
         let n = ((reach + 11) / 12).clamp(1, 4);
         let span = [cell[2] as i32 - 1, cell[3] as i32 - 1];
+        // The grid's n + 1 columns and rows once (neighbouring pieces share corners):
+        // each corner then adds a column term and a row term, the same integers as before.
+        let mut col = [(0i32, [0i32; 3]); 5];
+        let mut row = [(0i32, [0i32; 3]); 5];
+        let mut g = 0;
+        while g <= n {
+            let a = x0 + xw * g / n;
+            let b = y0 + yw * g / n;
+            col[g as usize] = (
+                cell[0] as i32 + span[0] * (a + 127) / 254,
+                [ax[0][0] * a, ax[0][1] * a, ax[0][2] * a],
+            );
+            row[g as usize] = (
+                cell[1] as i32 + span[1] * (b + 127) / 254,
+                [ax[1][0] * b, ax[1][1] * b, ax[1][2] * b],
+            );
+            g += 1;
+        }
+        // Every grid corner once ((n + 1)^2 of them, at most 25), shared by the pieces around it.
+        let mut grid = [decal_light::ClipVert::default(); 25];
+        let mut gk = 0usize;
+        let mut cj = 0;
+        while cj <= n {
+            let (w, rb) = row[cj as usize];
+            let mut ci = 0;
+            while ci <= n {
+                let (u, ca) = col[ci as usize];
+                let mut v = centre;
+                let mut axis = 0;
+                while axis < 3 {
+                    v[axis] += (ca[axis] + rb[axis]) / 127;
+                    axis += 1;
+                }
+                grid[gk] = decal_light::ClipVert { v, uv: [u, w] };
+                gk += 1;
+                ci += 1;
+            }
+            cj += 1;
+        }
+        let stride = (n + 1) as usize;
         let mut piece = 0;
         'piece: while piece < n * n {
             let (gi, gj) = (piece % n, piece / n);
@@ -25611,26 +25720,13 @@ unsafe fn queue_impact_marks(
             let mut k = 0usize;
             while k < 4 {
                 // Corners in order round the piece: (0,0) (1,0) (1,1) (0,1).
-                let ci = gi + ((k ^ (k >> 1)) & 1) as i32;
-                let cj = gj + ((k >> 1) & 1) as i32;
-                let a = x0 + xw * ci / n;
-                let b = y0 + yw * cj / n;
-                let mut v = centre;
-                let mut axis = 0;
-                while axis < 3 {
-                    v[axis] += (ax[0][axis] * a + ax[1][axis] * b) / 127;
-                    axis += 1;
-                }
-                if v[2] > far {
+                let ci = gi as usize + ((k ^ (k >> 1)) & 1);
+                let cj = gj as usize + ((k >> 1) & 1);
+                let c = grid[cj * stride + ci];
+                if c.v[2] > far {
                     continue 'piece;
                 }
-                quad[k] = decal_light::ClipVert {
-                    v,
-                    uv: [
-                        cell[0] as i32 + span[0] * (a + 127) / 254,
-                        cell[1] as i32 + span[1] * (b + 127) / 254,
-                    ],
-                };
+                quad[k] = c;
                 k += 1;
             }
             let mut cut = [decal_light::ClipVert::default(); 6];
@@ -28831,6 +28927,9 @@ const MAX_SHARDS_PER_BREAK: i32 = 40;
 
 use env_blood::Debris;
 static mut DEBRIS: [Debris; MAX_DEBRIS] = [Debris::ZERO; MAX_DEBRIS];
+/// Each debris slot's world-walk start memo (phys::CellStart). It depends only on the map, so
+/// clear_debris empties it with the pool at every map load.
+static mut SHARD_STARTS: [phys::CellStart; MAX_DEBRIS] = [phys::CellStart::EMPTY; MAX_DEBRIS];
 static mut DEBRIS_CURSOR: usize = 0;
 // Bubble volumes can outlive the existing debris byte counter. Other kinds
 // retain their layout and lifetime behavior; ttl is only a live marker here.
@@ -28987,6 +29086,7 @@ unsafe fn clear_debris() {
         DEBRIS[i].ttl = 0;
         BUBBLE_TTL[i] = 0;
         DEBRIS_HOLD[i] = 0;
+        SHARD_STARTS[i] = phys::CellStart::EMPTY;
         i += 1;
     }
     DEBRIS_CURSOR = 0;
@@ -29010,7 +29110,10 @@ unsafe fn tick_shard(m: &Map, i: usize, gravity: i32) {
     let from = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
     let to = [pos[0] >> 4, pos[1] >> 4, pos[2] >> 4];
     if from != to {
-        if let Some(hit) = phys::trace_line(m, &[], from, to) {
+        // A shard's steps stay in one cell for many ticks: start the world walk at the node
+        // remembered for that cell's box (the same result as from the root, phys::CellStart).
+        let world = SHARD_STARTS[i].start_for(m, from, to);
+        if let Some(hit) = phys::trace_line_at(m, &[], from, to, -1, world) {
             let n = hit.normal;
             // Contact point, lifted 2 units off the plane so the next sweep
             // does not start on it.
@@ -32254,7 +32357,7 @@ unsafe fn try_emit_quad_corners(
         affine_previous_level,
         native_patch,
     };
-    try_emit_quad_ctx(&cx, corners, blocked_edges, patch_state)
+    try_emit_quad_ctx(&cx, &corners, blocked_edges, patch_state)
 }
 
 /// What every quad of one face shares. The patch walker emits a face's quads
@@ -32300,7 +32403,7 @@ fn packed_extent_code(xy: u32) -> u32 {
 #[inline(never)]
 unsafe fn try_emit_quad_ctx(
     cx: *const QuadCtx,
-    corners: [map::PackedLoopVert; 4],
+    corners: &[map::PackedLoopVert; 4],
     blocked_edges: u8,
     patch_state: usize,
 ) -> bool {
@@ -32454,7 +32557,7 @@ unsafe fn try_emit_quad_ctx(
             packets,
             m,
             tex,
-            corners,
+            *corners,
             frame,
             np,
             false,
@@ -32484,12 +32587,7 @@ unsafe fn try_emit_quad_ctx(
         shade_world_rgb(&mut qrgb, &p);
     }
     let uv = if EMIT_POLICY.wave() {
-        [
-            sway_uv(corners[1].uv),
-            sway_uv(corners[0].uv),
-            sway_uv(corners[2].uv),
-            sway_uv(corners[3].uv),
-        ]
+        sway_uv4([corners[1].uv, corners[0].uv, corners[2].uv, corners[3].uv])
     } else {
         [corners[1].uv, corners[0].uv, corners[2].uv, corners[3].uv]
     };
@@ -32556,7 +32654,7 @@ unsafe fn try_emit_quad_ctx(
                 packets,
                 m,
                 tex,
-                corners,
+                *corners,
                 frame,
                 np,
                 false,
@@ -36341,13 +36439,13 @@ unsafe fn emit_world_face_patches(
             {
                 SEAM_CENSUS_TINT = SEAM_CENSUS_PATCH_TRI;
             }
-            emit_patch_triangle(cx, corners, counts);
+            emit_patch_triangle(cx, &corners, counts);
             patch += 1;
             continue;
         }
         WORLD_QUAD_NEEDS_SOFT_SPLIT = false;
         WORLD_QUAD_DEPTH_SPLIT = false;
-        if try_emit_quad_ctx(cx, corners, blocked_edges, base + patch * 4) {
+        if try_emit_quad_ctx(cx, &corners, blocked_edges, base + patch * 4) {
             counts.note_emitted(2);
             patch += 1;
             continue;
@@ -36356,7 +36454,7 @@ unsafe fn emit_world_face_patches(
         {
             SEAM_CENSUS_TINT = SEAM_CENSUS_PATCH_FALLBACK;
         }
-        emit_patch_fallback(cx, corners, counts);
+        emit_patch_fallback(cx, &corners, counts);
         patch += 1;
     }
     EMIT_POLICY = saved_policy;
@@ -36366,7 +36464,7 @@ unsafe fn emit_world_face_patches(
 #[inline(never)]
 unsafe fn emit_patch_triangle(
     cx: *const QuadCtx,
-    corners: [map::PackedLoopVert; 4],
+    corners: &[map::PackedLoopVert; 4],
     counts: &mut WorldCounters,
 ) {
     let QuadCtx {
@@ -36397,7 +36495,7 @@ unsafe fn emit_patch_triangle(
 #[inline(never)]
 unsafe fn emit_patch_fallback(
     cx: *const QuadCtx,
-    corners: [map::PackedLoopVert; 4],
+    corners: &[map::PackedLoopVert; 4],
     counts: &mut WorldCounters,
 ) {
     let QuadCtx {
@@ -36418,7 +36516,7 @@ unsafe fn emit_patch_fallback(
             packets,
             m,
             tex,
-            corners,
+            *corners,
             frame,
             np,
             false,
@@ -36430,7 +36528,7 @@ unsafe fn emit_patch_fallback(
     }
     if WORLD_DEPTH_SPLIT_PX_Q3 != 0
         && WORLD_QUAD_DEPTH_SPLIT
-        && emit_depth_split_quad(packets, m, tex, corners, frame, nq)
+        && emit_depth_split_quad(packets, m, tex, *corners, frame, nq)
     {
         counts.note_emitted(2);
         return;

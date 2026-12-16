@@ -4,9 +4,9 @@
 //! `sentences.txt` defines each sentence as a list of `fvox/` words; this
 //! table keeps the ones the game logic (player.cpp `TakeDamage`,
 //! `CItemBattery`, the weapons' `HEV_AMO0`, `CItemLongJump`) asks for. Words
-//! are stored once and played one after the other, so the leading tone runs
-//! ("boop, boop, boop,") and the battery's number words are shared by every
-//! sentence that uses them instead of being repeated in each.
+//! are stored once and played one after the other, so a tone ("boop,") is
+//! stored once and played three times and the battery's number words are
+//! shared by every sentence that uses them instead of being repeated in each.
 //!
 //! A map that can use the suit carries a block after its dialogue pack (the
 //! same chunk, past the last HSFX sample); the chunk's last word is the
@@ -14,14 +14,20 @@
 //!
 //! ```text
 //! "HEVB"  u16 word_count  u16 reserved  u32 spu_bytes
-//! word_count x (u32 offset, u32 length)   offsets from the block start,
-//!                                         length 0 = word not in this map
+//! word_count x (u32 offset, u32 length)   bits 0..23 of each: offset from the
+//!                                         block start and length (0 = word not
+//!                                         in this map); bits 24..31: the ticks
+//!                                         (1/20 s) of silence before the word
+//!                                         and the ticks the word lasts with the
+//!                                         silence after it
 //! PSAU samples
 //! ```
 //!
 //! `spu_bytes` is the SPU RAM the words take once uploaded one after the
 //! other from the end of the dialogue pack, each rounded to a 16 byte block
-//! and followed by the 16 byte parking block every other sample has.
+//! and followed by the 16 byte parking block every other sample has. A
+//! word's silence is not stored: the sample starts at its first and ends at its
+//! last audible sample, and the ticks keep the time the original gives it.
 
 pub const MAGIC: [u8; 4] = *b"HEVB";
 pub const HEADER_BYTES: usize = 12;
@@ -33,21 +39,23 @@ pub const MAX_PARTS: usize = 4;
 /// Marks an unused part slot.
 pub const NO_WORD: u8 = u8::MAX;
 
-/// Paths below `sound/`, concatenated in order to make one word.
+/// Paths below `sound/`, concatenated in order to make one word. A path may
+/// carry VOX parameters after a `#` (`p` pitch, `v` volume, `s`/`e` start and
+/// end percent, `t` time compression, as sentences.txt writes them in brackets).
 pub type Word = &'static [&'static str];
 
-const BOOP: &str = "fvox/boop.wav";
-const BEEP: &str = "fvox/beep.wav";
-const BLIP: &str = "fvox/blip.wav";
-const COMMA: &str = "fvox/_comma.wav";
-
-pub const W_BOOPS: u8 = 0;
-pub const W_BEEPS2: u8 = 1;
-pub const W_BEEPS3: u8 = 2;
-pub const W_BLIPS3: u8 = 3;
-pub const W_BLIP: u8 = 4;
-pub const W_BLIPS2: u8 = 5;
-pub const W_HISS: u8 = 6;
+// The words are the sentences of sentences.txt cut at the points where they
+// are shared, with each word's own pause (`_comma`) kept at its end: the cook
+// stores no silence at either end of a word (the directory carries its lead and
+// its length in ticks instead), so "boop, boop, boop," is one boop played three
+// times and "fuzz fuzz, power," is stored once for every battery level.
+pub const W_BOOP160: u8 = 0;
+pub const W_BOOP140: u8 = 1;
+pub const W_BEEP120: u8 = 2;
+pub const W_BLIP: u8 = 3;
+pub const W_BLIP_COMMA: u8 = 4;
+pub const W_BLIP130: u8 = 5;
+pub const W_HISS_MORPHINE: u8 = 6;
 pub const W_MINOR_LACERATIONS: u8 = 7;
 pub const W_MAJOR_LACERATIONS: u8 = 8;
 pub const W_INTERNAL_BLEEDING: u8 = 9;
@@ -60,37 +68,41 @@ pub const W_BIOHAZARD: u8 = 15;
 pub const W_CHEMICAL: u8 = 16;
 pub const W_RADIATION: u8 = 17;
 pub const W_AUTOMEDIC: u8 = 18;
-pub const W_MORPHINE: u8 = 19;
-pub const W_HEALTH_DROPPING: u8 = 20;
-pub const W_HEALTH_CRITICAL: u8 = 21;
-pub const W_NEAR_DEATH: u8 = 22;
-pub const W_AMMO_DEPLETED: u8 = 23;
-pub const W_POWERMOVE: u8 = 24;
-pub const W_RESTORED: u8 = 25;
-pub const W_LEVEL: u8 = 26;
-pub const W_TEN: u8 = 27;
-pub const W_FIFTEEN: u8 = 28;
-pub const W_TWENTY: u8 = 29;
-pub const W_THIRTY: u8 = 30;
-pub const W_FOURTY: u8 = 31;
-pub const W_FIFTY: u8 = 32;
-pub const W_SIXTY: u8 = 33;
-pub const W_SEVENTY: u8 = 34;
-pub const W_EIGHTY: u8 = 35;
-pub const W_NINETY: u8 = 36;
-pub const W_FIVE: u8 = 37;
-pub const W_ONEHUNDRED: u8 = 38;
-pub const W_PERCENT: u8 = 39;
-pub const WORD_COUNT: usize = 40;
+pub const W_HEALTH_DROPPING: u8 = 19;
+pub const W_HEALTH_CRITICAL: u8 = 20;
+pub const W_NEAR_DEATH: u8 = 21;
+pub const W_AMMO_DEPLETED: u8 = 22;
+pub const W_POWERMOVE: u8 = 23;
+pub const W_POWER: u8 = 24;
+pub const W_LEVEL: u8 = 25;
+pub const W_TEN: u8 = 26;
+pub const W_FIFTEEN: u8 = 27;
+pub const W_TWENTY: u8 = 28;
+pub const W_THIRTY: u8 = 29;
+pub const W_FOURTY: u8 = 30;
+pub const W_FIFTY: u8 = 31;
+pub const W_SIXTY: u8 = 32;
+pub const W_SEVENTY: u8 = 33;
+pub const W_EIGHTY: u8 = 34;
+pub const W_NINETY: u8 = 35;
+pub const W_FIVE: u8 = 36;
+pub const W_ONEHUNDRED: u8 = 37;
+pub const W_PERCENT: u8 = 38;
+pub const WORD_COUNT: usize = 39;
 
 pub const WORDS: [Word; WORD_COUNT] = [
-    &[BOOP, COMMA, BOOP, COMMA, BOOP, COMMA],
-    &[BEEP, COMMA, BEEP, COMMA],
-    &[BEEP, COMMA, BEEP, COMMA, BEEP, COMMA],
-    &[BLIP, BLIP, BLIP, COMMA],
-    &[BLIP],
-    &[BLIP, BLIP],
-    &["fvox/hiss.wav"],
+    // HEV_DMG0..6: "fvox/(p160) boop, boop, boop, (p100) ..."
+    &["fvox/boop.wav#p160", "fvox/_comma.wav#p160"],
+    // HEV_DMG7, HEV_MED1, HEV_HEAL7: "(p140) boop, boop, boop, (p100) ..."
+    &["fvox/boop.wav#p140", "fvox/_comma.wav#p140"],
+    // HEV_HLTH1..3: "(p120) beep, beep, (beep,) (p100) ..."
+    &["fvox/beep.wav#p120", "fvox/_comma.wav#p120"],
+    &["fvox/blip.wav"],
+    &["fvox/blip.wav", "fvox/_comma.wav"],
+    // HEV_A1: "blip blip(p130) powermove_on"
+    &["fvox/blip.wav#p130"],
+    // HEV_HEAL7: "... hiss, morphine_shot"
+    &["fvox/hiss.wav", "fvox/_comma.wav", "fvox/morphine_shot.wav"],
     &["fvox/minor_lacerations.wav"],
     &["fvox/major_lacerations.wav"],
     &["fvox/internal_bleeding.wav"],
@@ -103,14 +115,21 @@ pub const WORDS: [Word; WORD_COUNT] = [
     &["fvox/chemical_detected.wav"],
     &["fvox/radiation_detected.wav"],
     &["fvox/automedic_on.wav"],
-    &["fvox/morphine_shot.wav"],
     &["fvox/health_dropping2.wav"],
     &["fvox/health_critical.wav"],
     &["fvox/near_death.wav"],
     &["fvox/ammo_depleted.wav"],
     &["fvox/powermove_on.wav"],
-    &["fvox/fuzz.wav", COMMA, "fvox/power_restored.wav"],
-    &["fvox/fuzz.wav", COMMA, "fvox/power_level_is.wav"],
+    // HEV_1P..18P: "fvox/fuzz fuzz, power_restored(e30), ..." (the first 30 % is "power")
+    &[
+        "fvox/fuzz.wav",
+        "fvox/fuzz.wav",
+        "fvox/_comma.wav",
+        "fvox/power_restored.wav#e30",
+        "fvox/_comma.wav",
+    ],
+    // HEV_19P: "fvox/fuzz fuzz, power_level_is onehundred percent"
+    &["fvox/fuzz.wav", "fvox/fuzz.wav", "fvox/_comma.wav", "fvox/power_level_is.wav"],
     &["fvox/ten.wav"],
     &["fvox/fifteen.wav"],
     &["fvox/twenty.wav"],
@@ -150,37 +169,45 @@ pub const S_A1: u8 = 17; // long jump module
 pub const S_POWER: u8 = 17;
 pub const SENTENCE_COUNT: usize = 37;
 
-const fn s2(a: u8, b: u8) -> [u8; MAX_PARTS] {
-    [a, b, NO_WORD, NO_WORD]
+const fn tones(tone: u8, count: usize, word: u8) -> [u8; MAX_PARTS] {
+    if count == 3 {
+        [tone, tone, tone, word]
+    } else {
+        [tone, tone, word, NO_WORD]
+    }
+}
+
+const fn detected(word: u8) -> [u8; MAX_PARTS] {
+    [W_BLIP, W_BLIP, W_BLIP_COMMA, word]
 }
 
 const fn power(tens: u8, five: bool) -> [u8; MAX_PARTS] {
     if five {
-        [W_RESTORED, tens, W_FIVE, W_PERCENT]
+        [W_POWER, tens, W_FIVE, W_PERCENT]
     } else {
-        [W_RESTORED, tens, W_PERCENT, NO_WORD]
+        [W_POWER, tens, W_PERCENT, NO_WORD]
     }
 }
 
 pub const SENTENCES: [[u8; MAX_PARTS]; SENTENCE_COUNT] = [
-    s2(W_BOOPS, W_MINOR_FRACTURE),
-    s2(W_BOOPS, W_MAJOR_FRACTURE),
-    s2(W_BEEPS3, W_NEAR_DEATH),
-    s2(W_BEEPS3, W_HEALTH_CRITICAL),
-    s2(W_BOOPS, W_AUTOMEDIC),
-    [W_BOOPS, W_HISS, W_MORPHINE, NO_WORD],
-    s2(W_BOOPS, W_BLOOD_LOSS),
-    s2(W_BOOPS, W_MINOR_LACERATIONS),
-    s2(W_BOOPS, W_MAJOR_LACERATIONS),
-    s2(W_BLIP, W_AMMO_DEPLETED),
-    s2(W_BOOPS, W_SEEK_MEDIC),
-    s2(W_BEEPS2, W_HEALTH_DROPPING),
-    s2(W_BLIPS3, W_CHEMICAL),
-    s2(W_BOOPS, W_BLOOD_TOXINS),
-    s2(W_BLIPS3, W_BIOHAZARD),
-    s2(W_BLIPS3, W_RADIATION),
-    s2(W_BOOPS, W_INTERNAL_BLEEDING),
-    s2(W_BLIPS2, W_POWERMOVE),
+    tones(W_BOOP160, 3, W_MINOR_FRACTURE),
+    tones(W_BOOP160, 3, W_MAJOR_FRACTURE),
+    tones(W_BEEP120, 3, W_NEAR_DEATH),
+    tones(W_BEEP120, 3, W_HEALTH_CRITICAL),
+    tones(W_BOOP140, 3, W_AUTOMEDIC),
+    tones(W_BOOP140, 3, W_HISS_MORPHINE),
+    tones(W_BOOP160, 3, W_BLOOD_LOSS),
+    tones(W_BOOP160, 3, W_MINOR_LACERATIONS),
+    tones(W_BOOP160, 3, W_MAJOR_LACERATIONS),
+    [W_BLIP, W_AMMO_DEPLETED, NO_WORD, NO_WORD],
+    tones(W_BOOP140, 3, W_SEEK_MEDIC),
+    tones(W_BEEP120, 2, W_HEALTH_DROPPING),
+    detected(W_CHEMICAL),
+    tones(W_BOOP160, 3, W_BLOOD_TOXINS),
+    detected(W_BIOHAZARD),
+    detected(W_RADIATION),
+    tones(W_BOOP160, 3, W_INTERNAL_BLEEDING),
+    [W_BLIP, W_BLIP130, W_POWERMOVE, NO_WORD],
     // HEV_1P .. HEV_19P
     power(W_TEN, false),
     power(W_FIFTEEN, false),
@@ -338,7 +365,7 @@ mod tests {
         assert_eq!(battery_sentence(1), Some(S_POWER + 1));
         assert_eq!(battery_sentence(0), None);
         let p = SENTENCES[(S_POWER + 4) as usize];
-        assert_eq!(p, [W_RESTORED, W_TWENTY, W_FIVE, W_PERCENT]);
+        assert_eq!(p, [W_POWER, W_TWENTY, W_FIVE, W_PERCENT]);
         let last = SENTENCES[(S_POWER + 19) as usize];
         assert_eq!(last[0], W_LEVEL);
     }

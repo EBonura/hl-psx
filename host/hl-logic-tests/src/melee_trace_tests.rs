@@ -226,3 +226,133 @@ fn the_route_stop_band_over_the_cover_breaks_it_from_either_height() {
         }
     }
 }
+
+#[test]
+fn an_aim_point_at_the_players_feet_turns_the_swing_off_the_cover() {
+    let Some(m) = room() else { return };
+    let movers = [mover(m, COVER)];
+    // hl-side cand2b2's chain stopped at y -365, 7 units short of the old aim point (-1004, -372): the aim turned
+    // the view to yaw 2369 and every swing at the route's pitch struck the world. Facing the cover breaks it.
+    let spot = [-996, -2550, -365];
+    for pitch in [-470i16, -450, -440, -420] {
+        assert_eq!(crowbar(m, &movers, spot, 2369, pitch).map(|h| h.mover), Some(-1), "pitch {pitch}");
+        for yaw in [2031u16, 2048, 2080] {
+            assert_eq!(crowbar(m, &movers, spot, yaw, pitch).map(|h| h.mover), Some(COVER as i32), "yaw {yaw} pitch {pitch}");
+        }
+    }
+}
+
+/// mark_clip's shared start: from the box's node of the world tree and over the movers near the box,
+/// every segment inside the box traces exactly as from the root over every mover.
+#[test]
+fn a_trace_from_the_box_node_over_the_near_movers_matches_the_full_trace() {
+    let Some(m) = room() else { return };
+    let all: Vec<Mover> = (0..m.n_ents)
+        .filter(|&ei| m.entity(ei).head0 > 0 || m.entity(ei).head > 0)
+        .map(|ei| mover(m, ei))
+        .collect();
+    let mut s = 0x9e37_79b9u32;
+    let mut r = |n: i32| {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        (s % (2 * n as u32 + 1)) as i32 - n
+    };
+    let (mut started_deep, mut filtered, mut hits) = (0, 0, 0);
+    for _ in 0..4000 {
+        // Box centres across the room's extent, boxes of mark size.
+        let c = [r(1500) - 700, r(300) - 2500, r(1500) - 900];
+        let e = [4 + r(20).abs(), 4 + r(20).abs(), 4 + r(20).abs()];
+        let low = [c[0] - e[0], c[1] - e[1], c[2] - e[2]];
+        let high = [c[0] + e[0], c[1] + e[1], c[2] + e[2]];
+        let world = phys::world_start_for_box(m, low, high);
+        let mut near = [phys::ZERO_MOVER; 8];
+        let movers = phys::movers_near_box(&all, low, high, &mut near).unwrap_or(&all);
+        if movers.len() < all.len() {
+            filtered += 1;
+        }
+        for _ in 0..8 {
+            let p = |r: &mut dyn FnMut(i32) -> i32| [c[0] + r(e[0]), c[1] + r(e[1]), c[2] + r(e[2])];
+            let a = p(&mut r);
+            let b = p(&mut r);
+            let full = phys::trace_line(m, &all, a, b);
+            let fast = phys::trace_line_at(m, movers, a, b, -1, world);
+            let key = |h: phys::RayHit| (h.frac, h.pos, h.normal, h.mover);
+            assert_eq!(full.map(key), fast.map(key), "{a:?} {b:?}");
+            hits += full.is_some() as i32;
+        }
+        started_deep += (world_depth(world) > 0) as i32;
+    }
+    assert!(started_deep > 1000 && filtered > 1000 && hits > 100, "{started_deep} {filtered} {hits}");
+}
+
+fn world_depth(w: phys::WorldStart) -> u8 {
+    w.depth()
+}
+
+/// tick_shard's per-shard start memo: short world-only traces through it match trace_line, for
+/// shards that walk on through several cells (memo reused, then recomputed) over many ticks.
+#[test]
+fn shard_traces_through_the_cell_start_memo_match_root_traces() {
+    let Some(m) = room() else { return };
+    let mut s = 0x2545_f491u32;
+    let mut r = |n: i32| {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        (s % (2 * n as u32 + 1)) as i32 - n
+    };
+    let (mut deep, mut hits, mut steps) = (0, 0, 0);
+    let key = |h: phys::RayHit| (h.frac, h.pos, h.normal, h.mover);
+    for _ in 0..200 {
+        // One burst: 40 shards round a centre, each with its own memo, 30 ticks of steps.
+        let c = [r(1500) - 700, r(300) - 2500, r(1500) - 900];
+        let mut memo = [phys::CellStart::EMPTY; 40];
+        let mut pos: Vec<[i32; 3]> = (0..40).map(|_| [c[0] + r(48), c[1] + r(48), c[2] + r(48)]).collect();
+        let vel: Vec<[i32; 3]> = (0..40).map(|_| [r(12), r(12), r(12)]).collect();
+        for _ in 0..30 {
+            for j in 0..40 {
+                let a = pos[j];
+                let b = [a[0] + vel[j][0], a[1] + vel[j][1], a[2] + vel[j][2]];
+                let w = memo[j].start_for(m, a, b);
+                let full = phys::trace_line(m, &[], a, b);
+                assert_eq!(full.map(key), phys::trace_line_at(m, &[], a, b, -1, w).map(key), "{a:?} {b:?}");
+                deep += (w.depth() > 0) as i32;
+                hits += full.is_some() as i32;
+                steps += 1;
+                pos[j] = b;
+            }
+        }
+    }
+    assert!(deep > steps / 2 && hits > 100, "{deep} of {steps}, {hits} hits");
+}
+
+/// prop_spawn_floor_y_down's nine columns: from the start of a box holding all of them, each
+/// downward world trace matches the root trace.
+#[test]
+fn floor_columns_from_their_box_start_match_root_traces() {
+    let Some(m) = room() else { return };
+    let mut s = 0x6a09_e667u32;
+    let mut r = |n: i32| {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        (s % (2 * n as u32 + 1)) as i32 - n
+    };
+    let (mut deep, mut hits) = (0, 0);
+    for _ in 0..3000 {
+        let pos = [r(1500) - 700, r(300) - 2500, r(1500) - 900];
+        let rad = r(24).abs();
+        let down = r(200);
+        let w = phys::world_start_for_box(m, [pos[0] - rad, pos[1] - down, pos[2] - rad], [pos[0] + rad, pos[1] + 24, pos[2] + rad]);
+        for (dx, dz) in [(0, 0), (-rad, 0), (rad, 0), (0, -rad), (0, rad), (-rad, -rad), (-rad, rad), (rad, -rad), (rad, rad)] {
+            let (a, b) = ([pos[0] + dx, pos[1] + 24, pos[2] + dz], [pos[0] + dx, pos[1] - down, pos[2] + dz]);
+            let key = |h: phys::RayHit| (h.frac, h.pos, h.normal, h.mover);
+            let full = phys::trace_line(m, &[], a, b);
+            assert_eq!(full.map(key), phys::trace_line_at(m, &[], a, b, -1, w).map(key), "{a:?} {b:?}");
+            hits += full.is_some() as i32;
+        }
+        deep += (w.depth() > 0) as i32;
+    }
+    assert!(deep > 500 && hits > 500, "{deep} {hits}");
+}

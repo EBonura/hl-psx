@@ -134,6 +134,38 @@ pub const fn blast_reaches(blast_in_water: bool, victim_level: u8, line_clear: b
     line_clear
 }
 
+/// Which dead child a monstermaker remakes once its cooked stock is used up:
+/// the one dead longest (`age` ticks against the best so far), however short
+/// that is, so the next child comes when MakeMonster would make it.
+#[inline(always)]
+pub const fn corpse_is_older(age: u16, best: Option<u16>) -> bool {
+    match best {
+        None => true,
+        Some(b) => age > b,
+    }
+}
+
+/// An env_beam's Use (CLightning, effects.cpp). A beam that stays drawn (life 0) toggles on
+/// every Use (ToggleUse). A strike beam (life above 0) toggles through StrikeUse, which drops
+/// its Use after the first toggle unless SF_BEAM_TOGGLE (spawnflag 2) is set. Both obey
+/// ShouldToggle: USE_ON (1) on a lit beam or USE_OFF (0) on a dark one changes nothing, and
+/// such a refused Use does not spend a strike beam's one Use. Returns (lit, spent).
+#[inline(always)]
+pub const fn beam_use(lit: bool, spent: bool, use_type: u8, strike: bool, toggle_flag: bool) -> (bool, bool) {
+    if spent {
+        return (lit, true);
+    }
+    let next = match use_type {
+        1 => true,
+        0 => false,
+        _ => !lit,
+    };
+    if next == lit {
+        return (lit, false);
+    }
+    (next, strike && !toggle_flag)
+}
+
 /// CBarnacle::TakeDamage turns any DMG_CLUB hit (the crowbar) into a hit for
 /// all of the barnacle's health. `kind` 12 is monster_barnacle.
 #[inline(always)]
@@ -381,6 +413,71 @@ pub const fn multisource_restore_inventory(
         bits | (1u32 << member_index)
     } else {
         bits
+    }
+}
+
+#[cfg(test)]
+mod maker_remake_tests {
+    use super::corpse_is_older;
+
+    #[optimize(size)]
+    #[test]
+    fn the_child_dead_longest_is_remade_even_a_fresh_one() {
+        // Ages of a maker's dead children, in prop order.
+        let pick = |ages: &[u16]| {
+            let mut best = None;
+            let mut at = None;
+            for (i, &a) in ages.iter().enumerate() {
+                if corpse_is_older(a, best) {
+                    best = Some(a);
+                    at = Some(i);
+                }
+            }
+            at
+        };
+        assert_eq!(pick(&[40, 250, 7]), Some(1));
+        // A child that died this tick is remade at once (retail makes the next
+        // child the moment the maker thinks; the old port waited 100 ticks).
+        assert_eq!(pick(&[0]), Some(0));
+        assert_eq!(pick(&[]), None);
+        // Ties keep the first in prop order.
+        assert_eq!(pick(&[9, 9]), Some(0));
+    }
+}
+
+#[cfg(test)]
+mod beam_use_tests {
+    use super::beam_use;
+
+    #[optimize(size)]
+    #[test]
+    fn a_strike_beam_without_the_toggle_flag_takes_one_use() {
+        // c1a2 blast_crab1: life .3, spawnflags 0. Fired on, a later toggle is ignored.
+        let (lit, spent) = beam_use(false, false, 3, true, false);
+        assert_eq!((lit, spent), (true, true));
+        assert_eq!(beam_use(lit, spent, 3, true, false), (true, true));
+        assert_eq!(beam_use(lit, spent, 0, true, false), (true, true));
+    }
+
+    #[optimize(size)]
+    #[test]
+    fn toggle_flag_and_drawn_beams_keep_toggling() {
+        // c1a1c teleport_beam_chaos: life .5, spawnflags 34 (SF_BEAM_TOGGLE set).
+        let (lit, spent) = beam_use(false, false, 3, true, true);
+        assert_eq!((lit, spent), (true, false));
+        assert_eq!(beam_use(lit, spent, 3, true, true), (false, false));
+        // c1a1c teleport_beams: life 0 (ToggleUse) toggles whatever its flags.
+        assert_eq!(beam_use(true, false, 3, false, false), (false, false));
+        assert_eq!(beam_use(false, false, 3, false, false), (true, false));
+    }
+
+    #[optimize(size)]
+    #[test]
+    fn a_refused_use_does_not_spend_the_strike() {
+        // ShouldToggle: USE_ON on a lit beam, USE_OFF on a dark one, change nothing.
+        assert_eq!(beam_use(false, false, 0, true, false), (false, false));
+        assert_eq!(beam_use(true, false, 1, true, false), (true, false));
+        assert_eq!(beam_use(true, false, 0, true, false), (false, true));
     }
 }
 
