@@ -226,3 +226,18 @@ fn the_route_stop_band_over_the_cover_breaks_it_from_either_height() {
         }
     }
 }
+
+#[test]
+fn an_aim_point_at_the_players_feet_turns_the_swing_off_the_cover() {
+    let Some(m) = room() else { return };
+    let movers = [mover(m, COVER)];
+    // hl-side cand2b2's chain stopped at y -365, 7 units short of the old aim point (-1004, -372): the aim turned
+    // the view to yaw 2369 and every swing at the route's pitch struck the world. Facing the cover breaks it.
+    let spot = [-996, -2550, -365];
+    for pitch in [-470i16, -450, -440, -420] {
+        assert_eq!(crowbar(m, &movers, spot, 2369, pitch).map(|h| h.mover), Some(-1), "pitch {pitch}");
+        for yaw in [2031u16, 2048, 2080] {
+            assert_eq!(crowbar(m, &movers, spot, yaw, pitch).map(|h| h.mover), Some(COVER as i32), "yaw {yaw} pitch {pitch}");
+        }
+    }
+}

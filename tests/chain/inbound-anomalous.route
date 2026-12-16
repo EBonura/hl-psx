@@ -2422,7 +2422,9 @@ map c1a1c next c1a1d
   @checkpoint m-p0
   @assert expr="i32(LOGIC_PLAYER_POS[2]) <= -350"
   @probe
-  @aim at=-1004,-2578,-372 timeout=60
+  # Aim past the cover, not at a point beside the feet: a stop at y -365 (hl-side cand2b2) is 7 units from -372 and
+  # the aim turned to yaw 2369, where every swing strikes the world (host test melee_trace_tests).
+  @aim at=-1000,-2578,-395 timeout=60
   @checkpoint m-a0
   @probe
   # The aim lands anywhere within its tolerance (about 7 degrees here) and the crowbar no longer kicks the view between
