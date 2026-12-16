@@ -2658,43 +2658,43 @@ map c1a1c next c1a1d
   # passes over a headcrab on the floor); the rounds are unrolled so a crab that does not come costs only its polls.
   # A swing holds up to 120 ticks: a crab that flinched can arrive with the next one and take the first swings.
   @hold f127 until x>=-2000 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr1
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1850 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr2
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1700 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr3
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1550 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr4
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1400 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr5
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1250 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr6
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1100 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr7
   @probe
