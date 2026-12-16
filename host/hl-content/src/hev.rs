@@ -248,6 +248,70 @@ impl Cooked {
         (chunk, spu, room)
     }
 
+    /// Room arena bytes of the words of `sentences` that `resident` does not keep
+    /// in SPU RAM (each PSAU whole, plus the block's header and directory).
+    fn room_cost(&self, resident: &[u8], sentences: &[u8]) -> usize {
+        let keep = self.word_set(resident);
+        hev::directory_bytes(WORD_COUNT)
+            + self
+                .word_set(sentences)
+                .iter()
+                .zip(&keep)
+                .zip(&self.words)
+                .map(|((used, kept), word)| match (used & !kept, word) {
+                    (true, Some(w)) => w.blob.len(),
+                    _ => 0,
+                })
+                .sum::<usize>()
+    }
+
+    /// Both stores at once: `resident` keeps its words in SPU RAM as an unstaged
+    /// block does, and the sentences of `wanted` after it (priority order) whose
+    /// other words fit `cap` bytes of room arena join from the room. Returns every
+    /// kept sentence, `resident` first.
+    pub fn split_fit(&self, wanted: &[u8], resident: &[u8], cap: usize) -> Vec<u8> {
+        let mut kept: Vec<u8> = resident.to_vec();
+        for &s in wanted {
+            if kept.contains(&s) || !self.sentence_ready(s) {
+                continue;
+            }
+            kept.push(s);
+            if self.room_cost(resident, &kept) > cap {
+                kept.pop();
+            }
+        }
+        kept
+    }
+
+    /// The words of `resident` stay in the voice chunk's block (SPU RAM); the other
+    /// words of `sentences` are staged from the room and copied into a slot sized
+    /// for the most any one sentence needs copied. Returns (chunk block, SPU bytes,
+    /// room block), as `staged`.
+    pub fn split(&self, resident: &[u8], sentences: &[u8]) -> (Vec<u8>, u32, Vec<u8>) {
+        let keep = self.word_set(resident);
+        let staged_words = |set: &[u8]| -> Vec<bool> {
+            self.word_set(set).iter().zip(&keep).map(|(u, k)| *u && !k).collect()
+        };
+        let slot = sentences
+            .iter()
+            .map(|&s| {
+                staged_words(&[s])
+                    .iter()
+                    .zip(&self.words)
+                    .map(|(used, word)| match (used, word) {
+                        (true, Some(w)) => w.spu,
+                        _ => 0,
+                    })
+                    .sum::<u32>()
+            })
+            .max()
+            .unwrap_or(0);
+        let (chunk, spu) = self.encode(&keep, slot);
+        let (room, _) = self.encode(&staged_words(sentences), 0);
+        assert!(room.len() < 1 << 18, "staged suit words over 256 KiB");
+        (chunk, spu, room)
+    }
+
     /// Header, directory and the words marked in `used`, then `slot` SPU bytes
     /// for staged words after them.
     fn encode(&self, used: &[bool], slot: u32) -> (Vec<u8>, u32) {
@@ -427,6 +491,52 @@ pub fn wanted(map_name: &str, entities: &[Entity], classes: &HashSet<String>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every word present, word `w` a 32 byte header and `16 * (w + 1)` bytes of body.
+    fn synthetic() -> Cooked {
+        let words = (0..WORD_COUNT)
+            .map(|w| {
+                Some(WordCook {
+                    rate: 3200,
+                    blob: vec![w as u8; 32 + 16 * (w + 1)],
+                    spu: 16 * (w as u32 + 1) + 16,
+                    lead: 0,
+                    ticks: 1,
+                })
+            })
+            .collect();
+        Cooked { words }
+    }
+
+    fn directory_has(block: &[u8], word: usize) -> bool {
+        let entry = hev::directory_bytes(0) + word * hev::ENTRY_BYTES + 4;
+        u32::from_le_bytes(block[entry..entry + 4].try_into().unwrap()) & 0xFF_FFFF != 0
+    }
+
+    #[test]
+    fn a_split_keeps_resident_words_in_spu_and_stages_the_rest() {
+        let cooked = synthetic();
+        let resident = [hev::S_HLTH3];
+        let both = [hev::S_HLTH3, hev::S_HLTH2];
+        let (chunk, spu, room) = cooked.split(&resident, &both);
+        let keep = cooked.word_set(&resident);
+        let all = cooked.word_set(&both);
+        let mut slot = 0;
+        for w in 0..WORD_COUNT {
+            assert_eq!(directory_has(&chunk, w), keep[w], "word {w} resident");
+            assert_eq!(directory_has(&room, w), all[w] && !keep[w], "word {w} staged");
+            if all[w] && !keep[w] {
+                slot += cooked.words[w].as_ref().unwrap().spu;
+            }
+        }
+        assert!(slot > 0, "HLTH2 has a word HLTH3 lacks");
+        assert_eq!(u16::from_le_bytes([chunk[6], chunk[7]]) as u32 * 16, slot);
+        assert_eq!(spu, cooked.spu_cost(&resident) + slot);
+        // The room takes a sentence only while its staged words fit.
+        let cost = cooked.room_cost(&resident, &both);
+        assert_eq!(cooked.split_fit(&both, &resident, cost), both.to_vec());
+        assert_eq!(cooked.split_fit(&both, &resident, cost - 1), resident.to_vec());
+    }
 
     #[test]
     fn a_word_keeps_its_time_without_its_silence() {

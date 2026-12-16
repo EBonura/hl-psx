@@ -1647,7 +1647,11 @@ fn stage_replies(
 /// (79824 B), c1a2 (44312 B) and c1a2a (6852 B) are under the packet buffer, so
 /// they stage nothing until their actor load is measured. c1a1 (102828 B) would
 /// allow 22636 B, less than the words of the 9 sentences its SPU block keeps today,
-/// so staging would cost it sentences.
+/// so it keeps both stores (SUIT_SPLIT_MAPS).
+/// Maps whose actor tail allows less than every wanted sentence's words: the words
+/// an unstaged block keeps stay in SPU RAM, the rest are staged (`hev::split`), with
+/// the same allowance rule. c1a1: 102828 B (its own load, model audit 16 Dec).
+const SUIT_SPLIT_MAPS: [(&str, usize); 1] = [("c1a1", 102_828 - 80_192)];
 const SUIT_ROOM_MAPS: [(&str, usize); 5] = [
     ("c1a0d", 214_620 - 80_192),
     ("c1a0e", 224_876 - 80_192),
@@ -3670,9 +3674,17 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             .iter()
             .find(|(map, _)| *map == map_name)
             .map(|&(_, bytes)| bytes - SUIT_ROOM_OVERHEAD);
+        // A map with less arena than that keeps both stores: the words of the
+        // sentences an unstaged block would keep (less a slot) stay in SPU RAM and
+        // the next sentences by priority bring their other words from the room.
+        let suit_split = SUIT_SPLIT_MAPS
+            .iter()
+            .find(|(map, _)| *map == map_name)
+            .map(|&(_, bytes)| bytes - SUIT_ROOM_OVERHEAD);
+        let suit_staged = suit_room.is_some() || suit_split.is_some();
         // The SPU the suit block took before its words moved to the room: what a
         // staged map's bank had to do without (see `suit_freed` below).
-        let unstaged_suit_spu = if suit_room.is_some() {
+        let unstaged_suit_spu = if suit_staged {
             hev_words.block(&hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP)).1 as usize
         } else {
             0
@@ -3687,8 +3699,24 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             );
             hev_wanted = kept;
         }
+        let mut suit_resident: Vec<u8> = Vec::new();
+        if let Some(cap) = suit_split {
+            let slot = hev_words.slot_bytes(&hev_wanted);
+            suit_resident = hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP.saturating_sub(slot));
+            let kept = hev_words.split_fit(&hev_wanted, &suit_resident, cap);
+            println!(
+                "  {map_name}: suit words split, {} resident, {} staged in {} B arena, {}",
+                suit_resident.len(),
+                kept.len() - suit_resident.len(),
+                cap,
+                crate::hev::describe(&hev_wanted, &kept)
+            );
+            hev_wanted = kept;
+        }
         let suit_block = |chosen: &[u8]| -> (Vec<u8>, u32, Vec<u8>) {
-            if suit_room.is_some() {
+            if suit_split.is_some() {
+                hev_words.split(&suit_resident, chosen)
+            } else if suit_room.is_some() {
                 hev_words.staged(chosen)
             } else {
                 let (block, spu) = hev_words.block(chosen);
@@ -3722,7 +3750,7 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
         let mut late_floor: HashMap<String, u32> = HashMap::new();
         let (mut seated_off, mut seated_tried) = (false, false);
         'hev: loop {
-        let mut hev_chosen = if suit_room.is_some() {
+        let mut hev_chosen = if suit_staged {
             hev_wanted.clone()
         } else {
             hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP)
@@ -5118,6 +5146,19 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_staged_suit_s_room_goes_to_cries_before_idles_before_steps() {
+        let mut wavs = [
+            "common/npc_step1.wav",
+            "headcrab/hc_idle1.wav",
+            "scientist/nooo.wav",
+            "headcrab/hc_headbite.wav",
+        ];
+        wavs.sort_by_key(|w| spare_rank(w));
+        assert_eq!(&wavs[2..], ["headcrab/hc_idle1.wav", "common/npc_step1.wav"]);
+        assert_eq!(spare_rank("scientist/sci_fear1.wav"), 0);
+    }
 
     #[test]
     #[ignore = "set HL_VALVE and run on the retained rates and arena audit before recooking"]
