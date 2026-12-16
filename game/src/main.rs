@@ -21646,10 +21646,16 @@ unsafe fn find_barney_target(
     if prop_talk_prisoner(m, pi) {
         return PROP_TARGET_NONE;
     }
+    // CBaseMonster::Look sees only what FInViewCone passes; Barney's field is
+    // VIEW_FIELD_WIDE (barney.cpp), all but the rear 90 degrees.
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let (fx, fz) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
+    let seen = |p: [i32; 3]| senses::in_view_cone(PROP_KIND[pi], fx, fz, p[0] - pos[0], p[2] - pos[2]);
     if prop_scientist_flag(pi, PROP_SCI_PROVOKED) {
         // A provoked Barney hates the player above everything else.
         let eye = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
         if dist2_xz(pos, player_pos) < LOOK_RANGE2
+            && seen(player_pos)
             && actor_sight_clear(m, movers, from, eye)
         {
             return PROP_TARGET_PLAYER;
@@ -21674,7 +21680,7 @@ unsafe fn find_barney_target(
             && prop_is_combat_hostile(PROP_KIND[ti])
         {
             let d2 = dist2_xz(pos, PROP_POS[ti]);
-            if d2 < best_d2 {
+            if d2 < best_d2 && seen(PROP_POS[ti]) {
                 let to = prop_target(PROP_KIND[ti], PROP_POS[ti]);
                 if actor_sight_clear(m, movers, from, to) {
                     best = ti as u8;
