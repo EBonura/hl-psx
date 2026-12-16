@@ -126,6 +126,9 @@ static mut STORE: [u8; STORE_BYTES] = [0; STORE_BYTES];
 static mut STORE_LEN: usize = 0;
 /// The checkpoint of the save point in the store.
 static mut CHECKPOINT: save::Checkpoint = save::Checkpoint::EMPTY;
+/// Lungs at entry, replaced by each successful in-room checkpoint. A failed
+/// life must never credit its drowning damage to the player on retry.
+static mut RETRY_BREATH: player_rules::Breath = player_rules::Breath::new();
 /// The map a restore waits for (its next start), or `NO_KEY`.
 static mut ARMED: u16 = NO_KEY;
 /// Where the monsters, the trains and the player's train sections start in
@@ -281,6 +284,7 @@ pub unsafe fn remove_dead(m: &Map, nlogic: usize, nents: usize) {
 /// A map starts: remember the globals it started with.
 #[optimize(size)]
 pub unsafe fn note_entry() {
+    RETRY_BREATH = BREATH;
     ENTRY.dead = deaths().note_entry();
     ENTRY.hash = GLOBAL_HASH;
     ENTRY.on = GLOBAL_ON;
@@ -858,6 +862,7 @@ pub unsafe fn keep_now(cp: &save::Checkpoint) -> bool {
     let ok = capture(cp.room_id | SAVE_KEY);
     if ok {
         CHECKPOINT = *cp;
+        RETRY_BREATH = BREATH;
     }
     ok
 }
@@ -905,6 +910,9 @@ pub unsafe fn consume() {
 /// A fresh game or chapter jump: no capture of an earlier session applies.
 #[optimize(size)]
 pub unsafe fn invalidate() {
+    // New game or card load. The card has no lung fields, so make a warm
+    // load start with the same air and zero recovery debt as a cold boot.
+    BREATH = player_rules::Breath::new();
     deaths().restore(SavedDeaths::EMPTY);
     STORE_LEN = 0;
     ARMED = NO_KEY;
@@ -914,6 +922,9 @@ pub unsafe fn invalidate() {
 /// start instead of the level entry. True when armed.
 #[optimize(size)]
 pub unsafe fn arm_for_death(room: u16) -> bool {
+    // The no-capture path also restarts from entry, including a swim
+    // carried across a changelevel with only part of the air left.
+    BREATH = RETRY_BREATH;
     if point(room).is_none() {
         return false;
     }
