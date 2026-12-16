@@ -561,7 +561,7 @@ fn nearest_prop_expr(r: i64, kind: Option<i64>, below: Option<i64>, above: Optio
     format!("min(i in 0..128: (u8(PROP_HEALTH[i]) > 0{kind}{below}{above} && {} < {}) ? ({} * 256 + i) : 2000000000)", d2("i"), r * r, d2("i"))
 }
 
-/// `@aim|@kill prop=N | near=R [kind=K] [below=B] [above=A] | rel=DX,DUP,DY [unless=R] | at=X,UP,Y [lat=4] [vlat=4] [aimup=0] [rounds=8] [timeout=150] [melee=R [meleeskip=28] [meleeduck=true] [meleefor=10] [meleeonly=true]]`, and `@level [tol=48]`.
+/// `@aim|@kill prop=N | near=R [kind=K] [below=B] [above=A] | rel=DX,DUP,DY [unless=R] | at=X,UP,Y [lat=4] [vlat=4] [aimup=0] [rounds=8] [timeout=150] [snap=true] [melee=R [meleeskip=28] [meleeduck=true] [meleefor=10] [meleeonly=true]]`, and `@level [tol=48]`.
 fn aim_items(head: &str, kv: &[(String, String)]) -> Result<Vec<Item>, String> {
     let get = |k: &str| kv.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     let num = |k: &str, d: i64| -> Result<i64, String> {
@@ -688,6 +688,10 @@ fn aim_items(head: &str, kv: &[(String, String)]) -> Result<Vec<Item>, String> {
     let turn = |v: i32| Sample { turn: v, ..Sample::default() };
     let look = |v: i32| Sample { look: v, ..Sample::default() };
     let with_pitch = get("pitch") != Some("0");
+    let snap = get("snap") == Some("true");
+    // A snap round also takes the short way round (as `melee=` does): crabs dropping beside or behind the player
+    // otherwise cost most of a revolution to the right (measured: a full turn, about 200 ticks, d80s2-i6o).
+    target.shortest |= snap;
     for round in 0..rounds {
         // The first round brings the view on target (a coarse turn each way, then the dead-band triple of
         // the smallest turn, yaw then pitch); later rounds only trim, because the target moves while the
@@ -704,9 +708,9 @@ fn aim_items(head: &str, kv: &[(String, String)]) -> Result<Vec<Item>, String> {
             out.push(hold(look(-29), e(Aim::Fine(false))));
             out.push(hold(look(29), e(Aim::Fine(true))));
         };
+        let ey = |a: Aim| target.or_flags(&[&target.dead, &target.close], target.yaw(lat, a));
+        let ep = |a: Aim| target.or_flags(&[&target.dead, &target.reach], target.pitch(vlat, aimup, a));
         if round == 0 {
-            let ey = |a: Aim| target.or_flags(&[&target.dead, &target.close], target.yaw(lat, a));
-            let ep = |a: Aim| target.or_flags(&[&target.dead, &target.reach], target.pitch(vlat, aimup, a));
             out.push(hold(turn(60), ey(Aim::Coarse(true))));
             out.push(hold(turn(-60), ey(Aim::Coarse(false))));
             yaw_fine(&mut out);
@@ -714,6 +718,17 @@ fn aim_items(head: &str, kv: &[(String, String)]) -> Result<Vec<Item>, String> {
                 out.push(hold(look(127), ep(Aim::Coarse(true))));
                 out.push(hold(look(-127), ep(Aim::Coarse(false))));
                 pitch_fine(&mut out);
+            }
+        } else if snap {
+            // `snap=true`: a later round also turns at the coarse rate while the target is more than three
+            // tolerances off (a hold that already holds costs no poll). Without it a crab that lands close
+            // and low after round 0 is reached at the fine rate only: 22 pitch units a poll for the 600 or so
+            // between level and a crab 31..46 units away at the player's feet, which is where the bites came from.
+            out.push(hold(turn(60), ey(Aim::Coarse(true))));
+            out.push(hold(turn(-60), ey(Aim::Coarse(false))));
+            if with_pitch {
+                out.push(hold(look(127), ep(Aim::Coarse(true))));
+                out.push(hold(look(-127), ep(Aim::Coarse(false))));
             }
         }
         yaw_fine(&mut out);
@@ -743,7 +758,7 @@ fn aim_items(head: &str, kv: &[(String, String)]) -> Result<Vec<Item>, String> {
     Ok(out)
 }
 
-/// `@fight near=R [kind=K] [below=B] [reload=N] [reloadquiet=R] [dry=true] [for=300] [sleep=10] [stance=DX,DUP,DY] [lat=8] [aimup=0] [rounds=3]`: a guard that
+/// `@fight near=R [kind=K] [below=B] [reload=N] [reloadquiet=R] [dry=true] [for=300] [sleep=10] [stance=DX,DUP,DY] [lat=8] [aimup=0] [rounds=3] [snap=true] [walk=F,S]`: a guard that
 /// shoots whatever living prop (of `kind`) comes within `near` units, nearest first, for `for` polls. Each
 /// round is `@kill near=` (no cost when nothing is in range), `sleep` neutral polls, and, when a `stance` is
 /// given, `@aim rel=` back to the direction the enemies come from (skipped at once while one is in range).
@@ -761,7 +776,7 @@ fn fight_items(kv: &[(String, String)]) -> Result<Vec<Item>, String> {
     let (sleep, total) = (num("sleep", 10)?.max(1), num("for", 300)?);
     let mut kill: Vec<(String, String)> = vec![("near".into(), near.clone()), ("rounds".into(), num("rounds", 3)?.to_string())];
     kill.push(("lat".into(), num("lat", 8)?.to_string()));
-    for k in ["kind", "below", "above", "aimup", "vlat", "melee", "meleeskip", "meleeduck", "meleefor", "meleeonly"] {
+    for k in ["kind", "below", "above", "aimup", "vlat", "melee", "meleeskip", "meleeduck", "meleefor", "meleeonly", "snap"] {
         if let Some(v) = get(k) {
             kill.push((k.into(), v));
         }
@@ -853,6 +868,25 @@ fn fight_items(kv: &[(String, String)]) -> Result<Vec<Item>, String> {
     round.push(Item::Run(sleep as u32, Sample::default()));
     if let Some(st) = &stance {
         round.extend(aim_items("@aim", st)?);
+    }
+    // `walk=F,S`: the left stick holds this forward and strafe (view-relative, as a player's thumb does) through
+    // every aim, shot, reload and rest of the round, so the guard backs away (F < 0) while it shoots. A headcrab
+    // leaps at where the player is when it jumps (CHeadCrab::LeapTouch / HC_AE_JUMPATTACK), so a player walking
+    // away makes it land short, in front, between leaps. Bound the walk with `stopif`.
+    if let Some(w) = get("walk") {
+        let v: Vec<i32> = w.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        if v.len() != 2 || w.split(',').count() != 2 {
+            return Err("@fight: walk=F,S".into());
+        }
+        for it in round.iter_mut() {
+            match it {
+                Item::Hold { sample, .. } | Item::Run(_, sample) => {
+                    sample.forward = v[0];
+                    sample.strafe = v[1];
+                }
+                _ => {}
+            }
+        }
     }
     if let Some(end) = get("until") {
         // A gate loop: the round is written once and repeats until `until` holds AND nothing living of
@@ -1756,7 +1790,11 @@ fn generate(
                                     let _ = writeln!(t, "\n[[block.step]]\nsync = \"poll\"\nwait = {n}");
                                 }
                             },
-                            _ => return Err("a loop body holds only holds and neutral rests".into()),
+                            // A rest with the left stick held (`@fight walk=`): n polls of that pad.
+                            Item::Run(n, s) if s.turn == 0 && s.look == 0 && s.buttons == 0 && matches!(sync, Sync::Poll) => {
+                                let _ = writeln!(t, "\n[[block.step]]\nsync = \"poll\"\n{}hold = {n}", pad_fields(s)?);
+                            }
+                            _ => return Err("a loop body holds only holds, neutral rests and walks (poll sync)".into()),
                         }
                     }
                     let _ = writeln!(
@@ -2112,6 +2150,88 @@ mod tests {
             journey_head(&opts()),
             "disc = \"build/ship/hl-psx.cue\"\nsymbols = [\"build/ship/hl-psx.map\", \"build/ship/symbols.txt\"]\npad = \"dualshock\"\ncard_observe = true\n"
         );
+    }
+
+    /// Polls the pitch holds of one `@kill` round take to bring a pitch error `e0` (view minus target, pitch
+    /// units) within `tol`, on the game's step (`angle_step` at the look rate 95) and each hold's own stop
+    /// test (three tolerances for a coarse hold, one for a fine one).
+    fn pitch_polls(items: &[Item], round: usize, e0: i32, tol: i32) -> (i32, i32) {
+        let attack = button_for("attack").unwrap();
+        let mut r = 0;
+        let (mut e, mut polls) = (e0, 0);
+        for it in items {
+            let Item::Hold { sample, until, .. } = it else { continue };
+            if sample.buttons & attack != 0 {
+                r += 1;
+                continue;
+            }
+            if r != round || sample.look == 0 {
+                continue;
+            }
+            let k = if until.contains("3 * tol") { 3 } else { 1 };
+            let step = angle_step(sample.look, 95);
+            let done = |e: i32| if step > 0 { e >= -k * tol } else { e <= k * tol };
+            while !done(e) {
+                e += step;
+                polls += 1;
+            }
+        }
+        (e, polls)
+    }
+
+    #[test]
+    fn snap_rounds_reach_a_close_low_crab_at_the_coarse_rate() {
+        // A crab 43 units away at the player's feet: about -600 from level (measured on i6o, d80b-i6o t5660:
+        // view -21, killed at -593), tolerance max(4 * 652 / 43, 40) = 60.
+        let kv = |snap: bool| {
+            let mut v = vec![("near".to_string(), "480".to_string()), ("rounds".to_string(), "3".to_string())];
+            if snap {
+                v.push(("snap".to_string(), "true".to_string()));
+            }
+            v
+        };
+        let old = aim_items("@kill", &kv(false)).unwrap();
+        let new = aim_items("@kill", &kv(true)).unwrap();
+        let (e_old, p_old) = pitch_polls(&old, 1, 580, 60);
+        let (e_new, p_new) = pitch_polls(&new, 1, 580, 60);
+        assert!(e_old.abs() <= 60 && e_new.abs() <= 60);
+        assert_eq!(p_old, 24, "fine rate only");
+        assert!(p_new <= 12, "coarse first: {p_new} polls");
+        // Round 0 is unchanged, and a later round already on target costs no poll either way.
+        assert_eq!(pitch_polls(&old, 0, 580, 60), pitch_polls(&new, 0, 580, 60));
+        assert_eq!(pitch_polls(&new, 2, 30, 60).1, 0);
+        assert_eq!(new.len(), old.len() + 8);
+    }
+
+    #[test]
+    fn walk_holds_the_left_stick_through_the_whole_round() {
+        let kv = |w: Option<&str>| {
+            let mut v = vec![("near".to_string(), "300".to_string()), ("until".to_string(), "1 == 1".to_string())];
+            if let Some(w) = w {
+                v.push(("walk".to_string(), w.to_string()));
+            }
+            v
+        };
+        let body = |items: Vec<Item>| match items.into_iter().next() {
+            Some(Item::Loop { body, .. }) => body,
+            _ => panic!("a fight with until is one loop"),
+        };
+        let walked = body(fight_items(&kv(Some("-127,0"))).unwrap());
+        let still = body(fight_items(&kv(None)).unwrap());
+        assert_eq!(walked.len(), still.len());
+        for (a, b) in walked.iter().zip(still.iter()) {
+            match (a, b) {
+                (Item::Hold { sample: s, until: u, .. }, Item::Hold { sample: t, until: v, .. }) => {
+                    assert_eq!((s.forward, s.strafe), (-127, 0));
+                    assert_eq!((s.turn, s.look, s.buttons, u), (t.turn, t.look, t.buttons, v));
+                }
+                (Item::Run(n, s), Item::Run(m, t)) => {
+                    assert_eq!((n, s.forward, s.strafe, s.buttons), (m, -127, 0, t.buttons));
+                }
+                _ => panic!("rounds differ in shape"),
+            }
+        }
+        assert!(fight_items(&kv(Some("-127"))).is_err());
     }
 
     #[test]

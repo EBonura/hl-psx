@@ -2451,14 +2451,35 @@ map c1a1c next c1a1d
   # crowbar for the whole ride (died, a swing took 5 of a crab's 10), rounds=1, strafing across leaps (5 to 7 bites, two
   # walks off the deck).
   # The 20 crabs can take every glock round (the chain on rt4 ran dry at iteration 85 and held attack on an empty gun):
-  # stop shooting at 20 rounds, which the canal bullsquid needs (5 hits at about 540 units, with misses to spare), and finish
-  # the ride with the crowbar.
-  @fight near=480 kind=2 below=70 aimup=6 stance=0,-20,-300 for=1500 sleep=3 reload=11 reloadquiet=330 stopif="i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20" until="i16(TRAIN_OFF[2]) >= 1890"
-  @weapon crowbar
-  @fight near=480 kind=2 below=60 melee=56 meleeduck=true meleeonly=true meleefor=20 stance=0,-20,-300 for=1500 sleep=2 stopif="i16(TRAIN_OFF[2]) >= 1890" until="i16(TRAIN_OFF[2]) >= 1890"
-  # A crab that stops on the deck rim below the crowbar's reach is left for the pistol once the lift is up.
-  @weapon glock dir=next
-  @fight near=480 kind=2 below=60 aimup=6 for=300 sleep=3 rounds=1 until="i16(TRAIN_OFF[2]) >= 1890"
+  # stop shooting at 20 rounds, which the canal bullsquid needs (5 hits at about 540 units, with misses to spare). snap=true:
+  # every round turns at the coarse rate, so a crab that lands at the player's feet (about 600 pitch units down) is shot in
+  # a few polls instead of 60..100 ticks at the fine rate (d80b-i6o against d80s1-i6o). The crowbar stage that followed is
+  # gone: its two weapon switches came at the top with crabs biting, and 14 lift runs on i6o kept 40 or more rounds.
+  @fight near=480 kind=2 below=70 aimup=6 snap=true stance=0,-20,-300 for=1500 sleep=3 reload=11 reloadquiet=330 stopif="i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20 || i16(TRAIN_OFF[2]) >= 1890" until="i16(TRAIN_OFF[2]) >= 1890"
+  # At the top the makers on the landing keep up to ten crabs alive, so standing still to fight them all is a loss
+  # (d80s2-i6o: four crabs at the player's feet at once). Off the deck, then back away toward the charger facing the
+  # landing and shoot: a crab leaps at where the player was, so it lands short and in front, and is shot between leaps.
+  @level
+  @face 2048 left
+  @hold s-90 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742" timeout=40
+  @fight near=300 kind=2 below=60 aimup=6 snap=true walk=-127,0 for=300 sleep=2 rounds=2 stopif="i32(LOGIC_PLAYER_POS[2]) >= -980 || i32(LOGIC_PLAYER_POS[0]) <= 728 || i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20" until="i32(LOGIC_PLAYER_POS[2]) >= -980"
+  # The view turns to the crabs, so each walk leg drifts: it ends past y -980 or west of x 728 (the floor drops away there)
+  # and is put back east of x 742 unless a crab is within 100 (the next leg fights it first). The east wall is harmless.
+  @face 2048 left
+  @hold s-60 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 10000) ? 1 : 2000000000) < 2000000000)" timeout=40
+  @fight near=300 kind=2 below=60 aimup=6 snap=true walk=-127,0 for=300 sleep=2 rounds=2 stopif="i32(LOGIC_PLAYER_POS[2]) >= -980 || i32(LOGIC_PLAYER_POS[0]) <= 728 || i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20" until="i32(LOGIC_PLAYER_POS[2]) >= -980"
+  @face 2048 left
+  @hold s-60 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 10000) ? 1 : 2000000000) < 2000000000)" timeout=40
+  @fight near=300 kind=2 below=60 aimup=6 snap=true walk=-127,0 for=300 sleep=2 rounds=2 stopif="i32(LOGIC_PLAYER_POS[2]) >= -980 || i32(LOGIC_PLAYER_POS[0]) <= 728 || i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20" until="i32(LOGIC_PLAYER_POS[2]) >= -980"
+  @face 2048 left
+  @hold s-60 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 10000) ? 1 : 2000000000) < 2000000000)" timeout=40
+  # Off the east wall onto the 742..756 strip before going north: the charger corner blocks a westward strafe at x 780
+  # (b-w12-d0, stuck at y -793).
+  @face 2048 left
+  @hold s60 until expr="i32(LOGIC_PLAYER_POS[0]) <= 756 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 10000) ? 1 : 2000000000) < 2000000000)" timeout=40
+  # Kill what followed before charging (b-w5-d17: one crab bit through the walk and the charge; b-w15h60r-d9: one
+  # 200 away leapt while the player turned to the charger).
+  @fight near=250 kind=2 below=60 aimup=6 snap=true stance=0,-20,-300 for=600 sleep=2 rounds=2 stopif="i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20" until="1 == 1"
   @checkpoint qz1
   @probe
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
@@ -2470,7 +2491,18 @@ map c1a1c next c1a1d
   @hold s38 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742" timeout=40
   @hold s-38 until expr="i32(LOGIC_PLAYER_POS[0]) <= 756" timeout=40
   @hold f60 until expr="i32(LOGIC_PLAYER_POS[2]) >= -798" timeout=100
-  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0" timeout=200
+  # Charge, and turn to any crab that comes within 120 (it would bite a player who keeps holding use); back to the
+  # charger by the short way (a fixed @face turned the long way with a crab biting, b-w14h60-d9).
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 14400) ? 1 : 2000000000) < 2000000000)" timeout=200
+  @fight near=120 kind=2 below=60 aimup=6 snap=true for=300 sleep=2 rounds=2 until="1 == 1"
+  @aim at=756,-2672,-693 lat=2 vlat=8 snap=true timeout=60
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 14400) ? 1 : 2000000000) < 2000000000)" timeout=200
+  @fight near=120 kind=2 below=60 aimup=6 snap=true for=300 sleep=2 rounds=2 until="1 == 1"
+  @aim at=756,-2672,-693 lat=2 vlat=8 snap=true timeout=60
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 14400) ? 1 : 2000000000) < 2000000000)" timeout=200
+  @fight near=120 kind=2 below=60 aimup=6 snap=true for=300 sleep=2 rounds=2 until="1 == 1"
+  @aim at=756,-2672,-693 lat=2 vlat=8 snap=true timeout=60
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 14400) ? 1 : 2000000000) < 2000000000)" timeout=200
   4
   @checkpoint r4
   @probe
