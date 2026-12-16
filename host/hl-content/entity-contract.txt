@@ -234,7 +234,7 @@ func_breakable|buoyancy|na|-|-|keys of other classes carried by the editor templ
 func_breakable|delay|yes|cook:"explodemagnitude"|run:roots-diff
 func_breakable|dmg|na|-|-|keys of other classes carried by the editor template
 func_breakable|explodemagnitude|yes|cook:"explodemagnitude"|-
-func_breakable|explosion|no|-|-|the explosion gib mode is not read
+func_breakable|explosion|na|-|-|CBreakable::KeyValue takes only the words "directed" and "random" (stricmp) and makes anything else expRandom; every shipped value is 0 or 1, so retail breaks are all random too (func_break.cpp)
 func_breakable|flag:1|yes|game:SF_BREAK_TRIGGER_ONLY|-
 func_breakable|flag:128|na|-|-
 func_breakable|flag:2|yes|game:SF_BREAK_TOUCH|-
@@ -462,7 +462,7 @@ func_pushable|@kill|yes|game:fn logic_kill_targets|-
 func_pushable|buoyancy|yes|cook:buoyancy|unit:pushable_lift_uses_padded_model_area_without_inflating_half_height|Integer skin times SET_MODEL padded width and depth times 0.0005 into the pushable EntRec
 func_pushable|delay|yes|cook:LOGIC_FUNC_BREAKABLE|-|cook: generic delay of the LOGIC_FUNC_BREAKABLE record (only a SF_PUSH_BREAKABLE pushable fires outputs)
 func_pushable|explodemagnitude|yes|cook:"friction"|-|friction is the horizontal speed cap
-func_pushable|explosion|no|-|-
+func_pushable|explosion|na|-|-|as func_breakable: shipped values are 0 or 1, which CBreakable::KeyValue reads as expRandom
 func_pushable|flag:128|yes|cook:SF_PUSH_BREAKABLE|-
 func_pushable|friction|yes|cook:"friction"|-|friction is the horizontal speed cap
 func_pushable|gibmodel|cosmetic|-|-|not read; breakable gibs use the material chunk
