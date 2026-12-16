@@ -1323,6 +1323,8 @@ struct Opts {
     /// Linker map used to bind symbols the gate's own loader cannot read
     /// (the map prints `NAME (.0)` for split statics) as fixed addresses.
     map: Option<PathBuf>,
+    // Use layout and stack bounds, resolving addresses from the disc's symbol files at replay.
+    layout_only: bool,
     until: Option<String>,
     reload_at: Option<String>,
     probe: bool,
@@ -1339,6 +1341,7 @@ impl Opts {
             disc: "build/ship/hl-psx.cue".into(),
             symbols: vec!["build/ship/hl-psx.map".into(), "build/ship/symbols.txt".into()],
             map: None,
+            layout_only: false,
             until: None,
             reload_at: None,
             probe: false,
@@ -1829,7 +1832,7 @@ fn generate(
             // Terminal block: nothing more to wait for.
         }
     }
-    if let Some(map_text) = map_text {
+    if let Some(map_text) = map_text.filter(|_| !o.layout_only) {
         let mut names = std::collections::BTreeSet::new();
         for chunk in t.split("sym").skip(1) {
             let c = chunk.trim_start().trim_start_matches('=').trim_start();
@@ -1958,7 +1961,7 @@ fn export(route: &Path, maps: &[String], out: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `hlroute verify ROUTE REPO TOML [--map P] [--disc P] [--symbols P] [--tape-dir D]`.
+/// `hlroute verify ROUTE REPO TOML [--map P | --layout-map P] [--disc P] [--symbols P] [--tape-dir D]`.
 /// Compare each generated buffer in memory. Joining an absolute tape directory to a
 /// scratch path would discard the scratch prefix and overwrite the reference tapes.
 fn verify(args: &[String]) -> Result<(), String> {
@@ -1972,7 +1975,10 @@ fn verify(args: &[String]) -> Result<(), String> {
             "--disc" => o.disc = args[i + 1].clone(),
             "--symbols" => o.add_symbols(&mut symbols_given, &args[i + 1]),
             "--tape-dir" => o.tape_dir = args[i + 1].clone(),
-            "--map" => o.map = Some(PathBuf::from(&args[i + 1])),
+            "--map" | "--layout-map" => {
+                o.map = Some(PathBuf::from(&args[i + 1]));
+                o.layout_only = args[i] == "--layout-map";
+            }
             "--until" => o.until = Some(args[i + 1].clone()),
             "--reload-at" => o.reload_at = Some(args[i + 1].clone()),
             _ => {}
@@ -2019,7 +2025,10 @@ fn main() {
                     "--disc" => o.disc = args[i + 1].clone(),
                     "--symbols" => o.add_symbols(&mut symbols_given, &args[i + 1]),
                     "--tape-dir" => o.tape_dir = args[i + 1].clone(),
-                    "--map" => o.map = Some(PathBuf::from(&args[i + 1])),
+                    "--map" | "--layout-map" => {
+                        o.map = Some(PathBuf::from(&args[i + 1]));
+                        o.layout_only = args[i] == "--layout-map";
+                    }
                     "--until" => o.until = Some(args[i + 1].clone()),
                     "--reload-at" => o.reload_at = Some(args[i + 1].clone()),
                     _ => {}
@@ -2028,7 +2037,7 @@ fn main() {
             }
             compile(&o)
         }
-        _ => Err("usage: hlroute import FILE.hlinput | hlroute verify ROUTE REPO OUT.toml | hlroute build|build-probe ROUTE REPO OUT.toml [--disc P] [--symbols P]... [--tape-dir D] [--reload-at CHECKPOINT]".into()),
+        _ => Err("usage: hlroute import FILE.hlinput | hlroute verify ROUTE REPO OUT.toml | hlroute build|build-probe ROUTE REPO OUT.toml [--map P | --layout-map P] [--disc P] [--symbols P]... [--tape-dir D] [--reload-at CHECKPOINT]".into()),
     };
     if let Err(e) = result {
         eprintln!("hlroute: {e}");
@@ -2090,6 +2099,27 @@ mod tests {
         assert!(bound("invalid").is_err());
         assert!(stack_peak_max("STACK_RESERVE_OVERRIDE = 19456").is_err());
         assert_eq!(stack_peak_max(""), Ok(None));
+    }
+
+    #[test]
+    fn layout_map_keeps_the_retail_offset_without_pinning_addresses() {
+        let dir = std::env::temp_dir().join(format!("hlroute-layout-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let route = dir.join("sample.route");
+        let map = dir.join("sample.map");
+        let out = dir.join("sample.toml");
+        fs::write(&route, "@journey name=check title=Check prologue=new_game\nmap c1a2 next x id=10037\n  @stop\n").unwrap();
+        fs::write(&map, "80100000 0 0 4 .overlay.host\n80100000 0 0 4 hl_psx::WORLD_ARENA\n80100000 0 0 4 .overlay.kit.a\n").unwrap();
+        let mut opts = Opts::new(route, dir.clone(), out.clone());
+        opts.map = Some(map);
+        opts.layout_only = true;
+        compile(&opts).unwrap();
+        let journey = fs::read_to_string(out).unwrap();
+        let offset = header_offset("c1a2").unwrap();
+        assert!(offset > 4);
+        assert!(journey.contains(&format!("sym = \"WORLD_ARENA\", offset = {offset},")));
+        assert!(!journey.contains("[addr]"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -398,3 +398,21 @@ repo root with a build that includes staged voices.
         psoxide-gate run "$out/$variant.toml" --no-hw --hardware real \
             --out "$out/report-$variant" || exit 1
     done
+
+## Portable retail journeys
+
+For committed journeys, `--layout-map` reads the link map to locate each room header after
+the resident kit reservation and check the stack bound. The replay resolves addresses from
+the shipped map and symbols file. Use `--map` to pin addresses to a particular local link.
+Omitting both uses a flat map header, which reads the wrong word on a retail overlay disc.
+
+The two Office Complex barnacle journeys share their approach but use different tapes at
+the end. Give each its own output directory so regenerating one cannot alter the other.
+From the repository root with the compiler built as above, run
+
+    for name in parity-barnacle parity-barnacle-bullets; do
+        /tmp/hlroute build tests/chain/$name.route . tests/$name.toml \
+            --layout-map build/ship/hl-psx.map --tape-dir tests/chain/tapes-$name
+        /tmp/hlroute verify tests/chain/$name.route . tests/$name.toml \
+            --layout-map build/ship/hl-psx.map --tape-dir tests/chain/tapes-$name
+    done
