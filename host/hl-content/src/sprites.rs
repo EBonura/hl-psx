@@ -129,6 +129,10 @@ fn find_case_insensitive(directory: &Path, wanted: &str) -> Result<Option<PathBu
 }
 
 fn decode(path: &Path) -> Result<Sprite> {
+    decode_frames(path, MAX_FRAMES)
+}
+
+fn decode_frames(path: &Path, limit: usize) -> Result<Sprite> {
     let data = fs::read(path)?;
     if data.len() < 42 || &data[..4] != b"IDSP" {
         return Err(format!("{}: not an IDSP sprite", path.display()).into());
@@ -153,7 +157,7 @@ fn decode(path: &Path) -> Result<Sprite> {
     ) {
         frame_count
     } else {
-        MAX_FRAMES
+        limit
     };
     let step = if frame_count > max_frames {
         (frame_count / max_frames).max(1)
@@ -486,7 +490,10 @@ fn build_explosion(valve: &Path, output: &Path) -> Result<()> {
     let path = find_case_insensitive(&sprites, "zerogxplode.spr")?
         .or(find_case_insensitive(&sprites, "s_explod.spr")?)
         .ok_or("explosion sprite not found")?;
-    let sprite = decode(&path)?;
+    // The shared sprite owns five slots. Sample the original fifteen frames
+    // directly into them (0, 3, 6, 9, 12), rather than truncating the
+    // six-slot map decoder's output at frame 8.
+    let sprite = decode_frames(&path, EXPLOSION_FRAMES)?;
     let crushed: Vec<Crushed> = sprite
         .frames
         .iter()
@@ -812,6 +819,7 @@ mod tests {
             ("bloodspray.spr", 10, 10),
             ("ordinary.spr", 10, 6),
             ("flare6.spr", 20, 6),
+            ("zerogxplode.spr", 15, 6),
         ] {
             let mut bytes = vec![0u8; 42];
             bytes[..4].copy_from_slice(b"IDSP");
@@ -819,20 +827,27 @@ mod tests {
             bytes[20..24].copy_from_slice(&1i32.to_le_bytes());
             bytes[24..28].copy_from_slice(&1i32.to_le_bytes());
             bytes[28..32].copy_from_slice(&(count as i32).to_le_bytes());
-            bytes[40..42].copy_from_slice(&2u16.to_le_bytes());
-            bytes.extend_from_slice(&[255, 255, 255, 0, 0, 0]);
-            for _ in 0..count {
+            bytes[40..42].copy_from_slice(&(count as u16).to_le_bytes());
+            for i in 0..count {
+                bytes.extend_from_slice(&[i as u8; 3]);
+            }
+            for i in 0..count {
                 bytes.extend_from_slice(&0i32.to_le_bytes());
                 for value in [0i32, 0, 1, 1] {
                     bytes.extend_from_slice(&value.to_le_bytes());
                 }
-                bytes.push(0);
+                bytes.push(i as u8);
             }
             let path = root.join(name);
             fs::write(&path, bytes).unwrap();
             let decoded = decode(&path).unwrap();
             assert_eq!(decoded.frames.len(), expected);
             assert_eq!(decoded.frames[0].indices, [0]);
+            if name == "zerogxplode.spr" {
+                let resident = decode_frames(&path, EXPLOSION_FRAMES).unwrap();
+                let sources: Vec<_> = resident.frames.iter().map(|f| f.indices[0]).collect();
+                assert_eq!(sources, [0, 3, 6, 9, 12]);
+            }
             fs::remove_file(path).unwrap();
         }
         fs::remove_dir(root).unwrap();
