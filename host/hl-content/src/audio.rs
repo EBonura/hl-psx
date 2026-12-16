@@ -1642,15 +1642,18 @@ fn stage_replies(
 /// the model audit's weapon-cache margin less the face region's unused bytes, at
 /// its smallest over the map's own load and every transition into it (model audit
 /// with transitions, 16 Dec): c1a0d 214620 B (from c1a0), c1a0e 224876 B (from
-/// c1a0b), c1a1a 352468 B (from c1a1), c1a1c 189968 B (from c1a1b). The model audit
-/// checks the rule again on the cooked rooms. c1a0c (79824 B) and c1a2 (44312 B)
-/// are under the packet buffer, so they stage nothing until their actor load is
-/// measured.
-const SUIT_ROOM_MAPS: [(&str, usize); 4] = [
+/// c1a0b), c1a1a 352468 B (from c1a1), c1a1c 189968 B (from c1a1b), c1a2c 280868 B
+/// (its own load and both ways in from c1a2b). The model audit checks the rule again on the cooked rooms. c1a0c
+/// (79824 B), c1a2 (44312 B) and c1a2a (6852 B) are under the packet buffer, so
+/// they stage nothing until their actor load is measured. c1a1 (102828 B) would
+/// allow 22636 B, less than the words of the 9 sentences its SPU block keeps today,
+/// so staging would cost it sentences.
+const SUIT_ROOM_MAPS: [(&str, usize); 5] = [
     ("c1a0d", 214_620 - 80_192),
     ("c1a0e", 224_876 - 80_192),
     ("c1a1a", 352_468 - 80_192),
     ("c1a1c", 189_968 - 80_192),
+    ("c1a2c", 280_868 - 80_192),
 ];
 /// The window's table and footer, and the padding before the window and after
 /// the words (each under 16 B), out of the allowance.
@@ -2639,6 +2642,19 @@ fn setpiece_candidates(map: &Path) -> Result<Vec<(usize, MapAudioKey)>> {
 }
 
 /// One bank entry ready for allocation.
+/// Order in which the set-piece sounds that only take spare SPU claim a staged
+/// suit's room: attacks, cries, pain and fear (0) before idle noises (1) before
+/// footsteps (2).
+fn spare_rank(wav: &str) -> u8 {
+    if wav.contains("step") {
+        2
+    } else if wav.contains("idle") {
+        1
+    } else {
+        0
+    }
+}
+
 #[derive(Clone)]
 struct Planned<'a> {
     entry: &'a MapAudioKey,
@@ -3654,6 +3670,13 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             .iter()
             .find(|(map, _)| *map == map_name)
             .map(|&(_, bytes)| bytes - SUIT_ROOM_OVERHEAD);
+        // The SPU the suit block took before its words moved to the room: what a
+        // staged map's bank had to do without (see `suit_freed` below).
+        let unstaged_suit_spu = if suit_room.is_some() {
+            hev_words.block(&hev_words.fit(&hev_wanted, crate::hev::BLOCK_CAP)).1 as usize
+        } else {
+            0
+        };
         if let Some(cap) = suit_room {
             let kept = hev_words.ram_fit(&hev_wanted, cap);
             println!(
@@ -3900,6 +3923,40 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             }
         }
         joined.retain(|(tier, key)| *tier < 4 || reference.contains_key(key.as_str()));
+        // The SPU a staged suit gave back (the block it would take here, less its
+        // slot). It goes to the map's silent set pieces before any rate rises: a
+        // missing sound is worse than a lower rate. Every other sample keeps at
+        // least the rate it has without the gain, as the plan with `budget -
+        // suit_freed` gives it (the allocation only lowers a rate for less room).
+        let suit_freed = unstaged_suit_spu.saturating_sub(hev_spu as usize);
+        let mut freed_left = suit_freed;
+        if suit_freed > 0 {
+            // A creature's bite, cries and pain and a scientist's pain, fear and
+            // dying cry first, idle noises next, footsteps last.
+            spare.sort_by_key(|p| spare_rank(&p.entry.wavs[0]));
+            let mut rest = Vec::new();
+            for mut p in spare.drain(..) {
+                let lowest = *p.bytes.last().unwrap();
+                let grow = pack_overhead(planned.len() + 1) - pack_overhead(planned.len());
+                if spare_rank(&p.entry.wavs[0]) == 0
+                    && lowest + grow <= freed_left
+                    && planned.len() < RUNTIME_MAX_MAP_AUDIO
+                {
+                    freed_left -= lowest + grow;
+                    // At its own lowest accepted rate: the rest of the gain is for
+                    // the cues, then for rates.
+                    let rate = *p.ladder.last().unwrap();
+                    p.ladder = vec![rate];
+                    p.bytes = vec![lowest];
+                    setpiece_kept.push(format!("{} (suit room)", p.entry.wavs[0]));
+                    joined.push((4, p.entry.key.clone()));
+                    planned.push(p);
+                } else {
+                    rest.push(p);
+                }
+            }
+            spare = rest;
+        }
         // The capped tier-3 cues are allocated against everything else only if that leaves
         // the map's speech at the rates it has without them (see below).
         let mut cues: Vec<Planned<'_>> = Vec::new();
@@ -4359,10 +4416,15 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
             // the room it gained to its cues first: the dialogue rates held against
             // them are those of a plan that leaves every pending cue its floor, so
             // the extra room does not raise speech and then keep the cues out.
-            if reference_core_chunk(map_index) != resident_core_chunk(map_index) && !pending.is_empty() {
-                let reserve: usize = pending.iter().map(|c| c.bytes.last().copied().unwrap_or(0)).sum::<usize>()
+            // So does a map whose suit moved to the room, up to what that gave back.
+            let core_moved = reference_core_chunk(map_index) != resident_core_chunk(map_index);
+            if (core_moved || freed_left > 0) && !pending.is_empty() {
+                let mut reserve: usize = pending.iter().map(|c| c.bytes.last().copied().unwrap_or(0)).sum::<usize>()
                     + pack_overhead(planned.len() + pending.len())
                     - pack_overhead(planned.len());
+                if !core_moved {
+                    reserve = reserve.min(freed_left);
+                }
                 alloc_budget.set(budget.saturating_sub(reserve));
                 let mut scratch = planned.clone();
                 let held = allocate(&mut scratch)?;
