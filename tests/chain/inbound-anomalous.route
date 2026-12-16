@@ -1930,6 +1930,123 @@ map c1a1b next c1a1c
   @hold f-125 s-25 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1460 timeout=45
   @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-428 timeout=40
   @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-404 timeout=40
+  # Back to the first aid unit *44 (logic 41), which still holds what the first charge left: the vortigaunt's zap took 20
+  # since. Waypoints are the way the route came out of that room (sup2-d16d), reversed; each leg also ends once the
+  # player is past its waypoint along the leg's main axis, so an aim a few degrees off cannot walk on forever.
+  @aim at=1395,-212,-410 timeout=60
+  @level
+  @hold f60 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1395), dy = i32(LOGIC_PLAYER_POS[2]) - (-410) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 1387" timeout=150
+  @aim at=1332,-212,-427 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1332), dy = i32(LOGIC_PLAYER_POS[2]) - (-427) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 1324" timeout=150
+  @aim at=1331,-212,-452 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1331), dy = i32(LOGIC_PLAYER_POS[2]) - (-452) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) <= -460" timeout=150
+  @aim at=1300,-212,-495 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1300), dy = i32(LOGIC_PLAYER_POS[2]) - (-495) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) <= -503" timeout=150
+  @aim at=1210,-212,-481 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1210), dy = i32(LOGIC_PLAYER_POS[2]) - (-481) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) <= 1202" timeout=150
+  @aim at=1106,-212,-468 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1106), dy = i32(LOGIC_PLAYER_POS[2]) - (-468) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) <= 1098" timeout=150
+  @aim at=1062,-212,-431 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1062), dy = i32(LOGIC_PLAYER_POS[2]) - (-431) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 1054" timeout=150
+  @aim at=998,-212,-475 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (998), dy = i32(LOGIC_PLAYER_POS[2]) - (-475) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 990" timeout=150
+  @aim at=980,-212,-536 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (980), dy = i32(LOGIC_PLAYER_POS[2]) - (-536) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) <= -544" timeout=150
+  @aim at=925,-212,-576 timeout=60
+  @level
+  @hold f60 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (925), dy = i32(LOGIC_PLAYER_POS[2]) - (-576) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) <= 917" timeout=150
+  @aim at=781,-212,-585 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (781), dy = i32(LOGIC_PLAYER_POS[2]) - (-585) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) <= 773" timeout=150
+  @aim at=720,-212,-602 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (720), dy = i32(LOGIC_PLAYER_POS[2]) - (-602) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 712" timeout=150
+  @aim at=714,-212,-660 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (714), dy = i32(LOGIC_PLAYER_POS[2]) - (-660) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) <= -668" timeout=150
+  @face 1018 left
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=722 timeout=60
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-592 timeout=40
+  @hold s-127 jump until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-500 timeout=30
+  10
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-418 timeout=40
+  20
+  @hold s-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-432 timeout=60
+  20
+  @hold s38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-416 timeout=60
+  20
+  @hold f-60 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=706 timeout=40
+  @hold f30 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=700 timeout=40
+  10
+  @face 3072 right
+  10
+  @hold use until expr="u16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[41]) == 0" timeout=400
+  @checkpoint recharged
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @face 1018 left
+  10
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=722 timeout=60
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-510 timeout=40
+  @hold s127 jump until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-610 timeout=40
+  10
+  @aim at=720,-212,-602 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (720), dy = i32(LOGIC_PLAYER_POS[2]) - (-602) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) >= -594" timeout=150
+  @aim at=781,-212,-585 timeout=60
+  @level
+  @hold f60 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (781), dy = i32(LOGIC_PLAYER_POS[2]) - (-585) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) >= 789" timeout=150
+  @aim at=925,-212,-576 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (925), dy = i32(LOGIC_PLAYER_POS[2]) - (-576) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) >= 933" timeout=150
+  @aim at=980,-212,-536 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (980), dy = i32(LOGIC_PLAYER_POS[2]) - (-536) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 988" timeout=150
+  @aim at=998,-212,-475 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (998), dy = i32(LOGIC_PLAYER_POS[2]) - (-475) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) >= -467" timeout=150
+  @aim at=1062,-212,-431 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1062), dy = i32(LOGIC_PLAYER_POS[2]) - (-431) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 1070" timeout=150
+  @aim at=1106,-212,-468 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1106), dy = i32(LOGIC_PLAYER_POS[2]) - (-468) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 1114" timeout=150
+  @aim at=1210,-212,-481 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1210), dy = i32(LOGIC_PLAYER_POS[2]) - (-481) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) >= 1218" timeout=150
+  @aim at=1300,-212,-495 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1300), dy = i32(LOGIC_PLAYER_POS[2]) - (-495) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 1308" timeout=150
+  @aim at=1331,-212,-452 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1331), dy = i32(LOGIC_PLAYER_POS[2]) - (-452) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) >= -444" timeout=150
+  @aim at=1332,-212,-427 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1332), dy = i32(LOGIC_PLAYER_POS[2]) - (-427) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) >= -419" timeout=150
+  @aim at=1395,-212,-410 timeout=60
+  @level
+  @hold f60 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1395), dy = i32(LOGIC_PLAYER_POS[2]) - (-410) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 1403" timeout=150
+  @aim at=1447,-212,-410 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1447), dy = i32(LOGIC_PLAYER_POS[2]) - (-410) in dx * dx + dy * dy) <= 225 || i32(LOGIC_PLAYER_POS[0]) >= 1455" timeout=150
   @face 1018 left
   @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-425 timeout=45
   @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1433 timeout=40
@@ -2116,7 +2233,8 @@ map c1a1b next c1a1c
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=0 value_hi=100
   @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
   @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
-  @align f40+duck sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=2382 hi=2392 timeout=120
+  # x 2392 is inside the window but the hull then catches an edge at y -1134 going south (i6e-i6o); i6a passed from 2388
+  @align f40+duck sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=2382 hi=2388 timeout=120
   10
   @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=-1166 hi=-1156 timeout=120
   10
