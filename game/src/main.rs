@@ -1686,16 +1686,16 @@ static mut PENDING_EXPLO_MAG: [u8; MAX_PENDING_EXPLO] = [0; MAX_PENDING_EXPLO];
 static mut PENDING_EXPLO_N: usize = 0;
 
 unsafe fn queue_explosion_fx(pos: [i32; 3], mag: u8) {
-    queue_sized_explosion_fx(pos, mag, (mag as i32 * 3 / 2).clamp(24, 160) as i16);
+    queue_sized_explosion_fx(pos, mag, (mag as i32 * 3 / 2).clamp(24, 160) as i16, false);
 }
 
-unsafe fn queue_sized_explosion_fx(pos: [i32; 3], mag: u8, half: i16) {
+unsafe fn queue_sized_explosion_fx(pos: [i32; 3], mag: u8, half: i16, scripted: bool) {
     if PENDING_EXPLO_N < MAX_PENDING_EXPLO {
         PENDING_EXPLO[PENDING_EXPLO_N] = pos;
         PENDING_EXPLO_MAG[PENDING_EXPLO_N] = mag;
         PENDING_EXPLO_N += 1;
     }
-    spawn_explosion_fx(pos, half);
+    spawn_explosion_fx(pos, half, scripted);
 }
 /// Any decal recorded since the last clear: lets a frame skip the decal pass.
 static mut IMPACT_MARKS_LIVE: bool = false;
@@ -27745,7 +27745,7 @@ unsafe fn env_explode(m: &Map, pos: [i32; 3], magnitude: u16, flags: u16) {
             magnitude.min(255) as u8
         };
         let half = trigger_rules::fireball_half(magnitude, sprite::expl_def().base_w);
-        queue_sized_explosion_fx(pos, size, half);
+        queue_sized_explosion_fx(pos, size, half, true);
     }
     if flags & 32 == 0 {
         explosion_sparks(pos);
@@ -29662,26 +29662,27 @@ fn debris_look(kind: u8, packed: u8, family: u8, i: usize) -> ((u8, u8, u8), [i3
 }
 
 // Animated explosion fireball: the resident s_explod.spr billboard. explode()
-// and env_explosion spawn one here (via queue_explosion_fx); it plays its frames
-// over ~10 sim ticks then expires. Layers over the spark debris + particle spray.
+// and env_explosion spawn one here. Layers over the spark debris + particle spray.
 const MAX_EXPLOSIONS: usize = 8;
 const EXPL_TICKS_PER_FRAME: u8 = 2; // 20 Hz sim -> ~5 frames over ~0.5 s
+const _: () = assert!(sprite::MAX_EXPL_FRAMES * (EXPL_TICKS_PER_FRAME as usize)
+    < trigger_rules::SCRIPTED_FIREBALL_TICKS as usize);
 #[derive(Clone, Copy)]
 struct ExplosionFx {
     pos: [i32; 3],
     age: u8,   // sim ticks since spawn (selects the frame)
-    ttl: u8,   // ticks remaining (0 = free slot)
+    life: u8,  // total ticks, scripted and ordinary effects have distinct spans
     half: i16, // world half-size
 }
 static mut EXPLOSIONS: [ExplosionFx; MAX_EXPLOSIONS] = [ExplosionFx {
     pos: [0; 3],
     age: 0,
-    ttl: 0,
+    life: 0,
     half: 0,
 }; MAX_EXPLOSIONS];
 static mut EXPL_CURSOR: usize = 0;
 
-unsafe fn spawn_explosion_fx(pos: [i32; 3], half: i16) {
+unsafe fn spawn_explosion_fx(pos: [i32; 3], half: i16, scripted: bool) {
     let nf = sprite::expl_def().n_frames;
     if nf == 0 {
         return; // resident sprite missing -> nothing to play (particles still fire)
@@ -29690,7 +29691,11 @@ unsafe fn spawn_explosion_fx(pos: [i32; 3], half: i16) {
     EXPLOSIONS[i] = ExplosionFx {
         pos,
         age: 0,
-        ttl: nf.saturating_mul(EXPL_TICKS_PER_FRAME).max(1),
+        life: if scripted {
+            trigger_rules::SCRIPTED_FIREBALL_TICKS
+        } else {
+            nf.saturating_mul(EXPL_TICKS_PER_FRAME)
+        },
         half,
     };
     EXPL_CURSOR = (EXPL_CURSOR + 1) % MAX_EXPLOSIONS;
@@ -29699,19 +29704,18 @@ unsafe fn spawn_explosion_fx(pos: [i32; 3], half: i16) {
 unsafe fn clear_explosions() {
     let mut i = 0;
     while i < MAX_EXPLOSIONS {
-        EXPLOSIONS[i].ttl = 0;
+        EXPLOSIONS[i].life = 0;
         i += 1;
     }
     EXPL_CURSOR = 0;
 }
 
-/// Advance every live fireball one sim tick (frame = age / ticks-per-frame).
+/// Advance every live fireball one simulation tick.
 unsafe fn tick_explosions() {
     let mut i = 0;
     while i < MAX_EXPLOSIONS {
-        if EXPLOSIONS[i].ttl > 0 {
-            EXPLOSIONS[i].ttl -= 1;
-            EXPLOSIONS[i].age = EXPLOSIONS[i].age.saturating_add(1);
+        if EXPLOSIONS[i].age < EXPLOSIONS[i].life {
+            EXPLOSIONS[i].age += 1;
         }
         i += 1;
     }
@@ -29730,9 +29734,15 @@ unsafe fn render_explosions(
     }
     let mut i = 0;
     while i < MAX_EXPLOSIONS {
-        let e = EXPLOSIONS[i];
-        if e.ttl > 0 {
-            let frame = (e.age / EXPL_TICKS_PER_FRAME).min(d.n_frames - 1) as usize;
+        let mut e = EXPLOSIONS[i];
+        if e.age < e.life {
+            let frame = if e.life == trigger_rules::SCRIPTED_FIREBALL_TICKS {
+                let (frame, up) = trigger_rules::scripted_fireball_pose(e.age);
+                e.pos[1] += up;
+                frame
+            } else {
+                e.age / EXPL_TICKS_PER_FRAME
+            }.min(d.n_frames - 1) as usize;
             emit_billboard(
                 packets,
                 np,

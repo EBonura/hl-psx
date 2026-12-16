@@ -315,6 +315,15 @@ pub const fn multiple_after_fire(wait_ticks: i16) -> Option<u16> {
 
 // ------------------------------------------------------------- env_explosion
 
+/// zerogxplode.spr has 15 frames. CEnvExplosion plays them at 15 Hz.
+/// The resident pack samples every third frame, four 20 Hz ticks each.
+pub const SCRIPTED_FIREBALL_TICKS: u8 = 20;
+
+/// Billboard frame and vertical rise (TE_EXPLOSION, eight units per second).
+pub const fn scripted_fireball_pose(age: u8) -> (u8, i32) {
+    (age / 4, age as i32 * 8 / 20)
+}
+
 /// CEnvExplosion::Spawn sends tenths of the native sprite size, as a byte.
 /// Use the source width, not the PS1 atlas width. Damage is independent.
 pub const fn fireball_half(magnitude: u16, width: u16) -> i16 {
@@ -712,6 +721,20 @@ mod tests {
         assert_eq!(multiple_after_fire(-20), None);
         assert_eq!(multiple_after_fire(4), Some(4));
         assert_eq!(multiple_after_fire(0), Some(0));
+    }
+
+    #[test]
+    fn control_room_fireball_runs_through_the_last_third_of_the_sprite() {
+        let mut visible = [0; 5];
+        for age in 0..SCRIPTED_FIREBALL_TICKS {
+            let (frame, up) = scripted_fireball_pose(age);
+            let original = u16::from(age) * 15 / 20;
+            assert_eq!(u16::from(frame), original / 3);
+            assert_eq!(up, (f32::from(age) * 0.4) as i32);
+            visible[frame as usize] += 1;
+        }
+        assert_eq!(visible, [4; 5]);
+        assert_eq!(scripted_fireball_pose(SCRIPTED_FIREBALL_TICKS), (5, 8));
     }
 
     #[test]
