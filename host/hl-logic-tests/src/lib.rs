@@ -177,3 +177,5 @@ fn dot_plane(row: [i16; 3], e: [i32; 3]) -> i32 {
 pub const MAX_ENTS: usize = 178;
 #[cfg(test)]
 mod melee_trace_tests;
+#[cfg(test)]
+mod opening_supplies;
