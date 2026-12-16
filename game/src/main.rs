@@ -12712,7 +12712,7 @@ unsafe fn logic_use_entity_step(
                 let pi = speaker as usize;
                 if ticks != 0 {
                     sfx::dialogue_pitch(talker_voice_pitch(pi));
-                    mouth_follows(pi, ticks);
+                    mouth_follows(pi, rec.arg0 as u8, ticks);
                 }
                 // m_flDuration: what the rearm time holds above the refire.
                 let refire = if rec.aux_count != 0 {
@@ -17280,7 +17280,7 @@ unsafe fn talker_say(voice: u8, pi: usize) -> u16 {
     let duration = sfx::play_voice_world(voice, PROP_POS[pi], sfx::speech_owner_prop(pi));
     if duration != 0 {
         sfx::dialogue_pitch(talker_voice_pitch(pi));
-        mouth_follows(pi, duration);
+        mouth_follows(pi, voice, duration);
     }
     duration
 }
@@ -17289,11 +17289,12 @@ unsafe fn talker_say(voice: u8, pi: usize) -> u16 {
 /// was on that voice.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn mouth_follows(pi: usize, ticks: u16) {
+unsafe fn mouth_follows(pi: usize, line: u8, ticks: u16) {
     talk_lines::start(
         &mut *core::ptr::addr_of_mut!(MOUTHS),
         sfx::on_dialogue_voice(),
         pi,
+        line,
         SIM_NOW.wrapping_add(ticks),
     );
 }

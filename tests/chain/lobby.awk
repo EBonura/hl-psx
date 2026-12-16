@@ -1,10 +1,15 @@
 # Share the chapter walk up to the Anomalous Materials reception area.
 # In c1a0 the named seated speakers occupy slots 0..2. The participants
 # behind the glass are arguments (7) and argumentg (8). Check coordinates
-# as well as IDs so an unrelated voice near the marker cannot pass.
+# as well as IDs so an unrelated voice near the marker cannot pass. A line is
+# heard when one of the two speech voices (MOUTHS: speaker byte 0, line byte 1
+# of each 4-byte entry) plays it in that speaker's mouth.
+function says(p, cue) {
+    return "((u8(MOUTHS[0]) == " p " && u8(MOUTHS[1]) == " cue ") || (u8(MOUTHS[4]) == " p " && u8(MOUTHS[5]) == " cue "))"
+}
 function line(label, p, x, y, cue, target) {
     print "  @checkpoint " label
-    print "  @assert expr=\"u8(TALKING_PROP) == " p " && u8(TALKING_VOICE) == " cue " && u16(TALKING_UNTIL) > u16(SIM_NOW)\""
+    print "  @assert expr=\"u8(TALKING_PROP) == " p " && " says(p, cue) " && u16(TALKING_UNTIL) > u16(SIM_NOW)\""
     print "  @assert expr=\"i32(PROP_POS[" 3*p "]) == " x " && i32(PROP_POS[" (3*p+2) "]) == " y " && u8(TALK_TARGET[" p "]) == " target "\""
 }
 $1 == "@journey" {
@@ -63,7 +68,7 @@ room == "c1a0" && $1 == 17 && $2 == "f-127" && $3 == "s-80" {
     # The manager repeats every 26 seconds. Stay close enough to the glass
     # for the quiet lines to reach the player. Each one addresses slot 7.
     for (i = 28; i <= 30; i++) {
-        print "  @wait expr=\"u8(TALKING_PROP) == 8 && u8(TALKING_VOICE) == " i "\" timeout=350"
+        print "  @wait expr=\"u8(TALKING_PROP) == 8 && " says(8, i) "\" timeout=350"
         print "  2"
         line("argument-" i, 8, -360, -316, i, 7)
     }
