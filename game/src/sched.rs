@@ -2323,8 +2323,10 @@ unsafe fn crab_attacks(cx: &mut Ctx) -> u32 {
     } else {
         HEADCRAB_LEAP_RANGE2
     };
-    let facing = enemy_dot(cx) >= 2662;
-    if cx.d2 <= reach2 && prop_attack_cooldown(pi) == 0 && facing {
+    let on_ground = !monsterjump::airborne(PROP_KIND[pi], PROP_DORMANT[pi]);
+    if monsterjump::crab_may_leap(on_ground, cx.d2, reach2, enemy_dot(cx))
+        && prop_attack_cooldown(pi) == 0
+    {
         C_CAN_RANGE_ATTACK1
     } else {
         0
@@ -2408,7 +2410,8 @@ pub(crate) unsafe fn crab_flight(
     let Some(aim) = target_aim_point(target, player_pos, nprops) else {
         return;
     };
-    if SAID[pi] != 0 || !crab_leap_touches(pi, target, aim, player_pos) {
+    // Only a crab in flight gets here.
+    if !monsterjump::leap_bites(true, SAID[pi] != 0, crab_leap_touches(pi, target, aim, player_pos)) {
         return;
     }
     SAID[pi] = 1;
@@ -2562,12 +2565,7 @@ unsafe fn crab_leap_touches(pi: usize, target: u8, aim: [i32; 3], player_pos: [i
     if target != PROP_TARGET_PLAYER {
         return dist2_xz(pos, aim) <= 40 * 40;
     }
-    let (dx, dz) = ((pos[0] - player_pos[0]).abs(), (pos[2] - player_pos[2]).abs());
-    let crab_low = pos[1];
-    let crab_high = pos[1] + 24;
-    let player_low = player_pos[1] - LOGIC_PLAYER_HALF_HEIGHT;
-    let player_high = player_pos[1] + LOGIC_PLAYER_HALF_HEIGHT;
-    dx <= 28 && dz <= 28 && crab_low <= player_high && crab_high >= player_low
+    monsterjump::crab_meets_player(pos, player_pos, LOGIC_PLAYER_HALF_HEIGHT)
 }
 
 // ---- monster_alien_slave ----
