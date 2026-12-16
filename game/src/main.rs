@@ -25121,8 +25121,23 @@ unsafe fn mark_clip(m: &Map, pos: [i32; 3], n: [i32; 3], half: i32) -> u32 {
     if half <= 1 {
         return decal_light::CLIP_FULL;
     }
-    let movers = &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)];
+    let all_movers = &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)];
     let (up, across) = decal_axes(n);
+    // Every probe below lies in one box round `pos` (|s|, |t| <= half): reach the box's node of
+    // the world tree once and keep only the movers that can touch the box. Each trace then gives
+    // the result the full walk over every mover gives (phys::world_start_for_box,
+    // phys::movers_near_box).
+    let mut ext = [0i32; 3];
+    let mut k = 0;
+    while k < 3 {
+        ext[k] = (((across[k].abs() + up[k].abs()) * half) >> 12) + ((n[k].abs() * 6) >> 12) + 4;
+        k += 1;
+    }
+    let low = [pos[0] - ext[0], pos[1] - ext[1], pos[2] - ext[2]];
+    let high = [pos[0] + ext[0], pos[1] + ext[1], pos[2] + ext[2]];
+    let world = phys::world_start_for_box(m, low, high);
+    let mut near = [phys::ZERO_MOVER; 8];
+    let movers = phys::movers_near_box(all_movers, low, high, &mut near).unwrap_or(all_movers);
     // `pos` sits 2 units off the surface: trace from 4 above it to 4 below.
     let on = |s: i32, t: i32| -> bool {
         let mut a = [0i32; 3];
@@ -25134,7 +25149,7 @@ unsafe fn mark_clip(m: &Map, pos: [i32; 3], n: [i32; 3], half: i32) -> u32 {
             b[k] = q - ((n[k] * 6) >> 12);
             k += 1;
         }
-        match phys::trace_line(m, movers, a, b) {
+        match phys::trace_line_at(m, movers, a, b, -1, world) {
             Some(h) => {
                 let facing = (h.normal[0] * n[0] + h.normal[1] * n[1] + h.normal[2] * n[2]) >> 12;
                 facing > 3900 && (1280..=2816).contains(&h.frac)

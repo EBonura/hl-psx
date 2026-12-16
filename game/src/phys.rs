@@ -505,10 +505,17 @@ fn trace(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> Trace {
 /// Hull 0 is the render BSP node tree, not the pre-expanded clipnode tree used
 /// by hulls 1/3. Point rays walk it with node children ending in BSP leaves
 /// (leaf 0 is solid). Its open levels are kept in a fixed array, as `recurse`.
-fn recurse_node_trace(map: &Map, head: i32, start: [i32; 3], end: [i32; 3], tr: &mut Trace) {
+fn recurse_node_trace(
+    map: &Map,
+    head: i32,
+    depth0: u8,
+    start: [i32; 3],
+    end: [i32; 3],
+    tr: &mut Trace,
+) {
     let mut levels = [const { core::mem::MaybeUninit::<Level>::uninit() }; TRACE_LEVELS];
     let mut open = 0usize;
-    let (mut num, mut depth) = (head, 0u8);
+    let (mut num, mut depth) = (head, depth0);
     let (mut p1f, mut p2f, mut p1, mut p2) = (0i32, 4096i32, start, end);
     loop {
         // Walk down from `num` until the level fails open.
@@ -589,9 +596,73 @@ fn recurse_node_trace(map: &Map, head: i32, start: [i32; 3], end: [i32; 3], tr: 
     }
 }
 
+#[inline(always)]
+fn trace_nodes(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> Trace {
+    trace_nodes_at(map, WorldStart { head, depth: 0 }, p1, p2)
+}
+
+/// Where a render-node walk may begin for every segment inside one box: the deepest node the
+/// walk from `head` reaches before the box straddles a plane, with the depth it reaches it at.
+/// From there a walk takes exactly the steps the walk from the root would (above it every
+/// segment in the box lies wholly on the side the root walk descends), so the results agree.
+#[derive(Clone, Copy)]
+pub struct WorldStart {
+    head: i32,
+    depth: u8,
+}
+
+impl WorldStart {
+    /// How many nodes below the root the walk begins.
+    pub fn depth(self) -> u8 {
+        self.depth
+    }
+}
+
+/// The [`WorldStart`] of the world tree for segments inside `low..=high` (inclusive). The box
+/// stays root-based when a corner's plane product could leave i32 (|coordinate| > 16000).
+#[optimize(size)]
+pub fn world_start_for_box(map: &Map, low: [i32; 3], high: [i32; 3]) -> WorldStart {
+    let mut at = WorldStart { head: 0, depth: 0 };
+    if map.n_nodes == 0 || (0..3).any(|k| low[k] < -16000 || high[k] > 16000 || low[k] > high[k]) {
+        return at;
+    }
+    while at.depth < MAX_TRACE_DEPTH && at.head >= 0 && (at.head as usize) < map.n_nodes {
+        let nd = map.node_inline(at.head as usize);
+        // dot_q5 is non-decreasing in each coordinate whose normal part is >= 0 (no overflow in range).
+        let mut lo = [0i32; 3];
+        let mut hi = [0i32; 3];
+        for k in 0..3 {
+            (lo[k], hi[k]) = if nd.n[k] >= 0 {
+                (low[k], high[k])
+            } else {
+                (high[k], low[k])
+            };
+        }
+        let tmin = dot_q5(nd.n, lo).wrapping_sub(nd.dist_q5);
+        let tmax = dot_q5(nd.n, hi).wrapping_sub(nd.dist_q5);
+        let next = if tmin >= 0 {
+            nd.c0
+        } else if tmax < 0 {
+            nd.c1
+        } else {
+            break;
+        };
+        // A leaf ends the walk differently from a node start; stop above it.
+        if next < 0 {
+            break;
+        }
+        at = WorldStart {
+            head: next,
+            depth: at.depth + 1,
+        };
+    }
+    at
+}
+
 #[optimize(size)]
 #[inline(never)]
-fn trace_nodes(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> Trace {
+fn trace_nodes_at(map: &Map, start: WorldStart, p1: [i32; 3], p2: [i32; 3]) -> Trace {
+    let head = start.head;
     let mut tr = Trace {
         frac: 4096,
         normal: [0; 3],
@@ -603,7 +674,7 @@ fn trace_nodes(map: &Map, head: i32, p1: [i32; 3], p2: [i32; 3]) -> Trace {
         tr.allsolid = false;
         return tr;
     }
-    recurse_node_trace(map, head, p1, p2, &mut tr);
+    recurse_node_trace(map, head, start.depth, p1, p2, &mut tr);
     tr
 }
 
@@ -1110,6 +1181,29 @@ fn mover_may_touch_bounds(mv: &Mover, low: &[i32; 3], high: &[i32; 3]) -> bool {
     overlaps(0) && overlaps(1) && overlaps(2)
 }
 
+/// The movers, in order, that may touch a segment inside `low..=high`, copied into `out` when at
+/// most `out.len()` of them do. A trace of such a segment over the copy gives the same result as
+/// over all of `movers`: every mover left out fails the per-segment box test for it.
+#[optimize(size)]
+pub fn movers_near_box<'a>(
+    movers: &[Mover],
+    low: [i32; 3],
+    high: [i32; 3],
+    out: &'a mut [Mover],
+) -> Option<&'a [Mover]> {
+    let mut n = 0usize;
+    for mv in movers {
+        if mover_may_touch_bounds(mv, &low, &high) {
+            if n == out.len() {
+                return None;
+            }
+            out[n] = *mv;
+            n += 1;
+        }
+    }
+    Some(&out[..n])
+}
+
 #[optimize(size)]
 /// True when the segment does not hit any shifted mover hull.
 pub fn line_clear_movers(map: &Map, movers: &[Mover], p1: [i32; 3], p2: [i32; 3]) -> bool {
@@ -1460,8 +1554,21 @@ pub fn line_clear_movers_visual(
 /// Trace the static world render-node tree plus every brush entity's render
 /// hull-0 subtree. Brush records without a point subtree fall back to their
 /// clip hull, but render-node indices are never interpreted as clipnode ids.
+#[inline(always)]
 fn trace_point_all(map: &Map, movers: &[Mover], p1: [i32; 3], p2: [i32; 3], skip: i32) -> Trace {
-    let mut best = trace_nodes(map, 0, p1, p2);
+    trace_point_all_at(map, movers, p1, p2, skip, WorldStart { head: 0, depth: 0 })
+}
+
+#[inline(never)]
+fn trace_point_all_at(
+    map: &Map,
+    movers: &[Mover],
+    p1: [i32; 3],
+    p2: [i32; 3],
+    skip: i32,
+    world: WorldStart,
+) -> Trace {
+    let mut best = trace_nodes_at(map, world, p1, p2);
     // The segment's box once, then the inlined mover test: the same comparisons as
     // `mover_may_touch_segment`, which this loop called out of line for every mover of every trace.
     let low = [p1[0].min(p2[0]), p1[1].min(p2[1]), p1[2].min(p2[2])];
@@ -1558,7 +1665,22 @@ pub fn trace_line_skip(
     p2: [i32; 3],
     skip: i32,
 ) -> Option<RayHit> {
-    let t = trace_point_all(map, movers, p1, p2, skip);
+    trace_line_at(map, movers, p1, p2, skip, WorldStart { head: 0, depth: 0 })
+}
+
+/// `trace_line_skip` with the world walk begun at `world` (from [`world_start_for_box`] for a
+/// box holding the segment): the same result with the shared top of the walk done once.
+#[optimize(size)]
+#[inline(never)]
+pub fn trace_line_at(
+    map: &Map,
+    movers: &[Mover],
+    p1: [i32; 3],
+    p2: [i32; 3],
+    skip: i32,
+    world: WorldStart,
+) -> Option<RayHit> {
+    let t = trace_point_all_at(map, movers, p1, p2, skip, world);
     if t.startsolid || t.frac >= 4096 {
         return None;
     }

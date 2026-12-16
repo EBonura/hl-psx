@@ -241,3 +241,51 @@ fn an_aim_point_at_the_players_feet_turns_the_swing_off_the_cover() {
         }
     }
 }
+
+/// mark_clip's shared start: from the box's node of the world tree and over the movers near the box,
+/// every segment inside the box traces exactly as from the root over every mover.
+#[test]
+fn a_trace_from_the_box_node_over_the_near_movers_matches_the_full_trace() {
+    let Some(m) = room() else { return };
+    let all: Vec<Mover> = (0..m.n_ents)
+        .filter(|&ei| m.entity(ei).head0 > 0 || m.entity(ei).head > 0)
+        .map(|ei| mover(m, ei))
+        .collect();
+    let mut s = 0x9e37_79b9u32;
+    let mut r = |n: i32| {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        (s % (2 * n as u32 + 1)) as i32 - n
+    };
+    let (mut started_deep, mut filtered, mut hits) = (0, 0, 0);
+    for _ in 0..4000 {
+        // Box centres across the room's extent, boxes of mark size.
+        let c = [r(1500) - 700, r(300) - 2500, r(1500) - 900];
+        let e = [4 + r(20).abs(), 4 + r(20).abs(), 4 + r(20).abs()];
+        let low = [c[0] - e[0], c[1] - e[1], c[2] - e[2]];
+        let high = [c[0] + e[0], c[1] + e[1], c[2] + e[2]];
+        let world = phys::world_start_for_box(m, low, high);
+        let mut near = [phys::ZERO_MOVER; 8];
+        let movers = phys::movers_near_box(&all, low, high, &mut near).unwrap_or(&all);
+        if movers.len() < all.len() {
+            filtered += 1;
+        }
+        for _ in 0..8 {
+            let p = |r: &mut dyn FnMut(i32) -> i32| [c[0] + r(e[0]), c[1] + r(e[1]), c[2] + r(e[2])];
+            let a = p(&mut r);
+            let b = p(&mut r);
+            let full = phys::trace_line(m, &all, a, b);
+            let fast = phys::trace_line_at(m, movers, a, b, -1, world);
+            let key = |h: phys::RayHit| (h.frac, h.pos, h.normal, h.mover);
+            assert_eq!(full.map(key), fast.map(key), "{a:?} {b:?}");
+            hits += full.is_some() as i32;
+        }
+        started_deep += (world_depth(world) > 0) as i32;
+    }
+    assert!(started_deep > 1000 && filtered > 1000 && hits > 100, "{started_deep} {filtered} {hits}");
+}
+
+fn world_depth(w: phys::WorldStart) -> u8 {
+    w.depth()
+}
