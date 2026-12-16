@@ -57,6 +57,13 @@ room == "c1a0" && $1 == "3" && $2 == "use" {
     print "  6"
     print "  @face 2048 left"
     print "  @level"
+    # Walking round the desk can bump the scientist, and a pushed talker
+    # moves away (PROP_STATE 4 and 5, CTalkMonster's slMoveAway). Let him
+    # stop, face him again and close in to use range before asking.
+    print "  @wait expr=\"count(i in 0..113: u8(PROP_KIND[i]) == 0 && u8(PROP_STATE[i]) >= 4 && u8(PROP_STATE[i]) <= 5) == 0\" timeout=300"
+    print "  @aim near=300 kind=0"
+    print "  @level"
+    print "  @hold f60 until expr=\"count(i in 0..113: u8(PROP_KIND[i]) == 0 && (let dx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in dx * dx + dy * dy) <= 4900) > 0\" timeout=60"
     replies(1)
     print "  @stop"
     done = 1

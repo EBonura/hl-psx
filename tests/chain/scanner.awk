@@ -22,16 +22,18 @@ scanner && $1 == "3" && $2 == "use" {
     use = $0
     print
     if (getline != 1 || $0 !~ /^[[:space:]]*10[[:space:]]*$/) exit 1
-    print
+    # Check each reply right after its press, while the line still plays: a
+    # mouth forgets its line when the sample ends. The inputs are unchanged.
     if (!single) {
         reply("scientist-follow", 4, 3)
-        print use
         print
+        print use
         reply("scientist-stop", 0, 4)
-        print use
         print
+        print use
     }
     reply("scientist-rejoin", 4, 3)
+    print
     scanner = 0
     recruited++
     next
