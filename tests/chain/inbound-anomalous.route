@@ -3227,4 +3227,27 @@ map c1a2 next x
   @probe
   @assert sym=WORLD_ARENA offset=4 size=4 op=eq value=10037
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 10"
+  # A room identifier alone cannot distinguish a live player from a stuck
+  # transition. Require the pad to turn the player and walk out of the lift.
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) < -844"
+  @face 3000 right
+  @face 1000 left
+  10
+  @checkpoint c1a2-control
+  @probe
+  @face 2000 right
+  100
+  @face 3000 right
+  100
+  @face 600 right
+  200
+  # startele1 opens 8.5 s after elestartmm. Approach its centre, then
+  # strafe through the north doorway (y = -844..-840).
+  @face 1024 right
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) >= 2300" timeout=60
+  @hold s-127 until expr="i32(LOGIC_PLAYER_POS[2]) >= -790" timeout=200
+  @checkpoint c1a2-out
+  @probe
+  @assert sym=WORLD_ARENA offset=4 size=4 op=eq value=10037
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) >= -790 && i16(LOGIC_PLAYER_HEALTH) > 0"
   @stop
