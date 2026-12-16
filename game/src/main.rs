@@ -21704,6 +21704,10 @@ unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, npro
     }
     let pos = PROP_POS[pi];
     let from = prop_target(PROP_TYPE_SCIENTIST, pos);
+    // CBaseMonster::Look sees only what FInViewCone passes: VIEW_FIELD_WIDE, all
+    // but the rear 90 degrees, so a crab right behind a scientist goes unseen.
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let (fx, fz) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
     let mut best = PROP_TARGET_NONE;
     let mut best_d2 = LOOK_RANGE2;
     let hot_count = prop_hotlist_count(PROP_KIND[nprops], nprops);
@@ -21723,7 +21727,15 @@ unsafe fn find_scientist_threat(m: &Map, movers: &[phys::Mover], pi: usize, npro
             && prop_is_combat_hostile(PROP_KIND[ti])
         {
             let d2 = dist2_xz(pos, PROP_POS[ti]);
-            if d2 < best_d2 {
+            if d2 < best_d2
+                && senses::in_view_cone(
+                    PROP_KIND[pi],
+                    fx,
+                    fz,
+                    PROP_POS[ti][0] - pos[0],
+                    PROP_POS[ti][2] - pos[2],
+                )
+            {
                 let to = prop_target(PROP_KIND[ti], PROP_POS[ti]);
                 if actor_sight_clear(m, movers, from, to) {
                     best = ti as u8;
