@@ -50,6 +50,24 @@ impl State {
         })
     }
 }
+/// CHeadCrab::CheckRangeAttack1: on the ground, the enemy within `reach2` (256 squared, a
+/// baby crab 180) and in front within cosine 0.65 (2662 in 4096ths).
+pub fn crab_may_leap(on_ground: bool, d2: i32, reach2: i32, dot: i32) -> bool {
+    on_ground && d2 <= reach2 && dot >= 2662
+}
+/// CHeadCrab::LeapTouch's contact with the player: the crab's box (half-width 12, 24 tall
+/// from its origin) meets the player's (half-width 16, `half` up and down from its origin).
+pub fn crab_meets_player(crab: [i32; 3], player: [i32; 3], half: i32) -> bool {
+    (crab[0] - player[0]).abs() <= 28
+        && (crab[2] - player[2]).abs() <= 28
+        && crab[1] <= player[1] + half
+        && crab[1] + 24 >= player[1] - half
+}
+/// Whether a contact bites: LeapTouch hurts only while the crab is off the ground, and clears
+/// itself after the first bite, so one leap bites once (TASK_RANGE_ATTACK1 sets it again).
+pub fn leap_bites(airborne: bool, bitten: bool, meets: bool) -> bool {
+    airborne && !bitten && meets
+}
 /// CHeadCrab::HandleAnimEvent's leap at an eye `to` away from the crab's origin, as an
 /// impulse in sixteenths of a unit a tick: up as fast as gravity (800) takes back over the
 /// eye's height (16 at least), over the floor so that it is there at the top, and no faster
@@ -100,6 +118,50 @@ mod tests {
         // An eye below it still gets the 16 unit hop.
         let (top, _) = fly(leap([0, -40, 60]));
         assert!((14..=17).contains(&top[1]), "{top:?}");
+    }
+    #[test]
+    fn a_crab_leaps_only_from_the_ground_within_256_and_facing() {
+        let r = 256 * 256;
+        assert!(crab_may_leap(true, r, r, 2662));
+        assert!(!crab_may_leap(true, r + 1, r, 4096), "beyond 256");
+        assert!(!crab_may_leap(true, 100, r, 2661), "not facing within cosine 0.65");
+        assert!(!crab_may_leap(false, 100, r, 4096), "in the air");
+    }
+    #[test]
+    fn a_leap_meets_the_player_when_the_hulls_touch() {
+        // Standing player: origin 36 over the floor, hull 72 tall.
+        let p = [0, 36, 0];
+        assert!(crab_meets_player([28, 0, -28], p, 36), "corners touch at 12 + 16");
+        assert!(!crab_meets_player([29, 0, 0], p, 36));
+        assert!(crab_meets_player([0, 72, 0], p, 36), "on his head");
+        assert!(!crab_meets_player([0, 73, 0], p, 36));
+        assert!(!crab_meets_player([0, -25, 0], p, 36), "under his feet");
+        // Crouched (half 18 around an origin 18 up): a crab at head height passes over.
+        assert!(!crab_meets_player([0, 37, 0], [0, 18, 0], 18));
+    }
+    #[test]
+    fn one_leap_bites_once_and_only_in_the_air() {
+        assert!(leap_bites(true, false, true));
+        assert!(!leap_bites(true, true, true), "LeapTouch cleared itself");
+        assert!(!leap_bites(false, false, true), "landed beside or on him");
+        assert!(!leap_bites(true, false, false), "a miss");
+        // The next leap starts with the touch set again.
+        let mut bitten = false;
+        let mut bites = 0;
+        for meets in [false, true, true, true] {
+            if leap_bites(true, bitten, meets) {
+                bitten = true;
+                bites += 1;
+            }
+        }
+        assert_eq!(bites, 1);
+    }
+    #[test]
+    fn a_crab_falls_at_800() {
+        // Straight up at 400 u/s (320 sixteenths a tick... 400 * 4 / 5): back down after 1 s.
+        let (top, ticks) = fly([0, 320, 0]);
+        assert!((95..=105).contains(&top[1]), "{top:?}"); // v^2 / 2g = 100
+        assert!((19..=21).contains(&ticks), "{ticks}");
     }
     #[test]
     fn a_crab_never_leaps_faster_than_650() {

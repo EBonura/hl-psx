@@ -52,6 +52,10 @@ map c1a2 next x
   @checkpoint grate
   @probe
   @weapon crowbar
+  # The zap trap: trigger_once *145 (ALLOWMONSTERS|NOCLIENTS) fires blast_crab4 at whatever monster enters it first. When crab_to_zap2 leaps at the player and is killed in the air by its own beam, its corpse (still FL_MONSTER, MOVETYPE_TOSS, touching triggers: CBaseMonster::Killed/BecomeDead, SV_PushEntity) crosses *145 and spends the beam meant for crab_to_zap4, as retail does. That crab then reaches the player here and lands a bite or two before the crowbar kills it, so k2 allows 80.
+  @fight near=200 kind=2 below=60 melee=56 meleeduck=true meleeonly=true meleefor=20 for=300 sleep=2 until="u8(PROP_HEALTH[35]) == 0"
+  @checkpoint crab4
+  @assert sym=PROP_HEALTH offset=35 size=1 op=eq value=0
   @face 4005 right
   @hold f60 until y>=-607 timeout=40
   10
@@ -182,7 +186,7 @@ map c1a2 next x
   @checkpoint k2
   @probe
   @assert sym=PROP_HEALTH offset=2 size=1 op=eq value=0
-  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=90 value_hi=100
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=80 value_hi=100
   @wait expr="i32(LOGIC_PLAYER_POS[1]) <= -536" timeout=100
   10
   @stop
