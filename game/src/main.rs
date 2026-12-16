@@ -28903,6 +28903,9 @@ const MAX_SHARDS_PER_BREAK: i32 = 40;
 
 use env_blood::Debris;
 static mut DEBRIS: [Debris; MAX_DEBRIS] = [Debris::ZERO; MAX_DEBRIS];
+/// Each debris slot's world-walk start memo (phys::CellStart). It depends only on the map, so
+/// clear_debris empties it with the pool at every map load.
+static mut SHARD_STARTS: [phys::CellStart; MAX_DEBRIS] = [phys::CellStart::EMPTY; MAX_DEBRIS];
 static mut DEBRIS_CURSOR: usize = 0;
 // Bubble volumes can outlive the existing debris byte counter. Other kinds
 // retain their layout and lifetime behavior; ttl is only a live marker here.
@@ -29059,6 +29062,7 @@ unsafe fn clear_debris() {
         DEBRIS[i].ttl = 0;
         BUBBLE_TTL[i] = 0;
         DEBRIS_HOLD[i] = 0;
+        SHARD_STARTS[i] = phys::CellStart::EMPTY;
         i += 1;
     }
     DEBRIS_CURSOR = 0;
@@ -29070,7 +29074,7 @@ unsafe fn clear_debris() {
 /// Gibs, casings and shooter pieces take the same path at full gravity.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn tick_shard(m: &Map, i: usize, gravity: i32, starts: &mut phys::WorldStartCache) {
+unsafe fn tick_shard(m: &Map, i: usize, gravity: i32) {
     let d = DEBRIS[i];
     let mut pos = [
         d.pos[0] + d.vel[0] as i32,
@@ -29082,9 +29086,9 @@ unsafe fn tick_shard(m: &Map, i: usize, gravity: i32, starts: &mut phys::WorldSt
     let from = [d.pos[0] >> 4, d.pos[1] >> 4, d.pos[2] >> 4];
     let to = [pos[0] >> 4, pos[1] >> 4, pos[2] >> 4];
     if from != to {
-        // The shards of one burst share a cell: start the world walk at their box's node
-        // (the same result as from the root, phys::WorldStartCache).
-        let world = starts.start_for(m, from, to);
+        // A shard's steps stay in one cell for many ticks: start the world walk at the node
+        // remembered for that cell's box (the same result as from the root, phys::CellStart).
+        let world = SHARD_STARTS[i].start_for(m, from, to);
         if let Some(hit) = phys::trace_line_at(m, &[], from, to, -1, world) {
             let n = hit.normal;
             // Contact point, lifted 2 units off the plane so the next sweep
@@ -29181,7 +29185,6 @@ unsafe fn gib_bounce(m: &Map, i: usize, pos: [i32; 3], n: [i32; 3], vel: [i32; 3
 
 /// Advance debris one sim tick: gravity + integrate, sparks fly straighter.
 unsafe fn tick_debris(m: &Map) {
-    let mut starts = phys::WorldStartCache::new();
     let mut i = 0;
     while i < MAX_DEBRIS {
         if DEBRIS[i].ttl > 0 {
@@ -29201,12 +29204,12 @@ unsafe fn tick_debris(m: &Map) {
                 env_bubbles::advance_position(&mut DEBRIS[i].pos, velocity);
             } else if DEBRIS[i].kind & DEBRIS_SHARD != 0 {
                 if DEBRIS[i].kind & DEBRIS_REST == 0 {
-                    tick_shard(m, i, SHARD_GRAVITY as i32, &mut starts);
+                    tick_shard(m, i, SHARD_GRAVITY as i32);
                 }
             } else if debris_is_solid(DEBRIS[i].kind) {
                 if DEBRIS[i].kind & DEBRIS_REST == 0 {
                     // sv_gravity 800 at the 20 Hz simulation rate.
-                    tick_shard(m, i, 2 << 4, &mut starts);
+                    tick_shard(m, i, 2 << 4);
                 }
             } else {
                 let g: i16 = if matches!(DEBRIS[i].kind, DEBRIS_RED_BLOOD | DEBRIS_YELLOW_BLOOD) {

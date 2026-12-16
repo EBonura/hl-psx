@@ -290,9 +290,10 @@ fn world_depth(w: phys::WorldStart) -> u8 {
     w.depth()
 }
 
-/// tick_shard's per-tick start cache: short world-only traces through it match trace_line.
+/// tick_shard's per-shard start memo: short world-only traces through it match trace_line, for
+/// shards that walk on through several cells (memo reused, then recomputed) over many ticks.
 #[test]
-fn shard_traces_through_the_cell_start_cache_match_root_traces() {
+fn shard_traces_through_the_cell_start_memo_match_root_traces() {
     let Some(m) = room() else { return };
     let mut s = 0x2545_f491u32;
     let mut r = |n: i32| {
@@ -301,23 +302,29 @@ fn shard_traces_through_the_cell_start_cache_match_root_traces() {
         s ^= s << 5;
         (s % (2 * n as u32 + 1)) as i32 - n
     };
-    let (mut deep, mut hits) = (0, 0);
-    for _ in 0..500 {
-        // One burst: a centre and shards round it, several ticks of short steps.
-        let mut cache = phys::WorldStartCache::new();
+    let (mut deep, mut hits, mut steps) = (0, 0, 0);
+    let key = |h: phys::RayHit| (h.frac, h.pos, h.normal, h.mover);
+    for _ in 0..200 {
+        // One burst: 40 shards round a centre, each with its own memo, 30 ticks of steps.
         let c = [r(1500) - 700, r(300) - 2500, r(1500) - 900];
-        for _ in 0..40 {
-            let a = [c[0] + r(48), c[1] + r(48), c[2] + r(48)];
-            let b = [a[0] + r(40), a[1] + r(40), a[2] + r(40)];
-            let w = cache.start_for(m, a, b);
-            let key = |h: phys::RayHit| (h.frac, h.pos, h.normal, h.mover);
-            let full = phys::trace_line(m, &[], a, b);
-            assert_eq!(full.map(key), phys::trace_line_at(m, &[], a, b, -1, w).map(key), "{a:?} {b:?}");
-            deep += (w.depth() > 0) as i32;
-            hits += full.is_some() as i32;
+        let mut memo = [phys::CellStart::EMPTY; 40];
+        let mut pos: Vec<[i32; 3]> = (0..40).map(|_| [c[0] + r(48), c[1] + r(48), c[2] + r(48)]).collect();
+        let vel: Vec<[i32; 3]> = (0..40).map(|_| [r(12), r(12), r(12)]).collect();
+        for _ in 0..30 {
+            for j in 0..40 {
+                let a = pos[j];
+                let b = [a[0] + vel[j][0], a[1] + vel[j][1], a[2] + vel[j][2]];
+                let w = memo[j].start_for(m, a, b);
+                let full = phys::trace_line(m, &[], a, b);
+                assert_eq!(full.map(key), phys::trace_line_at(m, &[], a, b, -1, w).map(key), "{a:?} {b:?}");
+                deep += (w.depth() > 0) as i32;
+                hits += full.is_some() as i32;
+                steps += 1;
+                pos[j] = b;
+            }
         }
     }
-    assert!(deep > 5000 && hits > 100, "{deep} {hits}");
+    assert!(deep > steps / 2 && hits > 100, "{deep} of {steps}, {hits} hits");
 }
 
 /// prop_spawn_floor_y_down's nine columns: from the start of a box holding all of them, each

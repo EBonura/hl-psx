@@ -662,20 +662,21 @@ pub fn world_start_for_box(map: &Map, low: [i32; 3], high: [i32; 3]) -> WorldSta
     at
 }
 
-/// Box starts for one batch of short segments (a tick's shards): segments from the same 64-unit
-/// cell share the start of a 128-unit box round that cell, computed once. A segment that leaves
-/// its cell's box starts at the root. Built per batch on the stack, so no map change can stale it.
-pub struct WorldStartCache {
-    cells: [[i32; 3]; 4],
-    starts: [WorldStart; 4],
-    used: u8,
-    next: u8,
+/// One shard's remembered world-walk start: the [`WorldStart`] of the 128-unit box round the
+/// 64-unit cell its last segment began in. A shard moves a few units a tick, so its next segment
+/// usually begins in the same cell and reuses the start; a segment from another cell recomputes
+/// it, and a segment that leaves its cell's box starts at the root. The start depends only on the
+/// map and the cell, so the memo stays exact until the map changes: the owner empties it then.
+#[derive(Clone, Copy)]
+pub struct CellStart {
+    /// Cell x, y, z as 8-bit two's complement in bits 0..24, the start's depth in bits 24..31;
+    /// `u32::MAX` (bit 31) when empty.
+    key: u32,
+    head: i32,
 }
 
-impl WorldStartCache {
-    pub const fn new() -> Self {
-        Self { cells: [[0; 3]; 4], starts: [WorldStart { head: 0, depth: 0 }; 4], used: 0, next: 0 }
-    }
+impl CellStart {
+    pub const EMPTY: CellStart = CellStart { key: u32::MAX, head: 0 };
 
     /// The start for the segment `p1..p2` (root when it does not fit its cell's box).
     #[optimize(size)]
@@ -683,29 +684,25 @@ impl WorldStartCache {
         let cell = [p1[0] >> 6, p1[1] >> 6, p1[2] >> 6];
         let mut low = [0i32; 3];
         let mut high = [0i32; 3];
+        let mut packed = 0u32;
+        let mut fits = true;
         for k in 0..3 {
             low[k] = (cell[k] << 6) - 32;
             high[k] = (cell[k] << 6) + 95;
             if p2[k] < low[k] || p2[k] > high[k] {
                 return WorldStart { head: 0, depth: 0 };
             }
+            fits &= (-128..128).contains(&cell[k]);
+            packed |= (cell[k] as u32 & 0xff) << (8 * k);
         }
-        for j in 0..self.used as usize {
-            if self.cells[j] == cell {
-                return self.starts[j];
-            }
+        if fits && self.key != u32::MAX && self.key & 0x00ff_ffff == packed {
+            return WorldStart { head: self.head, depth: (self.key >> 24) as u8 };
         }
         let start = world_start_for_box(map, low, high);
-        let j = if (self.used as usize) < self.cells.len() {
-            self.used += 1;
-            self.used as usize - 1
-        } else {
-            let j = self.next as usize;
-            self.next = (self.next + 1) & 3;
-            j
-        };
-        self.cells[j] = cell;
-        self.starts[j] = start;
+        if fits {
+            self.key = packed | (start.depth as u32) << 24;
+            self.head = start.head;
+        }
         start
     }
 }
