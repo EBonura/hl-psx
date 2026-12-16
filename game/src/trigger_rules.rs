@@ -313,6 +313,35 @@ pub const fn multiple_after_fire(wait_ticks: i16) -> Option<u16> {
     }
 }
 
+// ------------------------------------------------------------- env_explosion
+
+/// CEnvExplosion schedules Smoke after 0.3 s, even with NOSMOKE. A second
+/// Use before then restarts the delay. REPEATABLE keeps the entity alive.
+pub const EXPLOSION_SMOKE_TICKS: u8 = 6;
+
+/// Store the deadline in the entity's saved state byte. The simulation
+/// checks it every tick, so eight phases cover the six-tick delay even
+/// across clock wrap. 8..15 are distinct from idle, waiting and removed.
+#[inline(always)]
+const fn smoke_phase(now: u16) -> u8 {
+    8 | (now as u8 & 7)
+}
+
+#[inline(always)]
+pub const fn explosion_after_use(flags: u16, now: u16) -> u8 {
+    const REPEATABLE: u16 = 2;
+    if flags & REPEATABLE != 0 {
+        0
+    } else {
+        smoke_phase(now.wrapping_add(EXPLOSION_SMOKE_TICKS as u16))
+    }
+}
+
+#[inline(always)]
+pub const fn explosion_expired(state: u8, now: u16) -> bool {
+    state == smoke_phase(now)
+}
+
 // ----------------------------------------------------------------- env_shake
 
 /// Index noise by simulation time. A slow shake keeps the same direction
@@ -675,6 +704,42 @@ mod tests {
         assert_eq!(multiple_after_fire(-20), None);
         assert_eq!(multiple_after_fire(4), Some(4));
         assert_eq!(multiple_after_fire(0), Some(0));
+    }
+
+    #[test]
+    fn control_room_reuses_the_target_but_not_the_blast() {
+        // c1a0c's three beam managers fire the same target at 0 and 1 s.
+        // The trigger_hurt still toggles twice. Its namesake explosion
+        // carries NODAMAGE only, so it has gone by the second output.
+        for (flags, expected) in [(1, 1), (1 | 8, 1), (1 | 2, 2)] {
+            let mut state = 0;
+            let mut blasts = 0;
+            for tick in 0..=20 {
+                if explosion_expired(state, tick) {
+                    break;
+                }
+                if tick == 0 || tick == 20 {
+                    blasts += 1;
+                    state = explosion_after_use(flags, tick);
+                }
+            }
+            assert_eq!(blasts, expected);
+        }
+    }
+
+    #[test]
+    fn explosion_can_be_used_again_before_its_smoke_think() {
+        for start in (0..8).chain(65528..=u16::MAX) {
+            let state = explosion_after_use(0, start);
+            for dt in 0..6 {
+                assert!(!explosion_expired(state, start.wrapping_add(dt)));
+            }
+            let old_due = start.wrapping_add(6);
+            assert!(explosion_expired(state, old_due));
+            let renewed = explosion_after_use(0, start.wrapping_add(5));
+            assert!(!explosion_expired(renewed, old_due));
+            assert!(explosion_expired(renewed, start.wrapping_add(11)));
+        }
     }
 
     #[test]

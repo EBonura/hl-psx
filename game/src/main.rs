@@ -9472,6 +9472,7 @@ fn logic_pre_tick_candidate(kind: u8) -> bool {
             | map::LOGIC_SENTENCE
             | map::LOGIC_SHOOTER
             | map::LOGIC_ENV_BUBBLES
+            | map::LOGIC_ENV_EXPLOSION
             | map::LOGIC_ENV_SOUND
             | map::LOGIC_MONSTERMAKER
     )
@@ -12784,7 +12785,13 @@ unsafe fn logic_use_entity_step(
                 logic_fire_targets(m, nlogic, nents, rec.target, output_use, now, 0, li as u16);
             }
         }
-        map::LOGIC_ENV_EXPLOSION => env_explode(m, rec.origin, rec.arg0, rec.spawnflags),
+        map::LOGIC_ENV_EXPLOSION => {
+            // A queued Use runs before this tick's expiry scan.
+            if !trigger_rules::explosion_expired(LOGIC_STATE[li], now) {
+                LOGIC_STATE[li] = trigger_rules::explosion_after_use(rec.spawnflags, now);
+                env_explode(m, rec.origin, rec.arg0, rec.spawnflags);
+            }
+        }
         map::LOGIC_MONSTERMAKER => {
             if LOGIC_STATE[li] == LOGIC_STATE_REMOVED {
                 return; // out of monsters: SetUse(NULL)
@@ -14433,6 +14440,14 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
         // vast majority every tick) have nothing to do here.
         let state = LOGIC_STATE[li];
         if state == LOGIC_STATE_BOTTOM || state == LOGIC_STATE_REMOVED {
+            scan += 1;
+            continue;
+        }
+        if LOGIC_KIND[li] == map::LOGIC_ENV_EXPLOSION {
+            // Expire only this record. Other entities can share its targetname.
+            if trigger_rules::explosion_expired(state, now) {
+                LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
+            }
             scan += 1;
             continue;
         }
@@ -27731,7 +27746,7 @@ unsafe fn env_explode(m: &Map, pos: [i32; 3], magnitude: u16, flags: u16) {
         explosion_sparks(pos);
     }
     if flags & 8 == 0 {
-        proj_fx::smoke(pos, explosion_smoke_half(magnitude), 6);
+        proj_fx::smoke(pos, explosion_smoke_half(magnitude), trigger_rules::EXPLOSION_SMOKE_TICKS);
     }
     if damage {
         DMG_HEAVY = true;

@@ -597,6 +597,13 @@ map c1a0c next c1a1
   300
   @checkpoint control-room-waited
   @probe
+  # c1a0c, entities 308..310. The beam managers fire each shared name
+  # twice, one second apart. Only the trigger_hurt can toggle again.
+  # All three NODAMAGE explosions should already have retired.
+  @assert expr="u8(LOGIC_KIND[104]) == 37 && u8(LOGIC_KIND[105]) == 37 && u8(LOGIC_KIND[106]) == 37"
+  @assert sym=LOGIC_STATE offset=104 size=1 op=eq value=255
+  @assert sym=LOGIC_STATE offset=105 size=1 op=eq value=255
+  @assert sym=LOGIC_STATE offset=106 size=1 op=eq value=255
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=0 value_hi=100
   @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=806 timeout=120
   # Centre on the doorway of the control-room door (opening x 908..936 once its breakables are gone) before leaning on it.
