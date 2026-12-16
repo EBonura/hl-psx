@@ -315,6 +315,14 @@ pub const fn multiple_after_fire(wait_ticks: i16) -> Option<u16> {
 
 // ------------------------------------------------------------- env_explosion
 
+/// CEnvExplosion::Spawn sends tenths of the native sprite size, as a byte.
+/// Use the source width, not the PS1 atlas width. Damage is independent.
+pub const fn fireball_half(magnitude: u16, width: u16) -> i16 {
+    let tenths = magnitude.saturating_sub(50) as u32 * 3 / 5;
+    let scale = if tenths < 10 { 10 } else { tenths as u8 };
+    (width as u32 * scale as u32 / 20) as i16
+}
+
 /// CEnvExplosion schedules Smoke after 0.3 s, even with NOSMOKE. A second
 /// Use before then restarts the delay. REPEATABLE keeps the entity alive.
 pub const EXPLOSION_SMOKE_TICKS: u8 = 6;
@@ -704,6 +712,16 @@ mod tests {
         assert_eq!(multiple_after_fire(-20), None);
         assert_eq!(multiple_after_fire(4), Some(4));
         assert_eq!(multiple_after_fire(0), Some(0));
+    }
+
+    #[test]
+    fn control_room_fireballs_follow_the_native_sprite_scale() {
+        // zerogxplode.spr measures 64x64 before the 32x32 atlas cook.
+        assert_eq!(fireball_half(100, 64), 96); // each beam
+        assert_eq!(fireball_half(70, 64), 38); // door
+        assert_eq!(fireball_half(150, 64), 192);
+        assert_eq!(fireball_half(5, 64), 32); // minimum scale
+        assert_eq!(fireball_half(350, 64), 576); // full magnitude
     }
 
     #[test]

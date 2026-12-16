@@ -62,6 +62,15 @@ pub const fn ticks(life_ms: u32) -> u8 {
 }
 
 impl DLights {
+    /// TE_EXPLOSION with the default effect flags. NODAMAGE and NOFIREBALL
+    /// affect the scripted entity, not the light flag in its client message.
+    #[inline(never)]
+    #[optimize(size)]
+    pub fn explosion(&mut self, pos: [i32; 3]) {
+        self.spawn(KEY_NONE, pos, 350, [250, 250, 150], 10, 800);
+        self.spawn(KEY_NONE, pos, 150, [255, 190, 40], 1000, 200);
+    }
+
     pub const fn new() -> Self {
         DLights {
             l: [DLight {
@@ -319,8 +328,13 @@ mod tests {
     fn explosion_glow_decays_to_nothing() {
         let mut t = DLights::new();
         // TE_EXPLOSION's flash (350, 0.01 s, decay 800) and glow (150, 1 s, decay 200).
-        t.spawn(KEY_NONE, [0; 3], 350, [250, 250, 150], 10, 800);
-        t.spawn(KEY_NONE, [0; 3], 150, [255, 190, 40], 1000, 200);
+        let beam = [843, -80, 757]; // c1a0c's first control-room blast
+        t.explosion(beam);
+        assert_eq!(t.l[0].pos, beam);
+        assert_eq!(t.l[1].pos, beam);
+        assert_eq!(t.l[0].radius(), 350);
+        assert_eq!(t.l[1].radius(), 150);
+        assert!(t.model_add(beam) > 0);
         assert_eq!(t.l[0].ticks, 1);
         assert_eq!(t.l[1].ticks, 20);
         t.tick();
@@ -333,6 +347,7 @@ mod tests {
         }
         // 10 units a tick from 150.
         assert_eq!(n, 15);
+        assert_eq!(t.model_add(beam), 0);
     }
 
     #[test]

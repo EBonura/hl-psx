@@ -1686,15 +1686,16 @@ static mut PENDING_EXPLO_MAG: [u8; MAX_PENDING_EXPLO] = [0; MAX_PENDING_EXPLO];
 static mut PENDING_EXPLO_N: usize = 0;
 
 unsafe fn queue_explosion_fx(pos: [i32; 3], mag: u8) {
+    queue_sized_explosion_fx(pos, mag, (mag as i32 * 3 / 2).clamp(24, 160) as i16);
+}
+
+unsafe fn queue_sized_explosion_fx(pos: [i32; 3], mag: u8, half: i16) {
     if PENDING_EXPLO_N < MAX_PENDING_EXPLO {
         PENDING_EXPLO[PENDING_EXPLO_N] = pos;
         PENDING_EXPLO_MAG[PENDING_EXPLO_N] = mag;
         PENDING_EXPLO_N += 1;
     }
-    // The animated fireball billboard (resident s_explod.spr). half-size scales
-    // with blast magnitude; the particle spray above layers over it. ponytail:
-    // EXPL_SIZE_NUM the live knob if the fireball reads too big/small in-game.
-    spawn_explosion_fx(pos, (mag as i32 * 3 / 2).clamp(24, 160) as i16);
+    spawn_explosion_fx(pos, half);
 }
 /// Any decal recorded since the last clear: lets a frame skip the decal pass.
 static mut IMPACT_MARKS_LIVE: bool = false;
@@ -27675,7 +27676,7 @@ unsafe fn explode_inner(m: &Map, pos: [i32; 3], damage: u8, radius: i32, player_
         None => scorch_below(m, pos, (damage as i32 * 3 - 72).max(0) / 5 + 40),
     }
     queue_explosion_fx(pos, (radius / 3).clamp(20, 255) as u8);
-    explosion_lights(pos);
+    DLIGHTS.explosion(pos);
     explosion_sparks(pos);
     // CGrenade::Smoke, 0.3 s after the fireball.
     proj_fx::smoke(pos, explosion_smoke_half(damage as u16), 6);
@@ -27734,13 +27735,17 @@ unsafe fn env_explode(m: &Map, pos: [i32; 3], magnitude: u16, flags: u16) {
         ];
     }
     sfx::play_world(sfx::EXPLODE, pos);
+    // CEnvExplosion::Use sends TE_EXPLFLAG_NONE even when the fireball
+    // itself has zero scale. Do not confuse spawnflags with client flags.
+    DLIGHTS.explosion(pos);
     if flags & 4 == 0 {
         let size = if damage {
             (radius / 3).clamp(20, 255) as u8
         } else {
             magnitude.min(255) as u8
         };
-        queue_explosion_fx(pos, size);
+        let half = trigger_rules::fireball_half(magnitude, sprite::expl_def().base_w);
+        queue_sized_explosion_fx(pos, size, half);
     }
     if flags & 32 == 0 {
         explosion_sparks(pos);
@@ -33328,16 +33333,6 @@ unsafe fn muzzle_flash_light(key: u8, origin: [i32; 3], up: i32, fwd: [i32; 2]) 
     ];
     let jitter = ((SIM_NOW as u32 ^ key as u32).wrapping_mul(0x9E37_79B1) >> 27) as i32;
     DLIGHTS.spawn(key, pos, 200 + jitter, [255, 255, 255], 100, 0);
-}
-
-/// TE_EXPLOSION's two lights (the client's temporary entity handler): a 350-unit flash
-/// (250, 250, 150) for 0.01 s decaying 800 units/s, and a 150-unit red glow (255, 190, 40)
-/// for 1 s decaying 200 units/s.
-#[inline(never)]
-#[optimize(size)]
-unsafe fn explosion_lights(pos: [i32; 3]) {
-    DLIGHTS.spawn(dlight::KEY_NONE, pos, 350, [250, 250, 150], 10, 800);
-    DLIGHTS.spawn(dlight::KEY_NONE, pos, 150, [255, 190, 40], 1000, 200);
 }
 
 /// The vortigaunt's hand glow, CISlave::HandleAnimEvent's ISLAVE_AE_ZAP_POWERUP: TE_DLIGHT
