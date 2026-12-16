@@ -1575,7 +1575,7 @@ fn stage_replies(
             return Ok(None);
         };
         base = ids(|key| key.starts_with("use:"));
-        let incoming = post_talk_lines(valve, index, &actors, sentences)?;
+        let incoming = post_talk_lines(valve, index, &actors, sentences, planned)?;
         if base.is_empty() || incoming.is_empty() {
             return Ok(None);
         }
@@ -1628,6 +1628,7 @@ fn post_talk_lines(
     index: u16,
     actors: &[HashMap<String, String>],
     sentences: &HashMap<String, Vec<String>>,
+    planned: &[Planned<'_>],
 ) -> Result<Vec<(usize, Source)>> {
     use hl_format::voice_window::talk;
     let mut lines = Vec::new();
@@ -1657,6 +1658,25 @@ fn post_talk_lines(
             (talk::STARE, "STARE1"),
         ] {
             add(at, &format!("{tag}_{key}"), f64::INFINITY)?;
+        }
+        let own: &[(u8, &str)] = if tag == "SC" {
+            &[(talk::STOP, "STOP0"), (talk::SCARED, "PLFEAR0"), (talk::HEAL, "HEAL0")]
+        } else {
+            &[
+                (talk::STOP, "STOP0"),
+                (talk::SCARED, "SCARED0"),
+                (talk::KILL, "KILL0"),
+                (talk::HELLO, "HELLO0"),
+                (talk::SHOT, "SHOT0"),
+                (talk::MAD, "MAD0"),
+            ]
+        };
+        for &(at, key) in own {
+            let key = format!("{tag}_{key}");
+            let wavs = sentences.get(&key).ok_or_else(|| format!("missing sentence {key}"))?;
+            if !planned.iter().any(|p| p.entry.wavs == *wavs) {
+                add(at, &key, f64::INFINITY)?;
+            }
         }
         for (at, wanted, group) in [
             (talk::IDLE, talk::IDLES, "IDLE"),

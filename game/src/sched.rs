@@ -1015,14 +1015,14 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         }
         T_TLK_STOPSHOOTING => {
             // PlaySentence(TLK_NOSHOOT, 2.8 to 3.2 s), whether or not it may speak.
-            say(pi, line(pi, SP::BA_SCARED, SP::SC_PLFEAR), 56 + (hash(pi) % 9) as u16);
+            remark(pi, lines::SCARED, 1, line(pi, SP::BA_SCARED, SP::SC_PLFEAR), 56 + (hash(pi) % 9) as u16);
             Step::Done
         }
         T_TLK_STARE => {
             // FIdleStare: while it may speak, the stare line and its 5 to 7.5 s, then the
             // player as the talk target when he is in talk range.
             if ok_to_speak(cx) {
-                remark(pi, lines::STARE, 1, SP::BA_STARE, 100 + (hash(pi) % 51) as u16);
+                remark(pi, lines::STARE, 1, line(pi, SP::BA_STARE, NO_LINE), 100 + (hash(pi) % 51) as u16);
                 TALK_TARGET[pi] = if player_in_talk_range(cx) {
                     PROP_TARGET_PLAYER
                 } else {
@@ -1088,7 +1088,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             // StopFollowing(FALSE) and PlaySentence(TLK_STOP, 2 to 2.5 s).
             prop_scientist_set_flag(pi, PROP_SCI_FOLLOWING, false);
             TALK_TARGET[pi] = PROP_TARGET_PLAYER;
-            say(pi, line(pi, SP::BA_STOP, SP::SC_STOP), 40 + (hash(pi) % 11) as u16);
+            remark(pi, lines::STOP, 1, line(pi, SP::BA_STOP, SP::SC_STOP), 40 + (hash(pi) % 11) as u16);
             Step::Done
         }
         T_PLAY_SEQUENCE_FACE_TARGET | T_HEAL => {
@@ -1102,7 +1102,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             // Talk(2), the leader as the talk target and PlaySentence(SC_HEAL, 2 s), whether
             // or not it may speak.
             TALK_TARGET[pi] = PROP_TARGET_PLAYER;
-            say(pi, SP::SC_HEAL, 40);
+            remark(pi, lines::HEAL, 1, SP::SC_HEAL, 40);
             Step::Done
         }
         T_SCREAM => {
@@ -1122,12 +1122,11 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             // FACE_ENEMY turns at the yaw speed.
             if ok_to_speak(cx) {
                 TALK_TARGET[pi] = cx.target;
-                let slot = if cx.target == PROP_TARGET_PLAYER {
-                    SP::SC_PLFEAR
+                if cx.target == PROP_TARGET_PLAYER {
+                    remark(pi, lines::SCARED, 1, SP::SC_PLFEAR, 100);
                 } else {
-                    SP::SCI_FEAR
-                };
-                say(pi, slot, 100);
+                    say(pi, SP::SCI_FEAR, 100);
+                }
             }
             WAIT_UNTIL[pi] = SIM_NOW.wrapping_add(scientist_logic::FEAR_TICKS);
             PROP_STATE[pi] = PROP_STATE_IDLE;
@@ -1380,6 +1379,13 @@ unsafe fn say(pi: usize, slot: u8, ticks: u16) {
     crate::talker_line(pi, crate::TALKING_VOICE_CUE | crate::TALKING_VOICE_AUTONOMOUS, ticks);
 }
 
+/// CBarney::TakeDamage by the player, 4 s whoever else talks: BA_MAD once he is provoked,
+/// else BA_SHOT.
+#[cold]
+pub(crate) unsafe fn barney_shot(pi: usize, mad: bool) {
+    remark(pi, if mad { lines::MAD } else { lines::SHOT }, 1, NO_LINE, 80);
+}
+
 /// PlaySentence of one of `n` lines from `at` in the room's post-disaster talk
 /// (`hl_format::voice_window::talk`), or the bank's `slot` on a map without them.
 #[inline(never)]
@@ -1387,7 +1393,7 @@ unsafe fn say(pi: usize, slot: u8, ticks: u16) {
 unsafe fn remark(pi: usize, at: u8, n: u8, slot: u8, ticks: u16) {
     let id = lines::FIRST + line(pi, lines::SPEAKER, 0) + at + (hash(pi) >> 3) as u8 % n;
     if !sfx::has_line(id) {
-        return say(pi, line(pi, slot, NO_LINE), ticks);
+        return say(pi, slot, ticks);
     }
     let _ = crate::talker_say(id, pi);
     crate::talker_line(pi, crate::TALKING_VOICE_CUE | crate::TALKING_VOICE_AUTONOMOUS, ticks);
@@ -1536,7 +1542,7 @@ unsafe fn idle_hello(cx: &mut Ctx) {
     }
     TALK_TARGET[pi] = PROP_TARGET_PLAYER;
     if !prop_scientist_flag(pi, PROP_SCI_PREDISASTER) {
-        say(pi, SP::BA_HELLO, 60 + (hash(pi) % 11) as u16);
+        remark(pi, lines::HELLO, 1, SP::BA_HELLO, 60 + (hash(pi) % 11) as u16);
     }
     prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
 }
@@ -1580,7 +1586,7 @@ unsafe fn idle_speak(cx: &mut Ctx) {
     } else if (r >> 8) & 1 != 0 && player_in_talk_range(cx) {
         TALK_TARGET[pi] = PROP_TARGET_PLAYER;
         if !pre {
-            remark(pi, lines::IDLE, lines::IDLES, SP::BA_IDLE, ticks);
+            remark(pi, lines::IDLE, lines::IDLES, line(pi, SP::BA_IDLE, NO_LINE), ticks);
         }
     } else {
         talk_for(pi, 60, false);
@@ -1837,7 +1843,7 @@ unsafe fn barney_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: 
     // CBarney::GetSchedule: an enemy he was fighting has died and he may speak (4 s).
     let b = cx.before as usize;
     if conds & C_ENEMY_DEAD != 0 && b < LIVE_PROPS && PROP_HEALTH[b] == 0 && ok_to_speak(cx) {
-        say(pi, SP::BA_KILL, 80);
+        remark(pi, lines::KILL, 1, SP::BA_KILL, 80);
     }
     barney_schedule(st, conds, mem, ahead, v)
 }
@@ -1865,7 +1871,7 @@ unsafe fn idle_stand(cx: &mut Ctx, conds: u32, stand: u8) -> u8 {
         if bit != 0 {
             SAID[pi] |= bit;
             let at = lines::WOUND + (bit == SAID_MORTAL) as u8;
-            remark(pi, at, 1, slot, 56 + ((r >> 2) % 9) as u16);
+            remark(pi, at, 1, line(pi, slot, NO_LINE), 56 + ((r >> 2) % 9) as u16);
             return stand;
         }
         if ok_to_speak(cx) && (r >> 6) % (2 * SPOKE[pi] as u32 + 1) == 0 {

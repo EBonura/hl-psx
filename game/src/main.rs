@@ -19796,16 +19796,23 @@ unsafe fn talk_hurt_by_player(pi: usize) {
             PROP_DORMANT[pi] & PROP_RUNTIME_BARNEY_SUSPICIOUS != 0,
             scientist_logic::player_faces(LOGIC_PLAYER_YAW, to_him),
         ) {
-            scientist_logic::HurtReaction::Ignore => return,
+            scientist_logic::HurtReaction::Ignore => {
+                if PROP_AI_TARGET[pi] != PROP_TARGET_PLAYER {
+                    sched::barney_shot(pi, false);
+                }
+                return;
+            }
             scientist_logic::HurtReaction::Suspicious => {
                 #[cfg(feature = "interaction-probe")]
                 reference_trace::probe(SIM_NOW as u32, "suspicious", "", pi as i32);
                 PROP_DORMANT[pi] |= PROP_RUNTIME_BARNEY_SUSPICIOUS;
+                sched::barney_shot(pi, false);
                 return;
             }
             scientist_logic::HurtReaction::Provoked => {
                 #[cfg(feature = "interaction-probe")]
                 reference_trace::probe(SIM_NOW as u32, "provoked", "", pi as i32);
+                sched::barney_shot(pi, true);
             }
         }
     }

@@ -10,7 +10,7 @@ pub const FOOTER: usize = 16;
 /// `SPEAKER` lines from `FIRST`, then Barney's, each group at its offset.
 pub mod talk {
     pub const FIRST: u8 = 103;
-    pub const SPEAKER: u8 = 13;
+    pub const SPEAKER: u8 = 19;
     /// TLK_PLHURT1 to 3: the player at half, a quarter and an eighth of full health.
     pub const PLAYER_HURT: u8 = 0;
     /// TLK_WOUND, then TLK_MORTAL.
@@ -22,6 +22,17 @@ pub mod talk {
     pub const ANSWER: u8 = 9;
     pub const ANSWERS: u8 = 3;
     pub const STARE: u8 = 12;
+    // The lines the sound bank has when it has the room, staged only where it has not.
+    /// TLK_STOP (a follower left behind) and TLK_NOSHOOT.
+    pub const STOP: u8 = 13;
+    pub const SCARED: u8 = 14;
+    /// The scientist's SC_HEAL; Barney's BA_KILL in the same place.
+    pub const HEAL: u8 = 15;
+    pub const KILL: u8 = 15;
+    /// Barney's alone: his greeting, and BA_SHOT and BA_MAD to the player who shot him.
+    pub const HELLO: u8 = 16;
+    pub const SHOT: u8 = 17;
+    pub const MAD: u8 = 18;
 }
 
 #[derive(Clone, Copy)]
