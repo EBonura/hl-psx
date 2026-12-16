@@ -69,6 +69,18 @@ fn u32_at(d: &[u8], o: usize) -> Option<u32> {
     ]))
 }
 
+/// What of a placed prop's type word says which actor holds the slot. Bits 10 and 11 are
+/// Look flags (WAIT_TILL_SEEN, a talk prisoner) and bit 9 is SF_MONSTER_GAG: a capture stays
+/// valid across them. The scientist's and Barney's (kinds 0 and 1) gag bit was cooked before
+/// any other monster's and is part of the identity saved cards hold, so theirs counts.
+const fn actor_word(ty: u16) -> u16 {
+    if ty as u8 <= 1 {
+        ty & !0x0c00
+    } else {
+        ty & !0x0e00
+    }
+}
+
 /// The identity of a cooked map whose entity, prop and logic sections are
 /// written (the header offsets patched). None when a section runs past the
 /// end of `d`.
@@ -107,9 +119,7 @@ pub fn identity(d: &[u8]) -> Option<u16> {
     };
     h = step(h, n_props as u16);
     for i in 0..n_props {
-        // Bits 10 and 11 of the type word are Look flags (WAIT_TILL_SEEN, a talk prisoner), not
-        // which actor holds the slot: a capture stays valid across them.
-        h = step(h, u16_at(d, prop_off + 4 + i * cooked::PROP_RECORD_SIZE)? & !0x0c00);
+        h = step(h, actor_word(u16_at(d, prop_off + 4 + i * cooked::PROP_RECORD_SIZE)?));
     }
     h = step(h, n_sprites);
     Some(finish(h))
@@ -335,6 +345,17 @@ mod tests {
         logic[1].0 |= cooked::LOGIC_KIND_WIDE;
         ents[2].1 |= cooked::ENTITY_KIND_WIDE_MOVE;
         assert_eq!(a, identity(&blob(&logic, &ents, &PROPS)).unwrap());
+    }
+
+    #[test]
+    fn a_monsters_gag_flag_does_not_change_it() {
+        let a = identity(&blob(&LOGIC, &ENTS, &PROPS)).unwrap();
+        let mut props = PROPS;
+        props[1] |= 0x0200;
+        assert_eq!(a, identity(&blob(&LOGIC, &ENTS, &props)).unwrap());
+        // A talker's always counted.
+        let quiet = identity(&blob(&LOGIC, &ENTS, &[0x0201, 9])).unwrap();
+        assert_ne!(quiet, identity(&blob(&LOGIC, &ENTS, &[1, 9])).unwrap());
     }
 
     #[test]

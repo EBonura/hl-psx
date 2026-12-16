@@ -458,6 +458,16 @@ unsafe fn staged(id: u8) -> Option<([u8; 2], psx_asset::Audio<'static>)> {
     Some((window.slots, psx_asset::Audio::from_bytes(window.clip(id)?).ok()?))
 }
 
+/// The room's speech holds line `id`.
+pub unsafe fn has_line(id: u8) -> bool {
+    #[cfg(hl_voice_windows)]
+    if staged(id).is_some() {
+        return true;
+    }
+    let _ = id;
+    false
+}
+
 #[inline]
 pub unsafe fn play_voice_authored(
     local_id: u8,
@@ -498,6 +508,12 @@ pub unsafe fn dialogue_pitch(percent: u8) {
     let base = core::ptr::read_volatile((at + psx_hw::spu::voice::PITCH) as *const u16) as u32;
     let pitch = (base * percent as u32 / 100).clamp(1, 0x3fff);
     psx_spu::Voice::new(voice).set_pitch(psx_spu::Pitch::raw(pitch as u16));
+}
+
+/// Whether the line just started plays on the dialogue voice (else on the borrowed one).
+#[inline]
+pub unsafe fn on_dialogue_voice() -> bool {
+    state().speech_voice() == 15
 }
 
 /// Silence `owner`'s line: a speaker died mid-sentence (CTalkMonster::Killed

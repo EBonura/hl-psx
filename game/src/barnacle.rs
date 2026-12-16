@@ -24,6 +24,8 @@ const PULL_XZ: i32 = 1;
 const PLAYER_TOP: i32 = 56;
 const HUMAN_TOP: i32 = 92;
 const CHEW_TICKS: u8 = 40;
+/// m_flKillVictimTime: a monster hangs in the jaws for 10 s before the killing bite.
+const HOLD_TICKS: u8 = 200;
 /// The mouth hangs this far below the barnacle's origin, where the tongue starts.
 const MOUTH: i32 = 28;
 
@@ -122,25 +124,38 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
                 if victim == PROP_TARGET_PLAYER {
                     *core::ptr::addr_of_mut!(PULL) = Some(next);
                 } else {
-                    prop_set_pos_exact(m, victim as usize, next);
-                    PROP_STATE[victim as usize] = PROP_STATE_IDLE;
+                    hold(m, victim as usize, next);
                 }
             } else {
-                // At the mouth: the bite is lethal.
-                if victim == PROP_TARGET_PLAYER {
-                    *health = 0;
-                } else {
-                    damage_prop(victim as usize, u8::MAX, false);
-                }
-                // ACT_EAT: chewcycle (2 s) for the chew, with its crunch.
+                // At the mouth. The bite kills the player (CBasePlayer::BarnacleVictimBitten);
+                // a monster is chewed first. ACT_EAT: chewcycle, with its crunch.
                 PROP_STATE[pi] = PROP_STATE_ATTACK;
-                PROP_AI_TIMER[pi] = CHEW_TICKS;
+                PROP_AI_TIMER[pi] = if victim == PROP_TARGET_PLAYER {
+                    *health = 0;
+                    CHEW_TICKS
+                } else {
+                    HOLD_TICKS
+                };
                 setpiece_sfx::play(hl_format::setpiece_audio::BCL_BITE, b);
                 setpiece_sfx::play(hl_format::setpiece_audio::BCL_CHEW, b);
             }
         }
         PROP_STATE_ATTACK => {
             PROP_AI_TIMER[pi] -= 1;
+            let victim = PROP_AI_TARGET[pi] as usize;
+            if victim < LIVE_PROPS {
+                if PROP_ACTIVE[victim] == 0 || PROP_HEALTH[victim] == 0 {
+                    release(pi);
+                    return;
+                }
+                hold(m, victim, PROP_POS[victim]);
+                if actor_rand(pi, 55, 100) == 0 {
+                    setpiece_sfx::play(hl_format::setpiece_audio::BCL_CHEW, b);
+                }
+                if PROP_AI_TIMER[pi] == 0 {
+                    damage_prop(victim, u8::MAX, false);
+                }
+            }
             if PROP_AI_TIMER[pi] == 0 {
                 release(pi);
             }
@@ -194,6 +209,16 @@ pub(crate) unsafe fn tongue_drop(m: &Map, pi: usize) -> i32 {
         Some((_, tip)) => (PROP_POS[pi][1] - tip[1]).max(0),
         None => 0,
     }
+}
+
+/// Victim `v` hangs at `at` (MOVETYPE_FLY): it neither falls nor acts.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn hold(m: &Map, v: usize, at: [i32; 3]) {
+    PROP_DORMANT[v] &= !PROP_RUNTIME_AIRBORNE;
+    PROP_JUMP[v] = monsterjump::State::EMPTY;
+    prop_set_pos_exact(m, v, at);
+    PROP_STATE[v] = PROP_STATE_IDLE;
 }
 
 #[inline(always)]

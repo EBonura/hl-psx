@@ -17,7 +17,7 @@
 //! Either way the map is re-spawned exactly as a level entry does and the
 //! capture is laid over it; what it does not name (the schedule a monster was
 //! running, a boss's pattern) starts over, and a scripted sequence caught in
-//! the middle plays again from its start.
+//! the middle plays again from its start on the same actor, as GoldSrc's does.
 //!
 //! A capture names records by position, so it carries the identity of the
 //! map it was taken on (the cook's digest of the logic, entity and prop
@@ -64,11 +64,8 @@ const OCC_STATE: u8 = PROP_SCI_FOLLOWING
     | PROP_SCRIPT_NOINTERRUPT
     | PROP_SCI_HELLO_SAID;
 
-/// A scripted sequence playing when the capture was taken: restoring it plays
-/// it again from the start (its trigger has already fired).
-const SCRIPT_IN_FLIGHT: u8 = LOGIC_STATE_GOING_UP;
-
-/// Per-monster extra byte (flags bit 7): what follows it.
+/// Per-monster extra byte (flags bit 7): what follows it, and above these bits
+/// what a corpse looks like (`corpse_look`).
 const EXT_MAKER: u8 = 1;
 const EXT_POS: u8 = 2;
 const EXT_HEAL: u8 = 4;
@@ -136,6 +133,8 @@ static mut ARMED: u16 = NO_KEY;
 static mut PROPS_AT: u16 = 0;
 static mut TRAINS_AT: u16 = 0;
 static mut TRAM_AT: u16 = 0;
+/// The format of the capture `apply_world` laid (0: none, or a stale one).
+static mut FORMAT: u8 = 0;
 /// The running map's dimensions and tick, refreshed every simulation tick so a
 /// capture can run from the pause menu, which has no map in hand.
 static mut DIMS: (u16, u16, u16) = (0, 0, 0);
@@ -678,6 +677,16 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
                     ext |= EXT_HEAL;
                 }
             }
+            if PROP_HEALTH[pi] == 0 {
+                let variant = PROP_POSE_VARIANT[pi];
+                ext |= corpse_bits(if PROP_FADING[pi] != 0 {
+                    CORPSE_FADING
+                } else if variant & pose_variants::DEATH != 0 {
+                    variant & pose_variants::SLOT
+                } else {
+                    0
+                });
+            }
         }
         if !p.read {
             flags = (PROP_ACTIVE[pi] != 0) as u8
@@ -744,6 +753,12 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
                 if flags & 2 == 0 {
                     PROP_STATE[pi] = PROP_STATE_DEAD;
                     PROP_DEATH_START[pi] = tick.wrapping_sub(300);
+                    // The pose it fell in; a body that was fading is gone.
+                    match if p.ver > VERSION_12 { corpse_look(ext) } else { 0 } {
+                        0 => {}
+                        CORPSE_FADING => PROP_FADING[pi] = 1,
+                        slot => PROP_POSE_VARIANT[pi] = slot | pose_variants::DEATH,
+                    }
                 }
                 if placed {
                     PROP_POS[pi] = pos;
@@ -762,23 +777,22 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
     }
 }
 
-/// Mark (or, with `on` false, unmark) every scripted sequence whose actor is
-/// playing it, so a capture can tell it from one waiting for its trigger.
+/// Mark (or, with `on` false, unmark) every scripted sequence that owns an
+/// actor with which one it is (`script_mark`).
 #[optimize(size)]
-unsafe fn mark_scripts_in_flight(on: bool) {
+unsafe fn mark_script_actors(on: bool) {
     let n = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let mut pi = 0;
     while pi < n {
-        if PROP_ACTIVE[pi] != 0
-            && PROP_SCRIPT_LI[pi] != u16::MAX
-            && !scientist_logic::script_is_primed(PROP_SCRIPT_MODE[pi])
-        {
+        if PROP_ACTIVE[pi] != 0 && PROP_SCRIPT_LI[pi] != u16::MAX {
             let li = prop_script_li(pi);
             if li < MAX_LOGIC && LOGIC_KIND[li] == map::LOGIC_SCRIPTED {
+                let primed = scientist_logic::script_is_primed(PROP_SCRIPT_MODE[pi]);
+                let mark = script_mark(pi, primed, PLACED.n);
                 let (from, to) = if on {
-                    (LOGIC_STATE_BOTTOM, SCRIPT_IN_FLIGHT)
+                    (LOGIC_STATE_BOTTOM, mark)
                 } else {
-                    (SCRIPT_IN_FLIGHT, LOGIC_STATE_BOTTOM)
+                    (mark, LOGIC_STATE_BOTTOM)
                 };
                 if LOGIC_STATE[li] == from {
                     LOGIC_STATE[li] = to;
@@ -794,9 +808,9 @@ unsafe fn mark_scripts_in_flight(on: bool) {
 #[optimize(size)]
 unsafe fn walk_capture(p: &mut Port) {
     let (nlogic, nents, tick) = DIMS;
-    mark_scripts_in_flight(true);
+    mark_script_actors(true);
     walk_world(p, nlogic as usize, nents as usize, false, tick);
-    mark_scripts_in_flight(false);
+    mark_script_actors(false);
     walk_props(p, None, tick);
 }
 
@@ -1013,6 +1027,7 @@ pub unsafe fn tick() -> u16 {
 #[optimize(size)]
 #[link_section = ".text.overlay.load.snap_apply_world"]
 pub unsafe fn apply_world(m: &Map, nlogic: usize, nents: usize) {
+    FORMAT = 0;
     let Some((at, len, tick, save)) = armed_entry() else {
         return;
     };
@@ -1024,6 +1039,7 @@ pub unsafe fn apply_world(m: &Map, nlogic: usize, nents: usize) {
         return;
     }
     let ver = p.ver;
+    FORMAT = ver;
     let mut p = Port::new(buf, len, PROPS_AT as usize, true);
     p.ver = ver;
     walk_props(&mut p, Some(m), tick);
@@ -1122,14 +1138,8 @@ pub unsafe fn apply_tram() {
     }
 }
 
-/// The scripted sequences of a restored map: one that has played (removed) no
-/// longer takes its actor; one caught playing, or waiting for its actor,
-/// starts again. The rest are primed as on a fresh start.
+/// What the capture just laid does with scripted sequence `li`.
 #[inline(always)]
-pub unsafe fn script_restart(li: usize) -> bool {
-    if LOGIC_STATE[li] == SCRIPT_IN_FLIGHT || LOGIC_STATE[li] == LOGIC_STATE_WAITING {
-        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
-        return true;
-    }
-    false
+pub unsafe fn script_resume_of(li: usize) -> ScriptResume {
+    script_resume(LOGIC_STATE[li], LOGIC_STATE_WAITING, FORMAT)
 }

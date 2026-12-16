@@ -309,7 +309,7 @@ func_door|dmg|yes|cook:"lip"|-|travel, return delay, mastered lock, close-only o
 func_door|flag:1|yes|game:SF_DOOR_START_OPEN|-|starts open
 func_door|flag:256|yes|game:SF_DOOR_USE_ONLY|-|touch does not open it
 func_door|flag:32|yes|game:SF_DOOR_TOGGLE|-|toggle
-func_door|flag:4|partial|game:fn logic_activate_door_linked|-|DONT_LINK: untargeted doors link by cooked group, not by flag
+func_door|flag:4|na|-|-|DONT_LINK is a Quake leftover: Half-Life doors never link
 func_door|flag:512|na|-|-|monsters opening doors is the AI contract
 func_door|flag:8|yes|cook:passable_door|unit:passable_doors_and_trains_cook_without_collision|SOLID_NOT; was solid before the passable fix
 func_door|globalname|na|-|-|editor leftovers retail ignores for func_door
@@ -658,17 +658,17 @@ func_tankrocket|spritesmoke|cosmetic|-|-|not read anywhere (muzzle flash, smoke 
 func_tankrocket|yawrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
 func_tankrocket|yawrate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
 func_tankrocket|yawtolerance|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
-func_trackautochange|@class|partial|cook:"func_trackautochange"|-|minimal junction button routing
-func_trackautochange|bottomtrack|partial|game:fn tram_path_track_use|-|as func_trackchange
-func_trackautochange|height|partial|game:fn tram_path_track_use|-|as func_trackchange
-func_trackautochange|movesnd|cosmetic|-|-|not read; platform move sounds are not played for the junction button
+func_trackautochange|@class|yes|cook:"func_trackautochange"|unit:tram_lift_rides_down_and_turns_with_the_car|cooked as a func_platrot that goes down with the car
+func_trackautochange|bottomtrack|yes|cook:trackchanges|-|the cooked tram path crosses from toptrack to bottomtrack
+func_trackautochange|height|yes|cook:authored_height|unit:tram_lift_rides_down_and_turns_with_the_car|as func_platrot
+func_trackautochange|movesnd|cosmetic|-|-|cook: PLAT_MOVE_SOUNDS / PLAT_STOP_SOUNDS ordinals
 func_trackautochange|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
 func_trackautochange|rendercolor|cosmetic|-|-|not read by brush_render_class
-func_trackautochange|rotation|partial|game:fn tram_path_track_use|-|as func_trackchange
+func_trackautochange|rotation|yes|cook:full_rotation|unit:tram_lift_rides_down_and_turns_with_the_car|as func_platrot
 func_trackautochange|sounds|cosmetic|-|-|not read; platform move sounds are not played for the junction button
-func_trackautochange|speed|partial|game:fn tram_path_track_use|-|as func_trackchange
-func_trackautochange|stopsnd|cosmetic|-|-|not read; platform move sounds are not played for the junction button
-func_trackautochange|toptrack|partial|game:fn tram_path_track_use|-|as func_trackchange
+func_trackautochange|speed|yes|cook:LOGIC_FUNC_DOOR|unit:tram_lift_rides_down_and_turns_with_the_car|as func_platrot
+func_trackautochange|stopsnd|cosmetic|-|-|cook: PLAT_MOVE_SOUNDS / PLAT_STOP_SOUNDS ordinals
+func_trackautochange|toptrack|yes|cook:trackchanges|-|the cooked tram path crosses from toptrack to bottomtrack
 func_trackautochange|train|partial|game:fn tram_path_track_use|-|as func_trackchange
 func_trackchange|@class|partial|cook:"func_trackchange"|-|minimal junction button routing
 func_trackchange|@use|partial|game:fn tram_path_track_use|-|junction button only

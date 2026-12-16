@@ -50,9 +50,66 @@ impl State {
         })
     }
 }
+/// CHeadCrab::HandleAnimEvent's leap at an eye `to` away from the crab's origin, as an
+/// impulse in sixteenths of a unit a tick: up as fast as gravity (800) takes back over the
+/// eye's height (16 at least), over the floor so that it is there at the top, and no faster
+/// than 650 units a second in all.
+#[optimize(size)]
+pub fn leap(to: [i32; 3]) -> [i16; 3] {
+    use psx_math::int32::isqrt_i32;
+    let height = to[1].clamp(16, 1024);
+    let up = isqrt_i32(1600 * height).max(1);
+    // The rise lasts up / 800 seconds.
+    let mut v = [to[0] * 800 / up, up, to[2] * 800 / up];
+    let speed = isqrt_i32(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if speed > 650 {
+        v = v.map(|c| c * 650 / speed);
+    }
+    // 16 sixteenths over 20 ticks.
+    v.map(|c| (c * 4 / 5) as i16)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Fly `v` as prop_air_tick does (one gravity before the move, one after).
+    fn fly(v: [i16; 3]) -> ([i32; 3], usize) {
+        let mut s = State::EMPTY;
+        s.start();
+        s.launch(v, true);
+        let (mut p, mut top, mut t) = ([0i32; 3], [0i32; 3], 0);
+        loop {
+            let d = s.step([s.velocity[0], s.velocity[1] + 16, s.velocity[2]]);
+            s.velocity[1] += 32;
+            p = [p[0] + d[0], p[1] - d[1], p[2] + d[2]];
+            t += 1;
+            if p[1] > top[1] {
+                top = p;
+            }
+            if p[1] <= 0 {
+                return (top, t);
+            }
+        }
+    }
+    #[test]
+    fn a_crab_leaps_in_an_arc_that_tops_out_at_the_eye() {
+        // Gordon standing 160 units off: his eye is 64 over the crab's floor.
+        let (top, ticks) = fly(leap([160, 64, 0]));
+        assert!((62..=65).contains(&top[1]), "{top:?}");
+        assert!((140..=170).contains(&top[0]), "{top:?}");
+        assert!((15..=17).contains(&ticks), "{ticks}");
+        // An eye below it still gets the 16 unit hop.
+        let (top, _) = fly(leap([0, -40, 60]));
+        assert!((14..=17).contains(&top[1]), "{top:?}");
+    }
+    #[test]
+    fn a_crab_never_leaps_faster_than_650() {
+        for d in [200, 256] {
+            let v = leap([d, 64, 0]).map(|c| c as i32 * 5 / 4);
+            assert!(v[0] * v[0] + v[1] * v[1] <= 652 * 652, "{v:?}");
+        }
+        let v = leap([256, 64, 0]).map(|c| c as i32 * 5 / 4);
+        assert!(v[0] < 600 && v[1] < 300, "both parts are scaled: {v:?}");
+    }
     #[test]
     fn airborne_contact_changes_horizontal_motion_without_vertical_reboost() {
         let mut s = State::EMPTY;

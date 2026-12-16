@@ -109,6 +109,8 @@ use psx_goldsrc::pushable;
 mod probe;
 #[cfg(feature = "reference-trace")]
 mod reference_trace;
+#[cfg(feature = "logic-sweep")]
+mod sweep;
 mod render;
 #[cfg(feature = "route-follow")]
 use psx_goldsrc::route_follow;
@@ -136,6 +138,7 @@ mod player_rules;
 #[cfg_attr(feature = "semantic-input", allow(dead_code))]
 mod save;
 mod scientist_logic;
+mod talk_lines;
 mod loadmark;
 mod loadovl;
 mod scratchpad;
@@ -1097,10 +1100,11 @@ fn prop_talk_prisoner(m: &Map, pi: usize) -> bool {
 
 /// Cook flag, bit 10 of the type word: SF_MONSTER_WAIT_TILL_SEEN.
 const PROP_WAIT_TILL_SEEN_BIT: u16 = 0x0400;
-/// Cook flag, bit 9 of the type word: a scientist or Barney with SF_MONSTER_GAG.
+/// Cook flag, bit 9 of the type word: SF_MONSTER_GAG.
 const PROP_TALK_GAG_BIT: u16 = 0x0200;
 
-/// SF_MONSTER_GAG on a placed talk monster: CTalkMonster::FOkToSpeak always refuses.
+/// SF_MONSTER_GAG on a placed monster: CTalkMonster::FOkToSpeak always refuses, and
+/// CBaseMonster::RunAI plays no idle sound.
 #[inline]
 pub(crate) fn prop_talk_gag(m: &Map, pi: usize) -> bool {
     pi < m.n_props && m.prop(pi).0 & PROP_TALK_GAG_BIT != 0
@@ -1390,21 +1394,7 @@ const HEADCRAB_ATTACK_DAMAGE: u16 = 6;
 const HEADCRAB_ATTACK_COOLDOWN: u8 = 35;
 const HEADCRAB_ATTACK_TICKS: u8 = 21;
 const HEADCRAB_ATTACK_IMPACT_TICK: u8 = 13;
-/// A leaping headcrab's step per tick (x, z), set once at the launch (`leap_step`).
-static mut CRAB_LEAP: [[i16; 2]; LIVE_PROPS] = [[0; 2]; LIVE_PROPS];
-/// Whether a leaping headcrab touched its target in the air this leap (CHeadCrab::LeapTouch).
-static mut CRAB_TOUCHED: [bool; LIVE_PROPS] = [false; LIVE_PROPS];
 
-/// The per-tick step of a headcrab leap from `from` at `aim`: the whole distance over the
-/// eight flight ticks, at most 650 units a second (CHeadCrab::HandleAnimEvent caps the
-/// launch speed), 32 a tick at 20 ticks a second.
-fn leap_step(from: [i32; 3], aim: [i32; 3]) -> [i16; 2] {
-    let flight = (HEADCRAB_ATTACK_TICKS - HEADCRAB_ATTACK_IMPACT_TICK) as i32;
-    let (dx, dz) = (aim[0] - from[0], aim[2] - from[2]);
-    let len = isqrt_i32(dx * dx + dz * dz).max(1);
-    let per_tick = (len / flight).clamp(1, 32);
-    [(dx * per_tick / len) as i16, (dz * per_tick / len) as i16]
-}
 const HEADCRAB_BITE_RANGE2: i32 = 48 * 48;
 const BARNEY_ATTACK_RANGE2: i32 = 1024 * 1024;
 /// m_flDistLook squared: every monster but the leech looks 2,048 units (MonsterInit), in
@@ -4357,27 +4347,54 @@ const TALKING_VOICE_AUTONOMOUS: u8 = 0x80;
 /// follows the sample until `TALKING_CUE_END`.
 const TALKING_VOICE_CUE: u8 = 0x40;
 static mut TALKING_CUE_END: u16 = 0;
+/// Who is heard on each of the two speech voices and until when: every speaker's own
+/// mouth follows its own sample, also while another one talks over it.
+static mut MOUTHS: [talk_lines::Mouth; 2] = [talk_lines::Mouth::SHUT; 2];
 
-/// CTalkMonster::PlaySentence's shared side for a talker's own line of `ticks`: the talk
-/// lock (g_talkWaitTime, the line's end plus two seconds: `talk_wait_ready`) and the mouth
-/// while bank sample `bank_id` plays (`u8::MAX`: a line the bank does not hold, silent). A
-/// line another talker is still speaking keeps the lock: the dialogue channel's line is
-/// never cut short by it.
-pub(crate) unsafe fn talker_line_lock(pi: usize, ticks: u16, bank_id: u8) {
-    if TALKING_PROP != TALKING_PROP_NONE
-        && TALKING_PROP as usize != pi
-        && !time_reached(SIM_NOW, TALKING_UNTIL)
-    {
-        return;
-    }
+/// CTalkMonster::PlaySentence for talker `pi`: it talks for the authored `ticks`
+/// (IsTalking), every other talker waits for those plus two seconds (g_talkWaitTime:
+/// `talk_wait_ready`), and it will not greet the player any more. `voice` is the line with
+/// its `TALKING_VOICE_*` bits.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn talker_line(pi: usize, voice: u8, ticks: u16) {
     TALKING_PROP = pi as u8;
-    TALKING_VOICE = TALKING_VOICE_CUE | TALKING_VOICE_AUTONOMOUS;
+    TALKING_VOICE = voice;
     TALKING_UNTIL = SIM_NOW.wrapping_add(ticks.max(1));
-    TALKING_CUE_END = SIM_NOW.wrapping_add(if bank_id == u8::MAX {
-        0
-    } else {
-        sfx::voice_ticks(bank_id)
-    });
+    sched::talk_for(pi, ticks, voice & TALKING_VOICE_AUTONOMOUS == 0);
+    prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
+}
+
+/// SentenceStop: speaker `pi` goes quiet and shuts its mouth. Its talk time runs on.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn sentence_stop(pi: usize) {
+    sfx::stop_speech(sfx::speech_owner_prop(pi));
+    for mouth in &mut *core::ptr::addr_of_mut!(MOUTHS) {
+        mouth.shut(pi);
+    }
+}
+
+/// CTalkMonster::ShutUpFriends: every living friend of `pi` in a clear line from its
+/// origin to the top of theirs stops its sentence.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn shut_up_friends(m: &Map, pi: usize) {
+    let movers = &(&*core::ptr::addr_of!(MOVERS))[..MOVER_COUNT];
+    let from = [PROP_POS[pi][0], PROP_POS[pi][1] + 1, PROP_POS[pi][2]];
+    for mouth in *core::ptr::addr_of!(MOUTHS) {
+        let fi = mouth.speaker as usize;
+        if fi != pi
+            && fi < PROP_COUNT
+            && PROP_HEALTH[fi] != 0
+            && prop_is_human_hot_candidate(PROP_KIND[fi])
+        {
+            let p = PROP_POS[fi];
+            if actor_sight_clear(m, movers, from, [p[0], p[1] + scientist_top(fi), p[2]]) {
+                sentence_stop(fi);
+            }
+        }
+    }
 }
 
 /// FIdleSpeak's "didn't speak" (g_talkWaitTime = 0): the lock opens, unless a line is
@@ -4588,10 +4605,6 @@ unsafe fn prop_client_push_set(pi: usize, enabled: bool) {
     }
 }
 
-#[inline(always)]
-unsafe fn prop_is_talking(pi: usize, now: u16) -> bool {
-    TALKING_PROP as usize == pi && !time_reached(now, TALKING_UNTIL)
-}
 static mut OCC_EYE_ANCHOR: [i32; 3] = [i32::MIN / 2; 3];
 static mut OCC_EYE_LEAF: i32 = -1;
 const OCC_EYE_MOVE_THRESHOLD: u32 = 32;
@@ -9398,7 +9411,11 @@ fn logic_player_touch_candidate(rec: map::LogicEnt) -> bool {
         | map::LOGIC_TRIGGER_ENDSECTION => true,
         map::LOGIC_TRIGGER_CHANGELEVEL => (rec.spawnflags & SF_CHANGELEVEL_USE_ONLY) == 0,
         map::LOGIC_FUNC_BUTTON => (rec.spawnflags & SF_BUTTON_TOUCH_ONLY) != 0,
-        map::LOGIC_FUNC_DOOR => rec.targetname == 0 && (rec.spawnflags & SF_DOOR_USE_ONLY) == 0,
+        // A door something targets only answers with its locked sound.
+        map::LOGIC_FUNC_DOOR => {
+            (rec.targetname == 0 || rec.flags != u8::MAX)
+                && (rec.spawnflags & SF_DOOR_USE_ONLY) == 0
+        }
         map::LOGIC_TRIGGER_TELEPORT | map::LOGIC_TRIGGER_GRAVITY => {
             (rec.spawnflags & SF_TRIGGER_NOCLIENTS) == 0
         }
@@ -9711,7 +9728,7 @@ unsafe fn resolve_player_actor_collision(player: &mut phys::Player, start: [i32;
         );
         return;
     }
-    if prop_is_talking(best_prop, SIM_NOW) {
+    if sched::talking(best_prop) {
         #[cfg(feature = "reference-trace")]
         reference_trace::talk(
             SIM_NOW,
@@ -10910,39 +10927,35 @@ unsafe fn master_ok(_m: &Map, nlogic: usize, master_name: u16) -> bool {
     !found
 }
 
-unsafe fn logic_activate_door_linked(
+/// PlayLockSounds: the authored lock sound `id` of a door or button, at most
+/// once per `wait` ticks. Without an authored sound there is none.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn play_lock_cue(li: usize, rec: &map::LogicEnt, id: u8, now: u16, wait: u16) {
+    static mut LAST: trigger_rules::LockCue = trigger_rules::LockCue::NONE;
+    if id != u8::MAX && (*core::ptr::addr_of_mut!(LAST)).due(li as u16, now, wait) {
+        sfx::play_map_world(id, logic_center(*rec));
+    }
+}
+
+/// CBaseDoor::DoorTouch for the player. A door something targets never opens
+/// by touch: pushing against it plays its locked sound.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn logic_touch_door(
     m: &Map,
     nlogic: usize,
     nents: usize,
     li: usize,
     rec: map::LogicEnt,
-    use_type: u8,
+    now: u16,
 ) {
-    // Master lock: a mastered door won't open until its multisource is satisfied.
-    if !master_ok(m, nlogic, rec.arg1) {
-        if rec.flags != u8::MAX {
-            sfx::play_map_world(rec.flags, logic_center(rec));
-        } else {
-            sfx::play(sfx::DRY);
-        }
-        return;
-    }
-    logic_activate_door(nents, li, rec, use_type);
-    if rec.arg0 == 0 {
-        return;
-    }
-    let mut oi = 0usize;
-    while oi < nlogic {
-        if oi != li
-            && LOGIC_STATE[oi] != LOGIC_STATE_REMOVED
-            && LOGIC_KIND[oi] == map::LOGIC_FUNC_DOOR
-        {
-            let other = m.logic(oi);
-            if other.targetname == 0 && other.arg0 == rec.arg0 {
-                logic_activate_door(nents, oi, other, use_type);
-            }
-        }
-        oi += 1;
+    if trigger_rules::door_touch_opens(rec.targetname != 0, master_ok(m, nlogic, rec.arg1)) {
+        logic_activate_door(nents, li, rec, map::USE_TOGGLE);
+    } else if LOGIC_STATE[li] == LOGIC_STATE_BOTTOM
+        && phys::player_touched_mover(rec.brush as usize)
+    {
+        play_lock_cue(li, &rec, rec.flags, now, trigger_rules::DOOR_LOCK_CUE_TICKS);
     }
 }
 
@@ -11332,19 +11345,16 @@ unsafe fn logic_activate_button(
         return;
     };
     // Master lock: a mastered button is inert until its multisource is satisfied.
-    if !master_ok(m, nlogic, rec.arg1) {
-        if rec.sound1 != u8::MAX {
-            sfx::play_map_world(rec.sound1, logic_center(*rec));
-        } else {
-            sfx::play(sfx::DRY);
-        }
-        return;
-    }
-    if rec.sound0 != u8::MAX {
+    let cue = trigger_rules::button_cue(action, master_ok(m, nlogic, rec.arg1), from_touch);
+    if cue.noise && rec.sound0 != u8::MAX {
         sfx::play_map_world(rec.sound0, logic_center(*rec));
     }
-    if rec.flags != u8::MAX {
-        sfx::play_map_world(rec.flags, logic_center(*rec));
+    if cue.locked || cue.unlocked {
+        let id = if cue.locked { rec.sound1 } else { rec.flags };
+        play_lock_cue(li, rec, id, now, trigger_rules::BUTTON_LOCK_CUE_TICKS);
+    }
+    if cue.locked {
+        return;
     }
     match action {
         ButtonAction::Press => {
@@ -12105,16 +12115,17 @@ unsafe fn script_tick_studio_events(m: &Map, pi: usize, idle: bool) {
 /// clip until Use advances m_startTime. Encode that ownership in the existing
 /// script-mode high bit; no new actor array is required.
 #[link_section = ".text.overlay.load.script_prime_idle_actor"]
-unsafe fn script_prime_idle_actor(m: &Map, li: usize, rec: map::LogicEnt, pi: usize) {
-    script_assign_actor(m, li, rec, pi, 0);
+unsafe fn script_prime_idle_actor(m: &Map, li: usize, rec: map::LogicEnt, pi: usize, start: u16) {
+    script_assign_actor(m, li, rec, pi, start);
     PROP_SCRIPT_MODE[pi] = scientist_logic::script_primed_mode(PROP_SCRIPT_MODE[pi]);
     // The play gesture begins only when this same script is later fired. The
     // idle clip remains loaded and suspends ordinary AI while primed.
     PROP_SCRIPT_PLAY_CLIP[pi] = 0xFF;
     PROP_STATE[pi] = PROP_STATE_IDLE;
     // The gameplay clock is map-local, but SIM_NOW still contains the previous
-    // room's last tick while a changelevel initializes this room.
-    PROP_SCRIPT_PLAY_UNTIL[pi] = scientist_logic::SCRIPT_PRIME_DELAY_TICKS;
+    // room's last tick while a changelevel initializes this room. A restored
+    // map resumes its clock at `start`.
+    PROP_SCRIPT_PLAY_UNTIL[pi] = start.wrapping_add(scientist_logic::SCRIPT_PRIME_DELAY_TICKS);
 }
 
 /// Gate the staged half of a targeted scripted_sequence outside tick_props so
@@ -12679,18 +12690,16 @@ unsafe fn logic_use_entity_step(
             } else {
                 rec.origin
             };
-            if speaker != TALKING_PROP_NONE {
-                // PlayScriptedSentence explicitly forgets CLIENT_PUSH.
-                prop_client_push_set(speaker as usize, false);
-            }
-            if rec.spawnflags & SF_SENTENCE_SHUT_UP_FRIENDS != 0 && TALKING_PROP != speaker {
-                // ShutUpFriends: every friend's SentenceStop. The talk gate lets one
-                // friend talk at a time, so stopping that talker silences them all.
-                if TALKING_PROP != TALKING_PROP_NONE {
-                    sfx::stop_speech(sfx::speech_owner_prop(TALKING_PROP as usize));
+            // CTalkMonster::PlayScriptedSentence. The G-Man and the hologram are no talk
+            // monsters: their lines quiet nobody and hold nobody back.
+            let friend = speaker != TALKING_PROP_NONE
+                && prop_is_human_hot_candidate(PROP_KIND[speaker as usize]);
+            if friend {
+                if rec.spawnflags & SF_SENTENCE_SHUT_UP_FRIENDS != 0 {
+                    shut_up_friends(m, speaker as usize);
                 }
-                TALKING_PROP = TALKING_PROP_NONE;
-                TALKING_UNTIL = now;
+                // It explicitly forgets CLIENT_PUSH.
+                prop_client_push_set(speaker as usize, false);
             }
             // The actor's own voice channel, else the sentence entity's.
             let owner = if speaker != TALKING_PROP_NONE {
@@ -12699,23 +12708,26 @@ unsafe fn logic_use_entity_step(
                 sfx::speech_owner_logic(li)
             };
             let ticks = sfx::play_voice_authored(rec.arg0 as u8, sound_pos, rec.flags, rec.sound1, owner);
-            if ticks != 0 && speaker != TALKING_PROP_NONE {
-                sfx::dialogue_pitch(talker_voice_pitch(speaker as usize));
-                TALKING_PROP = speaker;
-                TALKING_VOICE = rec.arg0 as u8;
-                TALKING_UNTIL = now.wrapping_add(ticks);
-                // CTalkMonster::PlaySentence marks bit_saidHelloPlayer for
-                // every spoken line, including PlayScriptedSentence. A named
-                // lobby actor that already delivered authored dialogue must
-                // not later add an autonomous greeting.
-                if prop_is_human_hot_candidate(PROP_KIND[speaker as usize]) {
-                    prop_scientist_set_flag(speaker as usize, PROP_SCI_HELLO_SAID, true);
-                }
-            }
             if speaker != TALKING_PROP_NONE {
+                let pi = speaker as usize;
+                if ticks != 0 {
+                    sfx::dialogue_pitch(talker_voice_pitch(pi));
+                    mouth_follows(pi, ticks);
+                }
+                // m_flDuration: what the rearm time holds above the refire.
+                let refire = if rec.aux_count != 0 {
+                    m.logic_aux(rec.first_aux).delay_ticks
+                } else {
+                    0
+                };
+                let duration = rec.speed.saturating_sub(refire);
+                if friend {
+                    talker_line(pi, rec.arg0 as u8, duration);
+                } else {
+                    sched::talk_for(pi, duration, true);
+                }
                 // The seated scientists and G-Man also keep a talk target,
                 // even though they do not use the standing NPC scheduler.
-                let pi = speaker as usize;
                 sched::set_talk_target(pi, sentence_listener(m, rec, pi));
             }
             logic_sub_use_targets(m, nlogic, nents, li, &rec, now, map::USE_TOGGLE, depth + 1);
@@ -12836,7 +12848,12 @@ unsafe fn logic_use_entity_quiet(
                 );
             }
         }
-        map::LOGIC_FUNC_DOOR => logic_activate_door_linked(m, nlogic, nents, li, rec, use_type),
+        // CBaseDoor::Use on a mastered door that is still locked does nothing.
+        map::LOGIC_FUNC_DOOR => {
+            if master_ok(m, nlogic, rec.arg1) {
+                logic_activate_door(nents, li, rec, use_type);
+            }
+        }
         map::LOGIC_TANK => tank_use(li, use_type, now),
         map::LOGIC_MORTAR_FIELD => mortar::field_use(m, nlogic, rec, now),
         map::LOGIC_MULTI_MANAGER => {
@@ -14758,21 +14775,19 @@ unsafe fn prop_use_reply(pi: usize, action: u8, now: u16) {
         }
     }
     let duration = talker_say(voice, pi);
-    TALKING_PROP = pi as u8;
-    // Only PlayScriptedSentence sets m_useTime. A direct reply may be
-    // interrupted by another +use. Keep the mouth on the sample clock
-    // and the shared talk lock on the authored duration (20 Hz).
-    TALKING_VOICE = MAP_TALK_IDS[group * 3 + action as usize]
-        | TALKING_VOICE_CUE
-        | TALKING_VOICE_AUTONOMOUS;
     TALKING_CUE_END = now.wrapping_add(duration);
     let ticks = if action == 2 {
         40
     } else {
         56 + actor_rand(pi, 14, 9) as u16
     };
-    TALKING_UNTIL = now.wrapping_add(ticks);
-    prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
+    // Only PlayScriptedSentence sets m_useTime. A direct reply may be
+    // interrupted by another +use.
+    talker_line(
+        pi,
+        MAP_TALK_IDS[group * 3 + action as usize] | TALKING_VOICE_CUE | TALKING_VOICE_AUTONOMOUS,
+        ticks,
+    );
     if sched::runs(PROP_KIND[pi]) {
         if action != 2 {
             sched::set_talk_target(pi, PROP_TARGET_PLAYER);
@@ -14888,9 +14903,7 @@ unsafe fn logic_try_use(
     while pi < nprops {
         if prop_is_human(PROP_KIND[pi])
             && PROP_ACTIVE[pi] != 0
-            && !(TALKING_PROP == pi as u8
-                && TALKING_VOICE & TALKING_VOICE_AUTONOMOUS == 0
-                && !time_reached(now, TALKING_UNTIL))
+            && !sched::in_scripted_line(pi)
         {
             let following = prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
             let action = scientist_logic::follow_use(
@@ -15357,7 +15370,7 @@ unsafe fn logic_touch_triggers(
                     #[cfg(feature = "interaction-probe")]
                     let probe_hold = probe::hold_changelevel();
                     #[cfg(not(feature = "interaction-probe"))]
-                    let probe_hold = false;
+                    let probe_hold = cfg!(feature = "logic-sweep");
                     let gated = if is_cl {
                         (rec.spawnflags & SF_CHANGELEVEL_USE_ONLY) != 0 || probe_hold
                     } else if is_end {
@@ -15422,8 +15435,8 @@ unsafe fn logic_touch_triggers(
                     }
                 }
                 map::LOGIC_FUNC_DOOR => {
-                    if rec.targetname == 0 && (rec.spawnflags & SF_DOOR_USE_ONLY) == 0 {
-                        logic_activate_door_linked(m, nlogic, nents, li, rec, map::USE_TOGGLE);
+                    if (rec.spawnflags & SF_DOOR_USE_ONLY) == 0 {
+                        logic_touch_door(m, nlogic, nents, li, rec, now);
                     }
                 }
                 map::LOGIC_FUNC_BREAKABLE => {
@@ -15680,29 +15693,12 @@ unsafe fn sentence_listener(m: &Map, rec: map::LogicEnt, speaker: usize) -> u8 {
 
 #[inline(never)]
 #[optimize(size)]
-unsafe fn prop_mouth_open(pi: usize, now: u16, map_index: u16) -> u8 {
-    if !prop_is_talking(pi, now) {
+unsafe fn prop_mouth_open(pi: usize, now: u16) -> u8 {
+    let mouths = &mut *core::ptr::addr_of_mut!(MOUTHS);
+    if !talk_lines::heard(mouths, pi, now) {
         return 0;
     }
-    let voice = TALKING_VOICE & TALKING_VOICE_ID_MASK;
-    if TALKING_VOICE & TALKING_VOICE_CUE != 0 {
-        if time_reached(now, TALKING_CUE_END) {
-            return 0;
-        }
-    } else if TALKING_VOICE & TALKING_VOICE_AUTONOMOUS != 0 {
-        // Gold's speech lock is the authored 3.0..3.5 s even when the WAV is
-        // shorter. The mouth controller follows the actual sample, while
-        // Touch continues to honour the full per-actor lock.
-        let talk_start = TALKING_UNTIL.wrapping_sub(scientist_logic::hello_duration_ticks(
-            map_index,
-            scientist_ordinal(pi),
-        ));
-        let sample_ticks = sfx::voice_ticks(voice);
-        if sample_ticks == 0 || time_reached(now, talk_start.wrapping_add(sample_ticks)) {
-            return 0;
-        }
-    }
-    let phase = (now as usize + voice as usize * 7) & (MOUTH_ENVELOPE.len() - 1);
+    let phase = (now as usize + pi * 7) & (MOUTH_ENVELOPE.len() - 1);
     MOUTH_ENVELOPE[phase]
 }
 
@@ -16847,6 +16843,25 @@ fn prop_anim_frame(
         let clip = SEAT_SLOTS[sequence].min(md.clip_count().saturating_sub(1));
         return md.one_shot_clip_phase(clip, ticks, phase);
     }
+    if unsafe {
+        PROP_KIND[pi] == turret_aim::CLOSING_KIND
+            && state != PROP_STATE_DEAD
+            && PROP_DORMANT[pi] & PROP_RUNTIME_TURRET_DEPLOYED != 0
+    } {
+        // Opening, closing or open without firing: a pose of the deploy clip.
+        let full = turret_aim::deploy_ticks(turret_aim::CLOSING_KIND);
+        let open = unsafe {
+            turret_aim::opened(turret_aim::CLOSING_KIND, PROP_AI_TIMER[pi], prop_attack_cooldown(pi))
+        };
+        if open < full || state != PROP_STATE_ATTACK || hit_flash > 0 {
+            forget_clip();
+            return if pose {
+                md.one_shot_clip_phase(PROP_CLIP_MOVE, full as usize, open as usize)
+            } else {
+                (0, 0, 0)
+            };
+        }
+    }
     if state == PROP_STATE_IDLE && hit_flash == 0 {
         if let Some(first) = hl_format::map::heal_slot(unsafe { PROP_KIND[pi] }) {
             let left = unsafe { sched::healing_ticks(pi) };
@@ -17265,8 +17280,22 @@ unsafe fn talker_say(voice: u8, pi: usize) -> u16 {
     let duration = sfx::play_voice_world(voice, PROP_POS[pi], sfx::speech_owner_prop(pi));
     if duration != 0 {
         sfx::dialogue_pitch(talker_voice_pitch(pi));
+        mouth_follows(pi, duration);
     }
     duration
+}
+
+/// The line just started moves `pi`'s mouth for the sample's `ticks`, and nobody else's who
+/// was on that voice.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn mouth_follows(pi: usize, ticks: u16) {
+    talk_lines::start(
+        &mut *core::ptr::addr_of_mut!(MOUTHS),
+        sfx::on_dialogue_voice(),
+        pi,
+        SIM_NOW.wrapping_add(ticks),
+    );
 }
 
 #[inline]
@@ -17995,6 +18024,16 @@ unsafe fn prop_air_tick(m: &Map, movers: &[phys::Mover], pi: usize) -> bool {
         cand[2] = pos[2];
         momentum[0] = 0;
         momentum[2] = 0;
+    }
+    if vy < 0 {
+        // A ceiling stops the rise.
+        let top = 2 * prop_hit_extent(ty).1;
+        let from = [cand[0], pos[1] + top, cand[2]];
+        let to = [cand[0], cand[1] + top, cand[2]];
+        if !phys::line_clear_world(m, from, to) || !phys::actor_line_clear_movers(m, movers, from, to) {
+            cand[1] = pos[1];
+            momentum[1] = gravity as i16;
+        }
     }
     if vy > 0 {
         refresh_prop_near_ents(movers, pi);
@@ -19012,7 +19051,9 @@ unsafe fn monster_opens_door(m: &Map, movers: &[phys::Mover], pi: usize, goal: [
     if rec.targetname == 0 && rec.spawnflags & SF_DOOR_USE_ONLY == 0 {
         #[cfg(feature = "interaction-probe")]
         reference_trace::probe_vals(SIM_NOW as u32, "monster_door", &[pi as i32, li as i32]);
-        logic_activate_door_linked(m, m.n_logic, m.n_ents, li, rec, map::USE_TOGGLE);
+        if master_ok(m, m.n_logic, rec.arg1) {
+            logic_activate_door(m.n_ents, li, rec, map::USE_TOGGLE);
+        }
     }
     trigger_rules::wait_at_closed_door(
         rec.spawnflags,
@@ -19761,16 +19802,23 @@ unsafe fn talk_hurt_by_player(pi: usize) {
             PROP_DORMANT[pi] & PROP_RUNTIME_BARNEY_SUSPICIOUS != 0,
             scientist_logic::player_faces(LOGIC_PLAYER_YAW, to_him),
         ) {
-            scientist_logic::HurtReaction::Ignore => return,
+            scientist_logic::HurtReaction::Ignore => {
+                if PROP_AI_TARGET[pi] != PROP_TARGET_PLAYER {
+                    sched::barney_shot(pi, false);
+                }
+                return;
+            }
             scientist_logic::HurtReaction::Suspicious => {
                 #[cfg(feature = "interaction-probe")]
                 reference_trace::probe(SIM_NOW as u32, "suspicious", "", pi as i32);
                 PROP_DORMANT[pi] |= PROP_RUNTIME_BARNEY_SUSPICIOUS;
+                sched::barney_shot(pi, false);
                 return;
             }
             scientist_logic::HurtReaction::Provoked => {
                 #[cfg(feature = "interaction-probe")]
                 reference_trace::probe(SIM_NOW as u32, "provoked", "", pi as i32);
+                sched::barney_shot(pi, true);
             }
         }
     }
@@ -20091,7 +20139,10 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         return;
     }
     if PROP_HEALTH[pi] == 0 {
-        PROP_JUMP[pi] = monsterjump::State::EMPTY;
+        // Killed in the air, the body keeps its flight (MOVETYPE_TOSS).
+        if !monsterjump::airborne(PROP_KIND[pi], PROP_DORMANT[pi]) {
+            PROP_JUMP[pi] = monsterjump::State::EMPTY;
+        }
         (*core::ptr::addr_of_mut!(PROP_FLIGHT)).release(pi);
         PROP_STATE[pi] = PROP_STATE_DEAD;
         PROP_DEATH_START[pi] = SIM_NOW; // play the death clip forward from now
@@ -20129,12 +20180,10 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         }
         PROP_AI_TARGET[pi] = PROP_TARGET_NONE;
         PROP_AI_TIMER[pi] = 0;
-        // CTalkMonster::Killed: StopTalking. A speaker who dies mid-sentence goes quiet.
-        if TALKING_PROP == pi as u8 && !time_reached(SIM_NOW, TALKING_UNTIL) {
-            sfx::stop_speech(sfx::speech_owner_prop(pi));
-            TALKING_PROP = TALKING_PROP_NONE;
-            TALKING_UNTIL = SIM_NOW;
-        }
+        // CTalkMonster::Killed: StopTalking. A speaker who dies mid-sentence goes quiet,
+        // whoever else talks; the talk lock runs on.
+        sentence_stop(pi);
+        sched::stop_talking(pi);
         if player_inflicted && prop_is_human(PROP_KIND[pi]) {
             ALERT_FRIENDS = pi as u8; // CTalkMonster::Killed, run by tick_props
         }
@@ -20164,7 +20213,13 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         release_monster_loot(pi);
     } else if MON_PAIN_COOLDOWN == 0 {
         let v = prop_voice(PROP_KIND[pi], false);
-        if monster_voice::cue(PROP_KIND[pi], monster_voice::PAIN, PROP_POS[pi]) {
+        if !monster_voice::cries_out(PROP_KIND[pi], actor_rand(pi, 51, 9)) {
+        } else if prop_is_human(PROP_KIND[pi]) && {
+            // The cry takes the speaker's voice (CHAN_VOICE) from his own sentence.
+            sentence_stop(pi);
+            false
+        } {
+        } else if monster_voice::cue(PROP_KIND[pi], monster_voice::PAIN, PROP_POS[pi]) {
             MON_PAIN_COOLDOWN = 10;
         } else if v != SFX_NONE {
             sfx::play_world(v, PROP_POS[pi]);
@@ -21766,6 +21821,48 @@ unsafe fn turret_deploy(pi: usize, extra: u8) {
     prop_attack_cooldown_set(pi, prop_attack_cooldown(pi).max(wait));
 }
 
+/// CBaseTurret::SearchThink and Retire for an open turret with no target: it sweeps round and
+/// pings once a second for 15 s after it last had one, then swings back to its rest and
+/// closes. It looks for nobody while it closes; a gun without AUTOACTIVATE then stays off.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn turret_search(m: &Map, pi: usize) {
+    if PROP_DORMANT[pi] & PROP_RUNTIME_TURRET_DEPLOYED == 0 || PROP_HEALTH[pi] == 0 {
+        return;
+    }
+    if PROP_AI_TIMER[pi] != 0 {
+        PROP_AI_TIMER[pi] -= 1;
+        if PROP_AI_TIMER[pi] == 0 {
+            PROP_DORMANT[pi] &= !PROP_RUNTIME_TURRET_DEPLOYED;
+            if pi < m.n_props && m.prop(pi).0 & PROP_PREDISASTER_BIT != 0 {
+                PROP_DORMANT[pi] |= PROP_RUNTIME_TURRET_INACTIVE;
+            }
+        }
+        return;
+    }
+    let searched = SIM_NOW.wrapping_sub(PROP_DEATH_START[pi]);
+    if searched < turret_aim::SEARCH_TICKS && searched % 20 == 19 {
+        setpiece_sfx::play(hl_format::setpiece_audio::TU_PING, PROP_POS[pi]);
+    }
+    if SIM_NOW & 1 != 0 || prop_attack_cooldown(pi) > turret_aim::THINK_TICKS {
+        return;
+    }
+    let cur = prop_yaw_value(PROP_YAW[pi]);
+    let high = SIM_NOW & 2 != 0;
+    let goal = if searched < turret_aim::SEARCH_TICKS {
+        // The goal runs on ahead of the barrel as fast as it turns.
+        cur.wrapping_add(turret_aim::DEG30) & 0x0fff
+    } else {
+        let rest = prop_yaw_value(m.prop(pi).2 as u16);
+        if cur == rest {
+            PROP_AI_TIMER[pi] = turret_aim::RETIRE_TICKS;
+            return;
+        }
+        rest
+    };
+    PROP_YAW[pi] = prop_with_yaw(PROP_YAW[pi], turret_aim::swing(cur, goal, high));
+}
+
 /// The spinning turret's barrel winds down one tick per tick without a target.
 #[inline(never)]
 #[optimize(size)]
@@ -21922,6 +22019,16 @@ unsafe fn tick_shooter(
     let wake = if can_move { senses::LOOK_DISTANCE } else { range };
     let wake2 = wake.saturating_mul(wake);
 
+    if ty == turret_aim::CLOSING_KIND {
+        if PROP_AI_TARGET[pi] == PROP_TARGET_NONE || PROP_AI_TIMER[pi] != 0 {
+            turret_search(m, pi);
+        } else {
+            PROP_DEATH_START[pi] = SIM_NOW;
+        }
+        if PROP_AI_TIMER[pi] != 0 {
+            return;
+        }
+    }
     let reacquire = ai_reacquire(pi);
     let (target, visible) = if reacquire {
         let selected = retained_actor_target(m, sight_movers, pi, player_pos, nprops)
@@ -22166,7 +22273,7 @@ unsafe fn tick_headcrab(
 }
 
 #[inline(always)]
-unsafe fn talk_wait_ready(now: u16) -> bool {
+pub(crate) unsafe fn talk_wait_ready(now: u16) -> bool {
     TALKING_PROP == TALKING_PROP_NONE || time_reached(now, TALKING_UNTIL.wrapping_add(TALK_WAIT_TICKS))
 }
 
@@ -22460,9 +22567,7 @@ unsafe fn seated_try_idle_speak(
     let code = scientist_dialogue_variant(group, map_index, ordinal);
     let voice = scientist_voice_local_id(map_index, group + 1, code, m.n_props);
     let _ = talker_say(voice, pi);
-    TALKING_PROP = pi as u8;
-    TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
-    TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
+    talker_line(pi, voice | TALKING_VOICE_AUTONOMOUS, duration);
     if group == SCI_DIALOG_QUESTION {
         if let Some(friend) = friend {
             // SetAnswerQuestion: the friend answers its asker.
@@ -22639,9 +22744,7 @@ unsafe fn scientist_try_hello(
         )
     };
     let _ = talker_say(voice, pi);
-    TALKING_PROP = pi as u8;
-    TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
-    TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
+    talker_line(pi, voice | TALKING_VOICE_AUTONOMOUS, duration);
     sched::set_talk_target(pi, PROP_TARGET_PLAYER);
     prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
     prop_client_push_set(pi, false);
@@ -22734,9 +22837,7 @@ unsafe fn scientist_try_response(
         )
     };
     let _ = talker_say(voice, pi);
-    TALKING_PROP = pi as u8;
-    TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
-    TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
+    talker_line(pi, voice | TALKING_VOICE_AUTONOMOUS, duration);
     PROP_DORMANT[pi] &= !PROP_RUNTIME_TALK_RESPONSE;
     // The respondent gets the next conversational turn just after its own
     // sentence and the source global talk gap finish.
@@ -22812,9 +22913,7 @@ unsafe fn scientist_try_idle_speak(
         scientist_logic::predisaster_idle_duration_ticks(map_index, ordinal)
     };
     let _ = talker_say(voice, pi);
-    TALKING_PROP = pi as u8;
-    TALKING_VOICE = voice | TALKING_VOICE_AUTONOMOUS;
-    TALKING_UNTIL = SIM_NOW.wrapping_add(duration);
+    talker_line(pi, voice | TALKING_VOICE_AUTONOMOUS, duration);
     PROP_DEATH_START[pi] = SIM_NOW.wrapping_add(1_200);
     prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
     prop_client_push_set(pi, false);
@@ -23057,6 +23156,7 @@ unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
     TALKING_PROP = TALKING_PROP_NONE;
     TALKING_UNTIL = 0;
     TALKING_VOICE = 0;
+    MOUTHS = [talk_lines::Mouth::SHUT; 2];
     species::reset_leeches();
     species::reset_tentacles();
     species::reset_gonarch();
@@ -23484,6 +23584,9 @@ unsafe fn tick_props(
                 continue;
             }
             prop_scientist_set_flag(pi, PROP_SCI_FOLLOWING, false);
+            if monsterjump::airborne(ty, PROP_DORMANT[pi]) {
+                prop_air_tick(m, movers, pi);
+            }
             if PROP_POSE_VARIANT[pi] & (pose_variants::ROOM_FORWARD | pose_variants::ROOM_BACKWARD)
                 != 0
             {
@@ -23510,7 +23613,14 @@ unsafe fn tick_props(
             continue;
         }
         if (PUSH_N != 0 || MONSTERJUMP_N != 0 || monsterjump::airborne(ty, PROP_DORMANT[pi]))
-            && prop_environment_move(m, movers, pi)
+            && {
+                let before = PROP_POS[pi];
+                let flying = prop_environment_move(m, movers, pi);
+                if flying && matches!(ty, PROP_TYPE_HEADCRAB | 59) {
+                    sched::crab_flight(m, pi, before, player_pos, nprops, health, armor);
+                }
+                flying
+            }
         {
             pi += 1;
             continue;
@@ -23638,6 +23748,11 @@ unsafe fn tick_props(
                 in_player_pvs,
             )
         {
+            // CTalkMonster::RunTask's default holds in a script too: it looks at whom it
+            // talks to, else straight ahead.
+            if prop_is_human(ty) {
+                sched::head_tick(pi, player_pos);
+            }
             pi += 1;
             continue;
         }
@@ -23684,7 +23799,10 @@ unsafe fn tick_props(
         }
         hev::set_kind(hev::actor_kind(ty));
         let voiced = monster_voice::voiced(ty);
-        let had_enemy = voiced && PROP_AI_TARGET[pi] != PROP_TARGET_NONE;
+        // A turret calls out only as it opens (AutoSearchThink), not for a target it finds again.
+        let had_enemy = voiced
+            && (PROP_AI_TARGET[pi] != PROP_TARGET_NONE
+                || (ai == AI_TURRET && PROP_DORMANT[pi] & PROP_RUNTIME_TURRET_DEPLOYED != 0));
         match ai {
             // Melee aliens (zombie/houndeye/bullsquid/ichy) reuse the headcrab
             // approach+bite AI; ranged/boss/flyer types render but don't move yet.
@@ -23714,7 +23832,7 @@ unsafe fn tick_props(
             _ => species::idle_think(m, movers, pi, ty, player_pos, in_player_pvs, health, armor),
         }
         if voiced {
-            monster_voice::think(ty, pi, had_enemy, in_player_pvs);
+            monster_voice::think(ty, pi, had_enemy, in_player_pvs && !prop_talk_gag(m, pi));
         }
         pi += 1;
     }
@@ -25825,6 +25943,9 @@ static mut STUDIO_HIT_BOX: u8 = 0;
 fn hit_group_damage(ty: u8, hitbox: u8, dmg: u8, club: bool) -> u8 {
     let mut i = 0;
     unsafe { NEXT_HIT_GROUP = 0 };
+    if club && ty == PROP_TYPE_BARNACLE {
+        return model_def(ty).health; // CBarnacle::TakeDamage: a club takes all it has
+    }
     while i < skill_table::HIT_MASKS.len() {
         let (t, group, mask) = skill_table::HIT_MASKS[i];
         if t == ty && hitbox < 32 && mask >> hitbox & 1 != 0 {
@@ -40342,50 +40463,102 @@ unsafe fn init_room_logic(
     // with m_iszIdle also starts CineThink: it possesses/moves its actor now,
     // then remains primed until the sequence targetname is fired. In a
     // restored map a sequence that has played is gone (CineCleanup removes a
-    // non-repeatable one) and one caught playing starts again.
-    let mut li = 0usize;
-    while li < nlogic {
-        let rec = m.logic(li);
-        if rec.kind == map::LOGIC_SCRIPTED && LOGIC_STATE[li] != LOGIC_STATE_REMOVED {
-            if restored && mapsnap::script_restart(li) {
-                logic_use_entity(
-                    m,
-                    nlogic,
-                    nents,
-                    li,
-                    map::USE_TOGGLE,
-                    mapsnap::tick(),
-                    0,
-                    logic_state::CALLER_NONE,
-                );
-            } else if rec.targetname == 0 {
-                let idle_only = scientist_logic::script_untargeted_idle_holds(
-                    rec.flags & map::LOGIC_SCRIPTED_HAS_IDLE != 0,
-                    rec.flags & map::LOGIC_SCRIPTED_HAS_PLAY != 0,
-                );
-                if idle_only {
-                    if let Some(pi) = script_find_actor(rec) {
-                        script_prime_idle_actor(m, li, rec, pi);
-                    }
+    // non-repeatable one), one caught playing starts again on the actor it
+    // has, and one that has let its actor go leaves it alone. Those with an
+    // actor go first: an idle clip must not take it from them.
+    let start = if restored { mapsnap::tick() } else { 0 };
+    let mut pass = 0;
+    while pass < 2 {
+        let mut li = 0usize;
+        while li < nlogic {
+            let rec = m.logic(li);
+            if rec.kind == map::LOGIC_SCRIPTED && LOGIC_STATE[li] != LOGIC_STATE_REMOVED {
+                let resume = if restored {
+                    mapsnap::script_resume_of(li)
                 } else {
-                    logic_use_entity(
-                        m,
-                        nlogic,
-                        nents,
-                        li,
-                        map::USE_TOGGLE,
-                        0,
-                        0,
-                        logic_state::CALLER_NONE,
-                    );
+                    mapsnap::ScriptResume::Prime
+                };
+                match resume {
+                    mapsnap::ScriptResume::Restart(pi)
+                        if pass == 0 && pi < PROP_COUNT && PROP_ACTIVE[pi] != 0 =>
+                    {
+                        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+                        script_assign_actor(m, li, rec, pi, start);
+                    }
+                    mapsnap::ScriptResume::Restart(_) | mapsnap::ScriptResume::Search
+                        if pass == 0 =>
+                    {
+                        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+                        script_start(m, nlogic, nents, li, start);
+                    }
+                    mapsnap::ScriptResume::Prime if pass == 1 => {
+                        LOGIC_STATE[li] = LOGIC_STATE_BOTTOM;
+                        let has_idle = rec.flags & map::LOGIC_SCRIPTED_HAS_IDLE != 0;
+                        if rec.targetname == 0
+                            && !scientist_logic::script_untargeted_idle_holds(
+                                has_idle,
+                                rec.flags & map::LOGIC_SCRIPTED_HAS_PLAY != 0,
+                            )
+                        {
+                            script_start(m, nlogic, nents, li, start);
+                        } else if has_idle {
+                            if let Some(pi) = script_find_actor(rec) {
+                                script_prime_idle_actor(m, li, rec, pi, start);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-            } else if rec.flags & map::LOGIC_SCRIPTED_HAS_IDLE != 0 {
-                if let Some(pi) = script_find_actor(rec) {
-                    script_prime_idle_actor(m, li, rec, pi);
-                }
+            } else if pass == 1 && restored && rec.kind == map::LOGIC_SCRIPTED {
+                script_restore_corpse(m, rec);
             }
+            li += 1;
         }
-        li += 1;
+        pass += 1;
+    }
+}
+
+/// Map start: scripted sequence `li` is used.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.script_start"]
+unsafe fn script_start(m: &Map, nlogic: usize, nents: usize, li: usize, now: u16) {
+    logic_use_entity(
+        m,
+        nlogic,
+        nents,
+        li,
+        map::USE_TOGGLE,
+        now,
+        0,
+        logic_state::CALLER_NONE,
+    );
+}
+
+/// The corpse a finished sequence left (SF_SCRIPT_LEAVECORPSE, `script_lay_corpse`)
+/// lies in its play clip's last frame again after a load.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.script_restore_corpse"]
+unsafe fn script_restore_corpse(m: &Map, rec: map::LogicEnt) {
+    // Only a clip with SCRIPT_EVENT_DEAD leaves one: an actor killed later
+    // fell in its own death pose.
+    if rec.spawnflags & SF_SCRIPT_LEAVECORPSE == 0
+        || rec.arg0 == 0
+        || !(1..rec.aux_count as usize)
+            .step_by(2)
+            .any(|ai| m.logic_aux(rec.first_aux as usize + ai).target == SCRIPT_DEAD_TARGET)
+    {
+        return;
+    }
+    let clip = script_clip_token_slot(m.logic_aux(rec.first_aux).target);
+    let n = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
+    let mut pi = 0;
+    while pi < n {
+        if PROP_ACTIVE[pi] != 0 && PROP_HEALTH[pi] == 0 && PROP_NAME[pi] == rec.arg0 {
+            PROP_SCRIPT_PLAY_CLIP[pi] = clip;
+        }
+        pi += 1;
     }
 }
 
@@ -42167,6 +42340,27 @@ fn play(
                     stackprobe::measure();
                 }
             }
+            #[cfg(feature = "logic-sweep")]
+            let input_sample = {
+                let (sample, next) = unsafe {
+                    sweep::step(
+                        &m,
+                        map_name,
+                        nlogic,
+                        nents,
+                        sim_frame_no,
+                        &mut player,
+                        &mut yaw,
+                        &mut pitch,
+                        &mut health,
+                        &mut weapon,
+                    )
+                };
+                if let Some(room) = next {
+                    return PlayExit::Chapter(menu_launch(room));
+                }
+                sample
+            };
             #[cfg(feature = "interaction-probe")]
             if let Some((room, chapter)) = unsafe { probe::take_goto() } {
                 return PlayExit::Chapter(if chapter {
@@ -45832,8 +46026,8 @@ fn play(
                 } else {
                     prop_body_value(packed_yaw)
                 };
-                let mouth = if prop_is_human(ty) {
-                    prop_mouth_open(pi, SIM_NOW, launch.room_id)
+                let mouth = if prop_is_human_hot_candidate(ty) || ty == gman_damage::PROP_KIND {
+                    prop_mouth_open(pi, SIM_NOW)
                 } else {
                     0
                 };

@@ -11,6 +11,7 @@
 use crate::sched_core::*;
 use crate::*;
 use hl_format::setpiece_audio as SP;
+use hl_format::voice_window::talk as lines;
 
 /// The table each actor runs (`S_*`).
 static mut SCHED: [u8; LIVE_PROPS] = [S_IDLE_STAND; LIVE_PROPS];
@@ -28,10 +29,13 @@ pub(crate) static mut WAIT_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 static mut LAST_POS: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
 /// Non-enemy movement destination, including the current follow route endpoint.
 static mut MOVE_GOAL: [[i16; 3]; LIVE_PROPS] = [[0; 3]; LIVE_PROPS];
-/// m_iHintNode. No hint is ever found: the cook keeps no hint types, and CBaseMonster's
-/// FValidateHintType accepts none.
-static mut HINT: [u8; LIVE_PROPS] = [NO_HINT; LIVE_PROPS];
-const NO_HINT: u8 = 0xff;
+/// m_bitsSaid of a talk monster: bits 0-2 the follower's remarks on the player's wounds
+/// (half, a quarter and an eighth of full health), then its own two wound lines.
+static mut SAID: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
+const SAID_WOUND: u8 = 1 << 3;
+const SAID_MORTAL: u8 = 1 << 4;
+/// m_nSpeak of a talk monster: the questions and remarks it has made.
+static mut SPOKE: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 /// The hits since the last think: monster_damage's conditions (the last hit's group, light,
 /// heavy) plus `HURT_BY_PLAYER` and `HURT_GAVE_ENEMY`. A think takes them and clears them
 /// (RunAI drops the damage conditions after MaintainSchedule).
@@ -61,6 +65,8 @@ const TF_CLIENT_LOS: u8 = 1 << 2;
 const TF_TALKING: u8 = 1 << 3;
 /// The scientist is down in its crouch: the crouch idle shows until the crouchstand.
 const TF_CROUCHED: u8 = 1 << 4;
+/// The running line is a scripted_sentence's.
+const TF_LINE: u8 = 1 << 7;
 /// `FEAR_TIME` holds a time (m_fearTime has been set).
 const TF_FEARED: u8 = 1 << 5;
 /// Failed local move pending a fresh route. Only talk monsters use this bit.
@@ -80,14 +86,8 @@ const SQUAD_UNFORMED: u8 = 0xfe;
 static mut SLOT: [u8; LIVE_PROPS] = [0; LIVE_PROPS];
 const SLOT_HOUND_ATTACK: u8 = 7;
 const SLOT_SPLIT: u8 = 1 << 3;
-/// m_fearTime: the tick the scientist last saw its enemy or cowered. Barney keeps his talk
-/// memory here instead (`BA_*`): m_nSpeak and the wound lines said.
+/// m_fearTime: the tick the scientist last saw its enemy or cowered.
 static mut FEAR_TIME: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
-/// Barney's m_nSpeak (the lines he has made) in `FEAR_TIME`.
-const BA_SPEAK: u16 = 0x0fff;
-/// bit_saidWoundLight and bit_saidWoundHeavy.
-const BA_SAID_WOUND: u16 = 1 << 14;
-const BA_SAID_MORTAL: u16 = 1 << 15;
 /// m_hTalkTarget: who a talker looks at while it talks (`PROP_TARGET_PLAYER`, an actor
 /// index, `PROP_TARGET_NONE`).
 static mut TALK_TARGET: [u8; LIVE_PROPS] = [PROP_TARGET_NONE; LIVE_PROPS];
@@ -155,13 +155,16 @@ pub(crate) unsafe fn reset(pi: usize) {
     TASK[pi] = 0;
     MIND[pi] = 0;
     FAIL[pi] = SCHED_NONE;
-    HINT[pi] = NO_HINT;
     LAST_POS[pi] = [0; 3];
     HURT[pi] = 0;
     FLINCH_GUARD[pi] = 0;
     SHOW[pi] = NO_CLIP;
-    TALK[pi] = 0;
-    TALK_TARGET[pi] = PROP_TARGET_NONE;
+    // A script's start leaves m_flStopTalkTime, m_useTime and m_hTalkTarget alone.
+    TALK[pi] &= if crate::prop_is_human(PROP_KIND[pi]) {
+        TF_TALKING | TF_LINE
+    } else {
+        0
+    };
     SQUAD[pi] = SQUAD_UNFORMED;
     HEAD_WANT[pi] = 0;
     HEAD_YAW[pi] = 0;
@@ -172,11 +175,15 @@ pub(crate) unsafe fn reset(pi: usize) {
 }
 
 /// A new actor in this slot (map load, a monstermaker, a carried actor): `reset`, and
-/// Barney's talk memory is forgotten (a script's start keeps it, as m_bitsSaid does).
+/// its talk memory is forgotten (a script's start keeps it, as m_bitsSaid does).
 pub(crate) unsafe fn spawned(pi: usize) {
     reset(pi);
+    TALK[pi] = 0;
+    TALK_TARGET[pi] = PROP_TARGET_NONE;
     scientist_logic::set_heal_remaining(&mut PROP_NEAR_ENTS[pi], AI_TICK, 0);
     FEAR_TIME[pi] = 0;
+    SAID[pi] = 0;
+    SPOKE[pi] = 0;
 }
 
 /// SetAnswerQuestion: talker `pi` was asked a question; outside a script it stops and
@@ -242,15 +249,27 @@ unsafe fn clear_schedule(pi: usize) {
     TASK[pi] = last | TS_COMPLETE << TASK_STATUS_SHIFT;
 }
 
-/// IsTalking: a line of its own, or the voice channel's.
-unsafe fn talking(pi: usize) -> bool {
-    if TALK[pi] & TF_TALKING != 0 {
+/// IsTalking: the last line's authored time still runs (m_flStopTalkTime).
+pub(crate) unsafe fn talking(pi: usize) -> bool {
+    if pi < LIVE_PROPS && TALK[pi] & TF_TALKING != 0 {
         if !time_reached(SIM_NOW, TALK_UNTIL[pi]) {
             return true;
         }
         TALK[pi] &= !TF_TALKING;
     }
-    prop_is_talking(pi, SIM_NOW)
+    false
+}
+
+/// m_useTime: a scripted_sentence's line runs, and +use is ignored (FollowerUse).
+pub(crate) unsafe fn in_scripted_line(pi: usize) -> bool {
+    talking(pi) && TALK[pi] & TF_LINE != 0
+}
+
+/// StopTalking.
+pub(crate) unsafe fn stop_talking(pi: usize) {
+    if pi < LIVE_PROPS && crate::prop_is_human(PROP_KIND[pi]) {
+        TALK[pi] &= !TF_TALKING;
+    }
 }
 
 /// CBaseMonster::TakeDamage's conditions for a monster on the engine: `cond` is
@@ -851,7 +870,13 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         // at once), so the ideal yaw is reached.
         T_FACE_IDEAL | T_FACE_ENEMY | T_FACE_HINTNODE => Step::Done,
         // The cry itself is monster_voice's, on the same think.
-        T_SOUND_WAKE => Step::Done,
+        T_SOUND_WAKE => {
+            // CBarney::AlertSound (BA_ATTACK3 is BA_IDLE's recording).
+            if PROP_KIND[pi] == PROP_TYPE_BARNEY && ok_to_speak(cx) {
+                say(pi, SP::BA_IDLE, 56 + (hash(pi) % 9) as u16);
+            }
+            Step::Done
+        }
         T_SET_SCHEDULE => {
             let table = (h.of_type)(cx, arg, 0);
             change(pi, table);
@@ -883,29 +908,9 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             MIND[pi] &= !MIND_GOAL_ENEMY;
             Step::Done
         }
-        T_FIND_HINTNODE => {
-            // FindHintNode: no node carries a hint this actor accepts.
-            if HINT[pi] == NO_HINT {
-                Step::Failed
-            } else {
-                Step::Done
-            }
-        }
-        T_CLEAR_HINTNODE => {
-            HINT[pi] = NO_HINT;
-            Step::Done
-        }
-        T_GET_PATH_TO_HINTNODE => {
-            if HINT[pi] == NO_HINT {
-                return Step::Failed;
-            }
-            let p = cx.m.nav_node(HINT[pi] as usize).pos;
-            MOVE_GOAL[pi] = [p[0] as i16, p[1] as i16, p[2] as i16];
-            MIND[pi] &= !MIND_GOAL_ENEMY;
-            Step::Done
-        }
-        // The hint's activity: never reached without a hint.
-        T_PLAY_ACTIVE_IDLE => Step::Done,
+        // FindHintNode: the cook keeps no hint types, so no node carries one.
+        T_FIND_HINTNODE | T_GET_PATH_TO_HINTNODE => Step::Failed,
+        T_CLEAR_HINTNODE | T_PLAY_ACTIVE_IDLE => Step::Done,
         T_FIND_COVER_FROM_ORIGIN | T_FIND_COVER_FROM_BEST_SOUND | T_FIND_COVER_FROM_ENEMY => {
             // FindCover from the threat's eye: its own origin, the best sound the species
             // listens for, or the enemy.
@@ -1010,14 +1015,14 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
         }
         T_TLK_STOPSHOOTING => {
             // PlaySentence(TLK_NOSHOOT, 2.8 to 3.2 s), whether or not it may speak.
-            say(pi, line(pi, SP::BA_SCARED, NO_LINE), 56 + (hash(pi) % 9) as u16);
+            remark(pi, lines::SCARED, 1, line(pi, SP::BA_SCARED, SP::SC_PLFEAR), 56 + (hash(pi) % 9) as u16);
             Step::Done
         }
         T_TLK_STARE => {
             // FIdleStare: while it may speak, the stare line and its 5 to 7.5 s, then the
             // player as the talk target when he is in talk range.
             if ok_to_speak(cx) {
-                say(pi, line(pi, SP::BA_STARE, NO_LINE), 100 + (hash(pi) % 51) as u16);
+                remark(pi, lines::STARE, 1, line(pi, SP::BA_STARE, NO_LINE), 100 + (hash(pi) % 51) as u16);
                 TALK_TARGET[pi] = if player_in_talk_range(cx) {
                     PROP_TARGET_PLAYER
                 } else {
@@ -1031,10 +1036,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             Step::Done
         }
         T_TLK_SPEAK => {
-            // The scientist's question and remark are `sci_talk`'s.
-            if PROP_KIND[pi] == PROP_TYPE_BARNEY {
-                barney_idle_speak(cx);
-            }
+            idle_speak(cx);
             Step::Done
         }
         T_TLK_LOOK_AT_CLIENT | T_TLK_CLIENT_STARE | T_FACE_PLAYER => {
@@ -1086,7 +1088,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             // StopFollowing(FALSE) and PlaySentence(TLK_STOP, 2 to 2.5 s).
             prop_scientist_set_flag(pi, PROP_SCI_FOLLOWING, false);
             TALK_TARGET[pi] = PROP_TARGET_PLAYER;
-            say(pi, line(pi, SP::BA_STOP, SP::SC_STOP), 40 + (hash(pi) % 11) as u16);
+            remark(pi, lines::STOP, 1, line(pi, SP::BA_STOP, SP::SC_STOP), 40 + (hash(pi) % 11) as u16);
             Step::Done
         }
         T_PLAY_SEQUENCE_FACE_TARGET | T_HEAL => {
@@ -1100,7 +1102,7 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             // Talk(2), the leader as the talk target and PlaySentence(SC_HEAL, 2 s), whether
             // or not it may speak.
             TALK_TARGET[pi] = PROP_TARGET_PLAYER;
-            say(pi, SP::SC_HEAL, 40);
+            remark(pi, lines::HEAL, 1, SP::SC_HEAL, 40);
             Step::Done
         }
         T_SCREAM => {
@@ -1120,12 +1122,11 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             // FACE_ENEMY turns at the yaw speed.
             if ok_to_speak(cx) {
                 TALK_TARGET[pi] = cx.target;
-                let slot = if cx.target == PROP_TARGET_PLAYER {
-                    SP::SC_PLFEAR
+                if cx.target == PROP_TARGET_PLAYER {
+                    remark(pi, lines::SCARED, 1, SP::SC_PLFEAR, 100);
                 } else {
-                    SP::SCI_FEAR
-                };
-                say(pi, slot, 100);
+                    say(pi, SP::SCI_FEAR, 100);
+                }
             }
             WAIT_UNTIL[pi] = SIM_NOW.wrapping_add(scientist_logic::FEAR_TICKS);
             PROP_STATE[pi] = PROP_STATE_IDLE;
@@ -1191,13 +1192,15 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             }
         }
         T_TLK_RESPOND => {
-            // IdleRespond: the scientist's answer comes from `sci_talk` at the tick the
+            // IdleRespond. Before the disaster the scientist's answer comes from `sci_talk` at the tick the
             // question set (its measured gap); the task ends once it is said or dropped.
             if crate::prop_awaits_answer(pi) && cx.in_pvs {
-                Step::Running
-            } else {
-                Step::Done
+                return Step::Running;
             }
+            if !prop_scientist_flag(pi, PROP_SCI_PREDISASTER) {
+                remark(pi, lines::ANSWER, lines::ANSWERS, NO_LINE, 56 + (hash(pi) % 9) as u16);
+            }
+            Step::Done
         }
         T_TLK_EYECONTACT => {
             // While it stands and talks, it looks at its talk target (IdleHeadTurn; the body
@@ -1367,17 +1370,33 @@ unsafe fn line(pi: usize, barney: u8, scientist: u8) -> u8 {
 #[inline(never)]
 #[optimize(size)]
 unsafe fn say(pi: usize, slot: u8, ticks: u16) {
-    talk_for(pi, ticks);
-    let id = if slot == NO_LINE {
-        u8::MAX
-    } else {
-        setpiece_sfx::id(slot)
-    };
-    crate::talker_line_lock(pi, ticks, id);
-    if id != u8::MAX {
-        sfx::play_map_world(id, PROP_POS[pi]);
+    if slot != NO_LINE {
+        let id = setpiece_sfx::id(slot);
+        if id != u8::MAX {
+            let _ = crate::talker_say(id, pi);
+        }
     }
-    prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
+    crate::talker_line(pi, crate::TALKING_VOICE_CUE | crate::TALKING_VOICE_AUTONOMOUS, ticks);
+}
+
+/// CBarney::TakeDamage by the player, 4 s whoever else talks: BA_MAD once he is provoked,
+/// else BA_SHOT.
+#[cold]
+pub(crate) unsafe fn barney_shot(pi: usize, mad: bool) {
+    remark(pi, if mad { lines::MAD } else { lines::SHOT }, 1, NO_LINE, 80);
+}
+
+/// PlaySentence of one of `n` lines from `at` in the room's post-disaster talk
+/// (`hl_format::voice_window::talk`), or the bank's `slot` on a map without them.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn remark(pi: usize, at: u8, n: u8, slot: u8, ticks: u16) {
+    let id = lines::FIRST + line(pi, lines::SPEAKER, 0) + at + (hash(pi) >> 3) as u8 % n;
+    if !sfx::has_line(id) {
+        return say(pi, slot, ticks);
+    }
+    let _ = crate::talker_say(id, pi);
+    crate::talker_line(pi, crate::TALKING_VOICE_CUE | crate::TALKING_VOICE_AUTONOMOUS, ticks);
 }
 
 /// Where talker `cx.pi` looks while it talks: the player's eye, its talk target's head, or
@@ -1473,13 +1492,13 @@ pub(crate) unsafe fn head_tick(pi: usize, player_pos: [i32; 3]) {
     HEAD_YAW[pi] = (now + (want - now).clamp(-HEAD_STEP, HEAD_STEP)) as i16;
 }
 
-/// The head turn to draw on actor `pi` (q12 off the body). A dead actor or one in a script
-/// holds its head straight.
+/// The head turn to draw on actor `pi` (q12 off the body). A dead actor holds its head
+/// straight.
 pub(crate) unsafe fn head_yaw(pi: usize) -> i16 {
     if pi >= LIVE_PROPS {
         return 0;
     }
-    if PROP_HEALTH[pi] == 0 || PROP_SCRIPT_MODE[pi] != 0 {
+    if PROP_HEALTH[pi] == 0 {
         HEAD_YAW[pi] = 0;
         HEAD_WANT[pi] = 0;
     }
@@ -1523,54 +1542,57 @@ unsafe fn idle_hello(cx: &mut Ctx) {
     }
     TALK_TARGET[pi] = PROP_TARGET_PLAYER;
     if !prop_scientist_flag(pi, PROP_SCI_PREDISASTER) {
-        say(pi, SP::BA_HELLO, 60 + (hash(pi) % 11) as u16);
+        remark(pi, lines::HELLO, 1, SP::BA_HELLO, 60 + (hash(pi) % 11) as u16);
     }
     prop_scientist_set_flag(pi, PROP_SCI_HELLO_SAID, true);
 }
 
-/// FIdleSpeak for Barney (TASK_TLK_SPEAK): while he may speak, a question to a friend near
-/// and standing (three times in four; BA_QUESTION is not banked, so silent, and the
-/// friend's answer is not modelled: it only listens as long), else one time in two a
-/// remark to the player in talk range (BA_IDLE; none before the disaster); else he says
-/// nothing, keeps quiet for 3 s and opens the talk lock. The lines take 2.8 to 3.2 s (4.8
-/// to 5.2 s before the disaster). The player-hurt lines of a follower (BA_CUREA..C) are
-/// not modelled.
+/// FIdleSpeak (TASK_TLK_SPEAK): while it may speak, a follower remarks on the player's
+/// wounds, once each at half, a quarter and an eighth of full health (worst first); else a
+/// question to a friend near and standing (three times in four), who listens and answers;
+/// else one time in two a remark to the player in talk range; else it says nothing, keeps
+/// quiet for 3 s and opens the talk lock. The lines take 2.8 to 3.2 s (4.8 to 5.2 s before
+/// the disaster, when Barney has none and the scientist's are `sci_talk`'s).
+#[inline(never)]
 #[optimize(size)]
-unsafe fn barney_idle_speak(cx: &mut Ctx) {
+unsafe fn idle_speak(cx: &mut Ctx) {
     let pi = cx.pi;
-    if !ok_to_speak(cx) {
+    let pre = prop_scientist_flag(pi, PROP_SCI_PREDISASTER);
+    if (pre && PROP_KIND[pi] != PROP_TYPE_BARNEY) || !ok_to_speak(cx) {
         return;
     }
     let r = hash(pi);
-    let pre = prop_scientist_flag(pi, PROP_SCI_PREDISASTER);
     let ticks = (if pre { 96 } else { 56 }) + ((r >> 4) % 9) as u16;
+    if prop_scientist_flag(pi, PROP_SCI_FOLLOWING) {
+        let k = scientist_logic::player_hurt_remark(*cx.health, SAID[pi]);
+        if k < 3 {
+            SAID[pi] |= 1 << k;
+            TALK_TARGET[pi] = PROP_TARGET_PLAYER;
+            return remark(pi, lines::PLAYER_HURT + k, 1, NO_LINE, ticks);
+        }
+    }
     let friend = nearest_friend(cx.m, cx.sight, cx.nprops, pi);
     if friend != usize::MAX && PROP_STATE[friend] != PROP_STATE_MOVE && r % 100 < 75 {
         TALK_TARGET[pi] = friend as u8;
-        say(pi, NO_LINE, ticks);
-        // SetAnswerQuestion: the friend looks at him and talks as long.
+        if pre {
+            say(pi, NO_LINE, ticks);
+        } else {
+            remark(pi, lines::QUESTION, lines::QUESTIONS, NO_LINE, ticks);
+            answer_question(friend);
+        }
+        // SetAnswerQuestion: the friend looks at the asker and waits as long.
         TALK_TARGET[friend] = pi as u8;
-        talk_for(friend, ticks);
-        barney_spoke(pi);
-        return;
-    }
-    if (r >> 8) & 1 != 0 && player_in_talk_range(cx) {
+        talk_for(friend, ticks, false);
+    } else if (r >> 8) & 1 != 0 && player_in_talk_range(cx) {
         TALK_TARGET[pi] = PROP_TARGET_PLAYER;
         if !pre {
-            say(pi, SP::BA_IDLE, ticks);
+            remark(pi, lines::IDLE, lines::IDLES, line(pi, SP::BA_IDLE, NO_LINE), ticks);
         }
-        barney_spoke(pi);
-        return;
+    } else {
+        talk_for(pi, 60, false);
+        return crate::talker_lock_clear();
     }
-    talk_for(pi, 60);
-    crate::talker_lock_clear();
-}
-
-/// m_nSpeak++.
-unsafe fn barney_spoke(pi: usize) {
-    if FEAR_TIME[pi] & BA_SPEAK != BA_SPEAK {
-        FEAR_TIME[pi] += 1;
-    }
+    SPOKE[pi] = SPOKE[pi].saturating_add(1);
 }
 
 /// FOkToSpeak: not gagged, nobody else talking, the player alive and in its PVS, no enemy in sight.
@@ -1821,15 +1843,54 @@ unsafe fn barney_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: 
     // CBarney::GetSchedule: an enemy he was fighting has died and he may speak (4 s).
     let b = cx.before as usize;
     if conds & C_ENEMY_DEAD != 0 && b < LIVE_PROPS && PROP_HEALTH[b] == 0 && ok_to_speak(cx) {
-        say(pi, SP::BA_KILL, 80);
+        remark(pi, lines::KILL, 1, SP::BA_KILL, 80);
     }
     barney_schedule(st, conds, mem, ahead, v)
 }
 
-/// CBarney::GetScheduleOfType: the talk monster's idle stand (CTalkMonster's: the greeting
-/// until he has greeted, the wound lines once each at three quarters and half health, the
-/// idle remark while he may speak one time in 2 m_nSpeak + 1, then the watch, stare and
-/// eye contact) and the leader's face; else the fixed tables.
+/// CTalkMonster::GetScheduleOfType's idle stand once the player is greeted: the wound lines
+/// once each at three quarters and half health, the idle remark while it may speak one time
+/// in 2 m_nSpeak + 1, then the watch, stare and eye contact, else the species' `stand`.
+/// Before the disaster a scientist's lines are `sci_talk`'s.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn idle_stand(cx: &mut Ctx, conds: u32, stand: u8) -> u8 {
+    let pi = cx.pi;
+    let r = hash(pi);
+    if prop_scientist_flag(pi, PROP_SCI_HELLO_SAID)
+        && (stand == S_IDLE_BA_STAND || !prop_scientist_flag(pi, PROP_SCI_PREDISASTER))
+    {
+        let (hp, max) = (PROP_HEALTH[pi] as u32, model_def(PROP_KIND[pi]).health as u32);
+        let (bit, slot) = if SAID[pi] & SAID_WOUND == 0 && hp * 4 <= max * 3 {
+            (SAID_WOUND, SP::BA_WOUND)
+        } else if SAID[pi] & SAID_MORTAL == 0 && hp * 2 <= max {
+            (SAID_MORTAL, SP::BA_MORTAL)
+        } else {
+            (0, 0)
+        };
+        if bit != 0 {
+            SAID[pi] |= bit;
+            let at = lines::WOUND + (bit == SAID_MORTAL) as u8;
+            remark(pi, at, 1, line(pi, slot, NO_LINE), 56 + ((r >> 2) % 9) as u16);
+            return stand;
+        }
+        if ok_to_speak(cx) && (r >> 6) % (2 * SPOKE[pi] as u32 + 1) == 0 {
+            return S_IDLE_SPEAK;
+        }
+    }
+    let stared = dist2_xz(cx.player_pos, PROP_POS[pi]) < TLK_STARE_DIST * TLK_STARE_DIST
+        && player_looks_at(pi);
+    talk_idle_stand(
+        talking(pi),
+        conds & C_SEE_CLIENT != 0,
+        ((r >> 4) % 7) as u8,
+        stared,
+        stand,
+    )
+}
+
+/// CBarney::GetScheduleOfType: the greeting until he has greeted, then the talk monster's
+/// idle stand, and the leader's face; else the fixed tables.
 unsafe fn barney_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
     let pi = cx.pi;
     let r = hash(pi);
@@ -1838,29 +1899,7 @@ unsafe fn barney_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
             if !prop_scientist_flag(pi, PROP_SCI_HELLO_SAID) {
                 return S_IDLE_HELLO;
             }
-            let (hp, max) = (PROP_HEALTH[pi] as u32, model_def(PROP_KIND[pi]).health as u32);
-            let mem = FEAR_TIME[pi];
-            if mem & BA_SAID_WOUND == 0 && hp * 4 <= max * 3 {
-                say(pi, SP::BA_WOUND, 56 + ((r >> 2) % 9) as u16);
-                FEAR_TIME[pi] |= BA_SAID_WOUND;
-                return S_IDLE_BA_STAND;
-            } else if mem & BA_SAID_MORTAL == 0 && hp * 2 <= max {
-                say(pi, SP::BA_MORTAL, 56 + ((r >> 2) % 9) as u16);
-                FEAR_TIME[pi] |= BA_SAID_MORTAL;
-                return S_IDLE_BA_STAND;
-            }
-            if ok_to_speak(cx) && (r >> 6) % (2 * (mem & BA_SPEAK) as u32 + 1) == 0 {
-                return S_IDLE_SPEAK;
-            }
-            let stared = dist2_xz(cx.player_pos, PROP_POS[pi]) < TLK_STARE_DIST * TLK_STARE_DIST
-                && player_looks_at(pi);
-            talk_idle_stand(
-                talking(pi),
-                conds & C_SEE_CLIENT != 0,
-                ((r >> 4) % 7) as u8,
-                stared,
-                S_IDLE_BA_STAND,
-            )
+            idle_stand(cx, conds, S_IDLE_BA_STAND)
         }
         SCHED_TARGET_FACE => barney_target_face(((r >> 2) % 100) as u8),
         _ => schedule_of_type(&BARNEY, ty, (r % 15) as u8, conds),
@@ -1912,10 +1951,13 @@ unsafe fn barney_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     Step::Running
 }
 
-/// Talk(`ticks`): its own line runs that long (IsTalking).
-unsafe fn talk_for(pi: usize, ticks: u16) {
-    TALK[pi] |= TF_TALKING;
-    TALK_UNTIL[pi] = SIM_NOW.wrapping_add(ticks);
+/// Talk(`ticks`): it talks that long (IsTalking; 3 s for no length), for a
+/// scripted_sentence or on its own.
+pub(crate) unsafe fn talk_for(pi: usize, ticks: u16, scripted: bool) {
+    if pi < LIVE_PROPS {
+        TALK[pi] = TALK[pi] & !TF_LINE | TF_TALKING | if scripted { TF_LINE } else { 0 };
+        TALK_UNTIL[pi] = SIM_NOW.wrapping_add(if ticks == 0 { 60 } else { ticks });
+    }
 }
 
 /// CScientist::Scream: while it may speak, the enemy as the talk target and
@@ -2105,17 +2147,7 @@ unsafe fn sci_of_type(cx: &mut Ctx, ty: u8, conds: u32) -> u8 {
     let pi = cx.pi;
     let r = hash(pi);
     let table = match ty {
-        SCHED_IDLE_STAND => {
-            let stared = dist2_xz(cx.player_pos, PROP_POS[pi]) < TLK_STARE_DIST * TLK_STARE_DIST
-                && player_looks_at(pi);
-            talk_idle_stand(
-                talking(pi),
-                conds & C_SEE_CLIENT != 0,
-                ((r >> 4) % 7) as u8,
-                stared,
-                S_IDLE_SCI_STAND,
-            )
-        }
+        SCHED_IDLE_STAND => idle_stand(cx, conds, S_IDLE_SCI_STAND),
         SCHED_TARGET_FACE => {
             if (r >> 2) % 100 < 2 {
                 S_IDLE_SPEAK_WAIT
@@ -2230,7 +2262,8 @@ unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
         let (s, c) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
         let fwd = (s * dx + c * dz) >> 12;
         let side = (c * dx - s * dz) >> 12;
-        if (0..=86).contains(&fwd) && side.abs() <= 32 {
+        let hit = (0..=86).contains(&fwd) && side.abs() <= 32;
+        if hit {
             let swing = skill_hit(if t & 64 != 0 {
                 Sk::ZombieBothSlash
             } else {
@@ -2258,19 +2291,12 @@ unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
                     },
                 );
             }
-            // The claws land with claw_strike; the second swipe of a bout (or the lone heavy
-            // one) adds the zombie's roar.
-            if setpiece_sfx::has(SP::ZO_CLAW) {
-                setpiece_sfx::play(SP::ZO_CLAW, pos);
-                if ev >= 2 {
-                    sfx::play_world(sfx::ZO_ATTACK, pos);
-                }
-            } else {
-                sfx::play_world(sfx::ZO_ATTACK, pos);
-            }
-        } else {
-            // A swing that finds nothing: claw_miss.
-            setpiece_sfx::play(SP::ZO_MISS, pos);
+        }
+        // claw_strike, or claw_miss for a swing that finds nothing; one swing in two, either
+        // way, with the zombie's roar.
+        setpiece_sfx::play(if hit { SP::ZO_CLAW } else { SP::ZO_MISS }, pos);
+        if hash(pi) & 1 == 0 || (hit && !setpiece_sfx::has(SP::ZO_CLAW)) {
+            sfx::play_world(sfx::ZO_ATTACK, pos);
         }
     }
     if left == 1 {
@@ -2305,14 +2331,15 @@ unsafe fn crab_attacks(cx: &mut Ctx) -> u32 {
     }
 }
 
-/// TASK_RANGE_ATTACK1's start (CHeadCrab::StartTask): the attack cry and the leap at the
-/// enemy. The flight and the bite run in `crab_pre`.
+/// TASK_RANGE_ATTACK1's start (CHeadCrab::StartTask): the attack cry and, the jump clips'
+/// event being on their first frame, the leap at the enemy's eyes. `prop_air_tick` flies it
+/// and `crab_flight` bites.
 #[optimize(size)]
 #[link_section = ".text.kit.crab.crab_task"]
 unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
     if started {
-        // The leap ended in `crab_pre`.
+        // The sequence ended in `crab_pre`.
         return Step::Done;
     }
     if cx.target == PROP_TARGET_NONE {
@@ -2320,8 +2347,15 @@ unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     }
     PROP_STATE[pi] = PROP_STATE_ATTACK;
     PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_TICKS;
-    CRAB_LEAP[pi] = leap_step(cx.pos, cx.aim);
-    CRAB_TOUCHED[pi] = false;
+    SAID[pi] = 0;
+    prop_face_point(pi, cx.aim);
+    let mut eye = core::array::from_fn(|k| cx.aim[k] - cx.pos[k]);
+    if cx.target == PROP_TARGET_PLAYER && LOGIC_PLAYER_HALF_HEIGHT != PLAYER_HULL_HALF_HEIGHT {
+        eye[1] -= VIEW_HEIGHT - CROUCH_VIEW_HEIGHT;
+    }
+    PROP_JUMP[pi].start();
+    PROP_JUMP[pi].launch(monsterjump::leap(eye), true);
+    prop_take_off(cx.m, pi);
     // The next bite is 2 s after the leap plus up to half a second of waiting.
     prop_attack_cooldown_set(
         pi,
@@ -2331,57 +2365,13 @@ unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     Step::Running
 }
 
-/// The leap once launched: CHeadCrab::HandleAnimEvent launches it once and LeapTouch bites
-/// what it meets in the air. The flight is the toss's, not the schedule's, so it takes the
-/// whole think until it lands; then RANGE_ATTACK1 is complete.
+/// The rest of the jump clip once the crab is down again; then RANGE_ATTACK1 is complete.
 #[optimize(size)]
 #[link_section = ".text.kit.crab.crab_pre"]
 unsafe fn crab_pre(cx: &mut Ctx) -> bool {
     let pi = cx.pi;
     if PROP_STATE[pi] != PROP_STATE_ATTACK || PROP_AI_TIMER[pi] == 0 {
         return false;
-    }
-    let target = PROP_AI_TARGET[pi];
-    if let Some(aim) = target_aim_point(target, cx.player_pos, cx.nprops) {
-        let in_flight = PROP_AI_TIMER[pi] > HEADCRAB_ATTACK_IMPACT_TICK;
-        if !in_flight {
-            prop_face_point(pi, aim);
-        }
-        if in_flight {
-            // The flight keeps the step it took at the launch, so a target that moves aside
-            // is missed.
-            let [sx, sz] = CRAB_LEAP[pi];
-            let speed = isqrt_i32(sx as i32 * sx as i32 + sz as i32 * sz as i32).max(1);
-            prop_try_step(cx.m, cx.movers, pi, sx as i32, sz as i32, speed, true);
-            if crab_leap_touches(pi, target, aim, cx.player_pos) {
-                // Touching the target in mid-air: the bite lands next tick.
-                PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_IMPACT_TICK + 1;
-                CRAB_TOUCHED[pi] = true;
-            }
-        } else if PROP_AI_TIMER[pi] == HEADCRAB_ATTACK_IMPACT_TICK {
-            let pos = PROP_POS[pi];
-            let kind = PROP_KIND[pi];
-            let from = prop_target(kind, pos);
-            // CHeadCrab::LeapTouch bites only on contact during the leap: a crab that lands
-            // beside a target that stepped aside does not bite.
-            if CRAB_TOUCHED[pi]
-                && dist2_xz(pos, aim) <= HEADCRAB_BITE_RANGE2
-                && melee_target_vertical_reachable(kind, pos, target, cx.player_pos, cx.nprops)
-                && actor_line_clear(cx.m, cx.sight, from, aim)
-            {
-                // Retail headcrab bite: sk_headcrab_dmg_bite, one hit per leap.
-                let damage = skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8);
-                #[cfg(feature = "interaction-probe")]
-                reference_trace::probe(
-                    SIM_NOW as u32,
-                    "melee",
-                    "",
-                    damage as i32 * 1000 + pi as i32,
-                );
-                damage_target(target, damage, pos, cx.health, cx.armor);
-                setpiece_sfx::play(SP::HC_BITE, pos);
-            }
-        }
     }
     PROP_AI_TIMER[pi] -= 1;
     if PROP_AI_TIMER[pi] == 0 {
@@ -2392,6 +2382,46 @@ unsafe fn crab_pre(cx: &mut Ctx) -> bool {
         }
     }
     true
+}
+
+/// A tick of crab `pi` in the air, flown from `before`: the jump clip plays on, and the
+/// first time it meets its enemy it bites (CHeadCrab::LeapTouch, one bite a leap, sk_headcrab
+/// _dmg_bite) and drops where it was.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.kit.crab.crab_flight"]
+pub(crate) unsafe fn crab_flight(
+    m: &Map,
+    pi: usize,
+    before: [i32; 3],
+    player_pos: [i32; 3],
+    nprops: usize,
+    health: &mut u16,
+    armor: &mut u16,
+) {
+    if PROP_STATE[pi] != PROP_STATE_ATTACK {
+        return;
+    }
+    // The last pose holds until it lands.
+    PROP_AI_TIMER[pi] = PROP_AI_TIMER[pi].saturating_sub(1).max(1);
+    let target = PROP_AI_TARGET[pi];
+    let Some(aim) = target_aim_point(target, player_pos, nprops) else {
+        return;
+    };
+    if SAID[pi] != 0 || !crab_leap_touches(pi, target, aim, player_pos) {
+        return;
+    }
+    SAID[pi] = 1;
+    let kind = PROP_KIND[pi];
+    let pos = PROP_POS[pi];
+    PROP_JUMP[pi].velocity[0] = 0;
+    PROP_JUMP[pi].velocity[2] = 0;
+    prop_set_pos_exact(m, pi, [before[0], pos[1], before[2]]);
+    let damage = skill_damage(kind).unwrap_or(HEADCRAB_ATTACK_DAMAGE as u8);
+    #[cfg(feature = "interaction-probe")]
+    reference_trace::probe(SIM_NOW as u32, "melee", "", damage as i32 * 1000 + pi as i32);
+    setpiece_sfx::play(SP::HC_BITE, pos);
+    damage_target(target, damage, pos, health, armor);
 }
 
 // ---- monster_bullchicken ----
@@ -2535,8 +2565,8 @@ unsafe fn crab_leap_touches(pi: usize, target: u8, aim: [i32; 3], player_pos: [i
     let (dx, dz) = ((pos[0] - player_pos[0]).abs(), (pos[2] - player_pos[2]).abs());
     let crab_low = pos[1];
     let crab_high = pos[1] + 24;
-    let player_low = player_pos[1] - PLAYER_HULL_HALF_HEIGHT;
-    let player_high = player_pos[1] + PLAYER_HULL_HALF_HEIGHT;
+    let player_low = player_pos[1] - LOGIC_PLAYER_HALF_HEIGHT;
+    let player_high = player_pos[1] + LOGIC_PLAYER_HALF_HEIGHT;
     dx <= 28 && dz <= 28 && crab_low <= player_high && crab_high >= player_low
 }
 

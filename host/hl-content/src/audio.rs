@@ -1564,15 +1564,24 @@ fn stage_replies(
     blobs: &mut [Vec<u8>],
 ) -> Result<Option<Vec<u8>>> {
     use hl_format::voice_window::EXTRA;
-    let base: Vec<_> = planned
-        .iter()
-        .enumerate()
-        .filter_map(|(id, p)| p.entry.key.ends_with(":decline").then_some(id))
-        .collect();
-    if base.is_empty() {
-        return Ok(None);
-    }
+    let ids = |keep: fn(&str) -> bool| -> Vec<usize> {
+        (0..planned.len()).filter(|&id| keep(&planned[id].entry.key)).collect()
+    };
     let actors = bsp_entities(map)?;
+    let mut base = ids(|key| key.ends_with(":decline"));
+    if base.is_empty() {
+        let name = map.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let Some(&(_, most_bytes)) = POST_TALK_MAPS.iter().find(|(map, _)| *map == name) else {
+            return Ok(None);
+        };
+        base = ids(|key| key.starts_with("use:"));
+        let incoming = post_talk_lines(valve, index, &actors, sentences, planned)?;
+        if base.is_empty() || incoming.is_empty() {
+            return Ok(None);
+        }
+        return stage_lines(map, index, 2, 8_000, most_bytes, &base, incoming, planned, blobs)
+            .map(Some);
+    }
     let speakers = actors
         .iter()
         .filter(|a| {
@@ -1596,6 +1605,116 @@ fn stage_replies(
             ));
         }
     }
+    // The final room and its kit are checked together by model_audit
+    // after the BSP cook. Do not trust a previous build's arena margins.
+    stage_lines(map, index, speakers, 11_025, usize::MAX, &base, incoming, planned, blobs)
+        .map(Some)
+}
+
+/// The opening's maps after the disaster whose talk monsters bring their own lines
+/// (`voice_window::talk`), and the most room arena those may take: what speech at 5500 Hz
+/// needs, under the spare space the model audit reports (c1a1b 129 KB, c1a1f 182 KB).
+/// Later rooms have to show the space first.
+const POST_TALK_MAPS: [(&str, usize); 4] =
+    [("c1a0c", 176 << 10), ("c1a1", 176 << 10), ("c1a1b", 120 << 10), ("c1a1f", 170 << 10)];
+/// Only the groups' shorter lines: they end within their speaker's 2.8 to 3.2 s, and more
+/// of them fit.
+const POST_TALK_SECONDS: f64 = 2.6;
+
+/// The lines of the map's scientists and Barneys after the disaster. SENTENCEG_PlayRndSz
+/// draws from the whole group; a map holds a few of each, and the next map the next few.
+fn post_talk_lines(
+    valve: &Path,
+    index: u16,
+    actors: &[HashMap<String, String>],
+    sentences: &HashMap<String, Vec<String>>,
+    planned: &[Planned<'_>],
+) -> Result<Vec<(usize, Source)>> {
+    use hl_format::voice_window::talk;
+    let mut lines = Vec::new();
+    for (speaker, class, tag) in
+        [(0, "monster_scientist", "SC"), (talk::SPEAKER, "monster_barney", "BA")]
+    {
+        if !actors.iter().any(|a| {
+            a.get("classname").map(String::as_str) == Some(class) && spawnflags(a) & 256 == 0
+        }) {
+            continue;
+        }
+        let mut add = |at: u8, key: &str, longest: f64| -> Result<bool> {
+            let wavs = sentences.get(key).ok_or_else(|| format!("missing sentence {key}"))?;
+            let source = concat_sources(valve, wavs)?.ok_or_else(|| format!("missing {key}"))?;
+            let fits = source.seconds() <= longest;
+            if fits {
+                lines.push((usize::from(talk::FIRST + speaker + at), source));
+            }
+            Ok(fits)
+        };
+        for (at, key) in [
+            (talk::PLAYER_HURT, "CUREA"),
+            (talk::PLAYER_HURT + 1, "CUREB"),
+            (talk::PLAYER_HURT + 2, "CUREC"),
+            (talk::WOUND, "WOUND0"),
+            (talk::WOUND + 1, "MORTAL0"),
+            (talk::STARE, "STARE1"),
+        ] {
+            add(at, &format!("{tag}_{key}"), f64::INFINITY)?;
+        }
+        let own: &[(u8, &str)] = if tag == "SC" {
+            &[(talk::STOP, "STOP0"), (talk::SCARED, "PLFEAR0"), (talk::HEAL, "HEAL0")]
+        } else {
+            &[
+                (talk::STOP, "STOP0"),
+                (talk::SCARED, "SCARED0"),
+                (talk::KILL, "KILL0"),
+                (talk::HELLO, "HELLO0"),
+                (talk::SHOT, "SHOT0"),
+                (talk::MAD, "MAD0"),
+            ]
+        };
+        for &(at, key) in own {
+            let key = format!("{tag}_{key}");
+            let wavs = sentences.get(&key).ok_or_else(|| format!("missing sentence {key}"))?;
+            if !planned.iter().any(|p| p.entry.wavs == *wavs) {
+                add(at, &key, f64::INFINITY)?;
+            }
+        }
+        for (at, wanted, group) in [
+            (talk::IDLE, talk::IDLES, "IDLE"),
+            (talk::QUESTION, talk::QUESTIONS, "QUESTION"),
+            (talk::ANSWER, talk::ANSWERS, "ANSWER"),
+        ] {
+            let count = (0..).take_while(|n| sentences.contains_key(&format!("{tag}_{group}{n}"))).count();
+            let mut taken = 0;
+            for n in 0..count {
+                let n = (usize::from(index) * 5 + n) % count;
+                if taken < wanted
+                    && add(at + taken, &format!("{tag}_{group}{n}"), POST_TALK_SECONDS)?
+                {
+                    taken += 1;
+                }
+            }
+            if taken < wanted {
+                return Err(format!("{tag}_{group} has too few short lines").into());
+            }
+        }
+    }
+    Ok(lines)
+}
+
+/// Move the `base` lines and the `incoming` ones into the room's speech appendix, at the
+/// best rate up to `best_hz` whose lines fit the sound memory `base` gives back and
+/// `most_bytes` of the room's arena.
+fn stage_lines(
+    map: &Path,
+    index: u16,
+    speakers: usize,
+    best_hz: u32,
+    most_bytes: usize,
+    base: &[usize],
+    incoming: Vec<(usize, Source)>,
+    planned: &[Planned<'_>],
+    blobs: &mut [Vec<u8>],
+) -> Result<Vec<u8>> {
     let lengths: Vec<_> = base.iter().map(|&i| blobs[i].len()).collect();
     let optional: Vec<_> = planned
         .iter()
@@ -1608,27 +1727,25 @@ fn stage_replies(
             .then_some((i, blobs[i].len()))
         })
         .collect();
-    // The final room and its kit are checked together by model_audit
-    // after the BSP cook. Do not trust a previous build's arena margins.
     for hz in RATE_LADDER
         .into_iter()
-        .filter(|r| (2400..=11025).contains(r))
+        .filter(|r| (2400..=best_hz).contains(r))
     {
         let sizes: Vec<_> = incoming
             .iter()
             .map(|(_, s)| psau_size(s, hz, false))
             .collect();
         if let Some(pool) =
-            crate::voice_window::plan(speakers, &lengths, &sizes, &optional, usize::MAX)
+            crate::voice_window::plan(speakers, &lengths, &sizes, &optional, most_bytes)
         {
             let extra: Vec<_> = incoming
                 .iter()
                 .map(|(id, s)| (*id, cook_psau(s, hz, false)))
                 .collect();
-            let data = crate::voice_window::pack(index, &pool, blobs, &base, &extra, region_blob);
+            let data = crate::voice_window::pack(index, &pool, blobs, base, &extra, region_blob);
             println!("  room {index}: {} staged replies at {hz} Hz, {} x {} B, {} SPU bytes recovered, {} arena bytes, moved {:?}",
                 extra.len(), pool.slots, pool.slot_bytes, pool.freed - pool.slots * pool.slot_bytes, data.len(), pool.moved);
-            return Ok(Some(data));
+            return Ok(data);
         }
     }
     Err(format!("{}: no speech window fits", map.display()).into())
@@ -3679,7 +3796,8 @@ pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
                 cue.bytes.drain(..from);
                 // A talker's line is speech: like a late sentence, never banked under
                 // SPEAKER_RATE_FLOOR.
-                if (hl_format::setpiece_audio::BA_HELLO as usize..hl_format::setpiece_audio::COUNT)
+                if (hl_format::setpiece_audio::BA_HELLO as usize
+                    ..hl_format::setpiece_audio::LINES_END as usize)
                     .contains(slot)
                 {
                     while cue.ladder.len() > 1 && *cue.ladder.last().unwrap() < SPEAKER_RATE_FLOOR {
