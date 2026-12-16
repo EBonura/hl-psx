@@ -508,11 +508,9 @@ pub static SCHEDULES: [Schedule; 64] = [
         interrupts: 0,
         sounds: 0,
     },
-    // slHCRangeAttack1: the leap, then a moment facing the enemy. The SDK waits up to 0.5 s
-    // here; the port's measured leap spacing (HEADCRAB_ATTACK_COOLDOWN plus up to 10 ticks)
-    // already holds that wait, and standing through a second one made the c1a1c canal crab
-    // fight 270 ticks longer and cost 10 health against the hand-written think, so the wait
-    // is 0 until a retail capture says whether the crab stands or crawls in it.
+    // slHCRangeAttack1: the leap, then a moment facing the enemy and up to 0.5 s of waiting.
+    // This wait is all that spaces a headcrab's leaps: CHeadCrab::CheckRangeAttack1 has no
+    // cooldown (the m_flNextAttack its jump event sets is never read for a crab).
     Schedule {
         tasks: &[
             [T_STOP_MOVING, 0],
@@ -520,7 +518,7 @@ pub static SCHEDULES: [Schedule; 64] = [
             [T_RANGE_ATTACK1, 0],
             [T_SET_ACTIVITY, ACT_IDLE],
             [T_FACE_IDEAL, 0],
-            [T_WAIT_RANDOM, 0],
+            [T_WAIT_RANDOM, 5],
         ],
         interrupts: C_ENEMY_OCCLUDED | C_NO_AMMO_LOADED,
         sounds: 0,
@@ -1662,6 +1660,31 @@ mod tests {
         );
         assert_eq!(schedule_of_type(&BABYCRAB, SCHED_FAIL, 1, 0), S_FAIL);
         assert_eq!(schedule_of_type(&HEADCRAB, SCHED_FAIL, 1, c), S_FAIL);
+    }
+
+    /// tlHCRangeAttack1 as in headcrab.cpp: its TASK_WAIT_RANDOM 0.5 is what spaces the leaps.
+    #[test]
+    fn the_headcrab_leap_schedule_keeps_its_random_half_second() {
+        assert_eq!(
+            SCHEDULES[S_HC_RANGE_ATTACK1 as usize].tasks,
+            &[
+                [T_STOP_MOVING, 0],
+                [T_FACE_IDEAL, 0],
+                [T_RANGE_ATTACK1, 0],
+                [T_SET_ACTIVITY, ACT_IDLE],
+                [T_FACE_IDEAL, 0],
+                [T_WAIT_RANDOM, 5],
+            ]
+        );
+        assert_eq!(
+            SCHEDULES[S_HC_RANGE_ATTACK1_FAST as usize].tasks,
+            &[
+                [T_STOP_MOVING, 0],
+                [T_FACE_IDEAL, 0],
+                [T_RANGE_ATTACK1, 0],
+                [T_SET_ACTIVITY, ACT_IDLE],
+            ]
+        );
     }
 
     #[test]

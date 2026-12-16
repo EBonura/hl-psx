@@ -2314,7 +2314,8 @@ unsafe fn crab_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
 }
 
 /// CHeadCrab::CheckRangeAttack1: within 256 units (a baby crab 180) of the seen enemy and
-/// facing it within cosine 0.65; the port also waits out its measured attack spacing.
+/// facing it within cosine 0.65. The cooldown test only matters for a crab another path set one
+/// on; a leap sets none.
 #[link_section = ".text.kit.crab.crab_attacks"]
 unsafe fn crab_attacks(cx: &mut Ctx) -> u32 {
     let pi = cx.pi;
@@ -2358,11 +2359,8 @@ unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     PROP_JUMP[pi].start();
     PROP_JUMP[pi].launch(monsterjump::leap(eye), true);
     prop_take_off(cx.m, pi);
-    // The next bite is 2 s after the leap plus up to half a second of waiting.
-    prop_attack_cooldown_set(
-        pi,
-        HEADCRAB_ATTACK_COOLDOWN + 5 + impact_rng().below(11) as u8,
-    );
+    // No cooldown: the next leap waits for the jump clip, the schedule's turn and its random
+    // wait (slHCRangeAttack1), as CHeadCrab::CheckRangeAttack1 has none.
     sfx::play_world(sfx::HC_ATTACK, cx.pos);
     Step::Running
 }

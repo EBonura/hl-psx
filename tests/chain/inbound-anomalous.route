@@ -1184,7 +1184,9 @@ map c1a1f next c1a1b
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
   @face 70 left
   10
-  90 use
+  # Charge until full or the charger is spent (func_healthcharger *48, logic 90: 40 at medium), as a player would; 90 polls
+  # of use stopped at 85.
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[90]) == 0" timeout=400
   @checkpoint c1a1f-charged
   @probe
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
@@ -1901,6 +1903,34 @@ map c1a1b next c1a1c
   @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
   @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
   60
+  # Two pistol clips (ammo_glockclip at 1534,-502 and 1574,-503) lie in the corner east of here; a player takes them.
+  # Legs from tests/chain/hlnav.rs (c1a1b walk 1443 -410 -212 -> 1552 -468).
+  @hold f122 s35 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1470 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-435 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-407 timeout=40
+  @hold f122 s35 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1508 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-460 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-404 timeout=40
+  @hold f118 s46 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1538 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-458 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-434 timeout=40
+  @hold s60 until y<=-478 timeout=40
+  @hold f50 until expr="u8(PROP_ACTIVE[21]) == 0 || i32(LOGIC_PLAYER_POS[0]) >= 1580" timeout=60
+  @hold f-50 until expr="u8(PROP_ACTIVE[13]) == 0 || i32(LOGIC_PLAYER_POS[0]) <= 1528" timeout=80
+  @checkpoint c1a1b-clips
+  @assert expr="u8(PROP_ACTIVE[13]) == 0 && u8(PROP_ACTIVE[21]) == 0"
+  @hold f50 until x>=1548 timeout=40
+  @hold s-50 until y>=-468 timeout=40
+  @hold f-81 s-98 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-441 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1492 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1548 timeout=40
+  @hold f-125 s-25 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1492 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-438 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-410 timeout=40
+  @hold f-125 s-25 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1460 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-428 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-404 timeout=40
+  @face 1018 left
   @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-425 timeout=45
   @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1433 timeout=40
   @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1461 timeout=40
@@ -2628,43 +2658,43 @@ map c1a1c next c1a1d
   # passes over a headcrab on the floor); the rounds are unrolled so a crab that does not come costs only its polls.
   # A swing holds up to 120 ticks: a crab that flinched can arrive with the next one and take the first swings.
   @hold f127 until x>=-2000 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr1
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1850 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr2
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1700 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr3
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1550 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr4
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1400 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr5
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1250 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr6
   @probe
   @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
   @hold f127 until x>=-1100 timeout=100
-  @fight near=320 props=26,31,32,33 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
   @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
   @checkpoint k-cr7
   @probe
