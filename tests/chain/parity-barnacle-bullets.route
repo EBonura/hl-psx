@@ -1,6 +1,6 @@
 @journey name=hl-parity-barnacle-bullets title="Half-Life c1a2 barnacle: the glock hurts the soda room barnacle by the north wall from outside its tongue column (its body was never drawn, so bullets never reached it)" prologue=segment segment_row=18 max_ticks=60000 sync=poll
 # Parity journey for docs/parity BN06 (bullets). Retail: a barnacle is an ordinary bullet target (25 health, hull -32..0 under the ceiling). The port cooked its leaf from its origin, inside the ceiling (leaf 0), so the renderer never drew it and an actor that has not been drawn takes no bullet damage. The cook now gives an actor in solid the open leaf inside its hull.
-# Route: the parity-barnacle route to w1 (about (2818,-783)), then north-west to about (2760,-660), outside every tongue column, where the barnacle at (2729,-578) (prop slot 0) is in sight; the glock, aimed 24 below its origin (inside its hull), until its health drops (a hit costs it 8). Killing it with bullets is not checked: on the installed disc and this one alike the barnacle hauls the player under it and stays at 1 health under further fire (open, docs/parity BN06). The corridor barnacle (slot 2) is not used: a func_wall panel (model *96, z -300..-284) hangs under its ceiling, so its aim point is inside the panel.
+# Route: the parity-barnacle route to w1 (about (2818,-783)), then north-west to about (2760,-660), outside every tongue column, where the barnacle at (2729,-578) (prop slot 1) is in sight; the glock, aimed 24 below its origin (inside its hull), until its health drops (a hit costs it 8). Killing it with bullets is not checked: on the installed disc and this one alike the barnacle hauls the player under it and stays at 1 health under further fire (open, docs/parity BN06). The corridor barnacle (slot 3) is not used: a func_wall panel (model *96, z -300..-284) hangs under its ceiling, so its aim point is inside the panel.
 map c1a2 next x
   @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
   60
@@ -37,7 +37,7 @@ map c1a2 next x
   @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-652 timeout=40
   @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-628 timeout=40
   @face 1018 left
-  20
+  @weapon glock dir=next
   @checkpoint p0
   @probe
   @hold f38 until x>=1948 timeout=40
@@ -47,10 +47,13 @@ map c1a2 next x
   @hold f38 until x>=1944 timeout=40
   @checkpoint p2
   @probe
-  12
-  10
   @checkpoint grate
+  @assert sym=PROP_KIND offset=36 size=1 op=eq value=2
   @probe
+  # A corpse can trigger the zap meant for crab_to_zap4. Clear the live crab before aiming at the grate.
+  @fight near=380 kind=2 below=60 aimup=6 snap=true rounds=2 for=300 sleep=2 until="u8(PROP_HEALTH[36]) == 0"
+  @checkpoint crab4
+  @assert sym=PROP_HEALTH offset=36 size=1 op=eq value=0
   @weapon crowbar
   @face 4005 right
   @hold f60 until y>=-607 timeout=40
@@ -179,11 +182,12 @@ map c1a2 next x
   @weapon glock dir=next
   @checkpoint armed
   @probe
-  @assert sym=PROP_HEALTH offset=0 size=1 op=eq value=25
-  @aim prop=0 aimup=-24
-  @hold attack until sym=PROP_HEALTH offset=0 size=1 op=lt value=25 timeout=30
+  @assert sym=PROP_KIND offset=1 size=1 op=eq value=12
+  @assert sym=PROP_HEALTH offset=1 size=1 op=eq value=25
+  @aim prop=1 aimup=-24
+  @hold attack until sym=PROP_HEALTH offset=1 size=1 op=lt value=25 timeout=30
   @checkpoint hit
   @probe
-  @assert sym=PROP_HEALTH offset=0 size=1 op=between value=1 value_hi=24
+  @assert sym=PROP_HEALTH offset=1 size=1 op=between value=1 value_hi=24
   10
   @stop

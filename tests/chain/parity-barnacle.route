@@ -1,6 +1,6 @@
 @journey name=hl-parity-barnacle title="Half-Life c1a2 barnacle: the tongue of the barnacle over the soda room corridor hooks the player, and one crowbar swing at the top of the haul kills it before the bite (its aim point was inside the ceiling, so no swing ever reached it)" prologue=segment segment_row=18 max_ticks=60000 sync=poll
 # Parity journey for the barnacle aim point. Retail: a barnacle hangs below its origin (hull -32..0 under the ceiling) and any DMG_CLUB hit kills it outright (CBarnacle::TakeDamage), so the crowbar is the answer once the tongue has the player. The port aimed at origin + 32, inside the ceiling, so the world trace stopped every swing. Bullets additionally need the render occlusion probe to stop hiding the barnacle (open, docs/parity BN06).
-# Route: elevator wait, grate *74 (ENT 62), the crouched duct crawl with the flashlight, end cover *75 (ENT 63), the drop into the soda room, dead-banded legs to about (2818,-783) outside the tongue column of the barnacle at (2800,-832) (slot 2), then into the column, look up, and one swing on the last ticks of the haul.
+# Route: elevator wait, grate *74 (ENT 62), the crouched duct crawl with the flashlight, end cover *75 (ENT 63), the drop into the soda room, dead-banded legs to about (2818,-783) outside the tongue column of the barnacle at (2800,-832) (slot 3), then into the column, look up, and one swing on the last ticks of the haul.
 map c1a2 next x
   @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
   60
@@ -37,7 +37,7 @@ map c1a2 next x
   @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-652 timeout=40
   @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-628 timeout=40
   @face 1018 left
-  20
+  @weapon glock dir=next
   @checkpoint p0
   @probe
   @hold f38 until x>=1948 timeout=40
@@ -47,15 +47,14 @@ map c1a2 next x
   @hold f38 until x>=1944 timeout=40
   @checkpoint p2
   @probe
-  12
-  10
   @checkpoint grate
+  @assert sym=PROP_KIND offset=36 size=1 op=eq value=2
   @probe
-  @weapon crowbar
-  # The zap trap: trigger_once *145 (ALLOWMONSTERS|NOCLIENTS) fires blast_crab4 at whatever monster enters it first. When crab_to_zap2 leaps at the player and is killed in the air by its own beam, its corpse (still FL_MONSTER, MOVETYPE_TOSS, touching triggers: CBaseMonster::Killed/BecomeDead, SV_PushEntity) crosses *145 and spends the beam meant for crab_to_zap4, as retail does. That crab then reaches the player here and lands a bite or two before the crowbar kills it, so k2 allows 80.
-  @fight near=200 kind=2 below=60 melee=56 meleeduck=true meleeonly=true meleefor=20 for=300 sleep=2 until="u8(PROP_HEALTH[35]) == 0"
+  # A corpse can trigger the zap meant for crab_to_zap4. Clear the live crab before aiming at the grate.
+  @fight near=380 kind=2 below=60 aimup=6 snap=true rounds=2 for=300 sleep=2 until="u8(PROP_HEALTH[36]) == 0"
   @checkpoint crab4
-  @assert sym=PROP_HEALTH offset=35 size=1 op=eq value=0
+  @assert sym=PROP_HEALTH offset=36 size=1 op=eq value=0
+  @weapon crowbar
   @face 4005 right
   @hold f60 until y>=-607 timeout=40
   10
@@ -179,15 +178,16 @@ map c1a2 next x
   @hold f-25 s70 until y<=-815 timeout=30
   @checkpoint hook
   @probe
-  @assert sym=PROP_STATE offset=2 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_KIND offset=3 size=1 op=eq value=12
+  @assert sym=PROP_STATE offset=3 size=1 op=between value=0 value_hi=255
   @hold l127 until sym=LOGIC_PLAYER_PITCH size=2 signed=true op=ge value=850 timeout=40
   # The haul is 4 units a tick (80 u/s), read in barnacle.rs: it stops at about -338 (barnacle -282 less PLAYER_TOP 56), so -375 leaves about 9 ticks, as -366 did at 3.
   @wait expr="i32(LOGIC_PLAYER_POS[1]) >= -375" timeout=100
-  @hold attack until sym=PROP_HEALTH offset=2 size=1 op=eq value=0 timeout=4
+  @hold attack until sym=PROP_HEALTH offset=3 size=1 op=eq value=0 timeout=4
   @checkpoint k2
   @probe
-  @assert sym=PROP_HEALTH offset=2 size=1 op=eq value=0
-  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=80 value_hi=100
+  @assert sym=PROP_HEALTH offset=3 size=1 op=eq value=0
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=90 value_hi=100
   @wait expr="i32(LOGIC_PLAYER_POS[1]) <= -536" timeout=100
   10
   @stop

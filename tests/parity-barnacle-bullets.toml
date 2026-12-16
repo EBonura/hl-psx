@@ -78,7 +78,7 @@ wait = 12
 [[step]]
 label = "c1a2 loads"
 sync = "poll"
-wait_until = { kind = "ram", sym = "WORLD_ARENA", offset = 4, size = 4, op = "eq", value = 10037 }
+wait_until = { kind = "ram", sym = "WORLD_ARENA", offset = 40964, size = 4, op = "eq", value = 10037 }
 timeout = 9000
 
 [[step]]
@@ -95,7 +95,7 @@ timeout = 720
 [[step]]
 label = "c1a2 controller tape 0"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-00.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-00.pxtape"
 tape_rebase = true
 timeout = 1440
 
@@ -107,6 +107,19 @@ golden = false
 kind = "not_flat"
 [[step.assert]]
 kind = "card_unchanged"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 sync = "poll"
@@ -434,11 +447,19 @@ hold_until = { kind="ram", sym="LOGIC_PLAYER_YAW", size=2, op="ge", value=959 }
 timeout = 3600
 
 [[step]]
+lstick = [128, 128]
+rstick = [128, 128]
+press = ["r1"]
+sync = "poll"
+hold_until = { kind="expr", expr="u8(VM_LIVE_WM) == 0" }
+timeout = 360
+
+[[step]]
 label = "c1a2 controller tape 1"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-01.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-01.pxtape"
 tape_rebase = true
-timeout = 1280
+timeout = 1256
 
 [[step]]
 sync = "poll"
@@ -482,6 +503,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 90]
@@ -533,6 +567,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 166]
@@ -592,13 +639,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
-
-[[step]]
-label = "c1a2 controller tape 2"
-sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-02.pxtape"
-tape_rebase = true
-timeout = 1288
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 sync = "poll"
@@ -608,6 +661,13 @@ golden = false
 kind = "not_flat"
 [[step.assert]]
 kind = "card_unchanged"
+[[step.assert]]
+kind="ram"
+sym="PROP_KIND"
+offset=36
+size=1
+op="eq"
+value=2
 [[step.assert]]
 kind="ram"
 sym="LOGIC_PLAYER_POS"
@@ -642,6 +702,286 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
+
+[[block]]
+name = "round1"
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [214, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (e <= 0 || (d > 0 && e <= 3 * max(8 * 4096, d / 20))))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [42, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (e >= 0 || (d > 0 && e >= 0 - 3 * max(8 * 4096, d / 20))))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(8 * 4096, d / 20)))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [74, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e >= 0 - max(8 * 4096, d / 20)))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(8 * 4096, d / 20)))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 1]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - 3 * tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 255]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= 3 * tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 74]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 182]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 74]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(8 * 4096, d / 20)))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [74, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e >= 0 - max(8 * 4096, d / 20)))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(8 * 4096, d / 20)))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 74]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 182]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 74]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 128]
+press = ["r2"]
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (!((let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && abs(e) <= max(8 * 4096, d / 20))) && (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (abs(ep) <= tol))))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [214, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (e <= 0 || (d > 0 && e <= 3 * max(8 * 4096, d / 20))))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [42, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (e >= 0 || (d > 0 && e >= 0 - 3 * max(8 * 4096, d / 20))))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 1]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - 3 * tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 255]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= 3 * tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(8 * 4096, d / 20)))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [74, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e >= 0 - max(8 * 4096, d / 20)))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [182, 128]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(8 * 4096, d / 20)))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 74]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 182]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 74]
+press = []
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+timeout = 900
+
+[[block.step]]
+lstick = [128, 128]
+rstick = [128, 128]
+press = ["r2"]
+sync = "poll"
+hold_until = { kind="expr", expr="((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000) || (!((let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && abs(e) <= max(8 * 4096, d / 20))) && (let dx = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255)]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[3 * ((min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) & 255) + 1]) + 6 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (abs(ep) <= tol))))" }
+timeout = 900
+
+[[block.step]]
+sync = "poll"
+wait = 2
+
+[[step]]
+label = "loop round1"
+block = "round1"
+until = { kind="expr", expr="(u8(PROP_HEALTH[36]) == 0) && (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) < 144400) ? ((let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]), qz = i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) in qx * qx + qy * qy + qz * qz) * 256 + i) : 2000000000)) >= 2000000000" }
+max_iter = 101
+timeout = 1800
+
+[[step]]
+sync = "poll"
+checkpoint = "crab4"
+golden = false
+[[step.assert]]
+kind = "not_flat"
+[[step.assert]]
+kind = "card_unchanged"
+[[step.assert]]
+kind="ram"
+sym="PROP_HEALTH"
+offset=36
+size=1
+op="eq"
+value=0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 128]
@@ -652,9 +992,9 @@ hold_until = { kind="expr", expr="u8(VM_LIVE_WM) == 4" }
 timeout = 360
 
 [[step]]
-label = "c1a2 controller tape 3"
+label = "c1a2 controller tape 2"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-03.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-02.pxtape"
 tape_rebase = true
 timeout = 1256
 
@@ -699,9 +1039,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) >= -607" }
 timeout = 240
 
 [[step]]
-label = "c1a2 controller tape 4"
+label = "c1a2 controller tape 3"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-04.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-03.pxtape"
 tape_rebase = true
 timeout = 1240
 
@@ -875,6 +1215,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 128]
@@ -933,11 +1286,24 @@ offset=62
 size=1
 op="eq"
 value=0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
-label = "c1a2 controller tape 5"
+label = "c1a2 controller tape 4"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-05.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-04.pxtape"
 tape_rebase = true
 timeout = 1260
 
@@ -983,6 +1349,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 128]
@@ -1505,9 +1884,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[0]) >= 2520" }
 timeout = 60
 
 [[step]]
-label = "c1a2 controller tape 6"
+label = "c1a2 controller tape 5"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-06.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-05.pxtape"
 tape_rebase = true
 timeout = 1240
 
@@ -1553,6 +1932,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 128]
@@ -1604,6 +1996,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [169, 8]
@@ -1678,9 +2083,9 @@ hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", size=4, signed=true, offset=8
 timeout = 240
 
 [[step]]
-label = "c1a2 controller tape 7"
+label = "c1a2 controller tape 6"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-07.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-06.pxtape"
 tape_rebase = true
 timeout = 1240
 
@@ -1726,6 +2131,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 128]
@@ -1776,9 +2194,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[1]) <= -536" }
 timeout = 240
 
 [[step]]
-label = "c1a2 controller tape 8"
+label = "c1a2 controller tape 7"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-08.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-07.pxtape"
 tape_rebase = true
 timeout = 1280
 
@@ -1824,6 +2242,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 128]
@@ -1882,9 +2313,9 @@ hold_until = { kind="ram", sym="LOGIC_PLAYER_POS", size=4, signed=true, offset=0
 timeout = 240
 
 [[step]]
-label = "c1a2 controller tape 9"
+label = "c1a2 controller tape 8"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-09.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-08.pxtape"
 tape_rebase = true
 timeout = 1320
 
@@ -1930,6 +2361,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 188]
@@ -1940,9 +2384,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[0]) <= 2824" }
 timeout = 240
 
 [[step]]
-label = "c1a2 controller tape 10"
+label = "c1a2 controller tape 9"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-10.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-09.pxtape"
 tape_rebase = true
 timeout = 1300
 
@@ -1955,9 +2399,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[0]) >= 2812" }
 timeout = 120
 
 [[step]]
-label = "c1a2 controller tape 11"
+label = "c1a2 controller tape 10"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-11.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-10.pxtape"
 tape_rebase = true
 timeout = 1300
 
@@ -1970,9 +2414,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) >= -790" }
 timeout = 120
 
 [[step]]
-label = "c1a2 controller tape 12"
+label = "c1a2 controller tape 11"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-12.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-11.pxtape"
 tape_rebase = true
 timeout = 1300
 
@@ -1985,9 +2429,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) <= -776" }
 timeout = 120
 
 [[step]]
-label = "c1a2 controller tape 13"
+label = "c1a2 controller tape 12"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle/c1a2-13.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-12.pxtape"
 tape_rebase = true
 timeout = 1300
 
@@ -2033,6 +2477,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 128]
@@ -2083,9 +2540,9 @@ hold_until = { kind="expr", expr="i32(LOGIC_PLAYER_POS[2]) >= -666" }
 timeout = 600
 
 [[step]]
-label = "c1a2 controller tape 14"
+label = "c1a2 controller tape 13"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-14.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-13.pxtape"
 tape_rebase = true
 timeout = 1280
 
@@ -2131,6 +2588,19 @@ size=2
 op="between"
 value=0
 value_hi=65535
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 128]
@@ -2141,9 +2611,9 @@ hold_until = { kind="expr", expr="u8(VM_LIVE_WM) == 0" }
 timeout = 360
 
 [[step]]
-label = "c1a2 controller tape 15"
+label = "c1a2 controller tape 14"
 sync = "poll"
-tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-15.pxtape"
+tape = "tests/chain/tapes-parity-barnacle-bullets/c1a2-14.pxtape"
 tape_rebase = true
 timeout = 1256
 
@@ -2191,18 +2661,38 @@ value=0
 value_hi=65535
 [[step.assert]]
 kind="ram"
+sym="PROP_KIND"
+offset=1
+size=1
+op="eq"
+value=12
+[[step.assert]]
+kind="ram"
 sym="PROP_HEALTH"
-offset=0
+offset=1
 size=1
 op="eq"
 value=25
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 
 [[step]]
 lstick = [128, 128]
 rstick = [214, 128]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= 3 * max(4 * 4096, d / 20)))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= 3 * max(4 * 4096, d / 20)))" }
 timeout = 900
 
 [[step]]
@@ -2210,7 +2700,7 @@ lstick = [128, 128]
 rstick = [42, 128]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e >= 0 - 3 * max(4 * 4096, d / 20)))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e >= 0 - 3 * max(4 * 4096, d / 20)))" }
 timeout = 900
 
 [[step]]
@@ -2218,7 +2708,7 @@ lstick = [128, 128]
 rstick = [182, 128]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(4 * 4096, d / 20)))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(4 * 4096, d / 20)))" }
 timeout = 900
 
 [[step]]
@@ -2226,7 +2716,7 @@ lstick = [128, 128]
 rstick = [74, 128]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e >= 0 - max(4 * 4096, d / 20)))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e >= 0 - max(4 * 4096, d / 20)))" }
 timeout = 900
 
 [[step]]
@@ -2234,7 +2724,7 @@ lstick = [128, 128]
 rstick = [182, 128]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(4 * 4096, d / 20)))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(4 * 4096, d / 20)))" }
 timeout = 900
 
 [[step]]
@@ -2242,7 +2732,7 @@ lstick = [128, 128]
 rstick = [128, 1]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[1]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - 3 * tol))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[4]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - 3 * tol))" }
 timeout = 900
 
 [[step]]
@@ -2250,7 +2740,7 @@ lstick = [128, 128]
 rstick = [128, 255]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[1]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= 3 * tol))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[4]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= 3 * tol))" }
 timeout = 900
 
 [[step]]
@@ -2258,7 +2748,7 @@ lstick = [128, 128]
 rstick = [128, 74]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[1]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[4]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
 timeout = 900
 
 [[step]]
@@ -2266,7 +2756,7 @@ lstick = [128, 128]
 rstick = [128, 182]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[1]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= tol))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[4]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= tol))" }
 timeout = 900
 
 [[step]]
@@ -2274,7 +2764,7 @@ lstick = [128, 128]
 rstick = [128, 74]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[1]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[4]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
 timeout = 900
 
 [[step]]
@@ -2282,7 +2772,7 @@ lstick = [128, 128]
 rstick = [182, 128]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(4 * 4096, d / 20)))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(4 * 4096, d / 20)))" }
 timeout = 900
 
 [[step]]
@@ -2290,7 +2780,7 @@ lstick = [128, 128]
 rstick = [74, 128]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e >= 0 - max(4 * 4096, d / 20)))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e >= 0 - max(4 * 4096, d / 20)))" }
 timeout = 900
 
 [[step]]
@@ -2298,7 +2788,7 @@ lstick = [128, 128]
 rstick = [182, 128]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(4 * 4096, d / 20)))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let yaw = u16(LOGIC_PLAYER_YAW), sn = (let h = (yaw) & 2047 in (let p = h * (2048 - h) in ((((yaw) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), cs = (let h = ((yaw + 1024) & 4095) & 2047 in (let p = h * (2048 - h) in (((((yaw + 1024) & 4095) & 2048) != 0) ? 0 - 65536 * p / (20971520 - 4 * p) : 65536 * p / (20971520 - 4 * p)))), dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), e = dx * cs - dy * sn, d = dx * sn + dy * cs in (d > 0 && e <= max(4 * 4096, d / 20)))" }
 timeout = 900
 
 [[step]]
@@ -2306,7 +2796,7 @@ lstick = [128, 128]
 rstick = [128, 74]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[1]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[4]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
 timeout = 900
 
 [[step]]
@@ -2314,7 +2804,7 @@ lstick = [128, 128]
 rstick = [128, 182]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[1]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= tol))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[4]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep <= tol))" }
 timeout = 900
 
 [[step]]
@@ -2322,7 +2812,7 @@ lstick = [128, 128]
 rstick = [128, 74]
 press = []
 sync = "poll"
-hold_until = { kind="expr", expr="(u8(PROP_HEALTH[0]) == 0) || (let dx = i32(PROP_POS[0]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[2]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[1]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
+hold_until = { kind="expr", expr="(u8(PROP_HEALTH[1]) == 0) || (let dx = i32(PROP_POS[3]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[5]) - i32(LOGIC_PLAYER_POS[2]), hd = max(max(abs(dx), abs(dy)) + 3 * min(abs(dx), abs(dy)) / 8, 16), dz = i32(PROP_POS[4]) + -24 - (i32(LOGIC_PLAYER_POS[1]) + i32(LOGIC_PLAYER_VIEW_HEIGHT)), ep = i16(LOGIC_PLAYER_PITCH) - (let r = abs(dz), u = min(r, hd) * 1024 / max(r, hd), at = u * 1024 / (1024 + ((287 * u * u) >> 20)) in ((dz < 0 ? 0 - 1 : 1) * (((r > hd ? 1608 - at : at)) * 652 >> 10))), tol = max(4 * 652 / hd, 40) in (ep >= 0 - tol))" }
 timeout = 900
 
 [[step]]
@@ -2330,7 +2820,7 @@ lstick = [128, 128]
 rstick = [128, 128]
 press = ["r2"]
 sync = "poll"
-hold_until = { kind="ram", sym="PROP_HEALTH", offset=0, size=1, op="lt", value=25 }
+hold_until = { kind="ram", sym="PROP_HEALTH", offset=1, size=1, op="lt", value=25 }
 timeout = 180
 
 [[step]]
@@ -2378,9 +2868,22 @@ value_hi=65535
 [[step.assert]]
 kind="ram"
 sym="PROP_HEALTH"
-offset=0
+offset=1
 size=1
 op="between"
 value=1
 value_hi=24
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
 # trailing wait of 10 ticks is replaced by the next block's load wait
