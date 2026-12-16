@@ -1,5 +1,5 @@
-//! The broken scanner fires !NA8 twice. Its sentence must be admitted after
-//! normal allocation, or the extra space is spent on unrelated samples first.
+//! The broken scanner fires !NA8 twice. Three other scanners share !NA0.
+//! Admit both after normal allocation so the extra space goes to these lines.
 use super::*;
 use sha2::{Digest, Sha256};
 
@@ -11,6 +11,8 @@ const PROFILE_TABLE: &str = "98ccfffb81e0894e9a9b658223a8aaa4bd4ff885842a2a31316
 const CORE: &str = "21d7f1e2c40714c015bdd914329ee6803254a5c3b204121dcd4e747feddff4a2";
 const ROOM: &str = "9ce280daa3031bc2be0214b54541444dec01cc90088cffeb924e767a6034453b";
 const NA8: &str = "d9197153831e292b4259b346bb9c1f2502fae6f079730d312c90403dd021e65a";
+// The exact 4 kHz access-denied sample in c1a0e, slot 87.
+const NA0: &str = "edc48bdf3e24429c8874cc5c0ba77457cfbb72d8a11c6c241f528166446ce932";
 const RATE: u32 = 4000;
 
 fn digest(bytes: &[u8]) -> String {
@@ -40,7 +42,12 @@ fn audited_maps(valve: &Path, maps: &str) -> Result<bool> {
 // The only campaign module is in c3a2d, outside the outgoing transition
 // volume and outside the return landmark's PVS (leaf 525 excludes 41,172).
 // A battery uses slot 17. Preserve all sample numbers and both staging slots.
-fn exchange(core: &[u8], room: &[u8], line: Vec<u8>) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+fn exchange(
+    core: &[u8],
+    room: &[u8],
+    line: Vec<u8>,
+    denied: Option<Vec<u8>>,
+) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
     if digest(core) != CORE
         || digest(room) != ROOM
         || digest(&line) != NA8
@@ -60,11 +67,40 @@ fn exchange(core: &[u8], room: &[u8], line: Vec<u8>) -> Result<Option<(Vec<u8>, 
     }
     resident[18] = silent;
     clips.push(line);
+    if let Some(clip) = denied {
+        if digest(&clip) != NA0 {
+            return Ok(None);
+        }
+        clips.push(clip);
+    }
     let mut bank = hsfx(&clips);
+    let core = hsfx(&resident);
+    // Charge both HSFX directories against the ordinary cooker budget.
+    // Also check the guest allocation. Each entry uses its PSAU length
+    // less 16 (32-byte header, 16-byte parked block). The largest effect
+    // admitted on the original bank uses 9184 bytes.
+    let suit = u32::from_le_bytes(room[offset + 8..offset + 12].try_into()?) as usize;
+    let payload = |entries: &[Vec<u8>]| entries.iter().map(|clip| clip.len() - 16).sum::<usize>();
+    let fixed = 0x1010 + suit;
+    if bank.len() + core.len() + fixed + 4096 > 512 * 1024
+        || payload(&clips) + payload(&resident) + fixed + 9184 > 512 * 1024
+    {
+        return Ok(None);
+    }
     let next = u32::try_from(bank.len())?;
     bank.extend_from_slice(&room[offset..end]);
     bank.extend_from_slice(&next.to_le_bytes());
-    Ok(Some((hsfx(&resident), bank)))
+    Ok(Some((core, bank)))
+}
+
+fn report(slot: u8, key: &str, words: &[String], source: &Source, len: usize) -> String {
+    let loss = psx_audio_cook::rate::band_loss(&source.wav.samples, source.wav.rate, &[RATE]);
+    format!(
+        "c1a0c|{slot}|{key}|dialogue|{RATE}|{len}|{:.2}|{:.2}|{}",
+        source.seconds(),
+        loss[0],
+        words.join("+")
+    )
 }
 
 pub(super) fn restore(
@@ -94,24 +130,46 @@ pub(super) fn restore(
     };
     let line = cook_psau(&source, RATE, false);
     let len = line.len();
+    let mut denied = None;
+    if unbanked.iter().any(|s| s == "9|NA0")
+        && !manifest
+            .iter()
+            .any(|s| s.starts_with("9|56|") || (s.starts_with("9|") && s.ends_with("|NA0")))
+    {
+        if let Some(words) = sentences.get("NA0") {
+            if let Some(source) = concat_sources(valve, words)? {
+                let clip = cook_psau(&source, RATE, false);
+                if digest(&clip) == NA0 {
+                    denied = Some((report(56, "NA0", words, &source, clip.len()), clip));
+                }
+            }
+        }
+    }
+    let (denied_rate, denied_clip) = denied.unzip();
     let core_path = sfx.join("chunk_3088.psxa");
     let room_path = output.join("chunk_3109.psxa");
-    let Some((core, room)) = exchange(&fs::read(&core_path)?, &fs::read(&room_path)?, line)? else {
+    let Some((core, room)) = exchange(
+        &fs::read(&core_path)?,
+        &fs::read(&room_path)?,
+        line,
+        denied_clip,
+    )?
+    else {
         eprintln!("c1a0c: audio differs from the audited scanner profile, leaving banks unchanged");
         return Ok(());
     };
-    let loss = psx_audio_cook::rate::band_loss(&source.wav.samples, source.wav.rate, &[RATE]);
     fs::write(core_path, core)?;
     fs::write(room_path, room)?;
     unbanked.retain(|s| s != "9|NA8");
     manifest.push("9|55|NA8".into());
-    rates.push(format!(
-        "c1a0c|55|NA8|dialogue|{RATE}|{len}|{:.2}|{:.2}|{}",
-        source.seconds(),
-        loss[0],
-        words.join("+")
-    ));
+    rates.push(report(55, "NA8", words, &source, len));
     println!("c1a0c: broken airlock NA8 bound to voice 55 ({len} B at {RATE} Hz)");
+    if let Some(row) = denied_rate {
+        unbanked.retain(|s| s != "9|NA0");
+        manifest.push("9|56|NA0".into());
+        rates.push(row);
+        println!("c1a0c: retinal denial NA0 bound to voice 56");
+    }
     Ok(())
 }
 
@@ -121,7 +179,7 @@ mod tests {
     #[test]
     fn different_campaign_cannot_claim_scanner_space() {
         assert!(!audited_maps(Path::new("."), "c1a0c").unwrap());
-        assert!(exchange(b"other", b"", vec![]).unwrap().is_none());
+        assert!(exchange(b"other", b"", vec![], None).unwrap().is_none());
     }
 
     #[test]
@@ -150,9 +208,16 @@ mod tests {
         let bank = fs::read(output.join("chunk_3109.psxa"))?;
         let original_bank = fs::read(original.join("voices/chunk_3109.psxa"))?;
         let clips = hsfx_entries(&bank)?;
-        assert_eq!(clips.len(), 56);
+        assert_eq!(clips.len(), 57);
         assert!(clips[..55] == hsfx_entries(&original_bank)?);
         assert_eq!(digest(&clips[55]), NA8);
+        assert_eq!(digest(&clips[56]), NA0);
+        let reference = hsfx_entries(&fs::read(original.join("voices/chunk_3111.psxa"))?)?;
+        assert!(clips[56] == reference[87]);
+        // The optional denial must never displace the two broken-airlock cues.
+        let old_core = fs::read(original.join("sfx/chunk_3088.psxa"))?;
+        let (_, na8_only) = exchange(&old_core, &original_bank, clips[55].clone(), None)?.unwrap();
+        assert!(hsfx_entries(&na8_only)? == clips[..56]);
         let suit = |b: &[u8]| u32::from_le_bytes(b[b.len() - 4..].try_into().unwrap()) as usize;
         assert!(
             bank[suit(&bank)..bank.len() - 4]
@@ -162,12 +227,12 @@ mod tests {
             fs::read(output.join("window_9.hvw"))?
                 == fs::read(original.join("voices/window_9.hvw"))?
         );
-        assert!(fs::read_to_string(output.join("manifest.txt"))?
-            .lines()
-            .any(|s| s == "9|55|NA8"));
-        assert!(!fs::read_to_string(output.join("unbanked.txt"))?
-            .lines()
-            .any(|s| s == "9|NA8"));
+        let bindings = fs::read_to_string(output.join("manifest.txt"))?;
+        let missed = fs::read_to_string(output.join("unbanked.txt"))?;
+        for (slot, key) in [(55, "NA8"), (56, "NA0")] {
+            assert!(bindings.lines().any(|s| s == format!("9|{slot}|{key}")));
+            assert!(!missed.lines().any(|s| s == format!("9|{key}")));
+        }
         // A different entity census must keep the old bank *and* the old binding.
         // Use a scratch BSP with a long-jump pickup instead of the health kit.
         #[cfg(unix)]
