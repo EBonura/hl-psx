@@ -56,13 +56,13 @@ ambient_generic|spinup|cosmetic|-|-|pitch, fade and LFO shaping of the sound
 ambient_generic|volstart|cosmetic|-|-|pitch, fade and LFO shaping of the sound
 env_beam|@class|yes|cook:"env_beam"|-|compact beam logic
 env_beam|@kill|yes|game:fn logic_kill_targets|-
-env_beam|@use|yes|game:LOGIC_BEAM|run:roots-diff
+env_beam|@use|partial|game:LOGIC_BEAM|run:roots-diff|every Use toggles; retail CLightning::StrikeUse (a strike beam, life > 0, without SF_BEAM_TOGGLE) takes only its first Use and ignores the rest
 env_beam|boltwidth|yes|cook:BoltWidth|-|cook: "BoltWidth" in the env_beam collector (width_hl, half-width)
 env_beam|damage|yes|cook:BeamDamage|-|cook: "damage" into the extended beam record; game: tick_beams BEAM_EXT damage (strike or dt scaled)
 env_beam|flag:1|yes|cook:START_ON beams draw from load|-|cook: start_on = spawnflags & 1 in the env_beam collector; game: LOGIC_BEAM state
 env_beam|flag:128|cosmetic|-|-|not read anywhere (no shade-in beam fade)
 env_beam|flag:16|yes|game:BEAM_EXT_SPARK_START|-|cook: sf & 0x10 -> BEAM_EXT_SPARK_START; game: beam_sparks at start
-env_beam|flag:2|partial|game:fn tick_beams|-|game: LOGIC_BEAM Use always toggles; the SF_BEAM_TOGGLE use-once-for-strike-beams distinction is not modelled
+env_beam|flag:2|yes|game:fn tick_beams|-|SF_BEAM_TOGGLE keeps Use toggling (CLightning::StrikeUse), which is what the port always does; the gap is the beams without it, see @use
 env_beam|flag:256|cosmetic|-|-|not read anywhere (no shade-out beam fade)
 env_beam|flag:32|yes|game:BEAM_EXT_SPARK_END|-|cook: sf & 0x20 -> BEAM_EXT_SPARK_END; game: beam_sparks at end
 env_beam|flag:4|cosmetic|-|-|not read anywhere (strike period is fixed life+StrikeTime; SF_BEAM_RANDOM only randomises the restrike delay)
@@ -473,7 +473,7 @@ func_pushable|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_rend
 func_pushable|rendercolor|cosmetic|-|-|not read by brush_render_class
 func_pushable|renderfx|cosmetic|-|-|not read by brush_render_class
 func_pushable|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
-func_pushable|size|partial|cook:fn pushable_collision_hull|-|cook: fn pushable_collision_hull picks the hull from the brush bounds, not from the "size" key
+func_pushable|size|na|-|-|CPushable::KeyValue sets a box, but Spawn then calls SET_MODEL, which sets the brush model bounds over it (func_break.cpp); the port uses the brush bounds too
 func_pushable|spawnobject|yes|cook:"friction"|-|friction is the horizontal speed cap
 func_recharge|@class|yes|cook:"func_recharge"|-|HEV charger logic
 func_rot_button|@class|yes|cook:"func_rot_button"|-|rotating button logic
