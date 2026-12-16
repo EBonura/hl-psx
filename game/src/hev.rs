@@ -427,9 +427,10 @@ pub unsafe fn load(spu: &mut Spu, chunk: &[u8], base: u32) {
 ///
 /// # Safety
 /// Serialized with `tick` and every other user of the suit's voice.
+/// A block requires the load overlay. Keep the whole None path resident,
+/// since SpeechScope drops after gameplay has reclaimed the overlay.
 #[inline(never)]
 #[cfg_attr(target_arch = "mips", optimize(size))]
-#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.load.hev_bind_room")]
 pub unsafe fn bind_room(block: Option<&'static [u8]>) {
     if bind_words(block) {
         silence();
@@ -449,23 +450,7 @@ unsafe fn bind_words(block: Option<&'static [u8]>) -> bool {
     STAGED = Mask64::EMPTY;
     ROOM = &[];
     if let Some(block) = block {
-        if SLOT_BYTES != 0 && block.len() >= table::directory_bytes(WORD_COUNT) && block[..4] == table::MAGIC {
-            let mut word = 0;
-            while word < WORD_COUNT {
-                let entry = table::directory_bytes(0) + word * table::ENTRY_BYTES;
-                let (off, len) = (rd_u32(block, entry), rd_u32(block, entry + 4));
-                let at = (off & 0xFF_FFFF) as usize;
-                if len & 0xFF_FFFF != 0 && WORD_ADDR[word] == 0 && at % 4 == 0 && at < 1 << 18 {
-                    (*core::ptr::addr_of_mut!(STAGED)).set(word);
-                    WORD_ADDR[word] = (at / 4) as u16;
-                    WORD_RATE[word] = rd_u32(block, at + 16) as u16;
-                    WORD_LEAD[word] = (off >> 24) as u8;
-                    WORD_TICKS[word] = (len >> 24) as u8;
-                }
-                word += 1;
-            }
-            ROOM = block;
-        }
+        bind_staged(block);
     }
     refresh_ready();
     if SPEAKING != NO_WORD && !can_say(SPEAKING) {
@@ -473,6 +458,30 @@ unsafe fn bind_words(block: Option<&'static [u8]>) -> bool {
         return true;
     }
     false
+}
+
+// Only play_load_world supplies a block, while the load overlay is live.
+#[inline(never)]
+#[cfg_attr(target_arch = "mips", optimize(size))]
+#[cfg_attr(target_arch = "mips", link_section = ".text.overlay.load.hev_bind_staged")]
+unsafe fn bind_staged(block: &'static [u8]) {
+    if SLOT_BYTES != 0 && block.len() >= table::directory_bytes(WORD_COUNT) && block[..4] == table::MAGIC {
+        let mut word = 0;
+        while word < WORD_COUNT {
+            let entry = table::directory_bytes(0) + word * table::ENTRY_BYTES;
+            let (off, len) = (rd_u32(block, entry), rd_u32(block, entry + 4));
+            let at = (off & 0xFF_FFFF) as usize;
+            if len & 0xFF_FFFF != 0 && WORD_ADDR[word] == 0 && at % 4 == 0 && at < 1 << 18 {
+                (*core::ptr::addr_of_mut!(STAGED)).set(word);
+                WORD_ADDR[word] = (at / 4) as u16;
+                WORD_RATE[word] = rd_u32(block, at + 16) as u16;
+                WORD_LEAD[word] = (off >> 24) as u8;
+                WORD_TICKS[word] = (len >> 24) as u8;
+            }
+            word += 1;
+        }
+        ROOM = block;
+    }
 }
 
 /// Mark every sentence whose words are all here (resident or staged).
