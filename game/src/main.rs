@@ -21334,8 +21334,8 @@ static mut PROP_NEAR_ENTS: [[u16; 8]; MAX_PROPS] = [[0; 8]; MAX_PROPS];
 static mut PROP_NEAR_COUNT: [u8; MAX_PROPS] = [0xFF; MAX_PROPS];
 const PROP_NEAR_SLACK: i32 = 96; // covers max step + door travel between refreshes
 
-/// Per-class pain/death vocal (SFX_NONE = silent; scientists keep quiet
-/// rather than borrowing a wrong species' bark).
+/// Per-class pain/death vocal from the core (SFX_NONE = none here; the scientist's
+/// sci_pain cries come from monster_voice's set-piece table).
 fn prop_voice(kind: u8, dying: bool) -> u8 {
     match kind {
         1 => {

@@ -18,7 +18,8 @@ const N: u8 = 0xFF;
 
 /// (prop kind, [alert, idle, pain, die]) as set-piece slots.
 static CRIES: [(u8, [u8; 4]); 17] = [
-    (0, [N, N, SP::SCI_PAIN, N]),
+    // CScientist::DeathSound is PainSound: a scientist dies with a pain cry.
+    (0, [N, N, SP::SCI_PAIN, SP::SCI_PAIN]),
     (2, [SP::HC_ALERT, SP::HC_IDLE, N, N]),
     (59, [SP::HC_ALERT, SP::HC_IDLE, N, N]),
     (5, [SP::ZO_ALERT, SP::ZO_IDLE, N, N]),
