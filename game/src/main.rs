@@ -44913,7 +44913,15 @@ fn play(
                         }
                         // The entry, or the world as it was on arrival: the
                         // map's globals come back to their entry values.
-                        _ => mapsnap::rollback_to_entry(),
+                        _ => {
+                            mapsnap::rollback_to_entry();
+                            // A changelevel launch rereads the live lamp.
+                            // Undo the drain and the dead camera's recharge
+                            // before restarting from this room's entry.
+                            FLASHLIGHT_ON = lamp.on;
+                            FLASHLIGHT_BATTERY = lamp.battery;
+                            FLASHLIGHT_TIMER = lamp.timer;
+                        }
                     }
                     return PlayExit::Restart(launch);
                 }
