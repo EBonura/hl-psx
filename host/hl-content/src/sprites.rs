@@ -13,7 +13,7 @@ const MAX_FRAMES_PER_MAP: usize = 49;
 const CHUNK_BASE: usize = 3300;
 const EXPLOSION_CHUNK: usize = 3002;
 /// Frames the explosion itself keeps; the weapon sprites follow them in the pack.
-const EXPLOSION_FRAMES: usize = 5;
+const EXPLOSION_FRAMES: usize = 15;
 /// Resident decal splats (decals.wad), loaded every map like the explosion.
 const DECAL_CHUNK: usize = 3004;
 /// The weapon effects' sprites, resident on every map in the explosion's pack
@@ -490,19 +490,17 @@ fn build_explosion(valve: &Path, output: &Path) -> Result<()> {
     let path = find_case_insensitive(&sprites, "zerogxplode.spr")?
         .or(find_case_insensitive(&sprites, "s_explod.spr")?)
         .ok_or("explosion sprite not found")?;
-    // The shared sprite owns five slots. Sample the original fifteen frames
-    // directly into them (0, 3, 6, 9, 12), rather than truncating the
-    // six-slot map decoder's output at frame 8.
+    // The map decoder samples six frames. The resident effect plays the full
+    // original sequence, followed by weapon sprites with a fixed base slot.
     let sprite = decode_frames(&path, EXPLOSION_FRAMES)?;
+    if sprite.frames.len() != EXPLOSION_FRAMES {
+        return Err(format!("expected {EXPLOSION_FRAMES} frames in {}", path.display()).into());
+    }
     let crushed: Vec<Crushed> = sprite
         .frames
         .iter()
-        .take(5)
         .map(|frame| crush(frame, 1, 32))
         .collect();
-    if crushed.is_empty() {
-        return Ok(());
-    }
     let mut records = vec![(
         crushed.len() as u8,
         1,
@@ -846,7 +844,7 @@ mod tests {
             if name == "zerogxplode.spr" {
                 let resident = decode_frames(&path, EXPLOSION_FRAMES).unwrap();
                 let sources: Vec<_> = resident.frames.iter().map(|f| f.indices[0]).collect();
-                assert_eq!(sources, [0, 3, 6, 9, 12]);
+                assert_eq!(sources, (0..15).collect::<Vec<u8>>());
             }
             fs::remove_file(path).unwrap();
         }

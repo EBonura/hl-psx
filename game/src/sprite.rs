@@ -44,15 +44,11 @@ static mut SPRITE_SLOTS: [TexSlot; MAX_SPRITE_FRAMES] = [EMPTY_SLOT; MAX_SPRITE_
 static mut N_SPRITES: usize = 0;
 static mut N_SPRITE_FRAMES: usize = 0;
 
-// Resident explosion sprite (s_explod.spr): its own single-sprite pack, loaded
-// every map into these dedicated slots (weapon blasts happen anywhere, not just
-// where env_explosion entities are placed). Separate from the per-map tables so
-// reset() never clears it. It is the first thing a load puts in the atlas, so it
-// keeps its windows from map to map (`reserve_resident`).
+// The resident pack contains the complete zerogxplode.spr animation followed by
+// ten weapon frames. Map resets keep both in place (see reserve_resident).
 pub const EXPL_CHUNK_ID: u32 = 3002;
-pub const MAX_EXPL_FRAMES: usize = 5;
-/// Frames of the whole resident pack: the explosion's five and the weapon sprites' nine.
-const RES_FRAMES: usize = MAX_EXPL_FRAMES + 10;
+pub const MAX_EXPL_FRAMES: usize = 15;
+pub const RES_FRAMES: usize = MAX_EXPL_FRAMES + 10;
 static mut EXPL_DEF: SpriteDef = EMPTY_DEF;
 static mut EXPL_SLOTS: [TexSlot; RES_FRAMES] = [EMPTY_SLOT; RES_FRAMES];
 static mut WPN_DEFS: [SpriteDef; WPN_SPRITES] = [EMPTY_DEF; WPN_SPRITES];
@@ -139,7 +135,8 @@ pub unsafe fn load_explosion(data: &[u8]) {
     let n_frames = u16::from_le_bytes([data[6], data[7]]) as usize;
     if n_sprites == 0
         || n_sprites > 1 + WPN_SPRITES
-        || n_frames > RES_FRAMES
+        || n_frames != RES_FRAMES
+        || data[8] as usize != MAX_EXPL_FRAMES
         || data.len() < 8 + n_sprites * 12
     {
         return;
@@ -347,6 +344,9 @@ pub fn slot_for(id: usize, frame: usize) -> TexSlot {
 #[inline(never)]
 #[optimize(size)]
 pub unsafe fn reserve_resident() -> bool {
+    if !crate::vram::reserve_again(&*core::ptr::addr_of!(DECAL_SLOT), DECAL_WH.0, DECAL_WH.1) {
+        return false;
+    }
     let slots = core::ptr::addr_of!(EXPL_SLOTS).cast::<TexSlot>();
     let mut k = 0usize;
     let mut i = 0usize;
@@ -364,7 +364,7 @@ pub unsafe fn reserve_resident() -> bool {
         }
         i += 1;
     }
-    k > 0 && crate::vram::reserve_again(&*core::ptr::addr_of!(DECAL_SLOT), DECAL_WH.0, DECAL_WH.1)
+    k == RES_FRAMES
 }
 
 /// Placed sprites whose draw word an env_render changed (CRenderFxManager::Use

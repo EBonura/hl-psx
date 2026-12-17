@@ -12,8 +12,8 @@
 //!
 //! Layout, front to back:
 //!
-//! 1. Common chunks every load reads: the HUD sheet, the explosion sprite, the
-//!    decals, the menu art, the sound banks, then the viewmodels.
+//! 1. Common chunks every load reads: the HUD sheet, the decals, the
+//!    explosion sprite, the menu art, the sound banks, then the viewmodels.
 //! 2. The actor and item models, grouped by type in the order the game streams
 //!    them (importance tier, then largest first), each type followed by its
 //!    carry-over and per-map variant chunks.
@@ -52,7 +52,7 @@ const VOICE_BASE: u32 = 3100;
 const SPRITE_BASE: u32 = 3300;
 /// Common small chunks in the order the load reads them: HUD sheet, explosion
 /// sprite, decals, menu art.
-const HUD_FIRST: [u32; 4] = [3001, 3002, 3004, 3003];
+const HUD_FIRST: [u32; 4] = [3001, 3004, 3002, 3003];
 /// Per-map actor chunks the game names by constant: (chunk id, model type).
 const SPECIAL_MODEL_CHUNKS: [(u32, u8); 10] = [
     (1816, 16),
@@ -571,7 +571,7 @@ mod tests {
         let order = layout(&sample(), &BTreeMap::new());
         let pos = |id: u32| order.iter().position(|&x| x == id).unwrap();
         // Common chunks first, in the order a load reads them, then models, then rooms.
-        assert!(pos(3001) < pos(3002) && pos(3002) < pos(3004) && pos(3004) < pos(3003));
+        assert!(pos(3001) < pos(3004) && pos(3004) < pos(3002) && pos(3002) < pos(3003));
         assert!(pos(3050) < pos(1000) && pos(1000) < pos(1014));
         assert!(pos(1014) < pos(1306) && pos(1304) > pos(1306));
         // Larger geometry streams first inside a tier; items follow combat types.

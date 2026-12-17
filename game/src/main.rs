@@ -1928,7 +1928,8 @@ const _: () = assert!(
         + POOL_TEX_SLOTS
         + VM_SLOTS_TOTAL
         + sprite::MAX_SPRITE_FRAMES
-        + sprite::MAX_EXPL_FRAMES
+        + sprite::RES_FRAMES
+        + 3 // two HUD windows and the flat white texture
         + 1 // the resident decal texture
         + 15 // the sky palette's extra slots
         <= vram::CLUT_CAPACITY
@@ -29938,12 +29939,12 @@ fn debris_look(kind: u8, packed: u8, family: u8, i: usize) -> ((u8, u8, u8), [i3
     (rgb, half, matches!(kind, 3 | 10))
 }
 
-// Animated explosion fireball: the resident s_explod.spr billboard. explode()
+// Animated explosion fireball: the resident zerogxplode.spr billboard. explode()
 // and env_explosion spawn one here. Layers over the spark debris + particle spray.
 const MAX_EXPLOSIONS: usize = 8;
-const EXPL_TICKS_PER_FRAME: u8 = 2; // 20 Hz sim -> ~5 frames over ~0.5 s
-const _: () = assert!(sprite::MAX_EXPL_FRAMES * (EXPL_TICKS_PER_FRAME as usize)
-    < trigger_rules::SCRIPTED_FIREBALL_TICKS as usize);
+const _: () = assert!(trigger_rules::WEAPON_BLAST_TICKS < trigger_rules::SCRIPTED_FIREBALL_TICKS);
+const _: () = assert!(trigger_rules::scripted_fireball_pose(trigger_rules::SCRIPTED_FIREBALL_TICKS).0
+    as usize == sprite::MAX_EXPL_FRAMES);
 #[derive(Clone, Copy)]
 struct ExplosionFx {
     pos: [i32; 3],
@@ -29971,7 +29972,7 @@ unsafe fn spawn_explosion_fx(pos: [i32; 3], half: i16, scripted: bool) {
         life: if scripted {
             trigger_rules::SCRIPTED_FIREBALL_TICKS
         } else {
-            nf.saturating_mul(EXPL_TICKS_PER_FRAME)
+            trigger_rules::WEAPON_BLAST_TICKS
         },
         half,
     };
@@ -30018,7 +30019,7 @@ unsafe fn render_explosions(
                 e.pos[1] += up;
                 frame
             } else {
-                e.age / EXPL_TICKS_PER_FRAME
+                trigger_rules::weapon_blast_frame(e.age)
             }.min(d.n_frames - 1) as usize;
             emit_billboard(
                 packets,
@@ -40425,15 +40426,15 @@ unsafe fn load_shared_textures(
     LOAD_RESIDENT = n >= hud::HUD_BLOB_BYTES;
     hud::upload(streamed_map_bytes(n.max(68)));
     upload_flat_white();
-    // Explosion (s_explod.spr) and the weapon effects' sprites: blasts happen on any map.
-    let en = read(sprite::EXPL_CHUNK_ID);
-    if en >= 20 {
-        sprite::load_explosion(streamed_map_bytes(en));
-    }
-    // Decals (decals.wad): shots and blood land on any map.
+    // Reserve the large decal sheet before the smaller effect tiles. All shared
+    // textures must fit on page zero so the PA can reserve consecutive pages.
     let dn = read(sprite::DECAL_CHUNK_ID);
     if dn >= 8 {
         sprite::load_decals(streamed_map_bytes(dn));
+    }
+    let en = read(sprite::EXPL_CHUNK_ID);
+    if en >= 20 {
+        sprite::load_explosion(streamed_map_bytes(en));
     }
     hud::materials()
 }

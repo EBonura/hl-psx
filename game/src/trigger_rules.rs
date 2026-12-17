@@ -312,12 +312,19 @@ pub const fn multiple_after_fire(wait_ticks: i16) -> Option<u16> {
 // ------------------------------------------------------------- env_explosion
 
 /// zerogxplode.spr has 15 frames. CEnvExplosion plays them at 15 Hz.
-/// The resident pack samples every third frame, four 20 Hz ticks each.
+/// Sample the native cadence at the 20 Hz simulation boundary.
 pub const SCRIPTED_FIREBALL_TICKS: u8 = 20;
 
 /// Billboard frame and vertical rise (TE_EXPLOSION, eight units per second).
 pub const fn scripted_fireball_pose(age: u8) -> (u8, i32) {
-    (age / 4, age as i32 * 8 / 20)
+    ((age as u16 * 3 / 4) as u8, age as i32 * 8 / 20)
+}
+
+/// Ordinary weapon blasts keep their original five samples, two ticks each.
+pub const WEAPON_BLAST_TICKS: u8 = 10;
+
+pub const fn weapon_blast_frame(age: u8) -> u8 {
+    (age / 2) * 3
 }
 
 /// CEnvExplosion::Spawn sends tenths of the native sprite size, as a byte.
@@ -740,16 +747,22 @@ mod tests {
 
     #[test]
     fn control_room_fireball_runs_through_the_last_third_of_the_sprite() {
-        let mut visible = [0; 5];
+        let mut visible = [0; 15];
         for age in 0..SCRIPTED_FIREBALL_TICKS {
             let (frame, up) = scripted_fireball_pose(age);
             let original = u16::from(age) * 15 / 20;
-            assert_eq!(u16::from(frame), original / 3);
+            assert_eq!(u16::from(frame), original);
             assert_eq!(up, (f32::from(age) * 0.4) as i32);
             visible[frame as usize] += 1;
         }
-        assert_eq!(visible, [4; 5]);
-        assert_eq!(scripted_fireball_pose(SCRIPTED_FIREBALL_TICKS), (5, 8));
+        assert_eq!(visible, [2, 1, 1].repeat(5).as_slice());
+        assert_eq!(scripted_fireball_pose(SCRIPTED_FIREBALL_TICKS), (15, 8));
+    }
+
+    #[test]
+    fn ordinary_weapon_blast_still_runs_for_half_a_second() {
+        let samples: Vec<_> = (0..WEAPON_BLAST_TICKS).map(weapon_blast_frame).collect();
+        assert_eq!(samples, [0, 0, 3, 3, 6, 6, 9, 9, 12, 12]);
     }
 
     #[test]
