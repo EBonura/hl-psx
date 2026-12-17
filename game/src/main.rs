@@ -23308,6 +23308,9 @@ unsafe fn scientist_heal_tick(pi: usize, left: u8, player_pos: [i32; 3], health:
 #[optimize(size)]
 #[link_section = ".text.overlay.load.init_prop_state"]
 unsafe fn init_prop_state(m: &Map, map_index: usize, standalone_launch: bool) {
+    // A pause-menu jump can abandon a haul between the actor tick and
+    // movement. Its pending position belongs only to the previous room.
+    let _ = barnacle::take_pull();
     TALKING_PROP = TALKING_PROP_NONE;
     TALKING_UNTIL = 0;
     TALKING_VOICE = 0;

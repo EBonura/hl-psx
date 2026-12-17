@@ -25,6 +25,22 @@ pub const fn barnacle_column_overlaps(dx: i32, dz: i32) -> bool {
     dx >= -EDGE && dx <= EDGE && dz >= -EDGE && dz <= EDGE
 }
 
+/// BarnacleThink places the victim six units back along their facing so
+/// that the neck stays under the tongue. World yaw zero points along +Z.
+#[inline]
+pub fn barnacle_neck_position(origin: [i32; 3], height: i32, yaw: u16) -> [i32; 3] {
+    let back = |a| (6 * psx_math::sincos::sin_q12(a) + 2048) >> 12;
+    [origin[0] - back(yaw), height, origin[2] - back(yaw.wrapping_add(1024) & 4095)]
+}
+
+/// Test after each complete 0.1 s lift. The original compares a point
+/// eight units below the victim's eye with the 44-unit body height.
+#[inline]
+pub const fn barnacle_bite_due(origin_y: i32, height: i32, eye: i32) -> bool {
+    let gap = origin_y - (height + eye - 8);
+    gap > -44 && gap < 44
+}
+
 /// Convert units per second to Q6 units per tick, rounding to nearest.
 pub const fn ups_to_q6(ups: i32) -> i32 {
     (ups * Q6 + HZ / 2) / HZ
@@ -617,6 +633,21 @@ mod tests {
                 let intersects = |p: i32| p - 16 - 1 <= 8 && p + 16 + 1 >= -8;
                 assert_eq!(barnacle_column_overlaps(dx, dz), intersects(dx) && intersects(dz));
             }
+        }
+    }
+
+    #[test]
+    fn c1a2_hook_tracks_facing_and_bites_at_the_eye_threshold() {
+        let b = [2800, -282, -832];
+        assert_eq!(barnacle_neck_position(b, -532, 1018), [2794, -532, -832]);
+        assert_eq!(barnacle_neck_position(b, -524, 3072), [2806, -524, -832]);
+        assert_eq!(barnacle_neck_position(b, -516, 512), [2796, -516, -836]);
+        for (eye, lifts) in [(28, 25), (12, 27)] {
+            let first = (1..=32).find(|i| barnacle_bite_due(b[1], -540 + i * 8, eye));
+            assert_eq!(first, Some(lifts));
+            let edge = b[1] - 44 - eye + 8;
+            assert!(!barnacle_bite_due(b[1], edge, eye));
+            assert!(barnacle_bite_due(b[1], edge + 1, eye));
         }
     }
 

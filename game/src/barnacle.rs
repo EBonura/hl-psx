@@ -16,10 +16,9 @@ static mut BORN: u16 = 0;
 static mut LAST_SEEN: u16 = 0;
 /// Lift per tick: BARNACLE_PULL_SPEED (8) per 0.1 s think is 80 u/s, 4 a 20 Hz tick.
 const LIFT: i32 = 4;
-/// Horizontal pull toward the barnacle's axis per tick.
+/// Horizontal pull for NPC prey per tick.
 const PULL_XZ: i32 = 1;
-/// Where the victim's origin stops, below the barnacle origin.
-const PLAYER_TOP: i32 = 56;
+/// Where a human actor's origin stops, below the barnacle origin.
 const HUMAN_TOP: i32 = 92;
 const CHEW_TICKS: u8 = 40;
 /// m_flKillVictimTime: a monster hangs in the jaws for 10 s before the killing bite.
@@ -97,46 +96,53 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
     match PROP_STATE[pi] {
         PROP_STATE_MOVE => {
             let victim = PROP_AI_TARGET[pi];
-            let (pos, top) = if victim == PROP_TARGET_PLAYER {
+            if victim == PROP_TARGET_PLAYER {
                 if *health == 0 {
                     release(pi);
                     return;
                 }
-                (player_pos, PLAYER_TOP)
+                // Interpolate the lift at 20 Hz but evaluate the bite at
+                // BarnacleThink's 10 Hz, relative to this particular grab.
+                let height = player_pos[1] + LIFT;
+                PROP_AI_TIMER[pi] ^= 1;
+                if PROP_AI_TIMER[pi] != 0
+                    || !player_rules::barnacle_bite_due(b[1], height, LOGIC_PLAYER_VIEW_HEIGHT)
+                {
+                    *core::ptr::addr_of_mut!(PULL) = Some(player_rules::barnacle_neck_position(
+                        b, height, LOGIC_PLAYER_YAW,
+                    ));
+                    return;
+                }
             } else if (victim as usize) < LIVE_PROPS
                 && PROP_ACTIVE[victim as usize] != 0
                 && PROP_HEALTH[victim as usize] > 0
             {
-                (PROP_POS[victim as usize], HUMAN_TOP)
+                let pos = PROP_POS[victim as usize];
+                if pos[1] + LIFT < b[1] - HUMAN_TOP {
+                    let step = |from: i32, to: i32| (to - from).clamp(-PULL_XZ, PULL_XZ);
+                    let next = [
+                        pos[0] + step(pos[0], b[0]),
+                        pos[1] + LIFT,
+                        pos[2] + step(pos[2], b[2]),
+                    ];
+                    hold(m, victim as usize, next);
+                    return;
+                }
             } else {
                 release(pi);
                 return;
-            };
-            if pos[1] + LIFT < b[1] - top {
-                let step = |from: i32, to: i32| (to - from).clamp(-PULL_XZ, PULL_XZ);
-                let next = [
-                    pos[0] + step(pos[0], b[0]),
-                    pos[1] + LIFT,
-                    pos[2] + step(pos[2], b[2]),
-                ];
-                if victim == PROP_TARGET_PLAYER {
-                    *core::ptr::addr_of_mut!(PULL) = Some(next);
-                } else {
-                    hold(m, victim as usize, next);
-                }
-            } else {
-                // At the mouth. The bite kills the player (CBasePlayer::BarnacleVictimBitten);
-                // a monster is chewed first. ACT_EAT: chewcycle, with its crunch.
-                PROP_STATE[pi] = PROP_STATE_ATTACK;
-                PROP_AI_TIMER[pi] = if victim == PROP_TARGET_PLAYER {
-                    *health = 0;
-                    CHEW_TICKS
-                } else {
-                    HOLD_TICKS
-                };
-                setpiece_sfx::play(hl_format::setpiece_audio::BCL_BITE, b);
-                setpiece_sfx::play(hl_format::setpiece_audio::BCL_CHEW, b);
             }
+            // At the mouth. The bite kills the player (CBasePlayer::BarnacleVictimBitten);
+            // a monster is chewed first. ACT_EAT: chewcycle, with its crunch.
+            PROP_STATE[pi] = PROP_STATE_ATTACK;
+            PROP_AI_TIMER[pi] = if victim == PROP_TARGET_PLAYER {
+                *health = 0;
+                CHEW_TICKS
+            } else {
+                HOLD_TICKS
+            };
+            setpiece_sfx::play(hl_format::setpiece_audio::BCL_BITE, b);
+            setpiece_sfx::play(hl_format::setpiece_audio::BCL_CHEW, b);
         }
         PROP_STATE_ATTACK => {
             PROP_AI_TIMER[pi] -= 1;
@@ -164,6 +170,10 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
                 // The tongue takes hold: bcl_alert2, and attack1 plays while it hauls.
                 PROP_AI_TARGET[pi] = prey;
                 PROP_STATE[pi] = PROP_STATE_MOVE;
+                PROP_AI_TIMER[pi] = 0;
+                if prey == PROP_TARGET_PLAYER {
+                    *core::ptr::addr_of_mut!(PULL) = Some([b[0], player_pos[1], b[2]]);
+                }
                 setpiece_sfx::play(hl_format::setpiece_audio::BCL_ALERT, b);
             }
         }

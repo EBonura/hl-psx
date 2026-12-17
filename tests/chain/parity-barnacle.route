@@ -181,7 +181,8 @@ map c1a2 next x
   @assert sym=PROP_KIND offset=3 size=1 op=eq value=12
   @assert sym=PROP_STATE offset=3 size=1 op=between value=0 value_hi=255
   @hold l127 until sym=LOGIC_PLAYER_PITCH size=2 signed=true op=ge value=850 timeout=40
-  # The haul is 4 units a tick (80 u/s), read in barnacle.rs: it stops at about -338 (barnacle -282 less PLAYER_TOP 56), so -375 leaves about 9 ticks, as -366 did at 3.
+  # Standing from -540, the bite is on the 25th complete lift (-340).
+  # At 4 units per tick (80 u/s) the -375 marker still leaves time to escape.
   @wait expr="i32(LOGIC_PLAYER_POS[1]) >= -375" timeout=100
   @hold attack until sym=PROP_HEALTH offset=3 size=1 op=eq value=0 timeout=4
   @checkpoint k2
