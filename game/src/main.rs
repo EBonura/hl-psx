@@ -40069,7 +40069,7 @@ fn main() {
                     keep_frame = true;
                 }
                 PlayExit::Restart(checkpoint) => {
-                    // Death reloads the room from its immutable entry handoff.
+                    // Death reloads the saved room or the current entry.
                     // Keeping the last dead-camera frame (untinted, as the
                     // original) avoids flashing stale room geometry while
                     // WORLD.PAK and the checkpoint assets stream.
@@ -44903,26 +44903,20 @@ fn play(
                 }
                 if restart_requested {
                     sfx::charger_stop();
-                    // Dying reloads the latest save point of this map, when
-                    // there is one, instead of its entry.
-                    let armed = mapsnap::arm_for_death(launch.room_id);
-                    match mapsnap::pending(launch.room_id) {
-                        Some((Some(cp), _)) if armed => {
-                            PENDING_RESTORE = cp;
-                            PENDING_RESTORE_ACTIVE = true;
-                        }
-                        // The entry, or the world as it was on arrival: the
-                        // map's globals come back to their entry values.
-                        _ => {
-                            mapsnap::rollback_to_entry();
-                            // A changelevel launch rereads the live lamp.
-                            // Undo the drain and the dead camera's recharge
-                            // before restarting from this room's entry.
-                            FLASHLIGHT_ON = lamp.on;
-                            FLASHLIGHT_BATTERY = lamp.battery;
-                            FLASHLIGHT_TIMER = lamp.timer;
-                        }
+                    if let Some(cp) = mapsnap::arm_for_death(launch.room_id) {
+                        // Like a card load, start from the saved map alone.
+                        // Reusing a landmark handoff would replay its actors,
+                        // train and delayed changelevel target over the save.
+                        PENDING_RESTORE = cp;
+                        PENDING_RESTORE_ACTIVE = true;
+                        return PlayExit::Restart(menu_launch(cp.room_id as usize));
                     }
+                    mapsnap::rollback_to_entry();
+                    // A changelevel launch rereads the live lamp. Undo the
+                    // drain and the dead camera's recharge before retry.
+                    FLASHLIGHT_ON = lamp.on;
+                    FLASHLIGHT_BATTERY = lamp.battery;
+                    FLASHLIGHT_TIMER = lamp.timer;
                     return PlayExit::Restart(launch);
                 }
                 if TRAINING_COMPLETE_REQUEST {

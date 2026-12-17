@@ -37,7 +37,7 @@ use trigger_rules::{saved_breakable_id, DeadGlobals, SavedDeaths};
 pub const CAPACITY: usize = layout::CAPACITY;
 
 /// Bytes kept for captures: the departure captures of visited maps, oldest
-/// dropped first when it is full, and the save point of the map being played.
+/// dropped first when it is full, and the most recent save point.
 /// Each entry costs its capture plus a six-byte header (key, tick, length).
 pub const STORE_BYTES: usize = 16 * 1024;
 const STORE_HEADER: usize = 6;
@@ -126,10 +126,11 @@ static mut STORE: [u8; STORE_BYTES] = [0; STORE_BYTES];
 static mut STORE_LEN: usize = 0;
 /// The checkpoint of the save point in the store.
 static mut CHECKPOINT: save::Checkpoint = save::Checkpoint::EMPTY;
-/// Lungs at entry, replaced by each successful in-room checkpoint. A failed
+/// Lungs at the latest checkpoint or, without one, at room entry. A failed
 /// life must never credit its drowning damage to the player on retry.
 static mut RETRY_BREATH: player_rules::Breath = player_rules::Breath::new();
-/// The map a restore waits for (its next start), or `NO_KEY`.
+/// Exact key for the next start (walking back and dying can target the same
+/// map but require different captures), or `NO_KEY`.
 static mut ARMED: u16 = NO_KEY;
 /// Where the monsters, the trains and the player's train sections start in
 /// the capture being restored, found by `apply_world`.
@@ -191,10 +192,16 @@ unsafe fn store_drop(at: usize) {
     STORE_LEN -= n;
 }
 
-/// Drop the entry keyed `key`, if the store holds one.
+/// Drop a departure. If it was part of the history preceding the save,
+/// the checkpoint can no longer restore that world, so retire it too.
 #[optimize(size)]
 unsafe fn store_forget(key: u16) {
     if let Some(at) = store_find(key) {
+        if let Some(save) = save_entry() {
+            if at < save {
+                store_drop(save);
+            }
+        }
         store_drop(at);
     }
 }
@@ -211,13 +218,6 @@ unsafe fn save_entry() -> Option<usize> {
         at += STORE_HEADER + rd16(st, at + 4) as usize;
     }
     None
-}
-
-/// The capture a restore of `room` reads: its save point, else the capture
-/// it was walked back into with (or last left with).
-#[optimize(size)]
-unsafe fn point(room: u16) -> Option<usize> {
-    store_find(room | SAVE_KEY).or_else(|| store_find(room))
 }
 
 /// Bytes the store holds (captures and headers), for the probe build.
@@ -284,7 +284,9 @@ pub unsafe fn remove_dead(m: &Map, nlogic: usize, nents: usize) {
 /// A map starts: remember the globals it started with.
 #[optimize(size)]
 pub unsafe fn note_entry() {
-    RETRY_BREATH = BREATH;
+    if save_entry().is_none() {
+        RETRY_BREATH = BREATH;
+    }
     ENTRY.dead = deaths().note_entry();
     ENTRY.hash = GLOBAL_HASH;
     ENTRY.on = GLOBAL_ON;
@@ -843,9 +845,13 @@ unsafe fn capture(key: u16) -> bool {
     if n > CAPACITY {
         return false;
     }
-    store_forget(key);
-    if key & SAVE_KEY != 0 {
-        // One save point: the one before it, of any map, is superseded.
+    if key & SAVE_KEY == 0 {
+        store_forget(key);
+    }
+    if key & SAVE_KEY != 0 || STORE_LEN + STORE_HEADER + n > STORE_BYTES {
+        // A new checkpoint supersedes the old one. A departure that
+        // cannot fit retires the checkpoint before evicting any of the
+        // history it would need to roll back to.
         while let Some(at) = save_entry() {
             store_drop(at);
         }
@@ -889,20 +895,14 @@ pub unsafe fn depart(room: u16) {
 }
 
 /// A new map starts (`id`: its `Map::snapshot_id`). A restore armed for it
-/// (a save point to die back to, a card load) stays; a save point of another
-/// map is over; otherwise the map's departure capture, when it was visited
-/// before, restores the world on entry.
+/// (a save point to die back to, a card load) stays. Walking back always
+/// uses the departure capture even if this map also has a save point.
 #[optimize(size)]
 #[link_section = ".text.overlay.load.snap_arrive"]
 pub unsafe fn arrive(m: &Map, room: u16, id: u16) {
     MAP_ID = id;
     PLACED = m.prop_table();
-    if let Some(at) = save_entry() {
-        if rd16(store(), at) != room | SAVE_KEY {
-            store_drop(at);
-        }
-    }
-    if ARMED != room {
+    if ARMED != room | SAVE_KEY {
         ARMED = if store_find(room).is_some() {
             room
         } else {
@@ -923,23 +923,31 @@ pub unsafe fn invalidate() {
     // New game or card load. The card has no lung fields, so make a warm
     // load start with the same air and zero recovery debt as a cold boot.
     BREATH = player_rules::Breath::new();
+    RETRY_BREATH = BREATH;
     deaths().restore(SavedDeaths::EMPTY);
     STORE_LEN = 0;
     ARMED = NO_KEY;
 }
 
-/// The player is dead: if this map has a capture, restore it on the next
-/// start instead of the level entry. True when armed.
+/// Restore the latest checkpoint, even across a changelevel. If no
+/// complete checkpoint survives, retry from the current map's entry.
 #[optimize(size)]
-pub unsafe fn arm_for_death(room: u16) -> bool {
-    // The no-capture path also restarts from entry, including a swim
-    // carried across a changelevel with only part of the air left.
+pub unsafe fn arm_for_death(room: u16) -> Option<save::Checkpoint> {
     BREATH = RETRY_BREATH;
-    if point(room).is_none() {
-        return false;
+    let key = CHECKPOINT.room_id | SAVE_KEY;
+    if let Some(at) = store_find(key) {
+        // Discard departures made after this save. Otherwise a later
+        // visit could resurrect changes made during the failed life.
+        STORE_LEN = at + STORE_HEADER + rd16(store(), at + 4) as usize;
+        ARMED = key;
+        return Some(CHECKPOINT);
     }
-    ARMED = room;
-    true
+    ARMED = if store_find(room).is_some() {
+        room
+    } else {
+        NO_KEY
+    };
+    None
 }
 
 /// A save was read from the card: hold what it carries for the map start.
@@ -984,7 +992,7 @@ pub unsafe fn arm_from_card(
     }
     CHECKPOINT = cp;
     if store_find(room | SAVE_KEY).is_some() {
-        ARMED = room;
+        ARMED = room | SAVE_KEY;
     }
 }
 
@@ -997,7 +1005,7 @@ unsafe fn armed_entry() -> Option<(usize, usize, u16, bool)> {
     if ARMED == NO_KEY {
         return None;
     }
-    let at = point(ARMED)?;
+    let at = store_find(ARMED)?;
     let st = store();
     Some((
         at + STORE_HEADER,
@@ -1011,10 +1019,10 @@ unsafe fn armed_entry() -> Option<(usize, usize, u16, bool)> {
 /// player's checkpoint when it is a save point.
 #[optimize(size)]
 pub unsafe fn pending(room: u16) -> Option<(Option<save::Checkpoint>, u16)> {
-    if ARMED != room {
+    if ARMED == NO_KEY || ARMED & !SAVE_KEY != room {
         return None;
     }
-    let at = point(room)?;
+    let at = store_find(ARMED)?;
     let st = store();
     let save = rd16(st, at) & SAVE_KEY != 0;
     Some((if save { Some(CHECKPOINT) } else { None }, rd16(st, at + 2)))
