@@ -2086,13 +2086,26 @@ pub fn hull_blocked_fraction_movers(
     from: [i32; 3],
     to: [i32; 3],
 ) -> Option<i32> {
+    hull_obstacle(map, head, movers, from, to).map(|(frac, _)| frac)
+}
+
+/// Preserve the owner of a hull impact for melee against breakable brushes.
+/// A world hit (including a start in solid world) has owner -1.
+#[inline]
+pub fn hull_obstacle(
+    map: &Map,
+    head: i32,
+    movers: &[Mover],
+    from: [i32; 3],
+    to: [i32; 3],
+) -> Option<(i32, i32)> {
     let tr = trace_all(map, head, movers, from, to);
     if tr.startsolid {
-        Some(0)
+        Some((0, -1))
     } else if tr.frac >= NAV_CHORD_REACHED {
         None
     } else {
-        Some(tr.frac)
+        Some((tr.frac, tr.mover))
     }
 }
 

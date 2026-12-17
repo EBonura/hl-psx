@@ -1048,7 +1048,7 @@ unsafe fn squid_contact(
     fwd: [i32; 3],
     player_alive: bool,
 ) -> u8 {
-    melee_contact(m, movers, pi, fwd, player_alive, 32)
+    melee_contact(m, movers, pi, fwd, player_alive, 32).0
 }
 
 // CheckTraceHullAttack sweeps head_hull from half the actor's height.
@@ -1061,7 +1061,7 @@ pub(crate) unsafe fn melee_contact(
     fwd: [i32; 3],
     player_alive: bool,
     height: i32,
-) -> u8 {
+) -> (u8, Option<i32>) {
     let pos = PROP_POS[pi];
     let from = [pos[0], pos[1] + height, pos[2]];
     let to = [
@@ -1069,12 +1069,12 @@ pub(crate) unsafe fn melee_contact(
         from[1],
         from[2] + ((70 * fwd[2] + 2048) >> 12),
     ];
-    let mut best = if m.hull3_head >= 0 {
-        phys::hull_blocked_fraction_movers(m, m.hull3_head, movers, from, to)
+    let obstacle = if m.hull3_head >= 0 {
+        phys::hull_obstacle(m, m.hull3_head, movers, from, to)
     } else {
-        phys::trace_line(m, movers, from, to).map(|hit| hit.frac)
-    }
-    .unwrap_or(4096);
+        phys::trace_line(m, movers, from, to).map(|hit| (hit.frac, hit.mover))
+    };
+    let mut best = obstacle.map_or(4096, |(frac, _)| frac);
     let mut victim = PROP_TARGET_NONE;
     if player_alive {
         let [x, y, z] = LOGIC_PLAYER_POS;
@@ -1104,7 +1104,8 @@ pub(crate) unsafe fn melee_contact(
             victim = if PROP_HEALTH[other] != 0 { other as u8 } else { PROP_TARGET_NONE };
         }
     }
-    victim
+    // Even a dying slidebox blocks the brush behind it.
+    (victim, obstacle.and_then(|(frac, id)| (frac == best).then_some(id)))
 }
 
 /// One tick of a bullsquid's bout (`PROP_AI_TIMER`: low 5 bits the animation ticks left, bit 7

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! CCrowbar::Swing against a real cooked room: the c1a1c bridge cover
+//! Melee against real cooked rooms: c1a2 scripted claws and the c1a1c bridge cover
 //! (brush entity 66, a louvred grate the chain route breaks crouched from
 //! above). Needs the cook output (data/rooms); a source-only checkout skips.
 
@@ -17,7 +17,11 @@ const OLD_REACH: i32 = 48;
 const CROUCH_VIEW_HEIGHT: i32 = 12;
 
 fn room() -> Option<&'static Map> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(C1A1C_ROOM);
+    load_room(C1A1C_ROOM)
+}
+
+fn load_room(file: &str) -> Option<&'static Map> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(file);
     let Ok(bytes) = std::fs::read(&path) else {
         eprintln!("melee: {} not found, skipping (source-only checkout)", path.display());
         return None;
@@ -355,4 +359,39 @@ fn floor_columns_from_their_box_start_match_root_traces() {
         deep += (w.depth() > 0) as i32;
     }
     assert!(deep > 500 && hits > 500, "{deep} {hits}");
+}
+
+#[test]
+fn office_scripted_claws_obey_glass_and_trigger_only_doors() {
+    use hl_format::anim_event::{RULES, ZOMBIE_ATTACK, ZOMBIE_BOTH};
+    let Some(m) = load_room("data/rooms/room_36.psxc") else { return };
+    let find = |name: &str| {
+        (0..m.n_logic)
+            .map(|i| m.logic(i))
+            .find(|r| m.logic_name(r.targetname) == name)
+            .expect("Office script or breakable")
+    };
+    for (script, slot, direction, brush, trigger_only) in [
+        ("ripdoorstart2", ZOMBIE_BOTH, [-70, 0], "rampage1", false),
+        ("ripdoorstart5", ZOMBIE_ATTACK, [70, 0], "rampage3break1", true),
+        ("zombie_doorbreak_ss", ZOMBIE_ATTACK, [0, -70], "shatter_entry_door2", false),
+    ] {
+        let r = find(script);
+        assert_eq!(m.logic_name(r.arg0), "ripzombie");
+        assert_eq!(m.logic_aux(r.first_aux).target & 63, slot as u16 + 1);
+        assert!(RULES.contains(&(5, slot)));
+        let [x, y, z] = r.origin;
+        let from = [x, y + 36, z];
+        let to = [x + direction[0], y + 36, z + direction[1]];
+        let panel = find(brush);
+        assert_eq!(panel.spawnflags & 1 != 0, trigger_only);
+        let mv = mover(m, panel.brush as usize);
+        let (frac, owner) = phys::hull_obstacle(m, m.hull3_head, &[mv], from, to).unwrap();
+        assert_eq!(owner, mv.id, "{script}");
+        // Gordon behind the intact panel cannot take this strike.
+        let [a, b, c] = to;
+        assert!(crate::ground_logic::head_hull_contact(
+            from, to, [a - 16, b - 36, c - 16], [a + 16, b + 36, c + 16], frac,
+        ).is_none());
+    }
 }

@@ -23961,6 +23961,14 @@ unsafe fn tick_props(
                 in_player_pvs,
             )
         {
+            if ty == 5
+                && !primed_hold
+                && PROP_SCRIPT_MODE[pi] == 0
+                && PROP_SCRIPT_LI[pi] != u16::MAX
+                && kit::loaded(kit::kits::ZOMBIE)
+            {
+                sched::script_zombie(m, movers, pi, health, armor);
+            }
             // CTalkMonster::RunTask's default holds in a script too: it looks at whom it
             // talks to, else straight ahead.
             if prop_is_human(ty) {

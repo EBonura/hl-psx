@@ -2308,6 +2308,34 @@ unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     }
 }
 
+/// Scripted attacks dispatch Studio events while the ordinary scheduler is
+/// suspended. Use the authored play clock, never an idle or travel timer.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.kit.zombie.script_zombie"]
+pub(crate) unsafe fn script_zombie(
+    m: &Map,
+    movers: &[phys::Mover],
+    pi: usize,
+    health: &mut u16,
+    armor: &mut u16,
+) {
+    use hl_format::anim_event::{ZOMBIE_ATTACK, ZOMBIE_BOTH};
+    let slot = PROP_SCRIPT_PLAY_CLIP[pi];
+    if !matches!(slot, ZOMBIE_ATTACK | ZOMBIE_BOTH) {
+        return;
+    }
+    let duration = script_play_hold_ticks(m, pi);
+    let start = PROP_SCRIPT_PLAY_UNTIL[pi].wrapping_sub(duration);
+    let elapsed = SIM_NOW.wrapping_sub(start);
+    if elapsed < duration && elapsed <= u8::MAX as u16 {
+        let ev = anim_event(5, slot, elapsed as u8);
+        if matches!(ev, 1..=3) {
+            zombie_strike(m, movers, pi, ev, health, armor);
+        }
+    }
+}
+
 /// CZombie::HandleAnimEvent traces on each swing. The selected enemy starts
 /// the bout, but an intervening actor or door can take the next claw.
 #[inline(never)]
@@ -2324,10 +2352,16 @@ unsafe fn zombie_strike(
     let pos = PROP_POS[pi];
     let yaw = prop_yaw_value(PROP_YAW[pi]);
     let (s, c) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
-    let target = species::melee_contact(m, movers, pi, [s, 0, c], *health != 0, 36);
-    let hit = target != PROP_TARGET_NONE;
-    if hit {
-        let swing = skill_hit(if ev == 3 { Sk::ZombieBothSlash } else { Sk::ZombieSlash });
+    let (target, obstacle) = species::melee_contact(m, movers, pi, [s, 0, c], *health != 0, 36);
+    let hit = target != PROP_TARGET_NONE || obstacle.is_some();
+    let swing = skill_hit(if ev == 3 { Sk::ZombieBothSlash } else { Sk::ZombieSlash });
+    if let Some(ei) = obstacle {
+        if ei >= 0 {
+            damage_brush_ent(
+                m, m.n_logic.min(MAX_LOGIC), m.n_ents.min(MAX_ENTS), ei as usize, swing, false, SIM_NOW,
+            );
+        }
+    } else if hit {
         let before = *armor;
         damage_target(target, swing, pos, health, armor);
         if target == PROP_TARGET_PLAYER {
