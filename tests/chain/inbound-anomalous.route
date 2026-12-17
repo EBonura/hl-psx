@@ -2056,6 +2056,9 @@ map c1a1b next c1a1c
   @level
   @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1447), dy = i32(LOGIC_PLAYER_POS[2]) - (-410) in dx * dx + dy * dy) <= 225 || i32(LOGIC_PLAYER_POS[0]) >= 1455" timeout=150
   @face 1018 left
+  # Center on the hall before the strafe. Approaching at x1447 can stop at y=-404.
+  @hold f-35 until x<=1441 timeout=24
+  3
   @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-425 timeout=45
   @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1433 timeout=40
   @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1461 timeout=40
