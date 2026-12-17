@@ -164,29 +164,25 @@ pub const fn door_touch_opens(named: bool, master_ok: bool) -> bool {
 }
 
 /// DOOR_SOUNDWAIT (3 s) and BUTTON_SOUNDWAIT (0.5 s) in 20 Hz ticks.
-pub const DOOR_LOCK_CUE_TICKS: u16 = 60;
-pub const BUTTON_LOCK_CUE_TICKS: u16 = 10;
+pub const DOOR_LOCK_CUE_TICKS: u8 = 60;
+pub const BUTTON_LOCK_CUE_TICKS: u8 = 10;
 
-/// The last door or button that played a lock sound, and when.
-#[derive(Clone, Copy)]
-pub struct LockCue {
-    pub li: u16,
-    pub at: u16,
+/// Each control has its own flwaitSound, shared by locked and unlocked
+/// cues. Count up to the unlinked sentinel, including the deadline itself
+/// because PlayLockSounds checks time > flwaitSound.
+#[inline]
+pub fn lock_cue_due(clock: &mut u8, wait: u8) -> bool {
+    if *clock != u8::MAX {
+        return false;
+    }
+    *clock = u8::MAX - (wait + 1);
+    true
 }
 
-impl LockCue {
-    pub const NONE: Self = Self {
-        li: u16::MAX,
-        at: 0,
-    };
-
-    /// PlayLockSounds' debounce: true when `li` may sound again now.
-    pub fn due(&mut self, li: u16, now: u16, wait: u16) -> bool {
-        if self.li == li && now.wrapping_sub(self.at) < wait {
-            return false;
-        }
-        *self = Self { li, at: now };
-        true
+#[inline]
+pub fn lock_cue_tick(clock: &mut u8) {
+    if *clock != u8::MAX {
+        *clock += 1;
     }
 }
 
@@ -570,15 +566,34 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_door_repeats_its_sound_every_three_seconds() {
-        let mut cue = LockCue::NONE;
-        let t0 = 65_530u16; // across the clock's wrap
-        assert!(cue.due(7, t0, DOOR_LOCK_CUE_TICKS));
-        for dt in 1..60 {
-            assert!(!cue.due(7, t0.wrapping_add(dt), DOOR_LOCK_CUE_TICKS));
+    fn a_lock_sound_waits_past_its_own_deadline() {
+        for wait in [DOOR_LOCK_CUE_TICKS, BUTTON_LOCK_CUE_TICKS] {
+            let mut clock = u8::MAX;
+            assert!(lock_cue_due(&mut clock, wait));
+            for _ in 0..wait {
+                lock_cue_tick(&mut clock);
+                assert!(!lock_cue_due(&mut clock, wait));
+            }
+            lock_cue_tick(&mut clock);
+            lock_cue_tick(&mut clock);
+            assert!(lock_cue_due(&mut clock, wait));
         }
-        assert!(cue.due(7, t0.wrapping_add(60), DOOR_LOCK_CUE_TICKS));
-        assert!(cue.due(8, t0.wrapping_add(61), DOOR_LOCK_CUE_TICKS));
+    }
+
+    #[test]
+    fn visiting_the_other_stall_does_not_rearm_the_first() {
+        // c1a1a *32 and *35, contact times measured on the cooked room.
+        let mut clocks = [u8::MAX; 2];
+        for tick in 0..=67 {
+            clocks.iter_mut().for_each(lock_cue_tick);
+            let (door, expected) = match tick {
+                6 | 67 => (0, true),
+                27 => (1, true),
+                47 => (0, false),
+                _ => continue,
+            };
+            assert_eq!(lock_cue_due(&mut clocks[door], DOOR_LOCK_CUE_TICKS), expected);
+        }
     }
 
     #[test]

@@ -4259,6 +4259,14 @@ static mut LOGIC_TARGET: [u16; MAX_LOGIC] = [0; MAX_LOGIC];
 static mut LOGIC_COUNTER: [i16; MAX_LOGIC] = [0; MAX_LOGIC];
 // Reset to LOGIC_PROP_NONE for every record by init_logic_state before a map plays;
 // zero here keeps the table out of the executable image.
+// Doors and buttons never link to an actor. Their slot counts back up to
+// LOGIC_PROP_NONE after a lock cue. Even generic removal must never mistake
+// a running timer for a prop index.
+const _: () = {
+    assert!(LOGIC_PROP_NONE == u8::MAX);
+    assert!(trigger_rules::BUTTON_LOCK_CUE_TICKS <= trigger_rules::DOOR_LOCK_CUE_TICKS);
+    assert!(MAX_PROPS <= (u8::MAX - trigger_rules::DOOR_LOCK_CUE_TICKS - 1) as usize);
+};
 static mut LOGIC_PROP_LINK: [u8; MAX_LOGIC] = [0; MAX_LOGIC];
 // The cooker appends LOGIC_MONSTER_TRIGGER records after every other record;
 // this is the map's range of them, so damage and sight checks scan only it.
@@ -10954,13 +10962,11 @@ unsafe fn master_ok(_m: &Map, nlogic: usize, master_name: u16) -> bool {
     !found
 }
 
-/// PlayLockSounds: the authored lock sound `id` of a door or button, at most
-/// once per `wait` ticks. Without an authored sound there is none.
+/// PlayLockSounds: only a sound authored on this control starts its timer.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn play_lock_cue(li: usize, rec: &map::LogicEnt, id: u8, now: u16, wait: u16) {
-    static mut LAST: trigger_rules::LockCue = trigger_rules::LockCue::NONE;
-    if id != u8::MAX && (*core::ptr::addr_of_mut!(LAST)).due(li as u16, now, wait) {
+unsafe fn play_lock_cue(li: usize, rec: &map::LogicEnt, id: u8, wait: u8) {
+    if id != u8::MAX && trigger_rules::lock_cue_due(&mut LOGIC_PROP_LINK[li], wait) {
         sfx::play_map_world(id, logic_center(*rec));
     }
 }
@@ -10975,14 +10981,13 @@ unsafe fn logic_touch_door(
     nents: usize,
     li: usize,
     rec: map::LogicEnt,
-    now: u16,
 ) {
     if trigger_rules::door_touch_opens(rec.targetname != 0, master_ok(m, nlogic, rec.arg1)) {
         logic_activate_door(nents, li, rec, map::USE_TOGGLE);
     } else if LOGIC_STATE[li] == LOGIC_STATE_BOTTOM
         && phys::player_touched_mover(rec.brush as usize)
     {
-        play_lock_cue(li, &rec, rec.flags, now, trigger_rules::DOOR_LOCK_CUE_TICKS);
+        play_lock_cue(li, &rec, rec.flags, trigger_rules::DOOR_LOCK_CUE_TICKS);
     }
 }
 
@@ -11274,9 +11279,7 @@ unsafe fn logic_activate_door(nents: usize, li: usize, rec: map::LogicEnt, use_t
         LOGIC_STATE[li] = leave_start;
         // CBaseDoor::DoorActivate: the unlocked sound as the door opens (the cook
         // keeps its id in the record's use type, which a door never sends).
-        if rec.use_type != u8::MAX {
-            sfx::play_map_world(rec.use_type, logic_center(rec));
-        }
+        play_lock_cue(li, &rec, rec.use_type, trigger_rules::DOOR_LOCK_CUE_TICKS);
         if ENT_CACHE[ei].kind == 7 {
             rotating_door_swing_away(ei, rec.spawnflags);
         }
@@ -11378,7 +11381,7 @@ unsafe fn logic_activate_button(
     }
     if cue.locked || cue.unlocked {
         let id = if cue.locked { rec.sound1 } else { rec.flags };
-        play_lock_cue(li, rec, id, now, trigger_rules::BUTTON_LOCK_CUE_TICKS);
+        play_lock_cue(li, rec, id, trigger_rules::BUTTON_LOCK_CUE_TICKS);
     }
     if cue.locked {
         return;
@@ -14488,6 +14491,9 @@ unsafe fn logic_pre_tick(m: &Map, nlogic: usize, nents: usize, now: u16) {
             scan += 1;
             continue;
         }
+        if matches!(LOGIC_KIND[li], map::LOGIC_FUNC_DOOR | map::LOGIC_FUNC_BUTTON) {
+            trigger_rules::lock_cue_tick(&mut LOGIC_PROP_LINK[li]);
+        }
         // Fast skip without decoding the blob record: idle-at-bottom recs (the
         // vast majority every tick) have nothing to do here.
         let state = LOGIC_STATE[li];
@@ -15538,7 +15544,7 @@ unsafe fn logic_touch_triggers(
                 }
                 map::LOGIC_FUNC_DOOR => {
                     if (rec.spawnflags & SF_DOOR_USE_ONLY) == 0 {
-                        logic_touch_door(m, nlogic, nents, li, rec, now);
+                        logic_touch_door(m, nlogic, nents, li, rec);
                     }
                 }
                 map::LOGIC_FUNC_BREAKABLE => {
