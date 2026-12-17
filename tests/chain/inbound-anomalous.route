@@ -1660,8 +1660,8 @@ map c1a1b next c1a1c
   @probe
   @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=0 value_hi=100
   @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
-  @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
-  @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=1 size=1 op=eq value=0
+  @assert sym=PROP_HEALTH offset=6 size=1 op=eq value=0
   @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
   @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-629 timeout=40
   @checkpoint f73
@@ -1898,7 +1898,7 @@ map c1a1b next c1a1c
   @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
   @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
   @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
-  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=1 value_hi=255
   @kill prop=12 aimup=36 rounds=12
   @level
   @face 1018 left
@@ -1909,7 +1909,7 @@ map c1a1b next c1a1c
   @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
   @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
   @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
-  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=12 size=1 op=eq value=0
   60
   # Two pistol clips (ammo_glockclip at 1534,-502 and 1574,-503) lie in the corner east of here; a player takes them.
   # Legs from tests/chain/hlnav.rs (c1a1b walk 1443 -410 -212 -> 1552 -468).
