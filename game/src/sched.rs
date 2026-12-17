@@ -218,8 +218,8 @@ pub(crate) unsafe fn friend_shot(m: &Map, sight: &[phys::Mover], nprops: usize, 
     }
 }
 
-/// FindNearestFriend(FALSE) from actor `vi`: the nearest living talk monster not in a
-/// script, within 500 units between the tops of their hulls and in clear sight
+/// FindNearestFriend(FALSE) from actor `vi`: the nearest living talk monster outside
+/// a script or barnacle's grip, within 500 units between hull tops and in clear sight
 /// (`usize::MAX` for none).
 #[inline(never)]
 #[optimize(size)]
@@ -234,6 +234,7 @@ unsafe fn nearest_friend(m: &Map, sight: &[phys::Mover], nprops: usize, vi: usiz
             && PROP_HEALTH[fi] != 0
             && prop_is_human(PROP_KIND[fi])
             && PROP_SCRIPT_MODE[fi] == 0
+            && PROP_STATE[fi] != barnacle::HELD
         {
             let to = [PROP_POS[fi][0], PROP_POS[fi][1] + 72, PROP_POS[fi][2]];
             let d2 = dist2_3(from, to);
