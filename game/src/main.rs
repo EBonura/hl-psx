@@ -12207,6 +12207,42 @@ unsafe fn script_finish_face_phase(m: &Map, pi: usize, primed: bool) {
     };
 }
 
+/// The lobby's two scientists walk to distinct marks for the same "write"
+/// sequence. Count only live owners of play-only walks. A cancelled peer
+/// relinquishes its hold immediately, without a separate shared counter.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn script_wait_for_partner(m: &Map, pi: usize, arriving: bool) -> bool {
+    if PROP_KIND[pi] != PROP_TYPE_SCIENTIST || PROP_SCRIPT_PLAY_CLIP[pi] == 0xff
+        || PROP_SCRIPT_IDLE_CLIP[pi] != 0xff || PROP_SCRIPT_LI[pi] == u16::MAX
+    {
+        return false;
+    }
+    if prop_script_li(pi) >= m.n_logic {
+        return false;
+    }
+    let name = m.logic(prop_script_li(pi)).targetname;
+    if name == 0 {
+        return false;
+    }
+    for q in 0..PROP_COUNT.min(CARRY_MAILBOX_FIRST) {
+        if q == pi || PROP_ACTIVE[q] == 0 || PROP_HEALTH[q] == 0
+            || PROP_KIND[q] != PROP_TYPE_SCIENTIST || PROP_SCRIPT_LI[q] == u16::MAX
+            || prop_script_li(q) >= m.n_logic
+            || PROP_SCRIPT_PLAY_CLIP[q] == 0xff || PROP_SCRIPT_IDLE_CLIP[q] != 0xff
+        {
+            continue;
+        }
+        if scientist_logic::script_pair_wait(
+            name, m.logic(prop_script_li(q)).targetname, PROP_SCRIPT_MODE[q],
+            PROP_SCRIPT_PLAY_UNTIL[q], SIM_NOW, arriving,
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
 #[optimize(size)]
 /// Advance one actor's cinematic state outside tick_props. Besides keeping the
 /// hot function's MIPS branches in range, this call is paid only by actors that
@@ -12229,6 +12265,13 @@ unsafe fn tick_scripted_actor(
         PROP_STATE[pi] = PROP_STATE_IDLE;
         if scientist_logic::script_base_mode(PROP_SCRIPT_MODE[pi]) == 0 {
             script_tick_studio_events(m, pi, true);
+        }
+        return true;
+    }
+    if scripted_mode == scientist_logic::SCRIPT_PAIR_WAIT {
+        PROP_STATE[pi] = PROP_STATE_IDLE;
+        if !script_wait_for_partner(m, pi, false) {
+            script_finish_face_phase(m, pi, false);
         }
         return true;
     }
@@ -12441,6 +12484,12 @@ unsafe fn tick_scripted_actor(
             if mode != 3 {
                 PROP_YAW[pi] =
                     prop_with_yaw(PROP_YAW[pi], PROP_SCRIPT_YAW[pi] & PROP_SCRIPT_YAW_MASK);
+            }
+            if mode == 1 && !primed && script_wait_for_partner(m, pi, true) {
+                PROP_SCRIPT_MODE[pi] = scientist_logic::SCRIPT_PAIR_WAIT;
+                // No playback deadline yet. Remember the arrival tick instead.
+                PROP_SCRIPT_PLAY_UNTIL[pi] = SIM_NOW;
+                return true;
             }
             PROP_SCRIPT_MODE[pi] = if primed {
                 scientist_logic::script_primed_mode(0)

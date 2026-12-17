@@ -236,6 +236,30 @@ pub const SCRIPT_MOVE_START_ACTIVE_TICKS: u8 = 5;
 /// TASK_FACE_SCRIPT/TASK_FACE_IDEAL. It is outside the authored m_fMoveTo
 /// range and lives in the existing script-mode byte.
 pub const SCRIPT_FACE_MODE: u8 = 6;
+/// Planted at a shared script mark, still waiting to start the gesture.
+pub const SCRIPT_PAIR_WAIT: u8 = 7;
+
+/// CCineMonster::DelayStart for paired play-only walks. The last actor to
+/// arrive releases both on the next tick (+0.05 s), regardless of actor order.
+pub fn script_pair_wait(
+    name: u16,
+    peer_name: u16,
+    peer_mode: u8,
+    peer_arrival: u16,
+    now: u16,
+    arriving: bool,
+) -> bool {
+    if name == 0 || name != peer_name || script_is_primed(peer_mode) {
+        return false;
+    }
+    match script_base_mode(peer_mode) {
+        1 => true,
+        SCRIPT_PAIR_WAIT => arriving || peer_arrival == now,
+        _ => false,
+    }
+}
+
+
 /// ChangeYaw's first fixed-rate update may consume the 0.25 s clamp because
 /// m_flLastYawTime is unset. At 120 deg/s with the Xash yaw-speed fix this is
 /// 60 degrees, then 24 degrees on each 10 Hz monster think.
@@ -1808,6 +1832,46 @@ mod tests {
     }
 
     #[optimize(size)]
+    #[test]
+    fn lobby_write_waits_for_both_scientists_then_releases_in_either_actor_order() {
+        // Two play-only walks in c1a0, mad arrives at 762, bucky at 770.
+        for order in [[0usize, 1], [1, 0]] {
+            let mut mode = [1, 1];
+            let mut ready = [0, 0];
+            let mut start = [0, 0];
+            for now in 762..=772 {
+                for i in order {
+                    let arrival = [762, 770][i];
+                    if now < arrival || mode[i] == 0 {
+                        continue;
+                    }
+                    let q = 1 - i;
+                    if script_pair_wait(12, 12, mode[q], ready[q], now, now == arrival) {
+                        if mode[i] == 1 {
+                            ready[i] = now;
+                            mode[i] = SCRIPT_PAIR_WAIT;
+                        }
+                    } else {
+                        mode[i] = 0;
+                        start[i] = now;
+                    }
+                }
+            }
+            assert_eq!(start, [771, 771]);
+        }
+    }
+
+    #[test]
+    fn a_cancelled_or_unrelated_actor_cannot_hold_a_scripted_walk() {
+        assert!(!script_pair_wait(0, 0, 1, 0, 3, true));
+        assert!(!script_pair_wait(12, 11, 1, 0, 3, true));
+        for mode in [0, 2, 3, 4, SCRIPT_FACE_MODE, script_primed_mode(1)] {
+            assert!(!script_pair_wait(12, 12, mode, 0, 3, false));
+        }
+        assert!(script_pair_wait(12, 12, script_route_mode(1, true), 0, 3, true));
+        assert!(!script_pair_wait(12, 12, SCRIPT_PAIR_WAIT, u16::MAX, 0, false));
+    }
+
     #[test]
     fn scripted_arrival_is_the_source_pre_move_eight_unit_gate() {
         assert!(script_at_mark(64, false));
