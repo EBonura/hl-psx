@@ -1111,8 +1111,17 @@ pub static BULLSQUID: Species = Species {
     fail_melee: false,
 };
 
-/// CheckEnemy uses the closest of the enemy's origin, head and feet. CheckAttacks
-/// can set both spit and melee bits in the overlap. GetSchedule prefers a ready spit.
+/// CBaseMonster::CheckEnemy uses the closest of the enemy's origin, head
+/// and feet. The facing check in CheckAttacks remains horizontal.
+#[inline(always)]
+pub fn attack_distance2(flat2: i32, dy: i32, half_height: i32) -> i32 {
+    let height = dy.abs();
+    let nearest = height.min((height - half_height).abs());
+    flat2 + nearest * nearest
+}
+
+/// CheckAttacks can set both spit and melee bits in the overlap.
+/// GetSchedule prefers a ready spit.
 #[inline(always)]
 pub fn squid_attack_conditions(
     flat2: i32,
@@ -1127,8 +1136,7 @@ pub fn squid_attack_conditions(
     if height > 256 || flat2 > 784 * 784 {
         return 0;
     }
-    let nearest = height.min((height - half_height).abs());
-    let d2 = flat2 + nearest * nearest;
+    let d2 = attack_distance2(flat2, dy, half_height);
     let mut flags = 0;
     if ready && dot >= 2048 && d2 > 64 * 64 && d2 <= 784 * 784 && !(running && d2 >= 512 * 512) {
         flags |= C_CAN_RANGE_ATTACK1;
@@ -1716,6 +1724,18 @@ mod tests {
         assert_eq!(pick(&ZOMBIE, ST_COMBAT, 0), S_COMBAT_FACE);
         assert_eq!(pick(&ZOMBIE, ST_IDLE, 0), S_IDLE_STAND);
         assert_eq!(pick(&ZOMBIE, ST_ALERT, 0), S_ALERT_STAND);
+    }
+
+    #[test]
+    fn c1a1f_headcrab_cannot_start_a_leap_at_the_top_of_gordons_jump() {
+        // At [-696, -204, 427] the player is in range of the crab on
+        // [-444, -240, 408]. Jumping in place changes the vertical gap.
+        let flat = 252 * 252 + 19 * 19;
+        assert_eq!(attack_distance2(flat, 36, 36), 63865);
+        assert!(attack_distance2(flat, 78, 36) > 256 * 256);
+        assert_eq!(attack_distance2(flat, -78, 36), 65629);
+        assert_eq!(attack_distance2(flat, 9, 36), flat + 81);
+        assert_eq!(attack_distance2(flat, 18, 18), flat);
     }
 
     #[test]

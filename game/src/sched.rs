@@ -2416,7 +2416,14 @@ unsafe fn crab_attacks(cx: &mut Ctx) -> u32 {
         HEADCRAB_LEAP_RANGE2
     };
     let on_ground = !monsterjump::airborne(PROP_KIND[pi], PROP_DORMANT[pi]);
-    if monsterjump::crab_may_leap(on_ground, cx.d2, reach2, enemy_dot(cx))
+    let (y, half_height) = if cx.target == PROP_TARGET_PLAYER {
+        (cx.player_pos[1], LOGIC_PLAYER_HALF_HEIGHT)
+    } else {
+        let ti = cx.target as usize;
+        (PROP_POS[ti][1], prop_hit_extent(PROP_KIND[ti]).1)
+    };
+    let d2 = attack_distance2(cx.d2, y - cx.pos[1], half_height);
+    if monsterjump::crab_may_leap(on_ground, d2, reach2, enemy_dot(cx))
         && prop_attack_cooldown(pi) == 0
     {
         C_CAN_RANGE_ATTACK1
@@ -2443,13 +2450,14 @@ unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     PROP_AI_TIMER[pi] = HEADCRAB_ATTACK_TICKS;
     SAID[pi] = 0;
     prop_face_point(pi, cx.aim);
-    let mut eye = core::array::from_fn(|k| cx.aim[k] - cx.pos[k]);
+    // HandleAnimEvent lifts the crab one unit before measuring the jump.
+    prop_take_off(cx.m, pi);
+    let mut eye = core::array::from_fn(|k| cx.aim[k] - PROP_POS[pi][k]);
     if cx.target == PROP_TARGET_PLAYER && LOGIC_PLAYER_HALF_HEIGHT != PLAYER_HULL_HALF_HEIGHT {
         eye[1] -= VIEW_HEIGHT - CROUCH_VIEW_HEIGHT;
     }
     PROP_JUMP[pi].start();
     PROP_JUMP[pi].launch(monsterjump::leap(eye), true);
-    prop_take_off(cx.m, pi);
     // No cooldown: the next leap waits for the jump clip, the schedule's turn and its random
     // wait (slHCRangeAttack1), as CHeadCrab::CheckRangeAttack1 has none.
     sfx::play_world(sfx::HC_ATTACK, cx.pos);

@@ -75,16 +75,21 @@ pub fn leap_bites(airborne: bool, bitten: bool, meets: bool) -> bool {
 #[optimize(size)]
 pub fn leap(to: [i32; 3]) -> [i16; 3] {
     use psx_math::int32::isqrt_i32;
-    let height = to[1].clamp(16, 1024);
-    let up = isqrt_i32(1600 * height).max(1);
-    // The rise lasts up / 800 seconds.
-    let mut v = [to[0] * 800 / up, up, to[2] * 800 / up];
-    let speed = isqrt_i32(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    if speed > 650 {
-        v = v.map(|c| c * 650 / speed);
-    }
-    // 16 sixteenths over 20 ticks.
-    v.map(|c| (c * 4 / 5) as i16)
+    let h = to[1].clamp(16, 1024);
+    // The rise lasts sqrt(h)/20 seconds, so the velocity in sixteenths
+    // per tick is [dx, 2h, dz] * 16/sqrt(h). Cap the whole vector at
+    // 650 u/s (520 sixteenths/tick) before rounding its components.
+    let dir = [to[0], 2 * h, to[2]];
+    let len2 = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
+    // 520 / 16 = 65 / 2. Keep four fractional bits of the divisor to
+    // avoid truncating both speed and time. Distant, already capped
+    // targets use a whole-unit length if the target moved after selection.
+    let divisor = if len2 <= i32::MAX / 256 {
+        isqrt_i32((len2 * 256).max(65 * 65 * h * 64))
+    } else {
+        isqrt_i32(len2) * 16
+    };
+    dir.map(|d| ((d * (520 * 16) + d.signum() * (divisor / 2)) / divisor) as i16)
 }
 #[cfg(test)]
 mod tests {
@@ -156,6 +161,27 @@ mod tests {
         }
         assert_eq!(bites, 1);
     }
+    #[test]
+    fn leap_matches_the_original_launch_vector_before_and_after_the_speed_cap() {
+        // c1a1f: the crab takes off from [-541, -170, -108], one above
+        // its perch, aiming for Gordon's eye at [-778, -151, -168].
+        assert_eq!(leap([-237, 19, -60]), [-498, 80, -126]);
+        for x in [-256, -237, -120, 0, 28, 129, 252] {
+            for y in [-120, 0, 16, 19, 30, 63, 64, 120, 261, 1024] {
+                for z in [-160, 0, 24, 103] {
+                    let jump = leap([x, y, z]);
+                    let up = (1600.0 * y.max(16) as f64).sqrt();
+                    let v = [x as f64 * 800.0 / up, up, z as f64 * 800.0 / up];
+                    let speed = v.iter().map(|c| c * c).sum::<f64>().sqrt();
+                    for i in 0..3 {
+                        let expected = v[i] * (650.0 / speed).min(1.0) * 0.8;
+                        assert!((jump[i] as f64 - expected).abs() < 0.75, "{jump:?} {expected}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_crab_falls_at_800() {
         // Straight up at 400 u/s (320 sixteenths a tick... 400 * 4 / 5): back down after 1 s.
