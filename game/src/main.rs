@@ -23770,6 +23770,10 @@ unsafe fn tick_props(
             pi += 1;
             continue;
         }
+        if PROP_STATE[pi] == barnacle::HELD && barnacle::still_held(pi) {
+            pi += 1;
+            continue;
+        }
         if (PUSH_N != 0 || MONSTERJUMP_N != 0 || monsterjump::airborne(ty, PROP_DORMANT[pi]))
             && {
                 let before = PROP_POS[pi];

@@ -1,7 +1,7 @@
 //! monster_barnacle: the ceiling ambusher. Prey that stays in the tongue column
 //! is hooked, hauled up at 80 units per second (barnacle.cpp BarnacleThink:
 //! BARNACLE_PULL_SPEED, 8 units per 0.1 s think) until it reaches the
-//! barnacle's mouth, killed there, and chewed for two seconds. The
+//! barnacle's mouth. Players die there, but an NPC can still be rescued. The
 //! hooked player cannot walk away; shooting the barnacle drops him.
 
 use crate::*;
@@ -16,13 +16,12 @@ static mut BORN: u16 = 0;
 static mut LAST_SEEN: u16 = 0;
 /// Lift per tick: BARNACLE_PULL_SPEED (8) per 0.1 s think is 80 u/s, 4 a 20 Hz tick.
 const LIFT: i32 = 4;
-/// Horizontal pull for NPC prey per tick.
-const PULL_XZ: i32 = 1;
-/// Where a human actor's origin stops, below the barnacle origin.
-const HUMAN_TOP: i32 = 92;
+/// A captured talker. Its timer byte names the captor until release.
+/// Values 4–5 are talker yields and 6–7 are monster attack variants.
+pub(crate) const HELD: u8 = 8;
 const CHEW_TICKS: u8 = 40;
-/// m_flKillVictimTime: a monster hangs in the jaws for 10 s before the killing bite.
-const HOLD_TICKS: u8 = 200;
+/// First 0.1 s think strictly after m_flKillVictimTime (10 seconds).
+const HOLD_TICKS: u8 = 202;
 /// The mouth hangs this far below the barnacle's origin, where the tongue starts.
 const MOUTH: i32 = 28;
 
@@ -72,6 +71,7 @@ unsafe fn find_prey(m: &Map, pi: usize, player_pos: [i32; 3]) -> u8 {
             && PROP_ACTIVE[ti] != 0
             && PROP_HEALTH[ti] > 0
             && PROP_SCRIPT_MODE[ti] == 0
+            && PROP_STATE[ti] != HELD
             && prop_is_human(PROP_KIND[ti])
             && in_column(b, PROP_POS[ti])
             && b[1] - PROP_POS[ti][1] <= tongue_len
@@ -96,44 +96,35 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
     match PROP_STATE[pi] {
         PROP_STATE_MOVE => {
             let victim = PROP_AI_TARGET[pi];
-            if victim == PROP_TARGET_PLAYER {
+            let (pos, yaw, eye) = if victim == PROP_TARGET_PLAYER {
                 if *health == 0 {
                     release(pi);
                     return;
                 }
-                // Interpolate the lift at 20 Hz but evaluate the bite at
-                // BarnacleThink's 10 Hz, relative to this particular grab.
-                let height = player_pos[1] + LIFT;
-                PROP_AI_TIMER[pi] ^= 1;
-                if PROP_AI_TIMER[pi] != 0
-                    || !player_rules::barnacle_bite_due(b[1], height, LOGIC_PLAYER_VIEW_HEIGHT)
-                {
-                    *core::ptr::addr_of_mut!(PULL) = Some(player_rules::barnacle_neck_position(
-                        b, height, LOGIC_PLAYER_YAW,
-                    ));
-                    return;
-                }
-            } else if (victim as usize) < LIVE_PROPS
-                && PROP_ACTIVE[victim as usize] != 0
-                && PROP_HEALTH[victim as usize] > 0
-            {
-                let pos = PROP_POS[victim as usize];
-                if pos[1] + LIFT < b[1] - HUMAN_TOP {
-                    let step = |from: i32, to: i32| (to - from).clamp(-PULL_XZ, PULL_XZ);
-                    let next = [
-                        pos[0] + step(pos[0], b[0]),
-                        pos[1] + LIFT,
-                        pos[2] + step(pos[2], b[2]),
-                    ];
-                    hold(m, victim as usize, next);
-                    return;
-                }
+                (player_pos, LOGIC_PLAYER_YAW, LOGIC_PLAYER_VIEW_HEIGHT)
+            } else if captive(pi, victim as usize) {
+                let v = victim as usize;
+                // MonsterInit reads the studio eye offset after Spawn.
+                let eye = if PROP_KIND[v] == PROP_TYPE_BARNEY { 63 } else { 60 };
+                (PROP_POS[v], prop_yaw_value(PROP_YAW[v]), eye)
             } else {
                 release(pi);
                 return;
+            };
+            // Interpolate the lift at 20 Hz but evaluate the bite at
+            // BarnacleThink's 10 Hz, relative to this particular grab.
+            let next = player_rules::barnacle_neck_position(b, pos[1] + LIFT, yaw);
+            PROP_AI_TIMER[pi] ^= 1;
+            let bite = PROP_AI_TIMER[pi] == 0 && player_rules::barnacle_bite_due(b[1], next[1], eye);
+            if victim != PROP_TARGET_PLAYER {
+                prop_set_pos_exact(m, victim as usize, next);
+            } else if !bite {
+                *core::ptr::addr_of_mut!(PULL) = Some(next);
             }
-            // At the mouth. The bite kills the player (CBasePlayer::BarnacleVictimBitten);
-            // a monster is chewed first. ACT_EAT: chewcycle, with its crunch.
+            if !bite {
+                return;
+            }
+            // BarnacleVictimBitten kills a player, but a monster hangs on.
             PROP_STATE[pi] = PROP_STATE_ATTACK;
             PROP_AI_TIMER[pi] = if victim == PROP_TARGET_PLAYER {
                 *health = 0;
@@ -142,22 +133,19 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
                 HOLD_TICKS
             };
             setpiece_sfx::play(hl_format::setpiece_audio::BCL_BITE, b);
-            setpiece_sfx::play(hl_format::setpiece_audio::BCL_CHEW, b);
         }
         PROP_STATE_ATTACK => {
             PROP_AI_TIMER[pi] -= 1;
             let victim = PROP_AI_TARGET[pi] as usize;
             if victim < LIVE_PROPS {
-                if PROP_ACTIVE[victim] == 0 || PROP_HEALTH[victim] == 0 {
+                if !captive(pi, victim) {
                     release(pi);
                     return;
                 }
-                hold(m, victim, PROP_POS[victim]);
-                if actor_rand(pi, 55, 100) == 0 {
-                    setpiece_sfx::play(hl_format::setpiece_audio::BCL_CHEW, b);
-                }
                 if PROP_AI_TIMER[pi] == 0 {
                     damage_prop(victim, u8::MAX, false);
+                } else if PROP_AI_TIMER[pi] & 1 == 0 && actor_rand(pi, 55, 50) == 0 {
+                    setpiece_sfx::play(hl_format::setpiece_audio::BCL_CHEW, b);
                 }
             }
             if PROP_AI_TIMER[pi] == 0 {
@@ -173,6 +161,13 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
                 PROP_AI_TIMER[pi] = 0;
                 if prey == PROP_TARGET_PLAYER {
                     *core::ptr::addr_of_mut!(PULL) = Some([b[0], player_pos[1], b[2]]);
+                } else {
+                    let v = prey as usize;
+                    PROP_STATE[v] = HELD;
+                    PROP_AI_TIMER[v] = pi as u8;
+                    PROP_DORMANT[v] &= !PROP_RUNTIME_AIRBORNE;
+                    PROP_JUMP[v] = monsterjump::State::EMPTY;
+                    prop_set_pos_exact(m, v, [b[0], PROP_POS[v][1], b[2]]);
                 }
                 setpiece_sfx::play(hl_format::setpiece_audio::BCL_ALERT, b);
             }
@@ -219,14 +214,37 @@ pub(crate) unsafe fn tongue_drop(m: &Map, pi: usize) -> i32 {
     }
 }
 
-/// Victim `v` hangs at `at` (MOVETYPE_FLY): it neither falls nor acts.
+#[inline]
+unsafe fn captive(pi: usize, v: usize) -> bool {
+    v < LIVE_PROPS
+        && PROP_ACTIVE[v] != 0
+        && PROP_HEALTH[v] != 0
+        && PROP_STATE[v] == HELD
+        && PROP_AI_TIMER[v] as usize == pi
+}
+
+/// A captive skips its normal ground movement and schedule. Check both
+/// sides of the hold before suppressing AI, even if the captor disappeared
+/// or its slot now belongs to another actor.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn hold(m: &Map, v: usize, at: [i32; 3]) {
-    PROP_DORMANT[v] &= !PROP_RUNTIME_AIRBORNE;
-    PROP_JUMP[v] = monsterjump::State::EMPTY;
-    prop_set_pos_exact(m, v, at);
+pub(crate) unsafe fn still_held(v: usize) -> bool {
+    let pi = PROP_AI_TIMER[v] as usize;
+    if pi < PROP_COUNT.min(LIVE_PROPS)
+        && PROP_KIND[pi] == PROP_TYPE_BARNACLE
+        && PROP_ACTIVE[pi] != 0
+        && PROP_HEALTH[pi] != 0
+        && PROP_AI_TARGET[pi] as usize == v
+        && matches!(PROP_STATE[pi], PROP_STATE_MOVE | PROP_STATE_ATTACK)
+    {
+        return true;
+    }
+    // BarnacleVictimReleased returns to gravity with zero velocity.
     PROP_STATE[v] = PROP_STATE_IDLE;
+    PROP_AI_TIMER[v] = 0;
+    PROP_DORMANT[v] |= PROP_RUNTIME_AIRBORNE;
+    PROP_JUMP[v].start();
+    false
 }
 
 #[inline(always)]

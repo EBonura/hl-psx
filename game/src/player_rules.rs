@@ -652,6 +652,16 @@ mod tests {
     }
 
     #[test]
+    fn c1a2_foodguy_reaches_the_mouth_after_25_lifts() {
+        // North barnacle over the foodguy script. MonsterInit reads the
+        // scientist's eye at 60 in the studio model, the guard's at 63.
+        let lifts = |feet, eye| (1..=40).find(|i| barnacle_bite_due(-282, feet + i * 8, eye));
+        assert_eq!(lifts(-576, 60), Some(25));
+        assert_eq!(lifts(-580, 60), Some(26));
+        assert_eq!(lifts(-580, 63), Some(25));
+    }
+
+    #[test]
     fn units_convert_like_the_rest_of_the_port() {
         assert_eq!(ups_to_q6(320), 1024);
         assert_eq!(ups_to_q6(20), 64);
