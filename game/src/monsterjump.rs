@@ -63,6 +63,16 @@ pub fn crab_meets_player(crab: [i32; 3], player: [i32; 3], half: i32) -> bool {
         && crab[1] <= player[1] + half
         && crab[1] + 24 >= player[1] - half
 }
+/// CHeadCrab::RunTask clears LeapTouch when the jump sequence ends.
+/// Long falls hold its final pose (timer 1) until crab_pre can finish
+/// the task on landing. Only a fresh animation interval can bite.
+#[inline(always)]
+pub fn advance_leap(timer: &mut u8) -> bool {
+    let playing = *timer > 1;
+    *timer = timer.saturating_sub(1).max(1);
+    playing
+}
+
 /// Whether a contact bites: LeapTouch hurts only while the crab is off the ground, and clears
 /// itself after the first bite, so one leap bites once (TASK_RANGE_ATTACK1 sets it again).
 pub fn leap_bites(airborne: bool, bitten: bool, meets: bool) -> bool {
@@ -144,6 +154,20 @@ mod tests {
         // Crouched (half 18 around an origin 18 up): a crab at head height passes over.
         assert!(!crab_meets_player([0, 37, 0], [0, 18, 0], 18));
     }
+    #[test]
+    fn c1a1b_pipe_descent_cannot_extend_leap_touch() {
+        // 31 frames at 30 fps: from pose 0 through pose 20 at 20 Hz.
+        let mut timer = 21;
+        for tick in 1..=32 {
+            assert_eq!(advance_leap(&mut timer), tick <= 20);
+        }
+        assert_eq!(timer, 1);
+        // Launching again arms a fresh attack.
+        timer = 21;
+        assert!(advance_leap(&mut timer));
+        assert_eq!(timer, 20);
+    }
+
     #[test]
     fn one_leap_bites_once_and_only_in_the_air() {
         assert!(leap_bites(true, false, true));

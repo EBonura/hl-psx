@@ -2501,8 +2501,9 @@ pub(crate) unsafe fn crab_flight(
     if PROP_STATE[pi] != PROP_STATE_ATTACK {
         return;
     }
-    // The last pose holds until it lands.
-    PROP_AI_TIMER[pi] = PROP_AI_TIMER[pi].saturating_sub(1).max(1);
+    if !monsterjump::advance_leap(&mut PROP_AI_TIMER[pi]) {
+        return;
+    }
     let target = PROP_AI_TARGET[pi];
     let Some(aim) = target_aim_point(target, player_pos, nprops) else {
         return;
