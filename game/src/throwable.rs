@@ -21,6 +21,17 @@
 use psx_math::int32::isqrt_i32;
 use psx_math::{atan2_q12, cos_q12, sin_q12};
 
+/// CHandGrenade::PrimaryAttack locks WeaponIdle for half a second. A short
+/// tap must wait out the pin pull. ItemPostFrame only calls WeaponIdle with
+/// both triggers up. Zero means no throw, one is the minimum projectile life.
+#[inline(always)]
+pub fn hand_grenade_release(cooking: bool, attack: bool, attack2: bool, age: u32) -> u8 {
+    if !cooking || attack || attack2 || age < 10 {
+        return 0;
+    }
+    crate::combat_defs::GRENADE_FUSE_TICKS.saturating_sub(age).max(1) as u8
+}
+
 /// 400 units/s^2 (gravity 0.5 of 800) at 20 ticks/s is one unit per tick^2.
 pub const LOB_GRAVITY: i32 = 1;
 /// Gravity 1.0 of 800 u/s^2, the satchel once it has touched anything.
@@ -225,6 +236,28 @@ pub fn bounce_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_tap_waits_out_the_pin_pull_without_restarting_the_fuse() {
+        // c1a1b danger-grenade's four-tick input, including a wrapping clock.
+        for start in [800u32, u32::MAX - 3] {
+            for tick in 0..=10 {
+                let age = start.wrapping_add(tick).wrapping_sub(start);
+                let life = hand_grenade_release(true, tick < 4, false, age);
+                assert_eq!(life, if tick == 10 { 50 } else { 0 });
+            }
+        }
+    }
+
+    #[test]
+    fn hold_until_idle_uses_the_time_since_the_pin_was_pulled() {
+        assert_eq!(hand_grenade_release(false, false, false, 19), 0);
+        assert_eq!(hand_grenade_release(true, true, false, 19), 0);
+        assert_eq!(hand_grenade_release(true, false, true, 19), 0);
+        assert_eq!(hand_grenade_release(true, false, false, 19), 41);
+        assert_eq!(hand_grenade_release(true, true, false, 61), 0);
+        assert_eq!(hand_grenade_release(true, false, false, 61), 1);
+    }
 
     const UP: [i32; 3] = [0, 4096, 0];
 

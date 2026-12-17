@@ -42158,7 +42158,7 @@ fn play(
     let mut viewmodel_anim_start = sim_frame_no;
     let mut satchel_mode = SATCHEL_PACK;
     let mut sec_was_held = false; // rising-edge latch for L2 secondary fire
-    let mut fire_was_held = false; // hand-grenade press/hold/release latch
+    let mut fire_was_held = false; // one dry click per grenade trigger press
     let mut grenade_cooking = false;
     let mut grenade_cook_start = sim_frame_no;
     let mut jump_was_held = false; // HL requires a release between jumps
@@ -42646,16 +42646,22 @@ fn play(
             // held crowbar swing only once, so c1a1a's route missed while out
             // of range and then remained pinned against the zombie forever.
             let fire_held = !dead && input_sample.held(semantic_input::ACTION_ATTACK);
-            let grenade_pressed = weapon.current == W_GRENADE && fire_held && !fire_was_held;
-            let grenade_released = weapon.current == W_GRENADE && !fire_held && fire_was_held;
+            let sec_held = !dead && input_sample.held(semantic_input::ACTION_ATTACK2);
+            // ItemPostFrame retries a held attack after deployment. Only the
+            // empty click is edge-triggered. Never pull an already pulled pin.
+            let grenade_pressed = weapon.current == W_GRENADE
+                && !grenade_cooking
+                && fire_held
+                && !sec_held
+                && (!fire_was_held || weapon.ammo[AMMO_GREN] != 0);
             fire_was_held = fire_held;
-            let grenade_cook_age = sim_frame_no.wrapping_sub(grenade_cook_start);
-            // CHandGrenade::WeaponIdle throws only once the button is up; the fuse left
-            // (3 s from the pin pull, floored) goes with it, so a grenade held past its
-            // fuse blows as it leaves the hand.
-            let grenade_throw = grenade_cooking && grenade_released;
-            let grenade_throw_life =
-                GRENADE_FUSE_TICKS.saturating_sub(grenade_cook_age).max(1) as u8;
+            let grenade_throw_life = throwable::hand_grenade_release(
+                grenade_cooking,
+                fire_held,
+                sec_held,
+                sim_frame_no.wrapping_sub(grenade_cook_start),
+            );
+            let grenade_throw = weapon.current == W_GRENADE && grenade_throw_life != 0;
             // Every other weapon follows GoldSrc's held ItemPostFrame cadence;
             // the hand grenade pays ammo and spawns only when the pin-pulled
             // throw is released.
@@ -42666,7 +42672,6 @@ fn play(
             };
             // L2 is a real second trigger. Repeating guns/charge modes consume
             // the held state; toggles consume only the rising edge.
-            let sec_held = !dead && input_sample.held(semantic_input::ACTION_ATTACK2);
             let sec_pressed = sec_held && !sec_was_held;
             sec_was_held = sec_held;
             let secondary_claims_trigger = sec_held
