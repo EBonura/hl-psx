@@ -24,7 +24,7 @@
 /// Rows the game's resident pack table holds: the rows outside every slice, then the slice of
 /// the room being loaded. hl-build refuses a pack whose resident rows plus its largest slice
 /// do not fit.
-pub const TABLE_ROWS: usize = 588;
+pub const TABLE_ROWS: usize = 589;
 /// One row: chunk id, sector offset, byte size.
 pub const ROW_BYTES: usize = 12;
 /// The trailer that ends a part.
@@ -377,11 +377,11 @@ mod table_tests {
 
     #[test]
     fn largest_slice_fits_and_excess_rows_remain_unknown() {
-        // 556 resident chunks plus a 32-row room (cooked index 69).
+        // 557 resident chunks plus a 32-row room (cooked index 69).
         let mut table = Table::new();
         table.begin_fill();
         table.offer(139, 200, 900);
-        for id in 1000..1555 {
+        for id in 1000..1556 {
             table.offer(id, id + 33, 8);
         }
         table.end_fill();
@@ -393,7 +393,7 @@ mod table_tests {
         for count in [32, 33, 32] {
             let chunk = part(b"tex", 69, &rows[..count], FIRST | ROOM_ROWS);
             assert_eq!(table.take_part(139, &chunk), 3);
-            assert_eq!(table.lookup(1554), Lookup::Found(1587, 8));
+            assert_eq!(table.lookup(1555), Lookup::Found(1588, 8));
             assert_eq!(table.lookup(138), Lookup::Found(232, 64));
             let expected = if count == 33 { Lookup::Unknown } else { Lookup::Absent };
             assert_eq!(table.lookup(3169), expected);
