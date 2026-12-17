@@ -15058,7 +15058,7 @@ unsafe fn logic_use_candidate(
     let mut busy_talker = false;
     let mut pi = 0usize;
     while pi < nprops {
-        if prop_is_human(PROP_KIND[pi]) && PROP_ACTIVE[pi] != 0 {
+        if PROP_ACTIVE[pi] != 0 && prop_is_talker(pi) {
             let in_line = sched::in_scripted_line(pi);
             let following = prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
             let action = scientist_logic::follow_use(
@@ -17504,6 +17504,14 @@ fn prop_is_zombie(ty: u8) -> bool {
 #[inline]
 fn prop_is_human(ty: u8) -> bool {
     prop_is_scientist(ty) || ty == PROP_TYPE_BARNEY
+}
+
+/// A generic puppet can borrow Barney's or a scientist's model without
+/// gaining CTalkMonster's behaviour. The cooker marks these actors with
+/// PRISONER, distinct from a real talker's SF_MONSTER_PRISONER bit.
+#[inline]
+unsafe fn prop_is_talker(pi: usize) -> bool {
+    prop_is_human(PROP_KIND[pi]) && PROP_DORMANT[pi] & PROP_RUNTIME_PRISONER == 0
 }
 
 #[inline]
