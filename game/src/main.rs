@@ -26684,11 +26684,22 @@ unsafe fn fire_hitscan(
         if corpse {
             return Some(best);
         }
-        PROP_AI_TARGET[best] = PROP_TARGET_PLAYER;
-        if prop_is_scientist(ty) {
-            PROP_AI_TIMER[best] = SCIENTIST_FEAR_TICKS;
-        }
+        direct_hit_target(best, ty);
         Some(best)
+    }
+}
+
+// The barnacle's target and its captive's timer are the two ends of the
+// hold. An ordinary weapon hit may hurt either actor without releasing it.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn direct_hit_target(pi: usize, ty: u8) {
+    if ty == PROP_TYPE_BARNACLE || (PROP_STATE[pi] == barnacle::HELD && prop_is_human(ty)) {
+        return;
+    }
+    PROP_AI_TARGET[pi] = PROP_TARGET_PLAYER;
+    if prop_is_scientist(ty) {
+        PROP_AI_TIMER[pi] = SCIENTIST_FEAR_TICKS;
     }
 }
 
@@ -27117,10 +27128,7 @@ unsafe fn gauss_beam(
             DMG_BULLET_EXACT = false;
             sfx::play_world(sfx::BULLET_HIT1, at);
             spawn_blood(m, movers, at, src, stop, 8192, hurt, ty, rot, base_t);
-            PROP_AI_TARGET[pi] = PROP_TARGET_PLAYER;
-            if prop_is_scientist(ty) {
-                PROP_AI_TIMER[pi] = SCIENTIST_FEAR_TICKS;
-            }
+            direct_hit_target(pi, ty);
         }
         push_tracer_styled(
             tracer_from,
@@ -28264,10 +28272,7 @@ unsafe fn tick_bolt(m: &Map, movers: &[phys::Mover], i: usize) {
         damage_prop(best, hit_group_damage(ty, best_box, p.damage, false), true);
         DMG_NEVERGIB = false;
         sfx::play_world(sfx::XBOW_HITBOD, at);
-        PROP_AI_TARGET[best] = PROP_TARGET_PLAYER;
-        if prop_is_scientist(ty) {
-            PROP_AI_TIMER[best] = SCIENTIST_FEAR_TICKS;
-        }
+        direct_hit_target(best, ty);
         PROJECTILES[i].active = false;
         return;
     }
