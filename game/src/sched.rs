@@ -201,6 +201,11 @@ pub(crate) unsafe fn set_talk_target(pi: usize, target: u8) {
     }
 }
 
+#[inline(always)]
+pub(crate) unsafe fn answering(pi: usize, speaker: u8) -> bool {
+    pi < LIVE_PROPS && (speaker as usize) < LIVE_PROPS && TALK_TARGET[pi] == speaker
+}
+
 /// CTalkMonster::TakeDamage: the player hurt talk monster `vi`; its nearest friend
 /// (FindNearestFriend(FALSE): a living talk monster not in a script, within 500 units
 /// between the tops of their hulls and in clear sight) asks him to stop shooting.

@@ -22625,6 +22625,20 @@ unsafe fn seat_look_side(pi: usize, at: [i32; 3]) -> u8 {
     }
 }
 
+/// Both standing and seated scientists can ask. The listener's class
+/// determines whether to wait for a sitting sequence or the question clock.
+#[inline(never)]
+unsafe fn scientist_set_answer(friend: usize, asker: usize) {
+    sched::set_talk_target(friend, asker as u8);
+    PROP_DORMANT[friend] |= PROP_RUNTIME_TALK_RESPONSE;
+    PROP_DEATH_START[friend] = if PROP_KIND[friend] == PROP_TYPE_SITTING_SCI {
+        scientist_logic::seated_response_at(SIM_NOW, actor_rand(friend, 62, 21) as u16)
+    } else {
+        TALKING_UNTIL
+    };
+    sched::answer_question(friend);
+}
+
 /// CSittingScientist::FIdleSpeak: a question to a nearby scientist (who answers once his
 /// sequence ends), else an idle statement, each one time in two.
 #[inline(never)]
@@ -22670,10 +22684,7 @@ unsafe fn seated_try_idle_speak(
         if let Some(friend) = friend {
             // SetAnswerQuestion: the friend answers its asker.
             sched::set_talk_target(pi, friend as u8);
-            sched::set_talk_target(friend, pi as u8);
-            PROP_DORMANT[friend] |= PROP_RUNTIME_TALK_RESPONSE;
-            PROP_DEATH_START[friend] = TALKING_UNTIL;
-            sched::answer_question(friend);
+            scientist_set_answer(friend, pi);
         }
     }
     true
@@ -22886,7 +22897,7 @@ unsafe fn scientist_talk_friend(m: &Map, sight_movers: &[phys::Mover], pi: usize
 
 #[optimize(size)]
 /// Forced IdleRespond ignores the global two-second conversation gap and
-/// starts as soon as the question's actual sentence finishes. A long authored
+/// starts after the listener's own deadline. A long authored
 /// scripted sentence can pre-empt the one PS1 voice channel; stale responses
 /// are discarded instead of interrupting it later.
 #[inline(never)]
@@ -22917,7 +22928,12 @@ unsafe fn scientist_try_response(
         PROP_DORMANT[pi] &= !PROP_RUNTIME_TALK_RESPONSE;
         return false;
     }
-    if !time_reached(SIM_NOW, TALKING_UNTIL) {
+    if !scientist_logic::response_slot_open(
+        time_reached(SIM_NOW, TALKING_UNTIL),
+        seated,
+        sched::answering(pi, TALKING_PROP),
+        TALKING_VOICE & (TALKING_VOICE_AUTONOMOUS | TALKING_VOICE_CUE) == TALKING_VOICE_AUTONOMOUS,
+    ) {
         return false;
     }
     let (voice, duration) = if seated {
@@ -23018,10 +23034,7 @@ unsafe fn scientist_try_idle_speak(
     sched::set_talk_target(pi, friend.map_or(PROP_TARGET_PLAYER, |f| f as u8));
     if let Some(friend) = friend {
         // SetAnswerQuestion: the friend answers its asker.
-        sched::set_talk_target(friend, pi as u8);
-        PROP_DORMANT[friend] |= PROP_RUNTIME_TALK_RESPONSE;
-        PROP_DEATH_START[friend] = TALKING_UNTIL;
-        sched::answer_question(friend);
+        scientist_set_answer(friend, pi);
     }
     #[cfg(feature = "reference-trace")]
     reference_trace::talk(

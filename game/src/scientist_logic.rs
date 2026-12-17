@@ -322,6 +322,26 @@ pub const fn scientist_answer_duration_ticks(map_index: u16, actor_index: usize)
     56 + ((map_index as usize * 5 + actor_index + 6) % 9) as u16
 }
 
+/// CSittingScientist::SetAnswerQuestion sets an independent 3–4 second
+/// delay. SittingThink tests strictly after that time at a sequence end.
+/// Store the first eligible tick for the port's inclusive deadline check.
+#[inline(always)]
+pub const fn seated_response_at(now: u16, roll: u16) -> u16 {
+    now.wrapping_add(61 + roll)
+}
+
+/// A seated actor can answer its own asker's idle question before that
+/// actor's talk timer ends. Keep other speakers and scripted lines protected.
+#[inline(always)]
+pub const fn response_slot_open(
+    line_finished: bool,
+    seated: bool,
+    own_asker: bool,
+    idle_line: bool,
+) -> bool {
+    line_finished || (seated && own_asker && idle_line)
+}
+
 /// GoldSrc tests `fabs(vx)+fabs(vy) > 50` in source units/second. Runtime
 /// planar velocity is source units per 20 Hz tick, so the first qualifying
 /// integral magnitude is three.
@@ -1554,6 +1574,27 @@ mod tests {
     }
 
     #[optimize(size)]
+    #[test]
+    fn seated_scientists_keep_their_own_answer_clock() {
+        // c1a0 slot 1 asks slot 0 at 1128. The asker's lock ends at 1229.
+        // c1a0d slot 7 asks slot 10 at 616, and 10 asks 7 back at 1190.
+        for (ask, lock) in [(1128, 1229), (616, 715), (1190, 1290)] {
+            for roll in 0..=20 {
+                let due = seated_response_at(ask, roll);
+                assert!((61..=81).contains(&(due - ask)));
+                assert!(due < lock);
+            }
+        }
+        assert_eq!(seated_response_at(65475, 0), 0);
+        assert_eq!(seated_response_at(65535, 20), 80);
+        // An animation ending 90 ticks after the question can answer now.
+        assert!(response_slot_open(false, true, true, true));
+        assert!(!response_slot_open(false, false, true, true));
+        assert!(!response_slot_open(false, true, false, true));
+        assert!(!response_slot_open(false, true, true, false));
+        assert!(response_slot_open(true, false, false, false));
+    }
+
     #[test]
     fn opening_small_talk_matches_fixed_goldsrc_reference() {
         // c1a0: introroomgizmosci asks introwalkerguy1 at map tick 205.
