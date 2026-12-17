@@ -5177,6 +5177,11 @@ fn cook_voices(valve: &Path, map_list: &str, output: &Path, include: impl Fn(usi
     }
     airlock::restore(valve, map_list, &sfx_dir, output, &mut manifest, &mut unbanked, &mut rates_report)?;
     use_click::restore(&sfx_dir, output, &manifest)?;
+    if map_list.split_whitespace().nth(10) == Some("c1a0d")
+        && event_targets.contains("*snd:buttons/latchunlocked2.wav")
+    {
+        use_click::restore_latch(valve, &sfx_dir, output, &mut manifest, &mut rates_report)?;
+    }
     fs::write(output.join("manifest.txt"), manifest.join("\n") + "\n")?;
     // What the bank audit left out, so the map cook keeps those entities (silent) and
     // the map's logic, and with it its saved-progress identity, does not change.

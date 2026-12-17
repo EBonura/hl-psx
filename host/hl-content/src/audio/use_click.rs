@@ -102,6 +102,73 @@ pub(super) fn restore(sfx: &Path, voices: &Path, manifest: &[String]) -> Result<
     Ok(())
 }
 
+/// In the locker room the second buysoda latch fits after the click and
+/// speech staging. Never displace an earlier cue or a reverb workspace.
+pub(super) fn restore_latch(
+    valve: &Path,
+    sfx: &Path,
+    voices: &Path,
+    manifest: &mut Vec<String>,
+    rates: &mut Vec<String>,
+) -> Result<()> {
+    const WAV: &str = "buttons/latchunlocked2.wav";
+    const KEY: &str = "sfx:shot:buttons/latchunlocked2.wav";
+    const RATE: u32 = 8000;
+    let core = sfx.join(format!("chunk_{SPLIT}.psxa"));
+    if !core.try_exists()?
+        || !manifest.iter().any(|s| s.starts_with("10|0|"))
+        || manifest.iter().any(|s| {
+            s.starts_with("10|69|") || (s.starts_with("10|") && s.ends_with(KEY))
+        })
+    {
+        return Ok(());
+    }
+    let table = fs::read(sfx.join(format!("chunk_{CORE_TABLE_CHUNK}.psxa")))?;
+    let path = voices.join("chunk_3110.psxa");
+    let room = fs::read(&path)?;
+    let core = fs::read(core)?;
+    let hash = |b: &[u8]| format!("{:x}", Sha256::digest(b));
+    let at = 8 + 2 * 10;
+    if table.get(at..at + 2) != Some(&(SPLIT as u16).to_le_bytes()[..])
+        || hash(&core) != "6fb77188c4f51775d7554633d8775c41028741478a9248ab0a2d17660c0f6fa2"
+        || hash(&room) != "7451f6c82c39840d904dc869397bfd1f5d93970359ac10f4beacb16810e0e2d3"
+    {
+        return Ok(());
+    }
+    let Some(source) = concat_sources(valve, &[WAV.into()])? else {
+        return Ok(());
+    };
+    let sound = cook_psau(&source, RATE, false);
+    if hash(&sound) != "b1b4e21208f673c76282f2e502fd9a518c36ee14f932cf462ac2508d5a3ddf89" {
+        return Ok(());
+    }
+    let end = room.len() - 4;
+    let off = u32::from_le_bytes(room[end..].try_into()?) as usize;
+    let suit = u32::from_le_bytes(room[off + 8..off + 12].try_into()?) as usize;
+    let mut clips = hsfx_entries(&room[..off])?;
+    if clips.len() != 69 {
+        return Ok(());
+    }
+    let len = sound.len();
+    clips.push(sound);
+    let mut next = hsfx(&clips);
+    if !fits(core.len(), next.len(), weapon_audio::CORE_IDS + clips.len(), suit, EFFECTS[4]) {
+        return Ok(());
+    }
+    let prefix = u32::try_from(next.len())?;
+    next.extend_from_slice(&room[off..end]);
+    next.extend_from_slice(&prefix.to_le_bytes());
+    fs::write(path, next)?;
+    manifest.push(format!("10|69|{KEY}"));
+    let loss = psx_audio_cook::rate::band_loss(&source.wav.samples, source.wav.rate, &[RATE]);
+    rates.push(format!(
+        "c1a0d|69|{KEY}|shot|{RATE}|{len}|{:.2}|{:.2}|{WAV}",
+        source.seconds(),
+        loss[0]
+    ));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +280,28 @@ mod tests {
             table[8 + 2 * i..10 + 2 * i].copy_from_slice(&(SPLIT as u16).to_le_bytes());
         }
         assert!(fs::read(file(CORE_TABLE_CHUNK))? == table);
+        let locker = fs::read(voices.join("chunk_3110.psxa"))?;
+        let baseline = fs::read(original.join("voices/chunk_3110.psxa"))?;
+        let split = |data: &[u8]| {
+            u32::from_le_bytes(data[data.len() - 4..].try_into().unwrap()) as usize
+        };
+        let previous = hsfx_entries(&baseline[..split(&baseline)])?;
+        let extended = hsfx_entries(&locker[..split(&locker)])?;
+        assert_eq!(extended.len(), 70);
+        assert!(extended[..69] == previous);
+        assert!(locker[split(&locker)..locker.len() - 4]
+            == baseline[split(&baseline)..baseline.len() - 4]);
+        // The click input census precedes the new room-local latch.
+        let input = scratch.join("pre-latch");
+        fs::create_dir(&input)?;
+        for i in 3106..3112 {
+            let name = format!("chunk_{i}.psxa");
+            if i == 3110 {
+                fs::write(input.join(name), &baseline)?;
+            } else {
+                fs::copy(voices.join(&name), input.join(name))?;
+            }
+        }
         // Reconstruct the input with one changed byte in the original clip.
         // No directory or core may be published, even with valid map hashes.
         let rejected = scratch.join("changed");
@@ -228,15 +317,31 @@ mod tests {
             .lines()
             .map(str::to_owned)
             .collect();
-        restore(&rejected, &voices, &manifest)?;
+        restore(&rejected, &input, &manifest)?;
         assert!(!copy(SPLIT).exists());
         assert!(fs::read(copy(3088))? == hsfx(&post_scanner));
         assert!(fs::read(copy(3052))? == fs::read(original.join("sfx/chunk_3052.psxa"))?);
         fs::write(copy(3000), full)?;
-        restore(&rejected, &voices, &manifest)?;
+        restore(&rejected, &input, &manifest)?;
         for id in [3052, 3079, 3088, SPLIT] {
             assert!(fs::read(copy(id))? == fs::read(file(id))?);
         }
+        // Never relabel an occupied slot, overwrite an existing path, or
+        // extend a bank that has drifted since the admission check.
+        let check_skip = |key: &str, bytes: &[u8]| -> Result<()> {
+            let path = input.join("chunk_3110.psxa");
+            fs::write(&path, bytes)?;
+            let mut rows = vec!["10|0|fixture".to_owned(), key.to_owned()];
+            let mut rates = Vec::new();
+            restore_latch(&valve, &sfx, &input, &mut rows, &mut rates)?;
+            assert!(rates.is_empty() && rows.len() == 2 && fs::read(path)? == bytes);
+            Ok(())
+        };
+        check_skip("10|69|occupied", &baseline)?;
+        check_skip("10|20|sfx:shot:buttons/latchunlocked2.wav", &baseline)?;
+        let mut other = baseline;
+        other[1000] ^= 1;
+        check_skip("10|68|last", &other)?;
         Ok(())
     }
 }
