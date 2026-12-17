@@ -412,6 +412,15 @@ fn c1a1f_headcrab_can_see_over_the_lip_without_raising_its_hit_point() {
     origin[1] += sight_height(2, target) - target;
     assert_eq!(origin[1], -151);
     assert!(phys::line_clear_world(m, origin, player_eye));
+    // Turning the same standing sample into a completed duck puts the
+    // player below the lip. Using +28 after ducking exposes him again.
+    let mut player = phys::Player::new([-544, -180, -271]);
+    player.on_ground = true;
+    player.set_crouch(m, &[], true);
+    assert_eq!(player.pos, [-544, -198, -271]);
+    let eye = |offset| [player.pos[0], player.pos[1] + offset, player.pos[2]];
+    assert!(!phys::line_clear_world(m, origin, eye(CROUCH_VIEW_HEIGHT)));
+    assert!(phys::line_clear_world(m, origin, eye(28)));
     assert_eq!(sight_height(59, 12), 20);
     assert_eq!(sight_height(5, 36), 36);
 }

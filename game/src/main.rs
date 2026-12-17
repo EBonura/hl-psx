@@ -21647,7 +21647,12 @@ unsafe fn retained_actor_target(
     if target == PROP_TARGET_NONE {
         return None;
     }
-    let aim = target_aim_point(target, player_pos, nprops)?;
+    let mut aim = target_aim_point(target, player_pos, nprops)?;
+    if target == PROP_TARGET_PLAYER {
+        // FVisible uses EyePosition. Keep this separate from attack aim:
+        // the headcrab launch task already compensates for crouching.
+        aim[1] = player_pos[1] + LOGIC_PLAYER_VIEW_HEIGHT;
+    }
     let from = prop_eye(m, pi);
     Some((target, actor_sight_clear(m, movers, from, aim)))
 }
@@ -21718,7 +21723,7 @@ unsafe fn pick_target(
         if d2 < best_d2
             && senses::in_view_cone(kind, fx, fz, player_pos[0] - pos[0], player_pos[2] - pos[2])
         {
-            let to = [player_pos[0], player_pos[1] + VIEW_HEIGHT, player_pos[2]];
+            let to = [player_pos[0], player_pos[1] + LOGIC_PLAYER_VIEW_HEIGHT, player_pos[2]];
             if actor_sight_clear(m, movers, from, to) && player_seen_by_waiter(pi, player_pos) {
                 best = PROP_TARGET_PLAYER;
                 best_rel = rel;
