@@ -422,7 +422,27 @@ fn c1a1f_headcrab_can_see_over_the_lip_without_raising_its_hit_point() {
     assert!(!phys::line_clear_world(m, origin, eye(CROUCH_VIEW_HEIGHT)));
     assert!(phys::line_clear_world(m, origin, eye(28)));
     assert_eq!(sight_height(59, 12), 20);
-    assert_eq!(sight_height(5, 36), 36);
+    assert_eq!(sight_height(8, 36), 36);
+}
+
+#[test]
+fn c1a1a_zombie_looks_from_its_eyes_under_the_overhang() {
+    use crate::{combat_defs::MODEL_DEFS, senses::sight_height};
+    let Some(m) = load_room("data/rooms/room_26.psxc") else { return };
+    let (kind, feet, yaw, _) = m.prop(4);
+    assert_eq!((kind, feet, yaw & 4095), (5, [-1938, -288, 2], 3072));
+    let body = MODEL_DEFS[5].target_h;
+    assert_eq!(body, 40);
+    let from = |y| [feet[0], feet[1] + y, feet[2]];
+    let eye = from(sight_height(5, body));
+    // Branching from ticks 82349 and 82381: a jump, then a separate duck.
+    // A ray from the middle of the body would pass just under the slab.
+    for target in [[-2829, -179, -65], [-2509, -258, -64]] {
+        assert!(phys::line_clear_world(m, from(body), target));
+        assert!(!phys::line_clear_world(m, eye, target));
+    }
+    assert_eq!(eye[1], -233);
+    assert_eq!(sight_height(55, MODEL_DEFS[55].target_h), 55);
 }
 
 #[test]

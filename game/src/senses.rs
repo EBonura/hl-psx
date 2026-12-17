@@ -102,12 +102,13 @@ pub const fn is_enemy(feeling: i8) -> bool {
 // ---- eyes ----
 
 /// CHeadCrab::Spawn sets view_ofs to +20, including for its baby subclass.
-/// The houndeye and bullsquid use their model eye positions. Keep
-/// the separate body targets for aiming and collision.
+/// MonsterInit loads zombie, houndeye and bullsquid eye positions from
+/// their model headers. Keep separate body targets for aiming and collision.
 #[inline(always)]
 pub const fn sight_height(kind: u8, target_height: i32) -> i32 {
     match kind {
         2 | 59 => 20,
+        5 | 55 => 55,
         6 => 27,
         7 => 28,
         _ => target_height,
