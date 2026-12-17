@@ -1662,6 +1662,9 @@ const _: () = assert!(core::mem::size_of::<PrimitivePacketScratch<SHIP_RENDER_PA
 /// The split for a room's texture chunk: the load overlay off its end, then the code kits.
 fn take_texture_tails(chunk: &[u32], len: usize) -> usize {
     // SAFETY: inside a map load, before any packet is drawn: the scratch is the overlay's.
+    // Also invalidate on a retry. A truncated second read can replace only
+    // part of an earlier, successfully decoded overlay.
+    loadovl::begin_map();
     let inner = unsafe {
         loadovl::take(
             chunk,
@@ -1670,7 +1673,11 @@ fn take_texture_tails(chunk: &[u32], len: usize) -> usize {
             core::mem::size_of::<PrimitivePacketScratch<MAX_RENDER_PACKETS>>(),
         )
     };
-    kit::take(chunk, inner)
+    if loadovl::ready() {
+        kit::take(chunk, inner)
+    } else {
+        0
+    }
 }
 // The rider-relative tram view is normally unchanged while the car moves: the
 // camera and car translate/yaw together. Keep the last exact packet stream and

@@ -5,8 +5,7 @@ use crate::{kit, vram};
 const START_X: u16 = 384;
 const COL_BYTES: usize = 512;
 static mut WIDTH: u16 = 0;
-static mut ORDER: [u8; 23] = [0; 23];
-static mut REMAINING: u8 = 0;
+static mut GROUPS: crate::radio_order::Groups = crate::radio_order::Groups::NEW;
 
 // The shared textures have page 0. Reserve before allocating the room, so
 // the weapon checkpoint and every later switch include these reservations.
@@ -14,7 +13,6 @@ static mut REMAINING: u8 = 0;
 #[link_section = ".text.overlay.load.radio_upload"]
 pub unsafe fn upload(room: u16, tex: &[u8]) -> Option<&[u8]> {
     WIDTH = 0;
-    REMAINING = 0;
     let pages = match room {
         7 => 10,
         17 => 7,
@@ -42,12 +40,7 @@ pub unsafe fn pick(count: usize, now: u16) -> usize {
         // empty other group took none.
         rng = crate::LcgRng::new(crate::impact_rng().next());
     }
-    crate::radio_order::take(
-        &mut *core::ptr::addr_of_mut!(ORDER),
-        &mut *core::ptr::addr_of_mut!(REMAINING),
-        count,
-        |n| rng.below(n as u32) as usize,
-    )
+    (*core::ptr::addr_of_mut!(GROUPS)).choose(count, |n| rng.below(n as u32) as usize)
 }
 
 /// Synchronously use the same CPU-only projection workspace as a weapon

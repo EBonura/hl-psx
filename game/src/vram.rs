@@ -92,7 +92,16 @@ static mut ATLAS: TextureWindowAtlas<PAGES> = TextureWindowAtlas::new();
 #[inline(always)]
 pub unsafe fn reserve_radio(pages: usize) -> bool {
     let atlas = &mut *core::ptr::addr_of_mut!(ATLAS);
-    (1..=pages).all(|page| atlas.reserve_empty_page() == Some(page))
+    // Keep the full check in the loading overlay. Iterator specialization
+    // can otherwise produce a separate resident copy of the allocator.
+    let mut page = 1;
+    while page <= pages {
+        if atlas.reserve_empty_page() != Some(page) {
+            return false;
+        }
+        page += 1;
+    }
+    true
 }
 static mut CLUTS: ClutRowAllocator<CLUT_ROWS> = ClutRowAllocator::new(CLUT_BASE_Y);
 

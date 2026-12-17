@@ -1,5 +1,27 @@
-//! GoldSrc creates a group in numeric sentence order, swaps two random
-//! entries four times per line and then consumes that queue from the front.
+//! USENTENCEG_InitLRU creates a group's queue once, when SENTENCEG_Init
+//! initializes the session. Each speaker consumes its own group's queue.
+//! Crossing a map or toggling the speaker does not discard its unused lines.
+#[repr(C)]
+pub struct Groups {
+    queue: [[u8; 23]; 2],
+    left: [u8; 2],
+}
+
+impl Groups {
+    pub const NEW: Self = Self {
+        queue: [[0; 23]; 2],
+        left: [0; 2],
+    };
+
+    // The two verified maps have one distinct preset each, with distinct
+    // group counts. Do not guess a group for any unsupported count.
+    #[inline(always)]
+    pub fn choose(&mut self, n: usize, below: impl FnMut(usize) -> usize) -> usize {
+        let i = usize::from(n == 12);
+        take(&mut self.queue[i], &mut self.left[i], n, below)
+    }
+}
+
 #[inline(always)]
 pub fn take(
     order: &mut [u8; 23],
@@ -51,5 +73,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn returning_to_a_group_does_not_reset_or_steal_its_queue() {
+        let mut groups = Groups::NEW;
+        let mut calls = [0; 2];
+        for round in 0..46 {
+            for (i, n) in [23, 12].into_iter().enumerate() {
+                let pick = groups.choose(n, |_| {
+                    calls[i] += 1;
+                    0
+                });
+                assert_eq!(pick, round % n);
+                assert_eq!(calls[i], (round / n + 1) * n * 8);
+            }
+        }
+        assert_eq!(groups.choose(0, |_| panic!()), 0);
+        assert_eq!(groups.choose(33, |_| panic!()), 0);
     }
 }

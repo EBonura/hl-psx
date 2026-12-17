@@ -82,6 +82,9 @@ pub fn begin_map(index: usize) {
 /// the stored textures' length, which then decode. A chunk without the image
 /// (`kits::TAIL_MAGIC`) leaves the kits unloaded and their monsters inert; the reserve stays, as
 /// the cook's audit sized the map with it.
+/// Caller must verify the freshly loaded overlay before this call.
+#[inline(never)]
+#[link_section = ".text.overlay.load.take_kits"]
 pub fn take(chunk: &[u32], len: usize) -> usize {
     // SAFETY: single-threaded, inside a map load; the host's first reserve words belong to the
     // kits (the map and its texture chunk are staged after them, the title menu is not running).
