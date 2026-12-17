@@ -2655,11 +2655,6 @@ unsafe fn crab_leap_touches(pi: usize, target: u8, aim: [i32; 3], player_pos: [i
 
 // ---- monster_alien_slave ----
 
-/// The zap sequence (zapattack1), in ticks.
-const SLAVE_ZAP: u8 = 46;
-/// The zap sequence tick of ISLAVE_AE_ZAP_SHOOT (the beams, the shot sound).
-const SLAVE_ZAP_SHOOT: u8 = 33;
-
 unsafe fn slave_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, senses::LOOK_DISTANCE)
 }
@@ -2721,9 +2716,10 @@ unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
     }
     let d2 = cx.d2;
     if op == T_RANGE_ATTACK1 {
+        let zap = slave_zap(settings::skill() == 2);
         if !started {
             PROP_STATE[pi] = PROP_STATE_ATTACK;
-            PROP_AI_TIMER[pi] = SLAVE_ZAP;
+            PROP_AI_TIMER[pi] = zap.duration;
             return Step::Running;
         }
         let casting = PROP_AI_TIMER[pi];
@@ -2736,11 +2732,14 @@ unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
             // The sequence is over: no claw pose on the tick before the next decision.
             PROP_STATE[pi] = PROP_STATE_MOVE;
         }
-        if SLAVE_ZAP - casting + 1 == SLAVE_ZAP_SHOOT {
+        let tick = zap.duration.saturating_sub(casting) + 1;
+        if tick == zap.shoot {
             // ISLAVE_AE_ZAP_SHOOT: m_flNextAttack = RANDOM_FLOAT(0.5, 4.0) s on (10 to 80 ticks).
             prop_attack_cooldown_set(pi, 10 + (hash(pi) % 71) as u8);
         }
-        species::slave_zap_tick(cx.m, cx.movers, pi, SLAVE_ZAP - casting + 1, target, visible, aim, d2, cx.health, cx.armor);
+        species::slave_zap_tick(
+            cx.m, cx.movers, pi, zap, tick, target, visible, aim, d2, cx.health, cx.armor,
+        );
         return if casting == 1 { Step::Done } else { Step::Running };
     }
     // TASK_MELEE_ATTACK1 runs to sequence completion unless interrupted

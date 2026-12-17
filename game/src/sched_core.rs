@@ -1181,6 +1181,49 @@ pub fn squid_schedule(state: u8, conds: u32, mem: u8, ahead: bool, sees_crab: bo
 pub const SLAVE_MELEE: u8 = 128;
 pub const SLAVE_CLAW_TICKS: u8 = 30;
 
+/// Both supplied versions of islave.mdl have zapattack1 at 15 fps,
+/// a frame-zero power-up (1.5 rate on Hard), shot at 24 and clear at 29.
+/// Match the cooker's event_ticks rounding to 0.1 s thinks. The shot
+/// runs on the first task update after its event tick. The last beam
+/// pose is the tick before the clear event takes effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlaveZap {
+    pub duration: u8,
+    pub shoot: u8,
+    pub last_beam: u8,
+}
+
+const fn zap_ticks(frame: u16, fps_twice: u16) -> u8 {
+    (2 * ((frame * 20 + fps_twice - 1) / fps_twice)) as u8
+}
+
+const fn zap_sequence(fps_twice: u16) -> SlaveZap {
+    SlaveZap {
+        duration: zap_ticks(34, fps_twice),
+        shoot: 1 + zap_ticks(24, fps_twice),
+        last_beam: zap_ticks(29, fps_twice),
+    }
+}
+
+#[inline(always)]
+pub fn slave_zap(hard: bool) -> SlaveZap {
+    const ORDINARY: SlaveZap = zap_sequence(30);
+    const HARD: SlaveZap = zap_sequence(45);
+    if hard { HARD } else { ORDINARY }
+}
+
+/// Read the same attack clock in the renderer as the schedule updates.
+/// A hit flash can temporarily cover a pose without restarting the clip.
+#[inline(always)]
+pub fn slave_attack_pose(timer: u8, hard: bool) -> (u8, u8) {
+    let total = if timer & SLAVE_MELEE != 0 {
+        SLAVE_CLAW_TICKS
+    } else {
+        slave_zap(hard).duration
+    };
+    (total, total.saturating_sub(timer & !SLAVE_MELEE))
+}
+
 /// CISlave inherits CBaseMonster's first melee and ranged tests. A charge
 /// or its recovery prevents another zap, never a claw interruption.
 /// CheckEnemy measures the nearest of origin, head and feet. CheckAttacks
@@ -2013,6 +2056,21 @@ mod tests {
         assert_eq!(slave_alert_goal(table, false, 0, kind, pos, source), None);
         assert_eq!(slave_alert_goal(table, false, flags, SND_DANGER, pos, source), None);
         assert_eq!(slave_alert_goal(table, false, flags, kind, pos, pos), None);
+    }
+
+    #[test]
+    fn c1a1b_zap_difficulty_changes_the_whole_sequence_but_never_the_claw() {
+        assert_eq!(slave_zap(false), SlaveZap { duration: 46, shoot: 33, last_beam: 40 });
+        assert_eq!(slave_zap(true), SlaveZap { duration: 32, shoot: 23, last_beam: 26 });
+        for hard in [false, true] {
+            let zap = slave_zap(hard);
+            for elapsed in 0..zap.duration {
+                assert_eq!(slave_attack_pose(zap.duration - elapsed, hard), (zap.duration, elapsed));
+            }
+            for elapsed in 0..30 {
+                assert_eq!(slave_attack_pose(SLAVE_MELEE | (30 - elapsed), hard), (30, elapsed));
+            }
+        }
     }
 
     #[test]

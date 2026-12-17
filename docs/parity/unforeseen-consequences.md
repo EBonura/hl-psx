@@ -270,9 +270,9 @@ Inventory rows first met here (10-15 inventory, 14 DIFF or MISSING): 0 fixed on 
 | HE05 Line of sight: full damage if visible, half if the player is behi | Port hurts through walls and floors at full falloff damage; retail halves it. A hound in the next room can hurt | open |
 | HE06 The blast hurts everything damageable except houndeyes (scientist | Hounds never kill NPCs or break crates/glass with the sonic wave | open |
 | HE07 Hit while charging: the range-attack schedule is interrupted by l | Cancel-on-hit agrees; the 60% cover branch and 40% roll are replaced by a deterministic retreat. Close to retail feel | open |
-| VO03 Zap range 64-784 and facing 0.5; port 150-650 | Port stops zapping inside 150 and beyond 650; it claws inside 70 and walks between 70 and 150 | open |
-| VO04 Zap cadence: next attack random 0.5-4.0 s after the shoot event;  | Metronomic zapping instead of irregular gaps; Hard is not faster | open |
-| VO05 Claws: `sk_islave_dmg_claw` 8/10/10 and `sk_islave_dmg_clawrake`  | Melee is weaker if the rake is part of the retail sequence | open |
+| VO03 Zap and claw selection | A visible target at >64 through 784 units needs facing cosine at least 0.5 for a ready zap. A grounded target through 64 units at 0.7 can interrupt a charge. The 70-unit claw hull tests actual contacts separately. | Host regression passed. Replay the rush and side dodge on a fresh guest. |
+| VO04 Zap cadence | The shot starts both damage and the existing 10–80 tick recovery. Hard uses the model's 1.5× power-up rate. The 20 Hz task fires at +23 on Hard and +33 on Easy/Medium. | Host timing checked. Verify rendered timing, sight and shot paths on a fresh guest. |
+| VO05 Claw vs rake | Both supplied islave.mdl versions use three claw events and no rake in attack1. Damage comes from sk_islave_dmg_claw (8/10/10). Each contact resolves against the current hulls. | Host contact checks passed. Verify live turning and hit sounds. |
 | VO08 Charge up, sound set (SLV_ALERT / IDLE sentences) | Charge/beam cues exist; sentence barks do not | open |
 | Entity GLOBAL_DEAD tracking | Five airlock glass identities occur in both c1a1f and c1a1b. Check that broken glass stays absent across the transition, reappears on an earlier save or fresh launch, and stays absent on a later save. | Host rules tested, disc replay pending |
 | Door crush (Blocked) | Reverse-on-block and the wait -1 squash agree; damage lands 20 times a second instead of per frame, and linked halves reverse on their own pass. | open |

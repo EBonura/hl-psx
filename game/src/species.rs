@@ -338,14 +338,15 @@ unsafe fn tick_grunt_kit(
     }
 }
 
-/// One tick `k` (1-based) of a vortigaunt's zap: the charge cry at +2, the arm beams while it
-/// charges, the two beams and their sounds from +33 for 7 ticks, the damage at +34.
+/// The two shot beams, sound, damage and cooldown all belong to
+/// ISLAVE_AE_ZAP_SHOOT. A subsequent interruption cannot undo a shot.
 #[inline(never)]
 #[optimize(size)]
 pub(crate) unsafe fn slave_zap_tick(
     m: &Map,
     movers: &[phys::Mover],
     pi: usize,
+    zap: sched_core::SlaveZap,
     k: u8,
     target: u8,
     visible: bool,
@@ -362,19 +363,21 @@ pub(crate) unsafe fn slave_zap_tick(
     }
     // ISLAVE_AE_ZAP_POWERUP's ArmBeams: lightning from each hand to a wall the
     // hand can reach, crackling while the charge builds.
-    if k >= 2 && k < 33 && k & 1 == 0 {
+    if k >= 2 && k < zap.shoot && k & 1 == 0 {
         slave_arm_beam(m, movers, pi, k & 2 != 0);
         crate::slave_glow_light(pi, pos);
     }
-    if k >= 33 && k <= 40 && visible {
+    if k >= zap.shoot && k <= zap.last_beam && visible {
         let from = [pos[0], pos[1] + 30, pos[2]];
         push_tracer_styled(from, aim, TRACER_BEAM);
         push_tracer_styled([from[0], from[1] + 8, from[2]], aim, TRACER_BEAM);
     }
-    if k == 33 {
+    if k == zap.shoot {
         sfx::play_world(sfx::ELECTRO, pos);
         cue(SP::SLV_BEAM, pos);
-    } else if k == 34 && visible && d2 <= RANGE * RANGE {
+        if !visible || d2 > RANGE * RANGE {
+            return;
+        }
         // The beam is DMG_SHOCK: the suit shows its icon (named only for a hit on the player,
         // so the kind never waits for the next one).
         if target == PROP_TARGET_PLAYER {

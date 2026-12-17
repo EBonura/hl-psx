@@ -17259,6 +17259,16 @@ fn prop_anim_frame(
         // remaining action time, so map the complete retained one-shot over
         // that window without spending another byte per actor.
         let ty = unsafe { PROP_KIND[pi] };
+        if ty == 9 && hit_flash == 0 {
+            forget_clip();
+            if !pose {
+                return (0, 0, 0);
+            }
+            let (total, elapsed) = sched_core::slave_attack_pose(
+                unsafe { PROP_AI_TIMER[pi] }, settings::skill() == 2,
+            );
+            return md.one_shot_clip_phase(clip, total as usize, elapsed as usize);
+        }
         let action_ticks = if ty == PROP_TYPE_BARNEY {
             BARNEY_ATTACK_TICKS
         } else if model_def(ty).ai == AI_MELEE && ty != PROP_TYPE_GARG {
