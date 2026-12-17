@@ -42622,14 +42622,8 @@ fn play(
             // never leak into the retry.
             if death_ticks > 1 {
                 death_ticks -= 1;
-            } else if death_ticks == 1 {
-                // PlayerDeathThink: after the death animation the player must let
-                // go of every button, then press one to reload the latest save.
-                if input_sample.actions == 0 {
-                    death_released = true;
-                } else if death_released {
-                    restart_requested = true;
-                }
+            } else if death_ticks == 1 && player_rules::death_retry(&mut death_released, &input_sample) {
+                restart_requested = true;
             }
             let dead = death_ticks > 0 || restart_requested;
             if dead {

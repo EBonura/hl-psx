@@ -162,6 +162,22 @@ pub const fn jump_starts(fresh_press: bool, on_ground: bool) -> bool {
     fresh_press && on_ground
 }
 
+/// PlayerDeathThink waits for a release, then a new user-command button.
+/// Movement sets button bits in the reference input adapter. Looking,
+/// flashlight impulses and inventory commands do not.
+#[inline]
+pub fn death_retry(released: &mut bool, input: &psx_goldsrc::semantic_input::Sample) -> bool {
+    use psx_goldsrc::semantic_input::*;
+    const BUTTONS: u16 =
+        ACTION_ATTACK | ACTION_JUMP | ACTION_DUCK | ACTION_USE | ACTION_ATTACK2 | ACTION_RELOAD;
+    if input.forward == 0 && input.strafe == 0 && input.actions & BUTTONS == 0 {
+        *released = true;
+        false
+    } else {
+        *released
+    }
+}
+
 /// Intensity (0..=255) the pain compass gives an edge for a damage source:
 /// the dot product of the unit direction to the source with the view axis,
 /// kept only above 0.3. `along` is the source's offset along that axis and
@@ -708,6 +724,37 @@ mod tests {
         assert!(jump_starts(true, true));
         assert!(!jump_starts(true, false));
         assert!(!jump_starts(false, true));
+    }
+
+    #[test]
+    fn canal_death_waits_for_movement_release_and_accepts_a_new_direction() {
+        use psx_goldsrc::semantic_input::*;
+        let forward = Sample { forward: 127, ..Sample::NEUTRAL };
+        let left = Sample { strafe: -127, ..Sample::NEUTRAL };
+        let jump = Sample { actions: ACTION_JUMP, ..Sample::NEUTRAL };
+        let mut released = false;
+        assert!(!death_retry(&mut released, &forward));
+        assert!(!death_retry(&mut released, &jump));
+        assert!(!death_retry(&mut released, &Sample::NEUTRAL));
+        assert!(death_retry(&mut released, &forward));
+        assert!(death_retry(&mut released, &left));
+        assert!(death_retry(&mut released, &jump));
+    }
+
+    #[test]
+    fn a_dead_player_cannot_reload_a_save_with_the_flashlight_or_inventory() {
+        use psx_goldsrc::semantic_input::*;
+        let mut released = false;
+        for actions in [0, ACTION_FLASHLIGHT, ACTION_NEXT_WEAPON, ACTION_PREV_WEAPON] {
+            let look = Sample { actions, turn: 127, look: -127, ..Sample::NEUTRAL };
+            assert!(!death_retry(&mut released, &look));
+        }
+        for actions in [
+            ACTION_ATTACK, ACTION_JUMP, ACTION_DUCK, ACTION_USE, ACTION_ATTACK2, ACTION_RELOAD,
+        ] {
+            let press = Sample { actions, ..Sample::NEUTRAL };
+            assert!(death_retry(&mut released, &press));
+        }
     }
 
     #[test]
