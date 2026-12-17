@@ -21008,7 +21008,15 @@ const PVS_BAND_CAP: usize = if cfg!(feature = "reference-trace") {
 } else {
     1408
 };
-static mut PVS_BAND_ORDER: [u16; PVS_BAND_CAP] = [0; PVS_BAND_CAP];
+// These indices live only from the bucket scatter through emit_pvs_walk.
+// Map streaming has finished and draw_model (including debris) runs after
+// this pass. Each projection writes every referenced XY/Z before reading.
+// The viewmodel keeps its own cache. Retain the array bounds checks.
+const _: () = assert!(PVS_BAND_CAP <= MODEL_PROJECTED_WORDS * 2);
+#[inline(always)]
+fn pvs_band_order() -> *mut [u16; PVS_BAND_CAP] {
+    core::ptr::addr_of_mut!(MODEL_SCRATCH).cast()
+}
 // Band buckets are subdivided by emitter KIND (0 patch, 1 loop, 2 tris) so one
 // scatter pass produces [patches.. loops.. tris..] inside each depth band. The
 // emit dispatch picks between three sibling bodies (~5.9/5.4/8.0 KiB) and the
@@ -41093,7 +41101,7 @@ unsafe fn emit_pvs_entry(
 /// Emit one run of the PVS face walk and return the updated opaque-stream
 /// state. With `link_walk` it follows the visible group's link list from
 /// entry `first` (`end` unused), keeping the entries of `band`; otherwise it
-/// takes the bucketed slice `PVS_BAND_ORDER[first..end]` (already near-to-far,
+/// takes the bucketed slice `pvs_band_order()[first..end]` (already near-to-far,
 /// sealed faces left out). One body serves both, so the per-entry code exists
 /// once.
 #[inline(never)]
@@ -41118,7 +41126,7 @@ unsafe fn emit_pvs_walk(
             if cur >= end {
                 break;
             }
-            e = unsafe { PVS_BAND_ORDER[cur] } as usize;
+            e = unsafe { (*pvs_band_order())[cur] } as usize;
             cur += 1;
         }
         unsafe { emit_pvs_entry(cx, link_walk, e, band, &mut opaque_stream_ready) };
@@ -45673,7 +45681,7 @@ fn play(
                             let ci = band * PVS_BAND_KINDS + pvs_entry_kind(e);
                             let slot = cursor[ci] as usize;
                             if slot < PVS_BAND_CAP {
-                                PVS_BAND_ORDER[slot] = e as u16;
+                                (*pvs_band_order())[slot] = e as u16;
                                 cursor[ci] += 1;
                             }
                         }
