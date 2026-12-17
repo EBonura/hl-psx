@@ -2709,6 +2709,21 @@ impl Player {
         )
     }
 
+    /// A damage impulse adds to the velocity after this command. It does
+    /// not replace the player's velocity or erase sub-unit movement.
+    #[optimize(size)]
+    pub fn add_actor_impulse(&mut self, delta: [i32; 3]) {
+        let (x, z) = self.planar_velocity_q6();
+        let y = self.vertical_velocity_q6() + delta[1];
+        (self.vel[0], self.vel_frac_xz[0]) = split_planar_round(x + delta[0]);
+        (self.vel[2], self.vel_frac_xz[1]) = split_planar_round(z + delta[2]);
+        self.set_vertical_velocity_q6(y);
+        // PM_CatagorizePosition rejects ground only above 180 units/s.
+        if y > 9 * PLANAR_FRAC_ONE {
+            self.on_ground = false;
+        }
+    }
+
     #[optimize(size)]
     /// External gameplay velocity replacement (pushables) must discard the
     /// prior PM sub-unit residue just like GoldSrc overwriting `velocity`.
@@ -3649,6 +3664,28 @@ pub fn probe_pos_supported(map: &Map, pos: [i32; 3], crouch: bool) -> bool {
     }
     let t = trace(map, head, pos, [pos[0], pos[1] - 40, pos[2]]);
     !t.startsolid && t.frac < 4096
+}
+
+#[cfg(test)]
+mod impulse_tests {
+    use super::Player;
+
+    #[test]
+    fn attacks_add_to_movement_and_only_a_fast_upward_launch_clears_ground() {
+        let mut p = Player::new([0; 3]);
+        p.on_ground = true;
+        p.add_actor_impulse([18, 0, -31]);
+        p.add_actor_impulse([-317, 42, 19]);
+        assert_eq!(p.planar_velocity_q6(), (-299, -12));
+        assert_eq!(p.vertical_velocity_q6(), 42);
+        assert!(p.on_ground);
+        p.add_actor_impulse([0, 9 * 64 - 42, 0]);
+        assert!(p.on_ground);
+        p.add_actor_impulse([0, 1, 0]);
+        assert!(!p.on_ground);
+        p.add_actor_impulse([0, -1, 0]);
+        assert!(!p.on_ground);
+    }
 }
 
 #[cfg(test)]

@@ -338,6 +338,26 @@ unsafe fn tick_grunt_kit(
     }
 }
 
+/// A vortigaunt is a standing human hull. Both its claws and the two
+/// beams applied together pass through the usual player damage force.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn slave_hit(
+    target: u8,
+    damage: u8,
+    pos: [i32; 3],
+    health: &mut u16,
+    armor: &mut u16,
+) {
+    if target == PROP_TARGET_PLAYER && *health != 0 && !settings::debug_on(settings::DEBUG_GOD) {
+        let dealt = ground_logic::damage_after_armor(damage as u16, *armor);
+        add_knock_q6(ground_logic::humanoid_damage_q6(
+            pos, LOGIC_PLAYER_POS, LOGIC_PLAYER_HALF_HEIGHT == PLAYER_DUCK_HALF_HEIGHT, dealt,
+        ));
+    }
+    damage_target(target, damage, pos, health, armor);
+}
+
 /// The two shot beams, sound, damage and cooldown all belong to
 /// ISLAVE_AE_ZAP_SHOOT. A subsequent interruption cannot undo a shot.
 #[inline(never)]
@@ -383,7 +403,7 @@ pub(crate) unsafe fn slave_zap_tick(
         if target == PROP_TARGET_PLAYER {
             hev::set_kind(hev::Kind::Shock);
         }
-        damage_target(target, beam.saturating_mul(2), pos, health, armor);
+        slave_hit(target, beam.saturating_mul(2), pos, health, armor);
     }
 }
 
@@ -415,7 +435,7 @@ pub(crate) unsafe fn slave_claw_tick(
         }
     } else if target == PROP_TARGET_PLAYER {
         hev::set_kind(hev::Kind::Slash);
-        damage_target(target, claw, pos, health, armor);
+        slave_hit(target, claw, pos, health, armor);
         set_view_punch(Some(5), None, Some(-18));
     } else if target == PROP_TARGET_NONE {
         cue(SP::ZO_MISS, pos);
@@ -915,18 +935,24 @@ pub(crate) unsafe fn tick_monster(
     }
 }
 
-/// Shove the player received from the last whip (units per tick), applied by
-/// the player-move epilogue.
-static mut KNOCK: [i32; 3] = [0; 3];
+/// Net impulse from this actor pass. Each blow adds to velocity.
+static mut KNOCK_Q6: [i32; 3] = [0; 3];
 
 #[inline(always)]
-pub(crate) unsafe fn take_knock() -> [i32; 3] {
-    core::mem::take(&mut *core::ptr::addr_of_mut!(KNOCK))
+pub(crate) unsafe fn take_knock_q6() -> [i32; 3] {
+    core::mem::take(&mut *core::ptr::addr_of_mut!(KNOCK_Q6))
 }
 
 #[inline(always)]
-pub(crate) unsafe fn set_knock(k: [i32; 3]) {
-    KNOCK = k;
+unsafe fn add_knock_q6(k: [i32; 3]) {
+    KNOCK_Q6[0] += k[0];
+    KNOCK_Q6[1] += k[1];
+    KNOCK_Q6[2] += k[2];
+}
+
+#[inline(always)]
+pub(crate) unsafe fn add_knock(k: [i32; 3]) {
+    add_knock_q6([k[0] * 64, k[1] * 64, k[2] * 64]);
 }
 
 /// Where each bullsquid's food is; the rest of its meal is in `own_think`.
@@ -1171,13 +1197,13 @@ pub(crate) unsafe fn squid_bout_tick(
         DMG_ALWAYSGIB = false;
         if target == PROP_TARGET_PLAYER {
             set_view_punch(Some(20), None, Some(-20));
-            KNOCK = [(fwd[2] * 10) >> 12, 5, -(fwd[0] * 10) >> 12];
+            add_knock([(fwd[2] * 10) >> 12, 5, -(fwd[0] * 10) >> 12]);
         }
     } else if bite {
         // BSQUID_AE_BITE (bite frame 7): the bite pulls the prey 100 in and 100 up.
         damage_target(target, skill_hit(Sk::SquidBite), pos, health, armor);
         if target == PROP_TARGET_PLAYER {
-            KNOCK = [-(fwd[0] * 5) >> 12, 5, -(fwd[2] * 5) >> 12];
+            add_knock([-(fwd[0] * 5) >> 12, 5, -(fwd[2] * 5) >> 12]);
         }
     } else {
         cue(SP::BC_BITE, pos);
@@ -1185,7 +1211,7 @@ pub(crate) unsafe fn squid_bout_tick(
         // and shakes his view (UTIL_ScreenShake 25, 0.7 s).
         if target == PROP_TARGET_PLAYER {
             crate::garg::shake(LOGIC_PLAYER_POS, 25, 14, 2);
-            KNOCK = [(fwd[0] * 15) >> 12, 15, (fwd[2] * 15) >> 12];
+            add_knock([(fwd[0] * 15) >> 12, 15, (fwd[2] * 15) >> 12]);
         }
     }
     true

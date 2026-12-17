@@ -9715,13 +9715,6 @@ unsafe fn resolve_player_actor_collision(player: &mut phys::Player, start: [i32;
         player.on_ground = false;
         return;
     }
-    let knock = species::take_knock();
-    if knock != [0; 3] {
-        player.vel[0] += knock[0];
-        player.vel[1] += knock[1];
-        player.vel[2] += knock[2];
-        player.on_ground = false;
-    }
     let end = player.pos;
     if start == end {
         return;
@@ -44972,6 +44965,16 @@ fn play(
                     &mut armor,
                     launch.room_id,
                 );
+                // Accumulate simultaneous blows, then deliver them before
+                // the next player command. Drain even during a tongue grab.
+                let impulse = species::take_knock_q6();
+                if impulse != [0; 3]
+                    && active_ladder < 0
+                    && !settings::debug_on(settings::DEBUG_FLY)
+                    && !barnacle::pulling_player()
+                {
+                    player.add_actor_impulse(impulse);
+                }
                 if BOSS_WALKER != u16::MAX {
                     tick_boss_walker(&m, movers);
                 }

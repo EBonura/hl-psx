@@ -2372,7 +2372,7 @@ unsafe fn zombie_strike(
             } else {
                 (swing as u16).saturating_sub((before - *armor) * 2)
             };
-            species::set_knock(ground_logic::zombie_knock(
+            species::add_knock(ground_logic::zombie_knock(
                 pos,
                 LOGIC_PLAYER_POS,
                 LOGIC_PLAYER_HALF_HEIGHT == PLAYER_DUCK_HALF_HEIGHT,

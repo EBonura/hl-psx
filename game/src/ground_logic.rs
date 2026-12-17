@@ -138,6 +138,29 @@ pub fn head_hull_contact(
         .filter(|&frac| frac < limit)
 }
 
+/// CBasePlayer::TakeDamage passes integer damage after HEV absorption
+/// to CBaseMonster::TakeDamage. Do not infer force from lost HP: a fatal
+/// hit can exceed remaining health, and e.g. an armoured 8 still deals 1.
+#[inline(always)]
+pub fn damage_after_armor(raw: u16, armor: u16) -> u16 {
+    (raw / 5).max(raw.saturating_sub(armor.saturating_mul(2)))
+}
+
+/// DamageForce for a standing human-sized inflictor, in Q6 units per
+/// 20 Hz command. Its centre is 36 up, with the original 10-unit bias.
+/// A ducked player has half the volume. Preserve small armoured impulses.
+#[inline(always)]
+pub fn humanoid_damage_q6(pos: [i32; 3], player: [i32; 3], ducked: bool, damage: u16) -> [i32; 3] {
+    let [x, y, z] = player;
+    let (dx, dy, dz) = (x - pos[0], y - pos[1] - 26, z - pos[2]);
+    let d2 = dx * dx + dy * dy + dz * dz;
+    let scale = if d2 < 1 << 23 { 16 } else { 1 };
+    let len = psx_math::int32::isqrt_i32(d2 * scale * scale).max(1);
+    let force = (damage as i32 * if ducked { 32 } else { 16 }).min(3200);
+    let axis = |d: i32| (d * force * scale + d.signum() * (len / 2)) / len;
+    [axis(dx), axis(dy), axis(dz)]
+}
+
 /// CBaseMonster::TakeDamage pushes away from the zombie's centre minus
 /// ten at 5 units/s per point after armour (double ducked). CZombie adds
 /// 100 units/s along its own axes. Round once to the game's 20 Hz velocity.
@@ -186,6 +209,23 @@ pub const fn prop_uses_occlusion_probe(kind: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_vortigaunt_push_uses_actual_damage_and_player_hull_volume() {
+        use super::{damage_after_armor, humanoid_damage_q6};
+        let mark = [1541, -248, -416];
+        let standing = [1443, -209, -410];
+        let crouched = [1443, -227, -410];
+        let shock = |armor| damage_after_armor(20, armor);
+        assert_eq!(humanoid_damage_q6(mark, standing, false, shock(0)), [-317, 42, 19]);
+        assert_eq!(humanoid_damage_q6(mark, crouched, true, shock(0)), [-638, -33, 39]);
+        assert_eq!(humanoid_damage_q6(mark, standing, false, shock(20)), [-63, 8, 4]);
+        assert_eq!(shock(5), 10);
+        assert_eq!(damage_after_armor(8, 4), 1);
+        assert_eq!(damage_after_armor(8, 3), 2);
+        assert_eq!(humanoid_damage_q6(mark, [1541, -222, -416], false, 30), [0; 3]);
+        assert_eq!(humanoid_damage_q6(mark, [1565, -222, -416], true, 255), [3200, 0, 0]);
+    }
+
     use super::{
         prop_spawn_floor_mode, prop_uses_occlusion_probe, recovery_offset, RecoveryReach,
         CONTACT_RECOVERY_OFFSETS, SPAWN_FLOOR_AUTHORED, SPAWN_FLOOR_DEEP, WIDE_RECOVERY_RADIUS_MAX,

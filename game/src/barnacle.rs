@@ -28,7 +28,13 @@ const MOUTH: i32 = 28;
 /// Where the player should stand next tick while hooked (consumed by play()).
 static mut PULL: Option<[i32; 3]> = None;
 
-/// The hook position for the player this tick, if a barnacle holds him.
+/// The tongue overrides other movement while it has the player.
+#[inline(always)]
+pub(crate) unsafe fn pulling_player() -> bool {
+    (*core::ptr::addr_of!(PULL)).is_some()
+}
+
+/// Consume the hook position only at the movement handoff.
 #[inline(always)]
 pub(crate) unsafe fn take_pull() -> Option<[i32; 3]> {
     (*core::ptr::addr_of_mut!(PULL)).take()
