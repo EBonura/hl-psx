@@ -6851,6 +6851,8 @@ static mut CARRY_OWNED: u16 = 0;
 static mut CARRY_CLIPS: [u16; N_WEAPONS] = [0; N_WEAPONS];
 static mut CARRY_AMMO: [u16; N_AMMO] = [0; N_AMMO];
 static mut CARRY_CURRENT: u8 = 0;
+static mut CARRY_COOLDOWN: u8 = 0;
+static mut CARRY_COMBO: u8 = 0;
 
 // Persistent global state (env_global / multisource globalstate), keyed by the
 // cook's global-name hash. Carried across changelevels like the arsenal (reset
@@ -10903,6 +10905,10 @@ unsafe fn tick_pending_changelevel(
     CARRY_CLIPS = weapon.clip;
     CARRY_AMMO = weapon.ammo;
     CARRY_CURRENT = weapon.current as u8;
+    // CBasePlayerWeapon saves the attack clocks. Reload uses the player's
+    // separate next-attack lock, folded into cooldown here while reloading.
+    CARRY_COOLDOWN = if weapon.reload_ticks == 0 { weapon.cooldown } else { 0 };
+    CARRY_COMBO = weapon.dry_ticks;
     Some(CHANGE_REQUEST)
 }
 
@@ -41005,7 +41011,17 @@ unsafe fn play_entry_arsenal(launch: &RoomLaunch, chapter_arrival: bool, weapon:
         let cur = CARRY_CURRENT as usize;
         if cur < N_WEAPONS && weapon.owns(cur) {
             weapon.current = cur;
+            if matches!(cur, W_CROWBAR | W_GLOCK | W_GRENADE | W_SHOTGUN) {
+                weapon.cooldown = CARRY_COOLDOWN;
+                if cur == W_CROWBAR {
+                    // Swing uses the previous attack time for full vs half damage.
+                    weapon.dry_ticks = CARRY_COMBO;
+                }
+            }
         }
+        // Only the live crossing inherits these clocks, never a death retry.
+        CARRY_COOLDOWN = 0;
+        CARRY_COMBO = 0;
         phys::set_longjump(logic_state::carry_longjump(launch.carry_count));
         let flags = CARRY_FLAGS;
         CARRY_FLAGS = CARRY_VALID;
