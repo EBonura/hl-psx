@@ -3552,6 +3552,16 @@ fn reference_rates(table: &'static str, map: &str) -> HashMap<&'static str, u32>
 mod airlock;
 mod use_click;
 
+// Tim's checktie event names the WAV, while the room already carries it as
+// one unmodified sentence. A window slot can be silent or reused for another
+// line after staging, so only bind the actual resident recording.
+fn checktie_recording(entry: &MapAudioKey, resident: &[u8], encoded: &[u8]) -> bool {
+    entry.class == MapAudioClass::Chatter
+        && entry.key == "SC_PIDLE1"
+        && entry.wavs == ["scientist/weartie.wav"]
+        && resident == encoded
+}
+
 pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
     cook_voices(valve, map_list, output, |_| true)
 }
@@ -5056,6 +5066,17 @@ fn cook_voices(valve: &Path, map_list: &str, output: &Path, include: impl Fn(usi
                 .enumerate()
                 .map(|(id, p)| format!("{map_index}|{id}|{}", p.entry.key)),
         );
+        const TIE: &str = "sfx:shot:scientist/weartie.wav";
+        if map_name == "c1a0d"
+            && event_targets.contains("*snd:scientist/weartie.wav")
+            && !planned.iter().any(|p| p.entry.key == TIE)
+        {
+            if let Some(id) = planned.iter().enumerate().position(|(i, p)| {
+                checktie_recording(p.entry, &blobs[i], &blob_cache[&blob_key(p, rates[i])])
+            }) {
+                manifest.push(format!("{map_index}|{id}|{TIE}"));
+            }
+        }
         if seated_off {
             manifest.push(format!("{map_index}|255|seated:off"));
         }
@@ -5173,6 +5194,21 @@ fn cook_voices(valve: &Path, map_list: &str, output: &Path, include: impl Fn(usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checktie_needs_the_exact_resident_line() {
+        let mut entry = MapAudioKey {
+            key: "SC_PIDLE1".into(),
+            class: MapAudioClass::Chatter,
+            wavs: vec!["scientist/weartie.wav".into()],
+        };
+        assert!(checktie_recording(&entry, b"clip", b"clip"));
+        assert!(!checktie_recording(&entry, b"pool", b"clip"));
+        entry.wavs.push("other.wav".into());
+        assert!(!checktie_recording(&entry, b"clip", b"clip"));
+        entry.wavs = vec!["scientist/weartie.wav#p120".into()];
+        assert!(!checktie_recording(&entry, b"clip", b"clip"));
+    }
 
     #[test]
     fn a_staged_suit_s_room_goes_to_cries_before_idles_before_steps() {
