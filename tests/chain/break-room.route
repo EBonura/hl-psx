@@ -229,13 +229,18 @@ map c1a0d
   20
   @checkpoint at-machine
   @probe
+  @assert expr="i16(LOGIC_COUNTER[133]) == 2"
+  @assert expr="u8(PROP_ACTIVE[u8(LOGIC_PROP_LINK[133])]) == 0"
   @aim at=-2394,-222,1248
   3 use
   14
   @checkpoint can-out
-  @assert expr="i16(LOGIC_COUNTER[133]) != 10"
+  @assert expr="i16(LOGIC_COUNTER[133]) == 1"
+  @assert expr="u8(PROP_ACTIVE[u8(LOGIC_PROP_LINK[133])]) == 1"
   @hold f50 s0 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1228 timeout=40
   60
   @checkpoint can-drunk
   @probe
+  @assert expr="i16(LOGIC_COUNTER[133]) == 1"
+  @assert expr="u8(PROP_ACTIVE[u8(LOGIC_PROP_LINK[133])]) == 0"
   @stop

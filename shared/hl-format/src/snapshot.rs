@@ -235,6 +235,8 @@ pub fn capture_bound(d: &[u8]) -> Option<usize> {
         counters += 4 * (kind == l::LOGIC_MULTISOURCE) as usize;
         // Version 13 keeps a waiting scripted_sentence's ticks left.
         counters += 2 * (kind == l::LOGIC_SENTENCE) as usize;
+        // Version 14 keeps env_beverage's remaining stock.
+        counters += 2 * (kind == l::LOGIC_ENV_BEVERAGE) as usize;
         // A door or button brush keeps its slide; one brush has one owner.
         slides +=
             (matches!(kind, l::LOGIC_FUNC_DOOR | l::LOGIC_FUNC_BUTTON) && brush < n_ents) as usize;
@@ -389,6 +391,13 @@ mod tests {
         assert!(!applies(ID_NONE, a));
         assert!(!applies(ID_NONE, ID_NONE));
         assert!(!applies(a, ID_NONE));
+    }
+
+    #[test]
+    fn each_dispenser_needs_its_state_and_a_stock_word() {
+        let empty = blob(&[], &[], &[]);
+        let machine = blob(&[(crate::logic::LOGIC_ENV_BEVERAGE, 0xffff, 0)], &[], &[]);
+        assert_eq!(capture_bound(&machine).unwrap(), capture_bound(&empty).unwrap() + 3);
     }
 
     #[test]

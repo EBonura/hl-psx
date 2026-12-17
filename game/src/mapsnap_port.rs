@@ -4,8 +4,10 @@
 /// an env_render changed. 10: the player's train. 11: multisource input masks.
 /// 12: outstanding scientist heal waits. 13: a scripted_sentence's pending
 /// FindThink retry or rearm cooldown, the actor a scripted sequence owns and
-/// the pose of a corpse. Formats 8 through 12 still load.
-const VERSION: u8 = 13;
+/// the pose of a corpse. 14: remaining stock of each beverage dispenser.
+/// Formats 8 through 13 still load.
+const VERSION: u8 = 14;
+const VERSION_13: u8 = 13;
 const VERSION_12: u8 = 12;
 const VERSION_11: u8 = 11;
 const VERSION_10: u8 = 10;
@@ -80,6 +82,15 @@ impl Port {
 }
 
 impl Port {
+    /// A dispenser consumes stock when a can spawns, even at full health.
+    /// Earlier captures omit it. Keep the map's initial stock in that case.
+    #[inline(always)]
+    unsafe fn beverage_stock(&mut self, stock: *mut u16) {
+        if self.ver > VERSION_13 {
+            self.w(stock);
+        }
+    }
+
     /// Format 12 adds a duration only when EXT_HEAL is set. Older
     /// snapshots have no clock field, even on a following scientist.
     #[inline(always)]
@@ -293,6 +304,38 @@ mod tests {
     use crate::logic_state::{multisource_complete, multisource_toggle};
 
     #[test]
+    fn vending_stock_survives_reload_without_moving_older_counters() {
+        for left in [0, 1, 2, 10, 32767] {
+            let mut bytes = [0; 4];
+            let mut writer = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, false);
+            let (mut stock, mut next) = (left, 0x1234);
+            unsafe {
+                writer.beverage_stock(&mut stock);
+                writer.w(&mut next);
+            }
+            assert!(!writer.over);
+            assert_eq!(writer.at, 4);
+            for ver in VERSION_8..=VERSION {
+                let offset = if ver <= VERSION_13 { 2 } else { 0 };
+                let mut reader = Port::new(bytes.as_mut_ptr(), bytes.len(), offset, true);
+                reader.ver = ver;
+                let (mut loaded, mut following) = (2, 0);
+                unsafe {
+                    reader.beverage_stock(&mut loaded);
+                    reader.w(&mut following);
+                }
+                assert_eq!(loaded, if ver <= VERSION_13 { 2 } else { left });
+                assert_eq!(following, next);
+                assert_eq!(reader.at, 4);
+                assert!(!reader.over);
+            }
+            let mut short = Port::new(bytes.as_mut_ptr(), 1, 0, true);
+            unsafe { short.beverage_stock(&mut stock) };
+            assert!(short.over);
+        }
+    }
+
+    #[test]
     fn heal_wait_is_sparse_and_legacy_actors_stay_aligned() {
         for left in [0, 1, 255, 256, 1199, 1200] {
             let mut bytes = [0x5a; 3];
@@ -458,11 +501,12 @@ mod sentence_wait_tests {
     }
 
     #[test]
-    fn idle_sentences_and_older_formats_take_no_bytes() {
-        assert_eq!(round_trip(VERSION, false, 0, 0, 1000).2, 0);
-        for version in VERSION_8..VERSION {
+    fn only_waiting_sentences_from_format_13_on_take_a_word() {
+        for version in VERSION_8..=VERSION {
+            assert_eq!(round_trip(version, false, 0, 0, 1000).2, 0);
             let (retry, next, used) = round_trip(version, true, 1, 1060, 1000);
-            assert_eq!((retry, next, used), (0, 1000, 0));
+            let expected = if version >= VERSION_13 { (1, 1060, 2) } else { (0, 1000, 0) };
+            assert_eq!((retry, next, used), expected);
         }
     }
 }

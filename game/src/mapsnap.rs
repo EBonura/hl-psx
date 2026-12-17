@@ -415,6 +415,8 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool, tick
             if c & HP != 0 {
                 p.w(core::ptr::addr_of_mut!(LOGIC_BREAK_HP[li]));
             }
+        } else if LOGIC_KIND[li] == map::LOGIC_ENV_BEVERAGE {
+            p.beverage_stock(core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast());
         } else if LOGIC_KIND[li] == map::LOGIC_SENTENCE {
             p.sentence_wait(
                 LOGIC_STATE[li] == LOGIC_STATE_WAITING,
