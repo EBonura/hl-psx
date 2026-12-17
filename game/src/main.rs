@@ -15358,6 +15358,7 @@ unsafe fn logic_touch_triggers(
     player: &mut phys::Player,
     health: &mut u16,
     armor: &mut u16,
+    dead: bool,
     now: u16,
 ) {
     let player_pos = player.pos;
@@ -15534,14 +15535,19 @@ unsafe fn logic_touch_triggers(
                     if master_ok(m, nlogic, rec.arg1) {
                         LOGIC_STATE[li] = LOGIC_STATE_REMOVED;
                         let checkpoint = LIVE_CHECKPOINT;
-                        mapsnap::keep_now(&checkpoint);
-                        #[cfg(feature = "interaction-probe")]
-                        reference_trace::probe(
-                            now as u32,
-                            "autosave",
-                            "",
-                            mapsnap::save_len() as i32,
-                        );
+                        // SaveTouch consumes the trigger even when the engine
+                        // refuses the save. An earlier touch may have killed
+                        // Gordon since LIVE_CHECKPOINT was staged this tick.
+                        if !dead && *health != 0 && checkpoint.can_save() {
+                            mapsnap::keep_now(&checkpoint);
+                            #[cfg(feature = "interaction-probe")]
+                            reference_trace::probe(
+                                now as u32,
+                                "autosave",
+                                "",
+                                mapsnap::save_len() as i32,
+                            );
+                        }
                     }
                 }
                 map::LOGIC_FUNC_BUTTON => {
@@ -44232,6 +44238,7 @@ fn play(
                     &mut player,
                     &mut health,
                     &mut armor,
+                    dead,
                     sim_frame_no as u16,
                 );
                 LOGIC_ACTIVATOR = 0;
