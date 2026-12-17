@@ -2562,6 +2562,10 @@ fn squid_clip(what: u8) -> u8 {
 #[link_section = ".text.kit.squid.squid_get_schedule"]
 unsafe fn squid_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
     let pi = cx.pi;
+    // MaintainSchedule has abandoned the old task. A chase can't drain
+    // its bout timer, so leaving ticks here blocks every later attack.
+    // m_flNextSpitTime lives separately in prop_attack_cooldown.
+    PROP_AI_TIMER[pi] = 0;
     let t = cx.target;
     let sees_crab = conds & C_NEW_ENEMY != 0
         && SHOW[pi] & SHOW_DANCED == 0
