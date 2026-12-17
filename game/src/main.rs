@@ -15048,14 +15048,11 @@ unsafe fn logic_try_use(
         pi += 1;
     }
 
-    // PlayerUse clicks on the press: the select tick when something is in
-    // reach, the deny tick when nothing is.
+    // PlayerUse clicks once before dispatch. A busy talker acknowledges
+    // the press without entering either action branch below.
     if edge {
-        if best == usize::MAX && best_prop == usize::MAX && !busy_talker {
-            sfx::play(sfx::DRY);
-        } else {
-            sfx::play_vol(sfx::USE_CLICK, 2);
-        }
+        let found = best != usize::MAX || best_prop != usize::MAX || busy_talker;
+        sfx::play_vol(if found { sfx::USE_CLICK } else { sfx::DRY }, 2);
     }
     if best_prop != usize::MAX {
         if !edge {
@@ -15160,10 +15157,6 @@ unsafe fn logic_try_use(
                 );
             }
         }
-    } else if edge {
-        // PlayerUse: nothing within reach plays common/wpn_denyselect.wav at
-        // 0.4 volume (the empty-clip click is the same sample).
-        sfx::play_vol(sfx::DRY, 2);
     }
 }
 
