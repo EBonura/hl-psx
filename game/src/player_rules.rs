@@ -16,6 +16,15 @@ pub const Q6: i32 = 64;
 /// Ticks per second of the simulation.
 pub const HZ: i32 = 20;
 
+/// CBarnacle::TongueTouchEnt uses an eight-unit half-box against the
+/// player's or standing talker's 16-unit half-hull, expanded by one unit
+/// in SetObjectCollisionBox. UTIL_EntitiesInBox includes touching faces.
+#[inline(always)]
+pub const fn barnacle_column_overlaps(dx: i32, dz: i32) -> bool {
+    const EDGE: i32 = 8 + 16 + 1;
+    dx >= -EDGE && dx <= EDGE && dz >= -EDGE && dz <= EDGE
+}
+
 /// Convert units per second to Q6 units per tick, rounding to nearest.
 pub const fn ups_to_q6(ups: i32) -> i32 {
     (ups * Q6 + HZ / 2) / HZ
@@ -596,6 +605,20 @@ impl Poison {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c1a1c_canal_tongue_matches_padded_hulls_on_both_axes() {
+        // Two approaches to the barnacle at (-1808, 608). The previous
+        // circular test caught the first and missed the second.
+        assert!(!barnacle_column_overlaps(9, -26));
+        assert!(barnacle_column_overlaps(13, -25));
+        for dx in -32..=32 {
+            for dz in -32..=32 {
+                let intersects = |p: i32| p - 16 - 1 <= 8 && p + 16 + 1 >= -8;
+                assert_eq!(barnacle_column_overlaps(dx, dz), intersects(dx) && intersects(dz));
+            }
+        }
+    }
 
     #[test]
     fn units_convert_like_the_rest_of_the_port() {

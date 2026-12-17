@@ -6,8 +6,6 @@
 
 use crate::*;
 
-/// Horizontal reach of the tongue column around the barnacle's origin.
-const COLUMN_R: i32 = 28;
 /// Longest tongue (units below the barnacle origin).
 const REACH: i32 = 700;
 /// The tongue starts growing 14 ticks after the level starts, 4 units per tick.
@@ -42,7 +40,7 @@ pub(crate) unsafe fn take_pull() -> Option<[i32; 3]> {
 fn in_column(b: [i32; 3], p: [i32; 3]) -> bool {
     let dx = p[0] - b[0];
     let dz = p[2] - b[2];
-    dx * dx + dz * dz < COLUMN_R * COLUMN_R && p[1] < b[1] - 40 && b[1] - p[1] < REACH
+    player_rules::barnacle_column_overlaps(dx, dz) && p[1] < b[1] - 40 && b[1] - p[1] < REACH
 }
 
 /// The prey the tongue touches: the player first, then a human actor.
