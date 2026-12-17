@@ -61,6 +61,8 @@ impl Target {
 /// Version 6 appends the map's progress (`mapsnap`) after the v5 fields.
 /// Version 7 carries every visited map's progress instead (the `mapsnap`
 /// store, the save point among them), as retail keeps each level in the save.
+/// Version 8 saves the beam, battery and its next tick before the store.
+const SAVE_VERSION_FLASH: u16 = 8;
 const SAVE_VERSION_STORE: u16 = 7;
 const SAVE_VERSION_SNAP: u16 = 6;
 const SAVE_VERSION: u16 = 5;
@@ -71,6 +73,18 @@ const SAVE_VERSION_NO_SKILL: u16 = 3;
 /// Version 2 also lacks the gravity field; it decodes with normal gravity.
 const SAVE_VERSION_NO_GRAVITY: u16 = 2;
 const SAVE_MAGIC: u32 = u32::from_le_bytes(*b"HLSV");
+
+/// Player state, shared across level changes but captured once per manual save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flashlight {
+    pub on: bool,
+    pub battery: u8,
+    pub timer: u8,
+}
+
+impl Flashlight {
+    pub const SPAWN: Self = Self { on: false, battery: 99, timer: 1 };
+}
 
 /// Serialised checkpoint. Plain little-endian scalars written by hand rather
 /// than a transmute: the layout is a file format that outlives any struct
@@ -84,6 +98,7 @@ pub struct Checkpoint {
     pub health: u16,
     pub armor: u16,
     pub suit: bool,
+    pub flashlight: Flashlight,
     pub crouch: bool,
     pub longjump: bool,
     pub owned: u16,
@@ -110,7 +125,7 @@ pub struct Checkpoint {
     pub weaponbox_removed: u32,
     /// The map-progress payload a loaded save carries: where it sits in the
     /// buffer the save was decoded from, and whether it is the store of
-    /// every visited map (version 7) or one capture taken at `snap_tick`.
+    /// every visited map (versions 7 and 8) or one capture taken at `snap_tick`.
     pub snap_tick: u16,
     pub snap_at: u16,
     pub snap_len: u16,
@@ -126,6 +141,7 @@ impl Checkpoint {
         health: 0,
         armor: 0,
         suit: false,
+        flashlight: Flashlight::SPAWN,
         crouch: false,
         longjump: false,
         owned: 0,
@@ -240,7 +256,7 @@ pub fn encode_snap(cp: &Checkpoint, snap: &[u8], tick: u16, buf: &mut [u8]) -> u
     encode_inner(cp, Some((snap, Some(tick))), buf)
 }
 
-/// A version 7 save: the checkpoint plus the progress store.
+/// A version 8 save: the checkpoint plus the progress store.
 #[cfg(any(test, target_arch = "mips"))]
 pub fn encode_store(cp: &Checkpoint, store: &[u8], buf: &mut [u8]) -> usize {
     encode_inner(cp, Some((store, None)), buf)
@@ -254,7 +270,7 @@ fn encode_inner(cp: &Checkpoint, snap: Option<(&[u8], Option<u16>)>, buf: &mut [
     w.u16(match snap {
         None => SAVE_VERSION,
         Some((_, Some(_))) => SAVE_VERSION_SNAP,
-        Some((_, None)) => SAVE_VERSION_STORE,
+        Some((_, None)) => SAVE_VERSION_FLASH,
     });
     w.u16(cp.room_id);
     for c in cp.pos {
@@ -290,6 +306,9 @@ fn encode_inner(cp: &Checkpoint, snap: Option<(&[u8], Option<u16>)>, buf: &mut [
     if let Some((bytes, tick)) = snap {
         if let Some(tick) = tick {
             w.u16(tick);
+        } else {
+            w.u8(cp.flashlight.battery | ((cp.flashlight.on as u8) << 7));
+            w.u8(cp.flashlight.timer);
         }
         w.u16(bytes.len() as u16);
         w.bytes(bytes);
@@ -309,7 +328,8 @@ pub fn decode(buf: &[u8]) -> Option<Checkpoint> {
         return None;
     }
     let version = r.u16();
-    if version != SAVE_VERSION_STORE
+    if version != SAVE_VERSION_FLASH
+        && version != SAVE_VERSION_STORE
         && version != SAVE_VERSION_SNAP
         && version != SAVE_VERSION
         && version != SAVE_VERSION_WITH_SKILL
@@ -359,8 +379,23 @@ pub fn decode(buf: &[u8]) -> Option<Checkpoint> {
             return None;
         }
     }
+    if version == SAVE_VERSION_FLASH {
+        let flags = r.u8();
+        let on = flags & 0x80 != 0;
+        let battery = flags & 0x7f;
+        let timer = r.u8();
+        let valid = if on {
+            cp.suit && battery > 0 && timer > 0 && timer <= crate::player_rules::FLASH_DRAIN_TICKS
+        } else {
+            (timer > 0 || battery == 100) && timer <= crate::player_rules::FLASH_CHARGE_TICKS
+        };
+        if battery > 100 || !valid {
+            return None;
+        }
+        cp.flashlight = Flashlight { on, battery, timer };
+    }
     if version >= SAVE_VERSION_SNAP {
-        cp.snap_store = version == SAVE_VERSION_STORE;
+        cp.snap_store = version >= SAVE_VERSION_STORE;
         if !cp.snap_store {
             cp.snap_tick = r.u16();
         }
@@ -785,7 +820,78 @@ mod tests {
     }
 
     #[test]
-    fn version_seven_carries_the_progress_store() {
+    fn c1a1b_manual_save_preserves_the_beam_and_the_partial_battery_clock() {
+        let mut cp = sample();
+        let mut buf = [0u8; 1024];
+        for state in [
+            Flashlight { on: true, battery: 94, timer: 21 },
+            Flashlight { on: false, battery: 94, timer: 3 },
+            Flashlight { on: false, battery: 0, timer: 4 },
+            Flashlight { on: false, battery: 100, timer: 0 },
+        ] {
+            cp.flashlight = state;
+            let n = encode_store(&cp, &[1, 2, 3], &mut buf);
+            let back = decode(&buf[..n]).unwrap();
+            assert_eq!(back.flashlight, state);
+            assert_eq!(back.pos, cp.pos);
+            let at = back.snap_at as usize;
+            assert_eq!(&buf[at..at + back.snap_len as usize], &[1, 2, 3]);
+        }
+    }
+
+    #[test]
+    fn reloaded_lamp_obeys_the_remaining_time_without_a_free_recharge() {
+        use crate::player_rules::tick_flashlight_battery;
+        let mut cp = sample();
+        cp.flashlight = Flashlight { on: true, battery: 94, timer: 21 };
+        let mut buf = [0u8; 512];
+        let n = encode_store(&cp, &[], &mut buf);
+        let lamp = decode(&buf[..n]).unwrap().flashlight;
+        let mut s = (lamp.on, lamp.battery, lamp.timer, false);
+        for t in 1..=21 {
+            s = tick_flashlight_battery(s.0, s.1, s.2);
+            match t {
+                6 => assert_eq!(s, (true, 94, 15, false)),
+                20 => assert_eq!(s, (true, 94, 1, false)),
+                21 => assert_eq!(s, (true, 93, 24, false)),
+                _ => {}
+            }
+        }
+        assert_eq!(tick_flashlight_battery(false, 94, 1), (false, 95, 4, false));
+    }
+
+    #[test]
+    fn store_rejects_invalid_lamp_states_and_still_fits_the_full_map_store() {
+        let mut cp = sample();
+        let mut buf = [0u8; 16 * 1024 + 512];
+        let store = [0x42; 16 * 1024];
+        let n = encode_store(&cp, &store, &mut buf);
+        let back = decode(&buf[..n]).unwrap();
+        assert_eq!(back.snap_len as usize, store.len());
+        let at = back.snap_at as usize;
+        assert_eq!(&buf[at..at + store.len()], &store);
+        assert_eq!(n, at + store.len() + 4);
+        assert!(decode(&buf[..n - 1]).is_none());
+        buf[at - 4] ^= 1;
+        assert!(decode(&buf[..n]).is_none());
+        for (suit, on, battery, timer) in [
+            (true, true, 101, 24),
+            (true, true, 0, 24),
+            (false, true, 99, 24),
+            (true, true, 92, 25),
+            (true, true, 92, 0),
+            (true, false, 92, 0),
+            (true, false, 92, 5),
+        ] {
+            cp.suit = suit;
+            cp.flashlight = Flashlight { on, battery, timer };
+            let n = encode_store(&cp, &[], &mut buf);
+            assert!(decode(&buf[..n]).is_none());
+        }
+    }
+
+    #[test]
+    fn version_eight_carries_the_progress_store() {
         let mut buf = [0u8; 2048];
         let store: [u8; 1000] = core::array::from_fn(|i| (i * 7) as u8);
         let len = encode_store(&sample(), &store, &mut buf);

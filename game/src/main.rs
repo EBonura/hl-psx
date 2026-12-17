@@ -32927,39 +32927,11 @@ const FLASH_MIN_REACH: i32 = 512;
 // Screen-space cone radii (px from centre) for the world-vertex lamp.
 const FLASH_CONE_INNER: i32 = 64;
 const FLASH_CONE_OUTER: i32 = 112;
-const FLASH_DRAIN_TICKS: u8 = 24; // SDK FLASH_DRAIN_TIME: 1.2 s at 20 Hz
-const FLASH_CHARGE_TICKS: u8 = 4; // SDK FLASH_CHARGE_TIME: 0.2 s at 20 Hz
+use player_rules::{tick_flashlight_battery, FLASH_CHARGE_TICKS, FLASH_DRAIN_TICKS};
 static mut FLASHLIGHT_ON: bool = false;
 static mut FLASHLIGHT_BATTERY: u8 = 99; // CBasePlayer::Spawn starts at 99
 static mut FLASHLIGHT_TIMER: u8 = 1; // force the initial 99 -> 100 HUD update
 static mut FLASHLIGHT_REACH: u16 = FLASH_RANGE as u16;
-
-/// Advance GoldSrc's integer flashlight battery clock by one 20 Hz simulation
-/// tick. The state is passed and returned by value: keeping the three byte-wide
-/// fields out of adjacent mutable references avoids a bad MIPS-I codegen alias
-/// on the experimental target. The final bool reports automatic shutoff.
-#[inline(never)]
-fn tick_flashlight_battery(on: bool, mut battery: u8, mut timer: u8) -> (bool, u8, u8, bool) {
-    if timer > 0 {
-        timer -= 1;
-        if timer > 0 {
-            return (on, battery, timer, false);
-        }
-    }
-    if on {
-        if battery > 0 {
-            battery -= 1;
-        }
-        if battery == 0 {
-            return (false, 0, FLASH_CHARGE_TICKS, true);
-        }
-        timer = FLASH_DRAIN_TICKS;
-    } else if battery < 100 {
-        battery += 1;
-        timer = if battery < 100 { FLASH_CHARGE_TICKS } else { 0 };
-    }
-    (on, battery, timer, false)
-}
 
 /// Trace the beam centre once per visual frame. Static BSP and active brush
 /// movers both stop it, so a closed door cannot light the room behind it.
@@ -41420,6 +41392,7 @@ unsafe fn play_restore_entry(
         s.health = cp.health.max(1);
         s.armor = cp.armor.min(HEV_MAX_ARMOR);
         s.suit_equipped = cp.suit;
+        s.flashlight = cp.flashlight;
         weapon.owned = cp.owned;
         weapon.clip = cp.clips;
         weapon.ammo = cp.ammo;
@@ -41464,6 +41437,7 @@ unsafe fn play_restore_entry(
 /// in registers in `play`.
 #[derive(Clone, Copy)]
 struct EntryState {
+    flashlight: save::Flashlight,
     yaw: u16,
     pitch: i16,
     health: u16,
@@ -42194,6 +42168,17 @@ fn play(
     if !suit_equipped {
         armor = PLAYER_START_ARMOR;
     }
+    let mut lamp = if launch.preserve_view {
+        unsafe {
+            save::Flashlight {
+                on: FLASHLIGHT_ON,
+                battery: FLASHLIGHT_BATTERY,
+                timer: FLASHLIGHT_TIMER,
+            }
+        }
+    } else {
+        save::Flashlight::SPAWN
+    };
     // A loaded save overrides the spawn, arsenal and globals this map would
     // otherwise start with. It runs after the normal setup rather than instead
     // of it, so every map-local system is initialised exactly as usual first.
@@ -42208,6 +42193,7 @@ fn play(
             &mut player,
             &mut weapon,
             EntryState {
+                flashlight: lamp,
                 yaw,
                 pitch,
                 health,
@@ -42221,6 +42207,7 @@ fn play(
         health = e.health;
         armor = e.armor;
         suit_equipped = e.suit_equipped;
+        lamp = e.flashlight;
         pending_vm_switch = e.pending_vm_switch;
     }
     let mut use_was_held = false; // press edge: impulse objects react to the press only
@@ -42234,17 +42221,9 @@ fn play(
     let mut egon_firing = false; // prevents restarting the beam sound every pulse
     let mut egon_hum = 0u8; // ticks to the next restart of the running hum
     let mut crouching; // TRIANGLE held: lower eye + slower, persists into render
-    let mut flashlight = launch.preserve_view && suit_equipped && unsafe { FLASHLIGHT_ON };
-    let mut flashlight_battery = if launch.preserve_view {
-        unsafe { FLASHLIGHT_BATTERY }
-    } else {
-        99
-    };
-    let mut flashlight_timer = if launch.preserve_view {
-        unsafe { FLASHLIGHT_TIMER }
-    } else {
-        1
-    };
+    let mut flashlight = lamp.on && suit_equipped;
+    let mut flashlight_battery = lamp.battery;
+    let mut flashlight_timer = lamp.timer;
     unsafe {
         FLASHLIGHT_ON = flashlight;
         FLASHLIGHT_BATTERY = flashlight_battery;
@@ -44056,6 +44035,11 @@ fn play(
                 LOGIC_PLAYER_CLIP_AMMO = weapon.clip_display();
                 LOGIC_PLAYER_RESERVE_AMMO = weapon.reserve_display();
                 LIVE_CHECKPOINT = save::Checkpoint {
+                    flashlight: save::Flashlight {
+                        on: flashlight,
+                        battery: flashlight_battery,
+                        timer: flashlight_timer,
+                    },
                     room_id: launch.room_id,
                     pos: player.pos,
                     yaw,

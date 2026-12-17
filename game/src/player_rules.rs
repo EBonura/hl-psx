@@ -350,6 +350,36 @@ pub fn charger_use(
     }
 }
 
+pub const FLASH_DRAIN_TICKS: u8 = 24; // SDK FLASH_DRAIN_TIME: 1.2 s at 20 Hz
+pub const FLASH_CHARGE_TICKS: u8 = 4; // SDK FLASH_CHARGE_TIME: 0.2 s at 20 Hz
+
+/// Advance GoldSrc's integer flashlight battery clock by one 20 Hz simulation
+/// tick. The state is passed and returned by value: keeping the three byte-wide
+/// fields out of adjacent mutable references avoids a bad MIPS-I codegen alias
+/// on the experimental target. The final bool reports automatic shutoff.
+#[inline(never)]
+pub fn tick_flashlight_battery(on: bool, mut battery: u8, mut timer: u8) -> (bool, u8, u8, bool) {
+    if timer > 0 {
+        timer -= 1;
+        if timer > 0 {
+            return (on, battery, timer, false);
+        }
+    }
+    if on {
+        if battery > 0 {
+            battery -= 1;
+        }
+        if battery == 0 {
+            return (false, 0, FLASH_CHARGE_TICKS, true);
+        }
+        timer = FLASH_DRAIN_TICKS;
+    } else if battery < 100 {
+        battery += 1;
+        timer = if battery < 100 { FLASH_CHARGE_TICKS } else { 0 };
+    }
+    (on, battery, timer, false)
+}
+
 // ------------------------------------------------------------------ ladders
 
 /// Jump-off speed from a ladder: 270 u/s along the ladder normal.
