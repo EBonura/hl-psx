@@ -2624,8 +2624,9 @@ pub struct Player {
     // Cooked entity pools are far below i16::MAX. Narrowing this index funds
     // both vertical Q6 residues while preserving Player's 36-byte footprint.
     pub ground_mover: i16, // ent id under our feet (-1 world/none, -2 synthetic tram)
-    // The engine velocity cap is 100 units/tick; u8 retains every legal fall.
-    pub land_impact: u8, // downward speed absorbed the tick we touched down (0 = none)
+    // Keep sub-unit speed for the 64 u/s hearing threshold. The u16 fits
+    // Player's existing padding and covers the 100 units/tick velocity cap.
+    pub land_impact_q6: u16,
     pub crouch: bool,    // hold-duck: trace the world against the shorter hull-3
 }
 const _: [(); 36] = [(); core::mem::size_of::<Player>()];
@@ -2683,7 +2684,7 @@ impl Player {
             move_frac_y: 0,
             on_ground: false,
             ground_mover: -1,
-            land_impact: 0,
+            land_impact_q6: 0,
             crouch: false,
         }
     }
@@ -3256,7 +3257,7 @@ impl Player {
         yaw: u16,
         pitch: i16,
     ) {
-        self.land_impact = 0;
+        self.land_impact_q6 = 0;
         let was_air = !self.on_ground;
         // The fall speed is recorded and the first gravity half-step and the
         // jump run before choosing between ground and air movement. In
@@ -3582,8 +3583,7 @@ impl Player {
             self.vel[1] = 0;
             self.vel_frac_y = 0;
             if was_air && fall_speed_q6 > 0 {
-                self.land_impact =
-                    ((fall_speed_q6 + PLANAR_FRAC_HALF) >> PLANAR_FRAC_BITS).min(255) as u8;
+                self.land_impact_q6 = fall_speed_q6.min(255 * PLANAR_FRAC_ONE) as u16;
             }
         } else {
             self.ground_mover = -1;

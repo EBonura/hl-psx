@@ -282,6 +282,19 @@ pub struct Sounds {
 }
 
 impl Sounds {
+    /// CBasePlayer::PostThink inserts a 0.2 s player sound above 64 u/s.
+    /// FlPlayerFallDamage has already subtracted the safe speed on dry
+    /// falls. Test the fractional speed before truncating the sound radius.
+    pub fn landing(&mut self, pos: [i32; 3], impact_q6: u16, dry: bool) {
+        let mut speed = impact_q6 as u32 * 20;
+        if dry && speed > 580 * 64 {
+            speed -= 580 * 64;
+        }
+        if speed > 64 * 64 {
+            self.insert_kind(pos, (speed >> 6) as u16, 4, SND_PLAYER);
+        }
+    }
+
     pub const EMPTY: Sounds = Sounds {
         pos: [[0; 3]; SLOTS],
         vol: [0; SLOTS],
@@ -528,6 +541,37 @@ mod tests {
         assert!(turn_rate_q12(2) < turn_rate_q12(5));
         assert!(turn_rate_q12(16) < turn_rate_q12(8));
         assert_eq!(turn_rate_q12(60), 250);
+    }
+
+    #[test]
+    fn a_landing_is_a_player_noise_at_the_impact_for_four_ticks() {
+        let mut sounds = Sounds::EMPTY;
+        let p = [-3368, -308, 799];
+        sounds.landing(p, 12 * 64, true);
+        for _ in 0..4 {
+            assert_eq!(sounds.heard_kind([-3128, -308, 799], SND_PLAYER), Some((p, SND_PLAYER)));
+            assert_eq!(sounds.heard_kind([-3127, -308, 799], SND_PLAYER), None);
+            assert_eq!(sounds.heard_kind(p, SND_COMBAT | SND_WORLD | SND_DANGER), None);
+            sounds.tick();
+        }
+        assert_eq!(sounds.heard_kind(p, SND_PLAYER), None);
+    }
+
+    #[test]
+    fn landing_noise_uses_post_damage_speed_and_the_strict_hearing_threshold() {
+        let heard = |speed, dry| {
+            let mut sounds = Sounds::EMPTY;
+            sounds.landing([0; 3], speed, dry);
+            sounds.heard_loudness([0; 3], SND_PLAYER).map(|(_, volume, _)| volume)
+        };
+        assert_eq!(heard(0, true), None);
+        assert_eq!(heard(204, true), None); // 63.75 u/s
+        assert_eq!(heard(205, true), Some(64)); // 64.0625, then truncated
+        assert_eq!(heard(29 * 64, true), Some(580));
+        assert_eq!(heard(29 * 64 + 1, true), None);
+        assert_eq!(heard(31 * 64, true), None);
+        assert_eq!(heard(31 * 64, false), Some(620));
+        assert_eq!(heard(33 * 64, true), Some(80));
     }
 
     #[test]

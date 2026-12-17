@@ -43169,7 +43169,7 @@ fn play(
                         }
                         player.on_ground = true;
                         player.ground_mover = -2; // compact synthetic tram support
-                        player.land_impact = 0;
+                        player.land_impact_q6 = 0;
                     } else {
                         tram_player_attached = false;
                         #[cfg(feature = "emulator-telemetry")]
@@ -43656,7 +43656,7 @@ fn play(
                         player.pos = tram_seat_to_world(car_now, tram_rider_local, tram_yaw_render);
                         player.on_ground = true;
                         player.ground_mover = -2;
-                        player.land_impact = 0;
+                        player.land_impact_q6 = 0;
                         #[cfg(feature = "emulator-telemetry")]
                         debug_line(
                             "tram seat restore",
@@ -43719,7 +43719,13 @@ fn play(
             // DAMAGE_FOR_FALL_SPEED to 100 at ~1024 u/s. Fall damage bypasses
             // armor (DMG_FALL is not in the suit's absorb set) and is uncapped
             // -- long drops are lethal, as authored.
-            let land_impact = player.land_impact as i32;
+            let impact_q6 = player.land_impact_q6;
+            // PostThink skips dead players, but a fatal impact still counts.
+            let landed_alive = impact_q6 != 0 && health > 0;
+            let landing_pos = player.pos;
+            let land_impact = (impact_q6 as i32 + 32) >> 6;
+            let wet_fall = impact_q6 > 29 * 64
+                && unsafe { feet_in_water(&m, nents, player.pos, player.half_height()) };
             {
                 let li = land_impact;
                 if li > 17 {
@@ -43732,8 +43738,7 @@ fn play(
                 // CBasePlayer::PostThink skips the damage when the landing
                 // leaves the feet in water (watertype CONTENTS_WATER): the
                 // Nihilanth arena drop lands in a puddle.
-                if li > 29 && !unsafe { feet_in_water(&m, nents, player.pos, player.half_height()) }
-                {
+                if li > 29 && !wet_fall {
                     let d = ((li - 29) * 9 / 2).max(1) as u16;
                     // PM_CheckFalling cries pl_fallpain3 above the safe fall
                     // speed (silent where the map's bank could not take it).
@@ -43747,7 +43752,7 @@ fn play(
                 // One landing, one impact. PlayerMove::update clears this at
                 // the start of its tick, but a tick spent swimming or on a
                 // ladder skips update and would otherwise re-apply the fall.
-                player.land_impact = 0;
+                player.land_impact_q6 = 0;
             }
             // HEV suit voice (hev.rs): the queue of sentences, one every 3.5 s.
             unsafe {
@@ -43939,7 +43944,7 @@ fn play(
                         let seat_y = (player.pos[1] - car_now[1]).clamp(30, 100);
                         player.pos[1] = car_now[1] + seat_y;
                         player.set_vertical_velocity(0);
-                        player.land_impact = 0;
+                        player.land_impact_q6 = 0;
                         player.on_ground = true;
                     } else {
                         tram_player_attached = false;
@@ -44742,6 +44747,11 @@ fn play(
                     tick_tanks(&m, movers, view, sim_frame_no as u16);
                 }
                 tick_projectiles(&m, movers);
+                // PostThink's landing is a world-positioned AI cue. Insert
+                // after aging the old noises so all four ticks reach Listen.
+                if landed_alive {
+                    (*core::ptr::addr_of_mut!(SOUNDS)).landing(landing_pos, impact_q6, !wet_fall);
+                }
                 tick_env_sparks(&m, nlogic, sim_frame_no as u16);
                 tick_beams(&m, nlogic, nents, movers);
                 if PENDING_PLAYER_DAMAGE > 0 {
