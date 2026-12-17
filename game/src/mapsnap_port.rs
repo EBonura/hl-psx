@@ -5,8 +5,9 @@
 /// 12: outstanding scientist heal waits. 13: a scripted_sentence's pending
 /// FindThink retry or rearm cooldown, the actor a scripted sequence owns and
 /// the pose of a corpse. 14: remaining stock of each beverage dispenser.
-/// Formats 8 through 13 still load.
-const VERSION: u8 = 14;
+/// 15: button return deadlines. Formats 8 through 14 still load.
+const VERSION: u8 = 15;
+const VERSION_14: u8 = 14;
 const VERSION_13: u8 = 13;
 const VERSION_12: u8 = 12;
 const VERSION_11: u8 = 11;
@@ -82,6 +83,15 @@ impl Port {
 }
 
 impl Port {
+    /// ButtonReturn uses the same clock as the saved events. Keep the
+    /// absolute deadline, including zero when a wait crosses tick wrap.
+    #[inline(always)]
+    unsafe fn button_return(&mut self, pressed: bool, next: *mut u16) {
+        if self.ver > VERSION_14 && pressed {
+            self.w(next);
+        }
+    }
+
     /// A dispenser consumes stock when a can spawns, even at full health.
     /// Earlier captures omit it. Keep the map's initial stock in that case.
     #[inline(always)]
@@ -302,6 +312,45 @@ mod script_tests {
 mod tests {
     use super::*;
     use crate::logic_state::{multisource_complete, multisource_toggle};
+
+    #[test]
+    fn pressed_buttons_keep_their_original_return_tick() {
+        // c1a0d *80, c1a1b *117, and a deadline exactly on the clock wrap.
+        for (saved, due) in [(824u16, 941u16), (2146, 2264), (65500, 0)] {
+            let mut bytes = [0; 2];
+            let mut writer = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, false);
+            let mut deadline = due;
+            unsafe {
+                writer.button_return(false, &mut deadline);
+                writer.button_return(true, &mut deadline);
+            }
+            assert_eq!(writer.at, 2);
+            assert!(!writer.over);
+            let mut reader = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, true);
+            let mut loaded = saved;
+            unsafe {
+                reader.button_return(false, &mut loaded);
+                assert_eq!(loaded, saved);
+                reader.button_return(true, &mut loaded);
+            }
+            assert_eq!(reader.at, 2);
+            assert_eq!(loaded, due);
+            assert!(saved.wrapping_sub(loaded) >= 0x8000);
+            assert!(due.wrapping_sub(loaded) < 0x8000);
+            for version in VERSION_8..=VERSION_14 {
+                let mut old = Port::new(bytes.as_mut_ptr(), 0, 0, true);
+                old.ver = version;
+                let mut initial = saved;
+                unsafe { old.button_return(true, &mut initial) };
+                assert_eq!(initial, saved);
+                assert_eq!(old.at, 0);
+                assert!(!old.over);
+            }
+            let mut short = Port::new(bytes.as_mut_ptr(), 1, 0, true);
+            unsafe { short.button_return(true, &mut loaded) };
+            assert!(short.over);
+        }
+    }
 
     #[test]
     fn vending_stock_survives_reload_without_moving_older_counters() {

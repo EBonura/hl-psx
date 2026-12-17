@@ -417,6 +417,12 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool, tick
             }
         } else if LOGIC_KIND[li] == map::LOGIC_ENV_BEVERAGE {
             p.beverage_stock(core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast());
+        } else if LOGIC_KIND[li] == map::LOGIC_FUNC_BUTTON {
+            // Moving buttons wait at TOP, stationary ones in WAITING.
+            p.button_return(
+                matches!(LOGIC_STATE[li], LOGIC_STATE_TOP | LOGIC_STATE_WAITING),
+                core::ptr::addr_of_mut!(LOGIC_NEXT[li]),
+            );
         } else if LOGIC_KIND[li] == map::LOGIC_SENTENCE {
             p.sentence_wait(
                 LOGIC_STATE[li] == LOGIC_STATE_WAITING,
