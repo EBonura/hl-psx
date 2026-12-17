@@ -1394,6 +1394,18 @@ pub struct ScientistView {
     pub can_heal: bool,
 }
 
+/// GetEnemy reports a changed target. A led scientist stays ALERT on purpose
+/// (CScientist::GetIdealState), so the same target must let slFear finish.
+/// Other idle/alert actors retain their response to an assigned attacker.
+#[inline(always)]
+pub const fn sensed_enemy_condition(state: u8, previous: u8, target: u8, led_scientist: bool) -> u32 {
+    if target != previous || (state != ST_COMBAT && !(state == ST_ALERT && led_scientist)) {
+        C_NEW_ENEMY
+    } else {
+        0
+    }
+}
+
 /// CScientist::GetSchedule: cover from a danger sound; idle or alert, a flinch when hurt, a
 /// startle at a fight's noise at most every 3 s, the leader's schedules (heal, move away,
 /// face and follow; scared when its enemy is hated), the push's move away; in combat the fear
@@ -1841,6 +1853,30 @@ mod tests {
         assert_eq!(first(table), [T_CANT_FOLLOW, 0]);
         // Barney has no scientist-style stop schedule on route failure.
         assert_eq!(first(S_BA_FOLLOW), [T_MOVE_TO_TARGET_RANGE, 128]);
+    }
+
+    #[test]
+    fn alert_scientist_reacts_once_per_threat_while_following() {
+        // c1a1b prop 14 sees prop 20. The follower stays alert through slFear.
+        let none = 254;
+        let first = sensed_enemy_condition(ST_IDLE, none, 20, true);
+        assert_eq!(first, C_NEW_ENEMY);
+        let (st, drop) = scientist_ideal_state(ST_IDLE, ST_IDLE, first, true, 0, true);
+        assert_eq!((st, drop), (ST_ALERT, false));
+        let same = sensed_enemy_condition(st, 20, 20, true);
+        for sight in [C_SEE_ENEMY, C_ENEMY_OCCLUDED] {
+            let conds = same | sight;
+            for table in [S_SCI_FEAR, S_SCI_FACE_TARGET_SCARED, S_SCI_FOLLOW_SCARED] {
+                assert_eq!(SCHEDULES[table as usize].interrupts & conds, 0);
+            }
+        }
+        assert_eq!(sensed_enemy_condition(st, 20, 19, true), C_NEW_ENEMY);
+        // After the sense hook forgets the enemy, seeing it again is new.
+        assert_eq!(sensed_enemy_condition(st, none, 20, true), C_NEW_ENEMY);
+        assert_eq!(sensed_enemy_condition(st, 20, 20, false), C_NEW_ENEMY);
+        assert_eq!(sensed_enemy_condition(ST_IDLE, 20, 20, true), C_NEW_ENEMY);
+        assert_eq!(sensed_enemy_condition(ST_COMBAT, 20, 20, false), 0);
+        assert_eq!(sensed_enemy_condition(ST_COMBAT, 20, 19, false), C_NEW_ENEMY);
     }
 
     #[test]

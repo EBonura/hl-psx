@@ -680,11 +680,12 @@ pub(crate) unsafe fn think(
             cx.d2 = dist2_xz(cx.pos, aim);
             // An enemy it has not been fighting: a new one, or one it was given (the
             // attacker that hurt it) while it stood idle.
-            let mut c = if target != before || st != ST_COMBAT {
-                C_NEW_ENEMY
-            } else {
-                0
-            };
+            let mut c = sensed_enemy_condition(
+                st,
+                before,
+                target,
+                prop_is_scientist(PROP_KIND[pi]) && prop_scientist_flag(pi, PROP_SCI_FOLLOWING),
+            );
             if visible {
                 c |= C_SEE_ENEMY | (h.attacks)(&mut cx);
             } else {
