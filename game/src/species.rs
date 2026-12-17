@@ -338,21 +338,26 @@ unsafe fn tick_grunt_kit(
     }
 }
 
-/// A vortigaunt is a standing human hull. Both its claws and the two
-/// beams applied together pass through the usual player damage force.
+/// CheckTraceHullAttack and the vortigaunt's combined beams pass through
+/// player damage force before any extra shove from the animation event.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn slave_hit(
+unsafe fn actor_hit(
     target: u8,
     damage: u8,
     pos: [i32; 3],
+    half_height: i32,
     health: &mut u16,
     armor: &mut u16,
 ) {
     if target == PROP_TARGET_PLAYER && *health != 0 && !settings::debug_on(settings::DEBUG_GOD) {
         let dealt = ground_logic::damage_after_armor(damage as u16, *armor);
-        add_knock_q6(ground_logic::humanoid_damage_q6(
-            pos, LOGIC_PLAYER_POS, LOGIC_PLAYER_HALF_HEIGHT == PLAYER_DUCK_HALF_HEIGHT, dealt,
+        add_knock_q6(ground_logic::actor_damage_q6(
+            pos,
+            half_height,
+            LOGIC_PLAYER_POS,
+            LOGIC_PLAYER_HALF_HEIGHT == PLAYER_DUCK_HALF_HEIGHT,
+            dealt,
         ));
     }
     damage_target(target, damage, pos, health, armor);
@@ -403,7 +408,7 @@ pub(crate) unsafe fn slave_zap_tick(
         if target == PROP_TARGET_PLAYER {
             hev::set_kind(hev::Kind::Shock);
         }
-        slave_hit(target, beam.saturating_mul(2), pos, health, armor);
+        actor_hit(target, beam.saturating_mul(2), pos, 36, health, armor);
     }
 }
 
@@ -435,7 +440,7 @@ pub(crate) unsafe fn slave_claw_tick(
         }
     } else if target == PROP_TARGET_PLAYER {
         hev::set_kind(hev::Kind::Slash);
-        slave_hit(target, claw, pos, health, armor);
+        actor_hit(target, claw, pos, 36, health, armor);
         set_view_punch(Some(5), None, Some(-18));
     } else if target == PROP_TARGET_NONE {
         cue(SP::ZO_MISS, pos);
@@ -1192,18 +1197,21 @@ pub(crate) unsafe fn squid_bout_tick(
     if whip {
         // BSQUID_AE_TAILWHIP (whip frame 23): the whip's damage, the punch
         // (x 20, z -20) and a shove 200 to the squid's right and 100 up.
+        if target == PROP_TARGET_PLAYER {
+            hev::set_kind(hev::Kind::Club);
+        }
         DMG_ALWAYSGIB = true;
-        damage_target(target, skill_hit(Sk::SquidWhip), pos, health, armor);
+        actor_hit(target, skill_hit(Sk::SquidWhip), pos, 32, health, armor);
         DMG_ALWAYSGIB = false;
         if target == PROP_TARGET_PLAYER {
             set_view_punch(Some(20), None, Some(-20));
-            add_knock([(fwd[2] * 10) >> 12, 5, -(fwd[0] * 10) >> 12]);
+            add_knock_q6(ground_logic::shove_q6(fwd[2], -fwd[0], 10, 5));
         }
     } else if bite {
         // BSQUID_AE_BITE (bite frame 7): the bite pulls the prey 100 in and 100 up.
-        damage_target(target, skill_hit(Sk::SquidBite), pos, health, armor);
+        actor_hit(target, skill_hit(Sk::SquidBite), pos, 32, health, armor);
         if target == PROP_TARGET_PLAYER {
-            add_knock([-(fwd[0] * 5) >> 12, 5, -(fwd[2] * 5) >> 12]);
+            add_knock_q6(ground_logic::shove_q6(fwd[0], fwd[2], -5, 5));
         }
     } else {
         cue(SP::BC_BITE, pos);
@@ -1211,7 +1219,7 @@ pub(crate) unsafe fn squid_bout_tick(
         // and shakes his view (UTIL_ScreenShake 25, 0.7 s).
         if target == PROP_TARGET_PLAYER {
             crate::garg::shake(LOGIC_PLAYER_POS, 25, 14, 2);
-            add_knock([(fwd[0] * 15) >> 12, 15, (fwd[2] * 15) >> 12]);
+            add_knock_q6(ground_logic::shove_q6(fwd[0], fwd[2], 15, 15));
         }
     }
     true

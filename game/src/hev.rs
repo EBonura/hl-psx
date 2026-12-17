@@ -59,6 +59,7 @@ pub enum Kind {
     Drown,
     Shock,
     Burn,
+    Club,
 }
 
 const NONE: u8 = u8::MAX;
@@ -66,7 +67,7 @@ const NONE: u8 = u8::MAX;
 /// Per kind: the sentence for a small hit and for a major one (more than 25
 /// damage), and the seconds before it may be said again (player.cpp
 /// TakeDamage's `SetSuitUpdate` calls).
-const REPORTS: [(u8, u8, u16); 13] = [
+const REPORTS: [(u8, u8, u16); 14] = [
     (NONE, NONE, 0),                                      // generic
     (table::S_DMG4, table::S_DMG5, table::NEXT_IN_30SEC), // fall
     (table::S_DMG4, table::S_DMG5, table::NEXT_IN_30SEC), // crush
@@ -80,6 +81,7 @@ const REPORTS: [(u8, u8, u16); 13] = [
     (NONE, NONE, 0),                                      // drowning
     (NONE, NONE, 0),                                      // shock: the suit says nothing
     (NONE, NONE, 0),                                      // burn: the suit says nothing
+    (NONE, table::S_DMG4, table::NEXT_IN_30SEC),         // club
 ];
 
 impl Kind {
@@ -649,6 +651,16 @@ mod tests {
         let mut out = Vec::new();
         react(kind, amount, before, after, chance, |s, t| out.push((s, t)));
         out
+    }
+
+    #[test]
+    fn armoured_bullsquid_whip_is_a_club_hit_even_when_the_bite_is_slash() {
+        assert_eq!(said(actor_kind(7), 25, 77, 72, false), vec![(table::S_DMG0, 30)]);
+        assert!(said(Kind::Club, 25, 25, 20, false).is_empty());
+        assert_eq!(
+            said(Kind::Club, 35, 25, 18, false),
+            vec![(table::S_DMG4, 30), (table::S_HLTH2, 600)]
+        );
     }
 
     #[test]
