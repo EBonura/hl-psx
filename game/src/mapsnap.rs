@@ -670,6 +670,10 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST).min(PLACED.n);
     let mut count = nprops as u8;
     p.b(&mut count);
+    if p.read && p.ver >= VERSION_17 && count as usize != nprops {
+        p.over = true;
+        return;
+    }
     let mut pi = 0;
     while pi < count as usize {
         let live = pi < nprops;
@@ -685,7 +689,10 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
             if PROP_DORMANT[pi] | PROP_MAKER[pi] != 0 {
                 ext |= EXT_MAKER;
             }
-            if position_kept(pi) {
+            // A lift can be vertical only. The ordinary moved check is horizontal.
+            if position_kept(pi)
+                || (PROP_STATE[pi] == barnacle::HELD && prop_is_human(PROP_KIND[pi]))
+            {
                 ext |= EXT_POS;
             }
             if PROP_HEALTH[pi] != 0 && prop_is_scientist(PROP_KIND[pi]) {
@@ -836,12 +843,13 @@ unsafe fn mark_script_actors(on: bool) {
 /// Walk the running map into `p`: its world, then its monsters.
 #[inline(never)]
 #[optimize(size)]
-unsafe fn walk_capture(p: &mut Port) {
+unsafe fn walk_capture(p: &mut Port, save: bool) {
     let (nlogic, nents, tick) = DIMS;
     mark_script_actors(true);
     walk_world(p, nlogic as usize, nents as usize, false, tick);
     mark_script_actors(false);
     walk_props(p, None, tick);
+    write_holds(p, save);
 }
 
 /// Capture the running map into the store under `key`, replacing that key's
@@ -852,11 +860,11 @@ unsafe fn walk_capture(p: &mut Port) {
 #[optimize(size)]
 unsafe fn capture(key: u16) -> bool {
     let mut measure = Port::new(core::ptr::null_mut(), usize::MAX, 0, false);
-    walk_capture(&mut measure);
+    walk_capture(&mut measure, key & SAVE_KEY != 0);
     let n = measure.at;
     #[cfg(feature = "interaction-probe")]
     reference_trace::probe(DIMS.2 as u32, "capture", "", n as i32);
-    if n > CAPACITY {
+    if measure.over || n > CAPACITY {
         return false;
     }
     if key & SAVE_KEY == 0 {
@@ -879,7 +887,7 @@ unsafe fn capture(key: u16) -> bool {
     wr16(st, at + 2, DIMS.2);
     wr16(st, at + 4, n as u16);
     let mut p = Port::new(st.as_mut_ptr().add(at + STORE_HEADER), n, 0, false);
-    walk_capture(&mut p);
+    walk_capture(&mut p, key & SAVE_KEY != 0);
     STORE_LEN += STORE_HEADER + n;
     true
 }
@@ -1086,6 +1094,10 @@ pub unsafe fn apply_world(m: &Map, nlogic: usize, nents: usize) {
     let mut p = Port::new(buf, len, PROPS_AT as usize, true);
     p.ver = ver;
     walk_props(&mut p, Some(m), tick);
+    if !read_holds(&p, save, tick) {
+        ARMED = NO_KEY;
+        return;
+    }
     if ver == VERSION_8 {
         TRAINS_AT = u16::MAX;
     }
@@ -1185,4 +1197,181 @@ pub unsafe fn apply_tram() {
 #[inline(always)]
 pub unsafe fn script_resume_of(li: usize) -> ScriptResume {
     script_resume(LOGIC_STATE[li], LOGIC_STATE_WAITING, FORMAT)
+}
+
+/// v17 tail, one record per *living placed* barnacle in prop order. An idle
+/// barnacle also keeps its tongue growth clock. No owner index is accepted
+/// from the card. The longest barnacle row is flags, ext, maker pair, HP
+/// and these eleven bytes. AI_IDLE has no EXT_POS, EXT_HEAL or EXT_TALK.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn write_holds(p: &mut Port, save: bool) {
+    let count = PROP_COUNT.min(CARRY_MAILBOX_FIRST).min(PLACED.n);
+    let mut player_held = false;
+    for i in 0..count {
+        if PROP_KIND[i] != PROP_TYPE_BARNACLE || PROP_ACTIVE[i] == 0 || PROP_HEALTH[i] == 0 {
+            continue;
+        }
+        let mut v = PROP_AI_TARGET[i];
+        let timer = PROP_AI_TIMER[i];
+        let mut phase = match PROP_STATE[i] {
+            PROP_STATE_MOVE if timer <= 1 => timer + 1,
+            PROP_STATE_ATTACK if (1..=barnacle::HOLD_TICKS).contains(&timer) => timer + 2,
+            _ => 0,
+        };
+        let mut extra = [0u8; 4];
+        if phase != 0 && v == PROP_TARGET_PLAYER && save {
+            if player_held {
+                p.over = true;
+                return;
+            }
+            player_held = true;
+            // The grab centers the player and subsequent pulls use at most
+            // a six-unit neck offset. Keep the exact next movement handoff.
+            if let Some(pos) = barnacle::PULL {
+                let dx = pos[0] - PROP_POS[i][0];
+                let dz = pos[2] - PROP_POS[i][2];
+                if dx.abs() > 6 || dz.abs() > 6 || pos[1] as i16 as i32 != pos[1] {
+                    p.over = true;
+                    return;
+                }
+                let y = (pos[1] as i16).to_le_bytes();
+                extra = [dx as u8, dz as u8, y[0], y[1]];
+            } else {
+                // In-tick checkpoints can follow consumption of the pull.
+                v = PROP_TARGET_NONE;
+            }
+        } else if phase != 0 && barnacle::captive(i, v as usize) {
+            // Transition-only slots do not have stable snapshot identities.
+            let k = v as usize;
+            if k >= count || PROP_SCRIPT_MODE[k] != 0 {
+                p.over = true;
+                return;
+            }
+            let start = PROP_ANIM_START[k].to_le_bytes();
+            extra = [
+                PROP_ANIM_CLIP[k],
+                start[0],
+                start[1],
+                (PROP_YAW[k] & 15) as u8,
+            ];
+        } else {
+            // Never bring the player back on a departure snapshot, or a
+            // victim that has died or escaped earlier in the same update.
+            phase = 0;
+            v = PROP_TARGET_NONE;
+        }
+        p.hold(
+            phase,
+            v,
+            PROP_ANIM_CLIP[i],
+            PROP_ANIM_START[i],
+            barnacle::BORN,
+            extra,
+        );
+    }
+}
+
+/// Validate the whole tail before publishing either end of a hold.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.restore_holds"]
+unsafe fn read_holds(p: &Port, save: bool, tick: u16) -> bool {
+    if p.over || p.ver < VERSION_17 {
+        return !p.over;
+    }
+    let count = PROP_COUNT.min(CARRY_MAILBOX_FIRST).min(PLACED.n);
+    let mut claimed = [false; CARRY_MAILBOX_FIRST + 1];
+    let mut born = None;
+    for apply in [false, true] {
+        let mut at = p.at;
+        for i in 0..count {
+            if PROP_KIND[i] != PROP_TYPE_BARNACLE || PROP_ACTIVE[i] == 0 || PROP_HEALTH[i] == 0 {
+                continue;
+            }
+            if at + HOLD_BYTES > p.cap {
+                return false;
+            }
+            let r = &*p.buf.add(at).cast::<[u8; HOLD_BYTES]>();
+            at += HOLD_BYTES;
+            // 0 idle, 1/2 lift cadence, 3..204 attack timer plus two.
+            // Target 254 during a hold means a player whose pending pull
+            // was consumed before this in-tick checkpoint.
+            let phase = r[0];
+            let v = r[1] as usize;
+            let player = v >= PROP_TARGET_NONE as usize;
+            let clock = u16::from_le_bytes([r[5], r[6]]);
+            if !apply {
+                if born.is_some_and(|b| b != clock) || phase > barnacle::HOLD_TICKS + 2 {
+                    return false;
+                }
+                born = Some(clock);
+                if phase == 0 {
+                    if r[1] != PROP_TARGET_NONE {
+                        return false;
+                    }
+                    continue;
+                }
+                if player {
+                    if !save
+                        || CHECKPOINT.health == 0
+                        || !CHECKPOINT.has_pos
+                        || (r[7] as i8).unsigned_abs() > 6
+                        || (r[8] as i8).unsigned_abs() > 6
+                    {
+                        return false;
+                    }
+                } else if v >= count
+                    || !prop_is_human(PROP_KIND[v])
+                    || PROP_ACTIVE[v] == 0
+                    || PROP_HEALTH[v] == 0
+                    || PROP_SCRIPT_MODE[v] != 0
+                    || r[10] >= 16
+                {
+                    return false;
+                }
+                let slot = if player { CARRY_MAILBOX_FIRST } else { v };
+                if claimed[slot] {
+                    return false;
+                }
+                claimed[slot] = true;
+                continue;
+            }
+            barnacle::BORN = clock;
+            barnacle::LAST_SEEN = tick;
+            PROP_ANIM_CLIP[i] = r[2];
+            PROP_ANIM_START[i] = u16::from_le_bytes([r[3], r[4]]);
+            if phase == 0 {
+                continue;
+            }
+            PROP_STATE[i] = if phase <= 2 {
+                PROP_STATE_MOVE
+            } else {
+                PROP_STATE_ATTACK
+            };
+            PROP_AI_TIMER[i] = if phase <= 2 { phase - 1 } else { phase - 2 };
+            if player {
+                PROP_AI_TARGET[i] = PROP_TARGET_PLAYER;
+                if r[1] == PROP_TARGET_PLAYER {
+                    barnacle::PULL = Some([
+                        PROP_POS[i][0] + r[7] as i8 as i32,
+                        i16::from_le_bytes([r[9], r[10]]) as i32,
+                        PROP_POS[i][2] + r[8] as i8 as i32,
+                    ]);
+                }
+            } else {
+                PROP_AI_TARGET[i] = r[1];
+                PROP_STATE[v] = barnacle::HELD;
+                PROP_AI_TIMER[v] = i as u8;
+                PROP_ANIM_CLIP[v] = r[7];
+                PROP_ANIM_START[v] = u16::from_le_bytes([r[8], r[9]]);
+                PROP_YAW[v] |= r[10] as u16;
+                seed_prop_render_transform(v);
+            }
+        }
+        if at != p.cap {
+            return false;
+        }
+    }
+    true
 }

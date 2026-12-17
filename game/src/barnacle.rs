@@ -12,20 +12,20 @@ const REACH: i32 = 700;
 const TONGUE_DELAY: i32 = 14;
 const TONGUE_RATE: i32 = 4;
 /// Sim tick the level's first barnacle was seen on (a gap means a new level).
-static mut BORN: u16 = 0;
-static mut LAST_SEEN: u16 = 0;
+pub(super) static mut BORN: u16 = 0;
+pub(super) static mut LAST_SEEN: u16 = 0;
 /// Lift per tick: BARNACLE_PULL_SPEED (8) per 0.1 s think is 80 u/s, 4 a 20 Hz tick.
 const LIFT: i32 = 4;
 /// A captured talker. Its timer byte names the captor until release.
 /// Values 4–5 are talker yields and 6–7 are monster attack variants.
 pub(crate) const HELD: u8 = 8;
 /// First 0.1 s think strictly after m_flKillVictimTime (10 seconds).
-const HOLD_TICKS: u8 = 202;
+pub(super) const HOLD_TICKS: u8 = 202;
 /// The mouth hangs this far below the barnacle's origin, where the tongue starts.
 const MOUTH: i32 = 28;
 
 /// Where the player should stand next tick while hooked (consumed by play()).
-static mut PULL: Option<[i32; 3]> = None;
+pub(super) static mut PULL: Option<[i32; 3]> = None;
 
 /// The tongue overrides other movement while it has the player.
 #[inline(always)]
@@ -263,7 +263,7 @@ pub(crate) unsafe fn tongue_drop(m: &Map, pi: usize) -> i32 {
 }
 
 #[inline]
-unsafe fn captive(pi: usize, v: usize) -> bool {
+pub(super) unsafe fn captive(pi: usize, v: usize) -> bool {
     v < LIVE_PROPS
         && PROP_ACTIVE[v] != 0
         && PROP_HEALTH[v] != 0

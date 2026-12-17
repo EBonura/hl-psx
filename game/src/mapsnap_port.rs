@@ -7,7 +7,9 @@
 /// the pose of a corpse. 14: remaining stock of each beverage dispenser.
 /// 15: button, door, repeatable trigger and scripted actor search deadlines.
 /// 16: outstanding talk and scripted Use waits on living talkers.
-const VERSION: u8 = 16;
+/// 17: living barnacle clocks, prey relationships and the pending player pull.
+const VERSION: u8 = VERSION_17;
+const VERSION_17: u8 = 17;
 const VERSION_15: u8 = 15;
 const VERSION_14: u8 = 14;
 const VERSION_13: u8 = 13;
@@ -224,6 +226,34 @@ pub const fn script_resume(state: u8, waiting: u8, ver: u8) -> ScriptResume {
 
 const EXT_TALK: u8 = 1 << 3;
 
+/// A living barnacle cannot also be a moved talker. Even a maker's
+/// flags, extension, dormant, maker and health leave these eleven bytes.
+const HOLD_BYTES: usize = 11;
+const _: () = assert!(5 + HOLD_BYTES <= hl_format::snapshot::PROP_BYTES);
+
+impl Port {
+    /// Write only. Restoration validates all owners before applying any.
+    #[inline(always)]
+    unsafe fn hold(
+        &mut self,
+        mut phase: u8,
+        mut target: u8,
+        mut clip: u8,
+        mut start: u16,
+        mut born: u16,
+        mut extra: [u8; 4],
+    ) {
+        self.b(&mut phase);
+        self.b(&mut target);
+        self.b(&mut clip);
+        self.w(&mut start);
+        self.w(&mut born);
+        for b in &mut extra {
+            self.b(b);
+        }
+    }
+}
+
 /// For dead monsters bits 3 to 7 of the extra byte encode what a corpse looks
 /// like. 0 its usual death, 1 to 30 the clip slot of another one
 /// (`pose_variants`), 31 a body that was fading away.
@@ -329,6 +359,26 @@ mod script_tests {
 mod tests {
     use super::*;
     use crate::logic_state::{multisource_complete, multisource_toggle};
+
+    #[test]
+    fn captive_rows_keep_the_next_pull_and_independent_pose_clocks() {
+        let mut buf = [0u8; 2 * HOLD_BYTES];
+        let mut w = Port::new(buf.as_mut_ptr(), buf.len(), 0, false);
+        unsafe {
+            // Office, 166 ticks to death. A chew can restart the victim
+            // at a different tick from the captor without moving that deadline.
+            w.hold(168, 26, 2, 808, 1, [255, 0x4d, 3, 5]);
+            // Canal, player just bitten, 202 ticks left and a queued handoff.
+            w.hold(204, 255, 2, 1694, 0, [0, 250, 0xd5, 0xf6]);
+        }
+        assert!(!w.over);
+        assert_eq!(w.at, buf.len());
+        assert_eq!(&buf[..HOLD_BYTES], &[168, 26, 2, 40, 3, 1, 0, 255, 77, 3, 5]);
+        assert_eq!(&buf[HOLD_BYTES..], &[204, 255, 2, 158, 6, 0, 0, 0, 250, 213, 246]);
+        let mut short = Port::new(buf.as_mut_ptr(), HOLD_BYTES - 1, 0, false);
+        unsafe { short.hold(2, 26, 1, 65535, 0, [0; 4]) };
+        assert!(short.over);
+    }
 
     #[test]
     fn break_room_controls_resume_in_their_original_order() {
