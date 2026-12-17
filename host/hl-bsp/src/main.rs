@@ -10590,8 +10590,15 @@ fn collect_logic_entities_with_lightstyles(
             target = 0;
         }
         if kind == LOGIC_SCRIPTED {
-            // The low byte is m_fMoveTo. A nonzero upper byte certifies a
-            // class-compatible sitter and carries its play slot plus one.
+            // The low byte is m_fMoveTo. Bits 8..13 carry the optional
+            // class-compatible sitter's play slot plus one. Compare original
+            // strings for the idle freeze, since different clips can share
+            // a baked pose and even a duration.
+            if ent_value(block, "m_iszIdle").is_some_and(|idle| {
+                !idle.is_empty() && Some(idle) == ent_value(block, "m_iszPlay")
+            }) {
+                arg1 |= hl_format::logic::SCRIPT_IDLE_FROZEN;
+            }
             if matches!(ent_value(block, "targetname"),
                 Some("control_retinal1" | "control_retinal2" | "retinal_goodluck"))
             {
@@ -23665,6 +23672,15 @@ mod tests {
             0
         );
         assert_eq!(rec.aux_count, 0, "missing clip must not suppress priming");
+        assert_eq!(rec.arg1, 4 | hl_format::logic::SCRIPT_IDLE_FROZEN);
+        let distinct = std::str::from_utf8(ents).unwrap().replace(
+            r#""m_iszPlay" "ceiling_dangle""#,
+            r#""m_iszPlay" "Ceiling_dangle""#,
+        );
+        let logic = collect_logic_entities(
+            distinct.as_bytes(), &[], &[], 1.0, &Default::default(), &Default::default(),
+        ).unwrap();
+        assert_eq!(logic.ents[0].arg1, 4, "FStrEq is case sensitive");
     }
 
     #[test]

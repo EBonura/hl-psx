@@ -1000,6 +1000,9 @@ pub mod logic {
     pub const LOGIC_SCRIPTED: u8 = SCRIPTED;
     pub const LOGIC_SCRIPTED_HAS_IDLE: u8 = SCRIPTED_HAS_IDLE;
     pub const LOGIC_SCRIPTED_HAS_PLAY: u8 = SCRIPTED_HAS_PLAY;
+    /// Script arg1 bit 15. Matching source idle and play names hold frame
+    /// zero until the play gesture starts (CCineMonster::PossessEntity).
+    pub const SCRIPT_IDLE_FROZEN: u16 = 0x8000;
     /// c1a1b only. The scanner's scripted_sequence arg1 retains walk (1)
     /// in the low byte and the extra sitter's native play slot + 1 above it.
     pub const SCANNER_SITTER_SLOT: u8 = 10;

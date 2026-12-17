@@ -12055,6 +12055,10 @@ unsafe fn script_authored_hold_ticks(m: &Map, pi: usize, idle: bool, fallback: u
         let li = prop_script_li(pi);
         if li < m.n_logic.min(MAX_LOGIC) {
             let rec = m.logic(li);
+            if idle && rec.arg1 & hl_format::logic::SCRIPT_IDLE_FROZEN != 0 {
+                // A one-tick loop samples frame zero on every tick.
+                return 1;
+            }
             if rec.aux_count != 0 {
                 let aux = m.logic_aux(rec.first_aux);
                 let token = if idle { aux.delay_ticks } else { aux.target };
@@ -12124,7 +12128,9 @@ unsafe fn script_tick_studio_events(m: &Map, pi: usize, idle: bool) {
         return;
     }
     let rec = m.logic(li);
-    if rec.aux_count <= 1 {
+    // TASK_WAIT_FOR_SCRIPT sets framerate to zero when idle == play.
+    // No frame interval elapses to dispatch sounds, deaths or targets.
+    if rec.aux_count <= 1 || (idle && rec.arg1 & hl_format::logic::SCRIPT_IDLE_FROZEN != 0) {
         return;
     }
     let play_clip = PROP_SCRIPT_PLAY_CLIP[pi];
