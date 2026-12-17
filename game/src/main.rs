@@ -12348,7 +12348,12 @@ unsafe fn tick_scripted_actor(
         // PVS. Keep possession and retry the walk, without firing outputs.
         if in_player_pvs && time_reached(SIM_NOW, PROP_SCRIPT_PLAY_UNTIL[pi]) {
             let li = prop_script_li(pi);
-            script_assign_actor(m, li, m.logic(li), pi, SIM_NOW);
+            let rec = m.logic(li);
+            if !scientist_logic::scanner_mark_blocked(
+                rec.arg1, rec.origin, LOGIC_PLAYER_POS, LOGIC_PLAYER_HALF_HEIGHT,
+            ) {
+                script_assign_actor(m, li, rec, pi, SIM_NOW);
+            }
         }
         return true;
     }
@@ -12478,9 +12483,11 @@ unsafe fn tick_scripted_actor(
             waypoint_goal
         };
         let arrived = if move_timed_out {
-            if PROP_SCRIPT_LI[pi] != u16::MAX && scientist_logic::scanner_mark_blocked(
-                m.logic(prop_script_li(pi)).arg1, goal, LOGIC_PLAYER_POS, LOGIC_PLAYER_HALF_HEIGHT,
-            ) {
+            // Once the mark clears the actor still has to walk there. A
+            // player can leave only a few ticks before the current deadline.
+            if PROP_SCRIPT_LI[pi] != u16::MAX
+                && m.logic(prop_script_li(pi)).arg1 == hl_format::logic::SCANNER_SITTER_WALK
+            {
                 PROP_STATE[pi] = PROP_STATE_IDLE;
                 PROP_SCRIPT_MODE[pi] = scientist_logic::SCRIPT_SCANNER_RETRY;
                 PROP_SCRIPT_PLAY_UNTIL[pi] = SIM_NOW.wrapping_add(scientist_logic::SCRIPT_SCANNER_RETRY_TICKS);

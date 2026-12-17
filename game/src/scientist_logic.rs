@@ -236,8 +236,8 @@ pub const SCRIPT_MOVE_START_ACTIVE_TICKS: u8 = 5;
 /// TASK_FACE_SCRIPT/TASK_FACE_IDEAL. It is outside the authored m_fMoveTo
 /// range and lives in the existing script-mode byte.
 pub const SCRIPT_FACE_MODE: u8 = 6;
-/// The three c1a1b scanner walks carry a distinct cooked selector. At a
-/// failed route deadline, only block a plant if Gordon occupies the mark
+/// The three c1a1b scanner walks carry a distinct cooked selector. Retry
+/// a failed route only after Gordon no longer occupies the mark
 /// even one unit short of the goal (CheckLocalMove's final WALK_MOVE).
 #[inline(always)]
 pub fn scanner_mark_blocked(
