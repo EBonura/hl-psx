@@ -12207,13 +12207,13 @@ unsafe fn script_finish_face_phase(m: &Map, pi: usize, primed: bool) {
     };
 }
 
-/// The lobby's two scientists walk to distinct marks for the same "write"
-/// sequence. Count only live owners of play-only walks. A cancelled peer
-/// relinquishes its hold immediately, without a separate shared counter.
+/// The lobby writers and the helipad runners wait for their partner.
+/// Count live owners only. One actor can have no play clip (the guard
+/// running to the helicopter), but movement alone has no gesture to hold.
 #[inline(never)]
 #[optimize(size)]
 unsafe fn script_wait_for_partner(m: &Map, pi: usize, arriving: bool) -> bool {
-    if PROP_KIND[pi] != PROP_TYPE_SCIENTIST || PROP_SCRIPT_PLAY_CLIP[pi] == 0xff
+    if !matches!(PROP_KIND[pi], PROP_TYPE_SCIENTIST | PROP_TYPE_BARNEY)
         || PROP_SCRIPT_IDLE_CLIP[pi] != 0xff || PROP_SCRIPT_LI[pi] == u16::MAX
     {
         return false;
@@ -12227,9 +12227,11 @@ unsafe fn script_wait_for_partner(m: &Map, pi: usize, arriving: bool) -> bool {
     }
     for q in 0..PROP_COUNT.min(CARRY_MAILBOX_FIRST) {
         if q == pi || PROP_ACTIVE[q] == 0 || PROP_HEALTH[q] == 0
-            || PROP_KIND[q] != PROP_TYPE_SCIENTIST || PROP_SCRIPT_LI[q] == u16::MAX
+            || !matches!(PROP_KIND[q], PROP_TYPE_SCIENTIST | PROP_TYPE_BARNEY)
+            || PROP_SCRIPT_LI[q] == u16::MAX
             || prop_script_li(q) >= m.n_logic
-            || PROP_SCRIPT_PLAY_CLIP[q] == 0xff || PROP_SCRIPT_IDLE_CLIP[q] != 0xff
+            || PROP_SCRIPT_IDLE_CLIP[q] != 0xff
+            || (PROP_SCRIPT_PLAY_CLIP[pi] == 0xff && PROP_SCRIPT_PLAY_CLIP[q] == 0xff)
         {
             continue;
         }
@@ -12485,7 +12487,7 @@ unsafe fn tick_scripted_actor(
                 PROP_YAW[pi] =
                     prop_with_yaw(PROP_YAW[pi], PROP_SCRIPT_YAW[pi] & PROP_SCRIPT_YAW_MASK);
             }
-            if mode == 1 && !primed && script_wait_for_partner(m, pi, true) {
+            if matches!(mode, 1 | 2) && !primed && script_wait_for_partner(m, pi, true) {
                 PROP_SCRIPT_MODE[pi] = scientist_logic::SCRIPT_PAIR_WAIT;
                 // No playback deadline yet. Remember the arrival tick instead.
                 PROP_SCRIPT_PLAY_UNTIL[pi] = SIM_NOW;

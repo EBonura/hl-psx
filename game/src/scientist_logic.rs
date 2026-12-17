@@ -239,7 +239,7 @@ pub const SCRIPT_FACE_MODE: u8 = 6;
 /// Planted at a shared script mark, still waiting to start the gesture.
 pub const SCRIPT_PAIR_WAIT: u8 = 7;
 
-/// CCineMonster::DelayStart for paired play-only walks. The last actor to
+/// CCineMonster::DelayStart for paired walks and runs. The last actor to
 /// arrive releases both on the next tick (+0.05 s), regardless of actor order.
 pub fn script_pair_wait(
     name: u16,
@@ -253,7 +253,7 @@ pub fn script_pair_wait(
         return false;
     }
     match script_base_mode(peer_mode) {
-        1 => true,
+        1 | 2 => true,
         SCRIPT_PAIR_WAIT => arriving || peer_arrival == now,
         _ => false,
     }
@@ -1862,10 +1862,23 @@ mod tests {
     }
 
     #[test]
+    fn helipad_scientist_waits_for_the_running_guard_before_waving() {
+        // Both helirun1 scripts request run-to-mark. The guard's detour
+        // and lack of a play clip do not remove its DelayStart hold.
+        assert!(script_pair_wait(9, 9, script_detour_mode(2, true), 222, 60, true));
+        assert!(script_pair_wait(9, 9, 2, 222, 92, false));
+        assert!(script_pair_wait(9, 9, SCRIPT_PAIR_WAIT, 60, 93, true));
+        assert!(script_pair_wait(9, 9, SCRIPT_PAIR_WAIT, 93, 93, false));
+        assert!(!script_pair_wait(9, 9, SCRIPT_PAIR_WAIT, 93, 94, false));
+        assert!(!script_pair_wait(9, 9, script_primed_mode(2), 93, 94, true));
+        assert!(!script_pair_wait(9, 10, 2, 222, 60, true));
+    }
+
+    #[test]
     fn a_cancelled_or_unrelated_actor_cannot_hold_a_scripted_walk() {
         assert!(!script_pair_wait(0, 0, 1, 0, 3, true));
         assert!(!script_pair_wait(12, 11, 1, 0, 3, true));
-        for mode in [0, 2, 3, 4, SCRIPT_FACE_MODE, script_primed_mode(1)] {
+        for mode in [0, 3, 4, SCRIPT_FACE_MODE, script_primed_mode(1)] {
             assert!(!script_pair_wait(12, 12, mode, 0, 3, false));
         }
         assert!(script_pair_wait(12, 12, script_route_mode(1, true), 0, 3, true));
