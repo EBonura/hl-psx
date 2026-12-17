@@ -16,6 +16,18 @@ pub const Q6: i32 = 64;
 /// Ticks per second of the simulation.
 pub const HZ: i32 = 20;
 
+/// Grounded CPushable::Move uses the default 15/20 pull factor. Test the
+/// remaining quarter of player speed before rounding the impulse to the
+/// cart's packed whole units per tick, independently on each axis.
+#[inline(always)]
+pub fn pushable_pull_axis(cart: i8, velocity_q6: i32) -> i32 {
+    if (cart as i32).abs() * 4 * Q6 < velocity_q6.abs() {
+        (velocity_q6 * 3 + velocity_q6.signum() * 2 * Q6) / (4 * Q6)
+    } else {
+        0
+    }
+}
+
 /// ItemPostFrame checks both attacks before manual reload. During recoil a
 /// held trigger cannot shoot, but CShotgun::Reload itself waits for recoil.
 #[inline(always)]
@@ -654,6 +666,22 @@ impl Poison {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cart_pull_uses_actual_velocity_and_the_strict_pre_rounding_limit() {
+        for cart in -20i8..=20 {
+            for fine in -20 * Q6..=20 * Q6 {
+                let speed = fine as f32 / Q6 as f32;
+                let impulse = speed * 15.0 / HZ as f32;
+                let expected = if (cart as f32).abs() < (speed - impulse).abs() {
+                    impulse.round() as i32
+                } else {
+                    0
+                };
+                assert_eq!(pushable_pull_axis(cart, fine), expected);
+            }
+        }
+    }
 
     #[test]
     fn an_available_shot_wins_over_reload_and_the_shotgun_waits_out_recoil() {

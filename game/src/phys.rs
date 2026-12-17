@@ -2702,6 +2702,14 @@ impl Player {
         }
     }
 
+    #[inline(always)]
+    pub fn planar_velocity_q6(&self) -> (i32, i32) {
+        (
+            self.vel[0] * PLANAR_FRAC_ONE + self.vel_frac_xz[0] as i32,
+            self.vel[2] * PLANAR_FRAC_ONE + self.vel_frac_xz[1] as i32,
+        )
+    }
+
     #[optimize(size)]
     /// External gameplay velocity replacement (pushables) must discard the
     /// prior PM sub-unit residue just like GoldSrc overwriting `velocity`.
@@ -2859,8 +2867,7 @@ impl Player {
     #[inline(never)]
     #[cfg_attr(target_arch = "mips", optimize(size))]
     fn at_edge(&self, map: &Map, movers: &[Mover]) -> bool {
-        let fx = self.vel[0] * PLANAR_FRAC_ONE + self.vel_frac_xz[0] as i32;
-        let fz = self.vel[2] * PLANAR_FRAC_ONE + self.vel_frac_xz[1] as i32;
+        let (fx, fz) = self.planar_velocity_q6();
         let speed = isqrt_i32(fx * fx + fz * fz);
         if speed == 0 {
             return false;

@@ -8509,6 +8509,8 @@ fn pushable_player_overlap(e: map::Ent, player: &phys::Player) -> bool {
 #[inline(never)]
 #[link_section = ".text.kit.push.pushable_use_target"]
 unsafe fn pushable_use_target(
+    m: &Map,
+    nlogic: usize,
     nents: usize,
     player_pos: [i32; 3],
     eye: [i32; 3],
@@ -8549,6 +8551,13 @@ unsafe fn pushable_use_target(
             }
         }
         ei += 1;
+    }
+    // A held cart must not also use a button, charge or recruit a talker.
+    // Preserve the existing control on an exact tie.
+    if best != usize::MAX
+        && logic_use_candidate(m, nlogic, nents, player_pos, eye, yaw, pitch).3 <= best_score
+    {
+        return usize::MAX;
     }
     best
 }
@@ -8735,7 +8744,13 @@ unsafe fn tick_pushables(
         let touching = pushable_player_overlap(e, player);
         let selected = use_target == ei;
         if player.on_ground && player.ground_mover != ei as i16 && (touching || selected) {
-            let (wish_x, wish_z) = pushable_wish(fwd, strafe, yaw, max_speed);
+            let (wish_x, wish_z) = if selected {
+                // Use pulls with actual movement, even while coasting. An
+                // input into a wall cannot drive a cart from a standstill.
+                player.planar_velocity_q6()
+            } else {
+                pushable_wish(fwd, strafe, yaw, max_speed)
+            };
             let center = pushable_world_center(e, e.origin);
             let toward =
                 wish_x * (center[0] - player.pos[0]) + wish_z * (center[2] - player.pos[2]);
@@ -8751,8 +8766,8 @@ unsafe fn tick_pushables(
             if contact != pushable::CONTACT_NONE {
                 let (cart_wish_x, cart_wish_z) = if contact == pushable::CONTACT_PULL {
                     (
-                        pushable::pull_component(wish_x),
-                        pushable::pull_component(wish_z),
+                        player_rules::pushable_pull_axis(state.vx, wish_x),
+                        player_rules::pushable_pull_axis(state.vz, wish_z),
                     )
                 } else {
                     (wish_x, wish_z)
@@ -14985,7 +15000,7 @@ unsafe fn stop_charger(li: usize) {
 
 #[inline(never)]
 #[optimize(size)]
-unsafe fn logic_try_use(
+unsafe fn logic_use_candidate(
     m: &Map,
     nlogic: usize,
     nents: usize,
@@ -14993,11 +15008,7 @@ unsafe fn logic_try_use(
     eye: [i32; 3],
     yaw: u16,
     pitch: i16,
-    now: u16,
-    health: &mut u16,
-    armor: &mut u16,
-    edge: bool,
-) {
+) -> (usize, usize, bool, i32) {
     let rot = view_rotation(yaw, pitch);
     let mut best = usize::MAX;
     let mut best_prop = usize::MAX;
@@ -15095,6 +15106,27 @@ unsafe fn logic_try_use(
         pi += 1;
     }
 
+    (best, best_prop, busy_talker, best_score)
+}
+
+#[inline(never)]
+#[optimize(size)]
+unsafe fn logic_try_use(
+    m: &Map,
+    nlogic: usize,
+    nents: usize,
+    player_pos: [i32; 3],
+    eye: [i32; 3],
+    yaw: u16,
+    pitch: i16,
+    now: u16,
+    health: &mut u16,
+    armor: &mut u16,
+    edge: bool,
+) {
+    let (best, best_prop, busy_talker, _) =
+        logic_use_candidate(m, nlogic, nents, player_pos, eye, yaw, pitch);
+    let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     // PlayerUse clicks once before dispatch. A busy talker acknowledges
     // the press without entering either action branch below.
     if edge {
@@ -43666,9 +43698,15 @@ fn play(
             // Resolve a continuous-use pushable now, while the first backward
             // step is still adjacent; later ticks retain it through GoldSrc's
             // 64-unit aimed use search rather than requiring hull overlap.
-            let pushable_pull_target = if has_pushables && use_held_raw {
+            let pushable_pull_target = if has_pushables
+                && use_held_raw
+                && use_ready
+                && unsafe { MOUNTED_TANK < 0 }
+            {
                 unsafe {
                     pushable_use_target(
+                        &m,
+                        nlogic,
                         nents,
                         player.pos,
                         [player.pos[0], player.pos[1] + view_h_cur, player.pos[2]],
@@ -44264,7 +44302,11 @@ fn play(
                         sfx::play(sfx::BUTTON);
                     } else {
                         LOGIC_ACTIVATOR = 1;
-                        if !(use_edge && tank_try_control(&m, nlogic, player.pos)) {
+                        if pushable_pull_target != usize::MAX {
+                            if use_edge {
+                                sfx::play_vol(sfx::USE_CLICK, 2);
+                            }
+                        } else if !(use_edge && tank_try_control(&m, nlogic, player.pos)) {
                             logic_try_use(
                                 &m,
                                 nlogic,
@@ -44284,8 +44326,12 @@ fn play(
                 if MOUNTED_TANK >= 0 && !tank_still_controlled(player.pos) {
                     MOUNTED_TANK = -1;
                 }
-                // Hold-to-turn valve wheels independently of the aimed use target.
-                if use_held_raw && use_ready && MOUNTED_TANK < 0 {
+                // Don't turn a wheel with the same command that pulls a cart.
+                if use_held_raw
+                    && use_ready
+                    && MOUNTED_TANK < 0
+                    && pushable_pull_target == usize::MAX
+                {
                     tick_momentary(&m, nlogic, nents, player.pos, eye, yaw, pitch);
                 }
                 LOGIC_ACTIVATOR = 1;
