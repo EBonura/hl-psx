@@ -5,7 +5,7 @@
 /// 12: outstanding scientist heal waits. 13: a scripted_sentence's pending
 /// FindThink retry or rearm cooldown, the actor a scripted sequence owns and
 /// the pose of a corpse. 14: remaining stock of each beverage dispenser.
-/// 15: button return deadlines. Formats 8 through 14 still load.
+/// 15: button, door and repeatable trigger deadlines. Formats 8 through 14 still load.
 const VERSION: u8 = 15;
 const VERSION_14: u8 = 14;
 const VERSION_13: u8 = 13;
@@ -83,11 +83,11 @@ impl Port {
 }
 
 impl Port {
-    /// ButtonReturn uses the same clock as the saved events. Keep the
+    /// Return timers use the same clock as the saved events. Keep the
     /// absolute deadline, including zero when a wait crosses tick wrap.
     #[inline(always)]
-    unsafe fn button_return(&mut self, pressed: bool, next: *mut u16) {
-        if self.ver > VERSION_14 && pressed {
+    unsafe fn return_deadline(&mut self, pending: bool, next: *mut u16) {
+        if self.ver > VERSION_14 && pending {
             self.w(next);
         }
     }
@@ -314,6 +314,27 @@ mod tests {
     use crate::logic_state::{multisource_complete, multisource_toggle};
 
     #[test]
+    fn break_room_controls_resume_in_their_original_order() {
+        // c1a0d at SIM 343, in logic order 51, 94, 131 with an idle control.
+        let mut bytes = [0; 6];
+        let mut writer = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, false);
+        let pending = [true, false, true, true];
+        for (wait, mut due) in pending.into_iter().zip([405, 123, 429, 396]) {
+            unsafe { writer.return_deadline(wait, &mut due) };
+        }
+        assert_eq!(writer.at, 6);
+        assert!(!writer.over);
+        let mut reader = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, true);
+        let mut loaded = [0; 4];
+        for (wait, due) in pending.into_iter().zip(&mut loaded) {
+            unsafe { reader.return_deadline(wait, due) };
+        }
+        assert_eq!(loaded, [405, 0, 429, 396]);
+        assert_eq!(reader.at, 6);
+        assert!(!reader.over);
+    }
+
+    #[test]
     fn pressed_buttons_keep_their_original_return_tick() {
         // c1a0d *80, c1a1b *117, and a deadline exactly on the clock wrap.
         for (saved, due) in [(824u16, 941u16), (2146, 2264), (65500, 0)] {
@@ -321,17 +342,17 @@ mod tests {
             let mut writer = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, false);
             let mut deadline = due;
             unsafe {
-                writer.button_return(false, &mut deadline);
-                writer.button_return(true, &mut deadline);
+                writer.return_deadline(false, &mut deadline);
+                writer.return_deadline(true, &mut deadline);
             }
             assert_eq!(writer.at, 2);
             assert!(!writer.over);
             let mut reader = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, true);
             let mut loaded = saved;
             unsafe {
-                reader.button_return(false, &mut loaded);
+                reader.return_deadline(false, &mut loaded);
                 assert_eq!(loaded, saved);
-                reader.button_return(true, &mut loaded);
+                reader.return_deadline(true, &mut loaded);
             }
             assert_eq!(reader.at, 2);
             assert_eq!(loaded, due);
@@ -341,13 +362,13 @@ mod tests {
                 let mut old = Port::new(bytes.as_mut_ptr(), 0, 0, true);
                 old.ver = version;
                 let mut initial = saved;
-                unsafe { old.button_return(true, &mut initial) };
+                unsafe { old.return_deadline(true, &mut initial) };
                 assert_eq!(initial, saved);
                 assert_eq!(old.at, 0);
                 assert!(!old.over);
             }
             let mut short = Port::new(bytes.as_mut_ptr(), 1, 0, true);
-            unsafe { short.button_return(true, &mut loaded) };
+            unsafe { short.return_deadline(true, &mut loaded) };
             assert!(short.over);
         }
     }

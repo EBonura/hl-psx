@@ -202,6 +202,13 @@ pub const fn class(kind: u8, v8: bool) -> u8 {
     }
 }
 
+/// Version 15 keeps the return tick while one of these controls is waiting.
+#[inline(always)]
+pub const fn has_return_clock(kind: u8) -> bool {
+    use crate::logic as l;
+    matches!(kind, l::LOGIC_FUNC_BUTTON | l::LOGIC_FUNC_DOOR | l::LOGIC_TRIGGER_MULTIPLE)
+}
+
 /// The entity kind of a func_pushable (the runtime's `ENT_KIND_PUSHABLE`).
 pub const ENTITY_KIND_PUSHABLE: u16 = 9;
 
@@ -237,8 +244,7 @@ pub fn capture_bound(d: &[u8]) -> Option<usize> {
         counters += 2 * (kind == l::LOGIC_SENTENCE) as usize;
         // Version 14 keeps env_beverage's remaining stock.
         counters += 2 * (kind == l::LOGIC_ENV_BEVERAGE) as usize;
-        // Version 15 keeps a pressed button's return tick.
-        counters += 2 * (kind == l::LOGIC_FUNC_BUTTON) as usize;
+        counters += 2 * has_return_clock(kind) as usize;
         // A door or button brush keeps its slide; one brush has one owner.
         slides +=
             (matches!(kind, l::LOGIC_FUNC_DOOR | l::LOGIC_FUNC_BUTTON) && brush < n_ents) as usize;
@@ -396,10 +402,15 @@ mod tests {
     }
 
     #[test]
-    fn button_deadline_fits_even_without_a_sliding_brush() {
+    fn timed_returns_fit_even_without_a_sliding_brush() {
+        use crate::logic as l;
         let empty = blob(&[], &[], &[]);
-        let button = blob(&[(crate::logic::LOGIC_FUNC_BUTTON, 0xffff, 0)], &[], &[]);
-        assert_eq!(capture_bound(&button).unwrap(), capture_bound(&empty).unwrap() + 3);
+        for kind in [l::LOGIC_FUNC_BUTTON, l::LOGIC_FUNC_DOOR, l::LOGIC_TRIGGER_MULTIPLE] {
+            let record = blob(&[(kind, 0xffff, 0)], &[], &[]);
+            assert_eq!(capture_bound(&record).unwrap(), capture_bound(&empty).unwrap() + 3);
+        }
+        let once = blob(&[(l::LOGIC_TRIGGER_ONCE, 0xffff, 0)], &[], &[]);
+        assert_eq!(capture_bound(&once).unwrap(), capture_bound(&empty).unwrap() + 1);
     }
 
     #[test]
