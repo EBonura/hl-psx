@@ -24867,6 +24867,20 @@ impl Arsenal {
         }
     }
 
+    /// Both triggers share the suit's last-round notice. Call only after
+    /// validating the full cost (two shells for a shotgun double).
+    #[inline(never)]
+    #[optimize(size)]
+    fn spend_clip(&mut self, rounds: u16) {
+        self.clip[self.current] -= rounds;
+        if self.clip[self.current] == 0
+            && self.ammo[self.def().ammo] == 0
+            && matches!(self.current, W_GLOCK | W_357 | W_MP5 | W_SHOTGUN | W_CROSSBOW)
+        {
+            unsafe { hev::request(hl_format::hev::S_AMO0, 0) };
+        }
+    }
+
     /// Consume ammo for one shot. Returns true if the shot goes off (the caller
     /// then runs the archetype). Handles dry-click + auto-reload.
     fn try_fire(&mut self) -> bool {
@@ -24897,11 +24911,10 @@ impl Arsenal {
         if d.clip > 0 {
             if self.clip[self.current] == 0 {
                 if self.current == W_SHOTGUN {
-                    // shotgun.cpp PrimaryAttack: reload at once, click only if
-                    // that found no shells.
-                    if !self.start_reload() {
-                        unsafe { dry_click() };
-                    }
+                    // Reload only starts the animation. The tube is still
+                    // empty until the first shell goes in.
+                    self.start_reload();
+                    unsafe { dry_click() };
                     return false;
                 }
                 // Every other magazine gun clicks once per trigger pull and
@@ -24915,18 +24928,7 @@ impl Arsenal {
                 unsafe { dry_click() };
                 return false;
             }
-            self.clip[self.current] -= 1;
-            // The pistols, MP5, shotgun and crossbow end the shot that empties
-            // both the clip and the reserve with !HEV_AMO0 (no repeat time).
-            if self.clip[self.current] == 0
-                && self.ammo[d.ammo] == 0
-                && matches!(
-                    self.current,
-                    W_GLOCK | W_357 | W_MP5 | W_SHOTGUN | W_CROSSBOW
-                )
-            {
-                unsafe { hev::request(hl_format::hev::S_AMO0, 0) };
-            }
+            self.spend_clip(1);
         } else {
             // The Tau Cannon's primary shot consumes two uranium cells in the
             // SDK; every other clipless weapon consumes one per attack pulse.
@@ -26790,7 +26792,7 @@ unsafe fn fire_secondary(
                 dry_click();
                 return false;
             }
-            w.clip[W_GLOCK] -= 1;
+            w.spend_clip(1);
             w.cooldown = GLOCK_ALT_COOLDOWN;
             let d = w.def();
             // fire_weapon adds the weapon's own cone, so pass the difference up
@@ -26817,11 +26819,11 @@ unsafe fn fire_secondary(
         W_SHOTGUN => {
             // Double-barrel: two shells, twelve SP pellets, 1.5 s recovery.
             if w.clip[W_SHOTGUN] < 2 {
-                sfx::play(sfx::DRY);
-                let _ = w.start_reload();
+                w.start_reload();
+                dry_click();
                 return false;
             }
-            w.clip[W_SHOTGUN] -= 2;
+            w.spend_clip(2);
             w.cooldown = SHOTGUN_ALT_COOLDOWN;
             PUMP_IN = 19;
             let d = w.def();
@@ -44275,7 +44277,18 @@ fn play(
                 }
             }
             let reload_before = weapon.reload_ticks;
-            if want_reload {
+            // ItemPostFrame is suspended during deployment and while
+            // controlling a tank. A ready attack takes priority over Reload.
+            if want_reload
+                && !dead
+                && weapon.switch_ticks == 0
+                && unsafe { MOUNTED_TANK } < 0
+                && player_rules::manual_reload_allowed(
+                    weapon.current == W_SHOTGUN,
+                    weapon.cooldown,
+                    want_fire || secondary_claims_trigger,
+                )
+            {
                 if weapon.start_reload() {
                     if weapon.current == W_CROSSBOW {
                         zoom_aim = false; // CCrossbow::Reload exits zoom first
@@ -44722,7 +44735,8 @@ fn play(
             // click is armed again.
             if !fire_held && !sec_held {
                 unsafe { DRY_CLICKED = false };
-                if weapon.cooldown == 0
+                if !dead
+                    && weapon.cooldown == 0
                     && weapon.switch_ticks == 0
                     && weapon.reload_ticks == 0
                     && weapon.owns(weapon.current)

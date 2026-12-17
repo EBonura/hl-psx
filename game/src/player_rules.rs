@@ -16,6 +16,17 @@ pub const Q6: i32 = 64;
 /// Ticks per second of the simulation.
 pub const HZ: i32 = 20;
 
+/// ItemPostFrame checks both attacks before manual reload. During recoil a
+/// held trigger cannot shoot, but CShotgun::Reload itself waits for recoil.
+#[inline(always)]
+pub const fn manual_reload_allowed(shotgun: bool, cooldown: u8, attack: bool) -> bool {
+    if cooldown != 0 {
+        !shotgun
+    } else {
+        !attack
+    }
+}
+
 /// CGameRules::CanHavePlayerItem checks capacity before AddPrimaryAmmo
 /// fills an empty magazine. GiveAmmo only reports rounds added to reserve.
 /// Return the resulting clip and reserve increment, or leave the pickup.
@@ -643,6 +654,18 @@ impl Poison {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_available_shot_wins_over_reload_and_the_shotgun_waits_out_recoil() {
+        for shotgun in [false, true] {
+            assert!(!manual_reload_allowed(shotgun, 0, true));
+            assert!(manual_reload_allowed(shotgun, 0, false));
+        }
+        for held in [false, true] {
+            assert!(manual_reload_allowed(false, 3, held));
+            assert!(!manual_reload_allowed(true, 3, held));
+        }
+    }
 
     #[test]
     fn c1a1b_duplicate_glock_checks_capacity_before_loading_an_empty_magazine() {
