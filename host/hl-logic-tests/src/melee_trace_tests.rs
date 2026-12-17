@@ -442,6 +442,27 @@ fn c1a1b_houndeye_can_aim_below_the_overhang_but_cannot_see_through_it() {
 }
 
 #[test]
+fn c1a1c_squid_loses_sight_behind_the_canal_edge_at_model_eye_height() {
+    use crate::{combat_defs::MODEL_DEFS, senses::sight_height};
+    let Some(m) = load_room("data/rooms/room_30.psxc") else { return };
+    let (kind, start, _, _) = m.prop(3);
+    assert_eq!((kind, start), (7, [-750, -2988, 854]));
+    let feet = phys::trace_line(m, &[], start, [-750, -3138, 854]).unwrap().pos;
+    assert_eq!(feet, [-750, -3040, 854]);
+    let body = MODEL_DEFS[7].target_h;
+    let from = |y| [feet[0], feet[1] + y, feet[2]];
+    assert_eq!(body, 32);
+    let eye = from(sight_height(7, body));
+    assert!(phys::line_clear_world(m, eye, [-1165, -3082, 345]));
+    // Along the bank the centre of the hull sees over cover, but the
+    // model eye (28 above the feet) no longer does.
+    for target in [[-1208, -3080, 411], [-1235, -3074, 453]] {
+        assert!(phys::line_clear_world(m, from(body), target));
+        assert!(!phys::line_clear_world(m, eye, target));
+    }
+}
+
+#[test]
 fn c1a1b_vortigaunt_strike_is_blocked_by_the_door_until_finalbust() {
     use crate::ground_logic::head_hull_contact;
     let Some(m) = load_room("data/rooms/room_28.psxc") else { return };

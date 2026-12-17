@@ -102,13 +102,14 @@ pub const fn is_enemy(feeling: i8) -> bool {
 // ---- eyes ----
 
 /// CHeadCrab::Spawn sets view_ofs to +20, including for its baby subclass.
-/// CHoundeye keeps its model's +27 view offset. Keep the separate
-/// +12 and +20 body targets for aiming and collision.
+/// The houndeye and bullsquid use their model eye positions. Keep
+/// the separate body targets for aiming and collision.
 #[inline(always)]
 pub const fn sight_height(kind: u8, target_height: i32) -> i32 {
     match kind {
         2 | 59 => 20,
         6 => 27,
+        7 => 28,
         _ => target_height,
     }
 }
