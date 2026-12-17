@@ -679,6 +679,7 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
         let mut flags = 0u8;
         let mut ext = 0u8;
         let mut heal = 0;
+        let mut talk = 0;
         // The ext byte and what it announces follow an active prop only.
         if !p.read && PROP_ACTIVE[pi] != 0 {
             if PROP_DORMANT[pi] | PROP_MAKER[pi] != 0 {
@@ -691,6 +692,12 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
                 heal = scientist_logic::heal_remaining(&PROP_NEAR_ENTS[pi], AI_TICK);
                 if heal != 0 {
                     ext |= EXT_HEAL;
+                }
+            }
+            if PROP_HEALTH[pi] != 0 && prop_is_human(PROP_KIND[pi]) {
+                talk = sched::saved_talk(pi, tick);
+                if talk != 0 {
+                    ext |= EXT_TALK;
                 }
             }
             if PROP_HEALTH[pi] == 0 {
@@ -753,7 +760,14 @@ unsafe fn walk_props(p: &mut Port, m: Option<&Map>, tick: u16) {
             false
         };
         p.heal_wait(ext & EXT_HEAL != 0, &mut heal);
+        p.talk_wait(flags, ext, &mut talk);
+        if p.over {
+            return;
+        }
         if p.read && live {
+            if talk != 0 && health != 0 && prop_is_human(PROP_KIND[pi]) {
+                sched::restore_talk(pi, tick, talk);
+            }
             if heal != 0 && heal <= scientist_logic::HEAL_COOLDOWN_TICKS && prop_is_scientist(PROP_KIND[pi]) {
                 scientist_logic::set_heal_remaining(&mut PROP_NEAR_ENTS[pi], AI_TICK, heal);
             }

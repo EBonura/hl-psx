@@ -6,7 +6,9 @@
 /// FindThink retry or rearm cooldown, the actor a scripted sequence owns and
 /// the pose of a corpse. 14: remaining stock of each beverage dispenser.
 /// 15: button, door, repeatable trigger and scripted actor search deadlines.
-const VERSION: u8 = 15;
+/// 16: outstanding talk and scripted Use waits on living talkers.
+const VERSION: u8 = 16;
+const VERSION_15: u8 = 15;
 const VERSION_14: u8 = 14;
 const VERSION_13: u8 = 13;
 const VERSION_12: u8 = 12;
@@ -106,6 +108,15 @@ impl Port {
     #[inline(always)]
     unsafe fn heal_wait(&mut self, present: bool, remaining: &mut u16) {
         if self.ver > VERSION_11 && present {
+            self.w(remaining);
+        }
+    }
+
+    /// Bit 3 of a live actor's extension announces a speech deadline.
+    /// For corpses that bit remains part of the pose, including on v16.
+    #[inline(always)]
+    unsafe fn talk_wait(&mut self, flags: u8, ext: u8, remaining: &mut u16) {
+        if self.ver > VERSION_15 && flags & 3 == 3 && ext & EXT_TALK != 0 {
             self.w(remaining);
         }
     }
@@ -211,7 +222,9 @@ pub const fn script_resume(state: u8, waiting: u8, ver: u8) -> ScriptResume {
     }
 }
 
-/// The room bits 3 to 7 of a monster's extra byte have: what a corpse looks
+const EXT_TALK: u8 = 1 << 3;
+
+/// For dead monsters bits 3 to 7 of the extra byte encode what a corpse looks
 /// like. 0 its usual death, 1 to 30 the clip slot of another one
 /// (`pose_variants`), 31 a body that was fading away.
 const CORPSE_SHIFT: u8 = 3;
@@ -407,6 +420,31 @@ mod tests {
             unsafe { short.beverage_stock(&mut stock) };
             assert!(short.over);
         }
+    }
+
+    #[test]
+    fn speech_wait_preserves_the_desk_use_lock_without_reinterpreting_corpses() {
+        // c1a0 reception guard at tick 471, scripted until 494.
+        let mut bytes = [0x5a; 4];
+        let mut writer = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, false);
+        let mut value = 0x8000 | (494 - 471);
+        unsafe { writer.talk_wait(0x83, EXT_TALK, &mut value) };
+        assert_eq!(writer.at, 2);
+        assert_eq!(bytes, [23, 128, 0x5a, 0x5a]);
+        for ver in VERSION_8..=VERSION {
+            for (flags, ext) in [(0x83, EXT_TALK), (0x81, corpse_bits(1)), (3, 0), (0, 0)] {
+                let mut reader = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, true);
+                reader.ver = ver;
+                let mut restored = 0;
+                unsafe { reader.talk_wait(flags, ext, &mut restored) };
+                let present = ver >= 16 && flags == 0x83;
+                assert_eq!(reader.at, if present { 2 } else { 0 });
+                assert_eq!(restored, if present { value } else { 0 });
+            }
+        }
+        let mut short = Port::new(bytes.as_mut_ptr(), 1, 0, true);
+        unsafe { short.talk_wait(0x83, EXT_TALK, &mut value) };
+        assert!(short.over);
     }
 
     #[test]

@@ -155,9 +155,9 @@ pub const RENDER_BYTES: usize = 6;
 pub const TRAIN_SLOTS: usize = 64;
 pub const TRAIN_BYTES: usize = 12;
 /// Placed monsters, and the most one takes: flags, what follows, the maker
-/// stock, health, position, yaw and outstanding scientist heal duration.
+/// stock, health, position, yaw and outstanding heal and speech durations.
 pub const PROP_SLOTS: usize = 113;
-pub const PROP_BYTES: usize = 14;
+pub const PROP_BYTES: usize = 16;
 /// The player's train (the one func_tracktrain a map rides on its curved
 /// path): its path state, the rider and the turn controller.
 pub const TRAM_BYTES: usize = 46;

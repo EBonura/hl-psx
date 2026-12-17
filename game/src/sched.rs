@@ -270,6 +270,25 @@ pub(crate) unsafe fn in_scripted_line(pi: usize) -> bool {
     talking(pi) && TALK[pi] & TF_LINE != 0
 }
 
+/// The live part of a placed human's speech deadline. The high bit
+/// distinguishes a scripted line (FollowerUse blocked) from idle speech.
+/// Use the capture clock, not SIM_NOW, which belongs to the old map at load.
+pub(crate) unsafe fn saved_talk(pi: usize, tick: u16) -> u16 {
+    let left = TALK_UNTIL[pi].wrapping_sub(tick);
+    if TALK[pi] & TF_TALKING == 0 || left == 0 || left >= 0x8000 {
+        return 0;
+    }
+    left | if TALK[pi] & TF_LINE != 0 { 0x8000 } else { 0 }
+}
+
+pub(crate) unsafe fn restore_talk(pi: usize, tick: u16, saved: u16) {
+    let left = saved & 0x7fff;
+    if left != 0 {
+        TALK[pi] = TALK[pi] & !TF_LINE | TF_TALKING | if saved & 0x8000 != 0 { TF_LINE } else { 0 };
+        TALK_UNTIL[pi] = tick.wrapping_add(left);
+    }
+}
+
 /// StopTalking.
 pub(crate) unsafe fn stop_talking(pi: usize) {
     if pi < LIVE_PROPS && crate::prop_is_human(PROP_KIND[pi]) {
