@@ -395,3 +395,23 @@ fn office_scripted_claws_obey_glass_and_trigger_only_doors() {
         ).is_none());
     }
 }
+
+#[test]
+fn c1a1f_headcrab_can_see_over_the_lip_without_raising_its_hit_point() {
+    use crate::{combat_defs::MODEL_DEFS, senses::sight_height};
+    let Some(m) = load_room("data/rooms/room_34.psxc") else { return };
+    let (kind, start, _, _) = m.prop(4);
+    assert_eq!((kind, start), (2, [-541, -167, -108]));
+    let mut origin = phys::trace_line(m, &[], start, [-541, -240, -108]).unwrap().pos;
+    assert_eq!(origin, [-541, -171, -108]);
+    let player_eye = [-544, -152, -271];
+    let target = MODEL_DEFS[2].target_h;
+    assert_eq!(target, 12);
+    origin[1] += target;
+    assert!(!phys::line_clear_world(m, origin, player_eye));
+    origin[1] += sight_height(2, target) - target;
+    assert_eq!(origin[1], -151);
+    assert!(phys::line_clear_world(m, origin, player_eye));
+    assert_eq!(sight_height(59, 12), 20);
+    assert_eq!(sight_height(5, 36), 36);
+}

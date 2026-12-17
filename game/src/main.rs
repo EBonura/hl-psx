@@ -16752,6 +16752,11 @@ fn prop_target(ty: u8, org: [i32; 3]) -> [i32; 3] {
     [org[0], org[1] + model_def(ty).target_h, org[2]]
 }
 
+#[inline]
+fn prop_sight_origin(ty: u8, org: [i32; 3]) -> [i32; 3] {
+    [org[0], org[1] + senses::sight_height(ty, model_def(ty).target_h), org[2]]
+}
+
 /// Where an actor looks from. A ceiling turret (cooked pitch 180) sees from
 /// GoldSrc's negated view_ofs (12.75 below its origin), not from inside the
 /// ceiling, where every trace starts in solid and reads as clear.
@@ -16761,7 +16766,7 @@ unsafe fn prop_eye(m: &Map, pi: usize) -> [i32; 3] {
     if prop_authored_tilt(m, pi) & 0xff == 0x80 {
         [p[0], p[1] - 13, p[2]]
     } else {
-        prop_target(PROP_KIND[pi], p)
+        prop_sight_origin(PROP_KIND[pi], p)
     }
 }
 
@@ -21669,7 +21674,7 @@ unsafe fn find_headcrab_target(
     // full-height zombie from the headcrab's low target point can see under
     // cover and establish the wrong initial enemy (c1a1 selected Gordon
     // instead of the scripted Barney fight).
-    let from = prop_target(PROP_KIND[pi], PROP_POS[pi]);
+    let from = prop_sight_origin(PROP_KIND[pi], PROP_POS[pi]);
     pick_target(
         m,
         movers,
