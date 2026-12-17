@@ -114,6 +114,15 @@ pub const fn prop_spawn_floor_mode(kind: u8, is_item: bool) -> u8 {
     }
 }
 
+/// SCRIPT_EVENT_DEAD marks a monster DEAD_DYING. Its slidebox stays
+/// until CineCleanup drops the script and sets SOLID_NOT. Limit this to
+/// the verified scientist, guard, headcrab and zombie hulls. Passive
+/// monster_generic doubles can use the same skins without these hulls.
+#[inline(always)]
+pub const fn actor_blocks_player(kind: u8, health: u8, scripted: bool, passive: bool) -> bool {
+    (health != 0 && kind != 56) || (scripted && !passive && matches!(kind, 0 | 1 | 2 | 5))
+}
+
 /// Whether an actor should be rejected by the port's render-only solid-world
 /// line-of-sight optimization.
 ///
@@ -140,6 +149,23 @@ mod tests {
         CONTACT_RECOVERY_OFFSETS, SPAWN_FLOOR_AUTHORED, SPAWN_FLOOR_DEEP, WIDE_RECOVERY_RADIUS_MAX,
         WIDE_RECOVERY_RADIUS_MIN,
     };
+
+    #[test]
+    fn scripted_death_keeps_a_slidebox_until_cleanup() {
+        use super::actor_blocks_player;
+        for kind in [0, 1, 2, 5] {
+            assert!(actor_blocks_player(kind, 35, false, false));
+            assert!(actor_blocks_player(kind, 0, true, false));
+            assert!(!actor_blocks_player(kind, 0, false, false));
+        }
+        // The c1a1 laser puppets also use the guard model. Their
+        // passive marker must keep them out of the new dying case.
+        assert!(!actor_blocks_player(1, 0, true, true));
+        assert!(actor_blocks_player(1, 35, true, true));
+        assert!(!actor_blocks_player(56, 35, true, false));
+        assert!(!actor_blocks_player(67, 0, true, true));
+        assert!(!actor_blocks_player(26, 0, false, false));
+    }
 
     /// The search the game runs: the first offset whose point `is_clear`, with how many
     /// points were tested.

@@ -9715,9 +9715,16 @@ unsafe fn resolve_player_actor_collision(player: &mut phys::Player, start: [i32;
     let mut best_prop = usize::MAX;
     let mut pi = 0usize;
     while pi < PROP_COUNT.min(CARRY_MAILBOX_FIRST) {
-        // Active living actors are the port's solid slideboxes. Pickups and
-        // completed/dead scripted models have health zero and stay non-solid.
-        if PROP_ACTIVE[pi] != 0 && PROP_HEALTH[pi] > 0 && PROP_KIND[pi] != PROP_TYPE_HOLO {
+        // Damage releases the script on death. A zero-health monster
+        // still owned by a script is playing its dying animation.
+        if PROP_ACTIVE[pi] != 0
+            && ground_logic::actor_blocks_player(
+                PROP_KIND[pi],
+                PROP_HEALTH[pi],
+                PROP_SCRIPT_LI[pi] != u16::MAX,
+                PROP_DORMANT[pi] & PROP_RUNTIME_PRISONER != 0,
+            )
+        {
             let (mins, maxs) = actor_collision_bounds(PROP_KIND[pi], PROP_POS[pi]);
             if aabb_overlaps(mins, maxs, sweep_mins, sweep_maxs) {
                 if let Some(hit) =
