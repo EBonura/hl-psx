@@ -8843,6 +8843,54 @@ fn script_target_monster_type(
         .or_else(|| monster_type_id(entity_name))
 }
 
+// A seated monster_scientist is still a scientist after standing up. Bind
+// all three scanner stages together only when both streams carry the same
+// native retina timing and root. An old clip manifest admits no extra actor.
+fn scanner_sitter_slot(
+    map: &str,
+    all: &str,
+    clips: &std::collections::HashMap<(u16, String), ScriptClip>,
+) -> Option<u8> {
+    if map != "c1a1b"
+        || script_monster_type(all, "sitting_scientist") != Some(SCRIPTED_SITTING_SCIENTIST_TYPE)
+    {
+        return None;
+    }
+    let base = clips.get(&(0, "retina".into()))?;
+    let alt = clips.get(&(SCRIPTED_SITTING_SCIENTIST_TYPE, "retina".into()))?;
+    if base.hold_quanta != 37 || alt.hold_quanta != base.hold_quanta
+        || base.root != (0, 0) || alt.root != base.root || alt.slot != hl_format::logic::SCANNER_SITTER_SLOT
+        || clips.iter().any(|((ty, label), c)| {
+            *ty == SCRIPTED_SITTING_SCIENTIST_TYPE && label != "retina" && c.slot == alt.slot
+        })
+    {
+        return None;
+    }
+    let mut seen = 0;
+    for block in all.split('{') {
+        let name = ent_value(block, "targetname");
+        let (bit, gesture) = match name {
+            Some("control_retinal1") => (1, None),
+            Some("control_retinal2") => (2, Some("retina")),
+            Some("retinal_goodluck") => (4, None),
+            Some("monster_scientist") => return None,
+            _ => continue,
+        };
+        if seen & bit != 0 || ent_value(block, "classname") != Some("scripted_sequence")
+            || ent_value(block, "m_iszEntity") != Some("monster_scientist")
+            || ent_value(block, "m_iszPlay") != gesture || ent_value(block, "m_iszIdle").is_some()
+            || ent_value(block, "m_fMoveTo") != Some("1")
+            || ent_value(block, "m_flRadius") != Some("150")
+            || ent_value(block, "origin") != Some("117 -710 -64")
+            || parse_spawnflags_u32(block) != 96
+        {
+            return None;
+        }
+        seen |= bit;
+    }
+    (seen == 7).then_some(alt.slot)
+}
+
 fn script_clip_slots(
     all: &str,
     block: &str,
@@ -8982,6 +9030,9 @@ fn collect_logic_entities_with_lightstyles(
     let mut source_raw_index: Vec<usize> = Vec::new();
     let mut trigger_models: Vec<(usize, usize)> = Vec::new();
     let clips = load_clips_manifest();
+    let scanner_slot = scanner_sitter_slot(
+        &std::env::var("MAP_NAME").unwrap_or_default(), &s, &clips,
+    );
     let studio_events = load_studio_events_manifest();
     let voices = load_voices_manifest();
     let unbanked = load_unbanked_audio();
@@ -9759,7 +9810,7 @@ fn collect_logic_entities_with_lightstyles(
             }
             _ => names.id(ent_value(block, "changetarget")),
         };
-        let arg1 = match kind {
+        let mut arg1 = match kind {
             LOGIC_FUNC_ROTATING => {
                 parse_f32_key(block, "dmg", 0.0).clamp(0.0, u16::MAX as f32) as u16
             }
@@ -10539,6 +10590,15 @@ fn collect_logic_entities_with_lightstyles(
             target = 0;
         }
         if kind == LOGIC_SCRIPTED {
+            // The low byte is m_fMoveTo. A nonzero upper byte certifies a
+            // class-compatible sitter and carries its play slot plus one.
+            if matches!(ent_value(block, "targetname"),
+                Some("control_retinal1" | "control_retinal2" | "retinal_goodluck"))
+            {
+                if let Some(slot) = scanner_slot {
+                    arg1 |= (slot as u16 + 1) << 8;
+                }
+            }
             // aux[0] packs (slot+1) in six low bits and the retail sequence's
             // 100 ms duration quanta above it for play/idle respectively;
             // zero means none. Remaining aux
@@ -23755,6 +23815,46 @@ mod tests {
             ((42 << 6) | 8, 0, (0, 0)),
             "clip slot+1 and source duration share the existing LogicAux word"
         );
+    }
+
+    #[test]
+    fn scanner_requires_the_full_chain_and_its_own_matching_animation() {
+        let mut scene = String::from(r#"
+        { "classname" "monster_scientist" "targetname" "sitting_scientist" }
+        { "classname" "scripted_sequence" "m_iszEntity" "sitting_scientist" "m_iszIdle" "sitidle" }
+        "#);
+        for name in ["control_retinal1", "control_retinal2", "retinal_goodluck"] {
+            let play = if name == "control_retinal2" { r#""m_iszPlay" "retina""# } else { "" };
+            scene.push_str(&format!(r#"{{ "targetname" "{name}" "classname" "scripted_sequence"
+                "origin" "117 -710 -64" "m_iszEntity" "monster_scientist" {play}
+                "m_fMoveTo" "1" "m_flRadius" "150" "spawnflags" "96" }}"#));
+        }
+        let base = ScriptClip { slot: 21, hold_quanta: 37, root: (0, 0) };
+        let alt = ScriptClip { slot: 10, ..base };
+        let mut clips = std::collections::HashMap::from([((0, "retina".into()), base)]);
+        assert_eq!(scanner_sitter_slot("c1a1b", &scene, &clips), None);
+        for wrong in [
+            ScriptClip { slot: 9, ..alt },
+            ScriptClip { hold_quanta: 36, ..alt },
+            ScriptClip { root: (1, 0), ..alt },
+        ] {
+            clips.insert((54, "retina".into()), wrong);
+            assert_eq!(scanner_sitter_slot("c1a1b", &scene, &clips), None);
+        }
+        clips.insert((54, "retina".into()), alt);
+        assert_eq!(scanner_sitter_slot("c1a1b", &scene, &clips), Some(10));
+        assert_eq!(scanner_sitter_slot("c4a3", &scene, &clips), None);
+        for changed in [
+            scene.replace("retinal_goodluck", "other"),
+            scene.replace("150", "200"),
+            scene.replace("monster_scientist", "monster_sitting_scientist"),
+            scene.replace("m_iszPlay", "other"),
+            format!("{scene} {scene}"),
+        ] {
+            assert_eq!(scanner_sitter_slot("c1a1b", &changed, &clips), None);
+        }
+        clips.insert((54, "sitstand".into()), alt);
+        assert_eq!(scanner_sitter_slot("c1a1b", &scene, &clips), None);
     }
 
     #[test]

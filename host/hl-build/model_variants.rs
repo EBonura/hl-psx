@@ -764,6 +764,44 @@ fn plan_maps(
     Ok((planned, unresolved))
 }
 
+// c1a1b's scanner selects the monster_scientist class. The scientist who
+// stands up uses his own geometry stream. Keep his ten existing slots and
+// append the same source gesture there, leaving c4a3's shared chunk intact.
+fn add_scanner_variant(
+    maps: &[&str],
+    planned: &mut [Vec<MapVariant>],
+    chunks: &mut BTreeMap<GeometryKey, u32>,
+) -> Result<()> {
+    let Some(index) = maps.iter().position(|&name| name == "c1a1b") else {
+        return Ok(());
+    };
+    let room = &mut planned[index];
+    if !room.iter().any(|v| v.ty == 0 && v.script_names.iter().any(|n| n == "retina")) {
+        return Ok(());
+    }
+    let Some(sitter) = room.iter_mut().find(|v| v.ty == 54) else {
+        return Ok(());
+    };
+    if sitter.geometry.model != "scientist"
+        || sitter.geometry.fields.len() != hl_format::logic::SCANNER_SITTER_SLOT as usize
+        || sitter.incoming_only
+        || !sitter.script_names.iter().any(|n| n == "sitstand")
+        || sitter.script_names.iter().any(|n| n == "retina")
+    {
+        return Err("c1a1b: unexpected seated scientist variant".into());
+    }
+    sitter.geometry.fields.push("retina:4".into());
+    sitter.manifest_fields.push("retina:4".into());
+    sitter.script_names.push("retina".into());
+    // Allocate after the sorted baseline so no existing chunk is renumbered.
+    let id = MAP_MODEL_CHUNK_BASE + chunks.len() as u32;
+    if id >= 3000 {
+        return Err("c1a1b: no free scanner model chunk".into());
+    }
+    chunks.entry(sitter.geometry.clone()).or_insert(id);
+    Ok(())
+}
+
 pub fn cook_map_variants(
     repository: &Path,
     valve: &Path,
@@ -775,7 +813,7 @@ pub fn cook_map_variants(
     let roster = load_roster(&roster_path)?;
     let clip_slots = load_clip_slots(&model_pack.join("clips.txt"))?;
     let transitions = load_transition_types(&model_pack.join("transition_props.txt"))?;
-    let (planned, unresolved) = plan_maps(valve, maps, &roster, &clip_slots, &transitions)?;
+    let (mut planned, unresolved) = plan_maps(valve, maps, &roster, &clip_slots, &transitions)?;
 
     let mut unique = BTreeSet::new();
     for variants in &planned {
@@ -784,11 +822,12 @@ pub fn cook_map_variants(
     if unique.len() > (3_000 - MAP_MODEL_CHUNK_BASE) as usize {
         return Err(format!("too many map-model variants: {}", unique.len()).into());
     }
-    let chunk_for = unique
+    let mut chunk_for = unique
         .into_iter()
         .enumerate()
         .map(|(index, key)| (key, MAP_MODEL_CHUNK_BASE + index as u32))
         .collect::<BTreeMap<_, _>>();
+    add_scanner_variant(maps, &mut planned, &mut chunk_for)?;
 
     for (key, &chunk_id) in &chunk_for {
         let geometry = model_pack.join(format!("chunk_{chunk_id}.psxm"));
@@ -930,6 +969,32 @@ pub fn clips_manifest(repository: &Path, map_index: usize) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scanner_keeps_sitstand_and_the_shared_c4a3_variant() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hl-content/model-roster.txt");
+        let roster = load_roster(&path).unwrap();
+        let make = |ty: u8, scripts: &[&str]| {
+            let names = scripts.iter().map(|s| s.to_string()).collect();
+            build_variant("c1a1b", ty, &names, false, false, &roster[&ty], &HashMap::new())
+        };
+        let sci = make(0, &["retina"]);
+        let sitter = make(54, &["sitidle", "sitstand"]);
+        let mut planned = vec![vec![sci.clone(), sitter.clone()], vec![sitter.clone()]];
+        let mut chunks = BTreeMap::from([
+            (sci.geometry.clone(), MAP_MODEL_CHUNK_BASE),
+            (sitter.geometry.clone(), MAP_MODEL_CHUNK_BASE + 1),
+        ]);
+        add_scanner_variant(&["c1a1b", "c4a3"], &mut planned, &mut chunks).unwrap();
+        let extended = &planned[0][1];
+        assert_eq!(planned[0][0].geometry, sci.geometry);
+        assert_eq!(planned[1][0].geometry, sitter.geometry);
+        assert_eq!(chunks[&sitter.geometry], MAP_MODEL_CHUNK_BASE + 1);
+        assert_eq!(chunks[&extended.geometry], MAP_MODEL_CHUNK_BASE + 2);
+        assert_eq!(extended.geometry.fields[..10], sitter.geometry.fields);
+        assert_eq!(extended.geometry.fields[10], "retina:4");
+        assert_eq!(extended.manifest_fields.last().unwrap(), "retina:4");
+    }
 
     #[test]
     fn healing_clips_are_resident_even_without_script_references() {

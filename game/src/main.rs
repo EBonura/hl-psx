@@ -222,7 +222,8 @@ use psx_spu;
 
 use combat_defs::*;
 use scientist_logic::{
-    PROP_SCI_FOLLOWING, PROP_SCRIPT_NOINTERRUPT, PROP_TYPE_HOLO, PROP_TYPE_SITTING_SCI,
+    PROP_SCI_FOLLOWING, PROP_SCRIPT_NOINTERRUPT, PROP_TYPE_HOLO,
+    PROP_TYPE_SCRIPTED_SITTING_SCI, PROP_TYPE_SITTING_SCI,
 };
 use hl_format::map as cooked;
 use hl_format::gib_model;
@@ -1080,7 +1081,6 @@ const PROP_TYPE_CONTROLLER: u8 = 11; // flies: exempt from walker floor checks
 const PROP_TYPE_LOADER: u8 = 52; // c0a0d scripted monster_generic construction loader
 #[cfg(feature = "reference-trace")]
 const PROP_TYPE_FORKLIFT: u8 = 53; // c0a0/c0a0a scripted monster_generic forklifts
-const PROP_TYPE_SCRIPTED_SITTING_SCI: u8 = 54; // c1a1b/c4a3 sitidle -> sitstand hybrid
 const PROP_TYPE_VENT_ZOMBIE: u8 = 55; // c1a1b compact eatbody + vent-climb roster
 const PROP_TYPE_BIGMOMMA: u8 = 18; // Gonarch: walks its info_bigmomma nodes
 const PROP_TYPE_GARG: u8 = 16;
@@ -11491,7 +11491,7 @@ unsafe fn script_find_actor(rec: map::LogicEnt) -> Option<usize> {
             p[2] - rec.origin[2],
         ];
         if scientist_logic::script_candidate_eligible(
-            PROP_KIND[pi],
+            scientist_logic::script_class(PROP_KIND[pi], rec.arg1),
             wanted,
             PROP_ACTIVE[pi] != 0,
             PROP_HEALTH[pi],
@@ -11894,7 +11894,7 @@ unsafe fn script_assign_actor(m: &Map, li: usize, rec: map::LogicEnt, pi: usize,
         PROP_AI_TIMER[pi] = 0;
     }
     sched::reset(pi);
-    let mode = match rec.arg1 {
+    let mode = match rec.arg1 as u8 {
         0 | 5 => 3, // SCRIPT_WAIT: play in place, do not move/turn
         1 => 1,
         2 => 2,
@@ -11983,7 +11983,9 @@ unsafe fn script_assign_actor(m: &Map, li: usize, rec: map::LogicEnt, pi: usize,
     // alias one baked pose clip for RAM, but their schedule timing stays exact.
     if rec.aux_count >= 1 {
         let a = m.logic_aux(rec.first_aux);
-        PROP_SCRIPT_PLAY_CLIP[pi] = script_clip_token_slot(a.target);
+        PROP_SCRIPT_PLAY_CLIP[pi] = scientist_logic::script_play_slot(
+            PROP_KIND[pi], rec.arg1, script_clip_token_slot(a.target),
+        );
         PROP_SCRIPT_IDLE_CLIP[pi] = script_clip_token_slot(a.delay_ticks);
     } else {
         PROP_SCRIPT_PLAY_CLIP[pi] = 0xFF;

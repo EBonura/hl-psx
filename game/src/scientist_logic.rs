@@ -7,6 +7,7 @@
 use psx_math::WideU;
 
 pub const PROP_TYPE_SITTING_SCI: u8 = 25;
+pub const PROP_TYPE_SCRIPTED_SITTING_SCI: u8 = 54;
 pub const PROP_TYPE_HOLO: u8 = 56;
 
 /// CScriptedSentence::FindEntity first checks the exact targetname. Seated
@@ -680,6 +681,28 @@ pub enum FollowUse {
     Decline,
     Start,
     Stop,
+}
+
+/// A scripted sitter is still a monster_scientist, but only enter a
+/// class-selected script when the cooker bound its own animation stream.
+#[inline(always)]
+pub const fn script_class(kind: u8, movement: u16) -> u8 {
+    if kind == PROP_TYPE_SCRIPTED_SITTING_SCI && movement == hl_format::logic::SCANNER_SITTER_WALK {
+        0
+    } else {
+        kind
+    }
+}
+
+#[inline(always)]
+pub const fn script_play_slot(kind: u8, movement: u16, slot: u8) -> u8 {
+    if slot != u8::MAX && kind == PROP_TYPE_SCRIPTED_SITTING_SCI
+        && movement == hl_format::logic::SCANNER_SITTER_WALK
+    {
+        hl_format::logic::SCANNER_SITTER_SLOT
+    } else {
+        slot
+    }
 }
 
 #[inline(always)]
@@ -1516,6 +1539,29 @@ mod tests {
     }
 
     #[optimize(size)]
+    #[test]
+    fn scanner_sitter_needs_native_binding_and_normal_actor_eligibility() {
+        let walk = hl_format::logic::SCANNER_SITTER_WALK;
+        assert_eq!(walk as u8, 1);
+        let eligible = |kind, movement, live, hp, busy, dx| {
+            script_candidate_eligible(
+                script_class(kind, movement), 0, live, hp, busy, [dx, 0, 0], 150,
+            )
+        };
+        assert!(eligible(54, walk, true, 20, false, 149));
+        assert!(eligible(0, walk, true, 20, false, 149));
+        assert!(!eligible(25, walk, true, 20, false, 0));
+        assert!(!eligible(54, 1, true, 20, false, 0));
+        assert!(!eligible(54, walk, false, 20, false, 0));
+        assert!(!eligible(54, walk, true, 0, false, 0));
+        assert!(!eligible(54, walk, true, 20, true, 0));
+        assert!(!eligible(54, walk, true, 20, false, 151));
+        assert_eq!(script_play_slot(54, walk, 21), 10);
+        assert_eq!(script_play_slot(0, walk, 21), 21);
+        assert_eq!(script_play_slot(54, walk, u8::MAX), u8::MAX);
+        assert_eq!(script_play_slot(54, 4, 9), 9);
+    }
+
     #[test]
     fn retinal_class_selector_uses_first_eligible_living_scientist() {
         let candidates = [

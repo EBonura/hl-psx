@@ -1000,6 +1000,10 @@ pub mod logic {
     pub const LOGIC_SCRIPTED: u8 = SCRIPTED;
     pub const LOGIC_SCRIPTED_HAS_IDLE: u8 = SCRIPTED_HAS_IDLE;
     pub const LOGIC_SCRIPTED_HAS_PLAY: u8 = SCRIPTED_HAS_PLAY;
+    /// c1a1b only. The scanner's scripted_sequence arg1 retains walk (1)
+    /// in the low byte and the extra sitter's native play slot + 1 above it.
+    pub const SCANNER_SITTER_SLOT: u8 = 10;
+    pub const SCANNER_SITTER_WALK: u16 = ((SCANNER_SITTER_SLOT as u16 + 1) << 8) | 1;
     pub const LOGIC_FUNC_TRAIN: u8 = FUNC_TRAIN;
     pub const LOGIC_WEAPONSTRIP: u8 = WEAPONSTRIP;
     pub const LOGIC_ENV_MESSAGE: u8 = ENV_MESSAGE;
