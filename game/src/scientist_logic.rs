@@ -1596,6 +1596,25 @@ mod tests {
     }
 
     #[test]
+    fn locker_reply_takes_the_first_eligible_sequence_end() {
+        // c1a0d, seated #7 asks #10 at tick 616. Cue 13 ends at 682.
+        // The old question lock lasts until 715, missing the turn at 710.
+        for roll in 0..=20 {
+            let due = seated_response_at(616, roll);
+            let answer = |ends: [u16; 2]| {
+                ends.into_iter().find(|&tick| {
+                    tick.wrapping_sub(due) < 0x8000
+                        && response_slot_open(tick >= 715, true, true, true)
+                })
+            };
+            // With 188 neutral polls at entry the first end comes after
+            // the delay. With only 60, #10 must wait one more animation.
+            assert_eq!(answer([710, 870]), Some(710));
+            assert_eq!(answer([642, 802]), Some(802));
+        }
+    }
+
+    #[test]
     fn opening_small_talk_matches_fixed_goldsrc_reference() {
         // c1a0: introroomgizmosci asks introwalkerguy1 at map tick 205.
         assert_eq!(predisaster_question_variant(6, 2), 14);
