@@ -24730,6 +24730,15 @@ impl Arsenal {
         }
     }
 
+    /// ItemPostFrame calls ImpulseCommands (including PlayerUse) only after
+    /// m_flNextAttack. Recoil and individual shotgun inserts do not set it.
+    #[inline]
+    fn player_use_ready(&self) -> bool {
+        self.switch_ticks == 0
+            && (self.reload_ticks == 0
+                || (self.current == W_SHOTGUN && self.reload_ticks & SHOTGUN_RELOAD_INSERT_TAG != 0))
+    }
+
     /// Advance weapon timers. A returned animation is a staged shotgun reload
     /// transition that must begin on this same simulation tick.
     fn tick(&mut self) -> Option<u8> {
@@ -42769,6 +42778,9 @@ fn play(
                     }
                 }
             }
+            // Sample before CD delivery can extend the attack lock. Keep
+            // tracking raw presses so a blocked tap cannot fire on unlock.
+            let mut use_ready = weapon.player_use_ready();
             // Advance any in-flight switch stream by its per-tick budget;
             // renders continue between pumps. Ready publishes the weapon and
             // starts its draw animation exactly like the old same-tick path.
@@ -44044,6 +44056,7 @@ fn play(
                 if weapon.current != pickup_weapon_before
                     || (pickup_owned_before == 0 && weapon.owned != 0)
                 {
+                    use_ready = false; // Pickup started a new deployment.
                     pending_vm_switch = true;
                     viewmodel_anim = VM_ANIM_DRAW;
                     viewmodel_anim_start = sim_frame_no;
@@ -44147,7 +44160,7 @@ fn play(
                     // player has swung the view off the tank brush).
                     MOUNTED_TANK = -1;
                     sfx::play(sfx::BUTTON);
-                } else if want_use {
+                } else if want_use && use_ready {
                     // Standing on the tracktrain + use = drive it (On A Rail);
                     // otherwise aim-use doors/buttons/chargers/tanks.
                     let train_pos = tram_pos_ext(
@@ -44189,7 +44202,7 @@ fn play(
                     MOUNTED_TANK = -1;
                 }
                 // Hold-to-turn valve wheels independently of the aimed use target.
-                if use_held_raw && MOUNTED_TANK < 0 {
+                if use_held_raw && use_ready && MOUNTED_TANK < 0 {
                     tick_momentary(&m, nlogic, nents, player.pos, eye, yaw, pitch);
                 }
                 LOGIC_ACTIVATOR = 1;
