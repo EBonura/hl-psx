@@ -7,7 +7,7 @@
 use crate::map::{self, Map};
 use std::path::PathBuf;
 
-fn room(index: usize) -> Option<&'static Map> {
+pub(super) fn room(index: usize) -> Option<&'static Map> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(format!("data/rooms/room_{}.psxc", 2 * index));

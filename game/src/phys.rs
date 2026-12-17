@@ -2960,7 +2960,7 @@ impl Player {
         } else {
             CLIMB_SPEED_Q6
         };
-        let fine = crate::ladder_logic::assisted_velocity_q6(
+        let mut fine = crate::ladder_logic::assisted_velocity_q6(
             forward,
             right,
             fwd,
@@ -2968,8 +2968,20 @@ impl Player {
             speed_q6,
             normal_axis,
             normal_sign,
-            self.on_ground,
+            self.on_ground && self.ground_mover >= 0,
         );
+        // PM_LadderMove tests one unit below the current hull. Attachment
+        // clears on_ground even when standing still at the foot of a ladder.
+        // Keep the existing mover assist above. On a solid world floor the
+        // outward step uses MAX_CLIMB_SPEED even while ducking.
+        let into_normal = forward[normal_axis] * fwd.signum() + right[normal_axis] * strafe.signum();
+        if into_normal * normal_sign > 0 {
+            let mut feet = self.pos;
+            feet[1] -= self.half_height() + 1;
+            if node_point_solid_from(map, 0, feet) {
+                fine[normal_axis] = normal_sign * CLIMB_SPEED_Q6;
+            }
+        }
         let fine = crate::ladder_logic::lock_small_tangent_q6(fine, normal_axis, strafe, speed_q6);
         (self.vel[0], self.vel_frac_xz[0]) = split_planar_round(fine[0]);
         (self.vel[1], self.vel_frac_y) = split_planar_round(fine[1]);

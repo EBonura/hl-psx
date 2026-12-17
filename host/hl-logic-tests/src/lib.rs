@@ -181,3 +181,37 @@ pub const MAX_ENTS: usize = 178;
 mod melee_trace_tests;
 #[cfg(test)]
 mod opening_supplies;
+
+#[test]
+fn c1a1_pause_at_ladder_base_then_back_away() {
+    use crate::phys::Player;
+    let Some(m) = opening_supplies::room(12) else { return };
+    // c1a1, brush *105. The normal journey pauses here before climbing.
+    let ladder = (0..m.n_ents)
+        .map(|i| m.entity(i))
+        .find(|e| e.kind == 4 && e.center == [871, 329, 1947])
+        .unwrap();
+    let step = |p: &mut Player, fwd, jump| {
+        p.update_climb(m, &[], fwd, 0, jump, 2048, 0, ladder.center, ladder.mv);
+    };
+    for crouch in [false, true] {
+        let mut p = Player::new([880, -112, 1962]);
+        p.on_ground = true;
+        p.set_crouch(m, &[], crouch);
+        let start = p.pos;
+        for _ in 0..8 {
+            step(&mut p, 0, false);
+        }
+        assert_eq!(p.pos, start);
+        step(&mut p, -127, false);
+        assert_eq!(p.pos, [880, start[1], 1972]);
+        assert!(!ladder_logic::touches_attached(p.pos, ladder.center, ladder.mv));
+    }
+    let mut p = Player::new([880, -112, 1962]);
+    step(&mut p, 127, false);
+    assert_eq!(p.pos, [880, -102, 1962]);
+    step(&mut p, -127, false);
+    assert_eq!(p.pos, [880, -112, 1962]);
+    step(&mut p, 0, true);
+    assert_eq!(p.pos, [880, -112, 1976]);
+}
