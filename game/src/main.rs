@@ -24097,9 +24097,13 @@ unsafe fn collect_pickups(
     suit_equipped: &mut bool,
     armor: &mut u16,
     health: &mut u16,
+    dead: bool,
     can_holster: bool,
     weapon: &mut Arsenal,
 ) {
+    // CHealthKit and CItemBattery reject dying players. A lethal landing
+    // can zero health before the death timer starts later in this tick.
+    let can_take_supplies = !dead && *health != 0;
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let hot_count = prop_hotlist_count(PROP_ACTIVE[nprops], nprops);
     let indexed = hot_count.is_some();
@@ -24266,7 +24270,7 @@ unsafe fn collect_pickups(
                 }
             }
             PROP_TYPE_MEDKIT => {
-                if *health < PLAYER_START_HEALTH {
+                if can_take_supplies && *health < PLAYER_START_HEALTH {
                     *health = (*health + skill_value(Sk::HealthKit)).min(PLAYER_START_HEALTH);
                     PROP_ACTIVE[pi] = 0;
                     hud::history_add(hud::HIST_ITEM, hud::PICKUP_HEALTHKIT, 0);
@@ -24289,7 +24293,7 @@ unsafe fn collect_pickups(
                 }
             }
             PROP_TYPE_ITEM_BATTERY => {
-                if *suit_equipped && *armor < HEV_MAX_ARMOR {
+                if can_take_supplies && *suit_equipped && *armor < HEV_MAX_ARMOR {
                     *armor = armor
                         .saturating_add(skill_value(Sk::Battery))
                         .min(HEV_MAX_ARMOR);
@@ -44033,6 +44037,7 @@ fn play(
                     &mut suit_equipped,
                     &mut armor,
                     &mut health,
+                    dead,
                     !grenade_cooking,
                     &mut weapon,
                 );
