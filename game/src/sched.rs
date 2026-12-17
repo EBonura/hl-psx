@@ -2772,8 +2772,6 @@ const HOUND_HOP_END: u8 = 100;
 const HOUND_HOP_TICKS: u8 = 19;
 /// The slide back: 30 ticks at 5 units a tick, then a 54-tick rest (the port's measure).
 const HOUND_SLIDE_TICKS: u8 = 30;
-/// CHoundeye::CheckRangeAttack1 at half its 384-unit blast (192), as the port measured it.
-const HOUND_REACH: i32 = 190;
 /// HOUNDEYE_SOUND_STARTLE_VOLUME.
 const HOUND_STARTLE_VOLUME: i32 = 128;
 /// The actor's state before this think (the hunting cry counts the run from it).
@@ -2996,10 +2994,33 @@ unsafe fn hound_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     seen
 }
 
-/// The blast within `HOUND_REACH` of the seen enemy once its rest is over.
+/// CheckAttacks precedes the turn toward the target. The sensing hook
+/// already advanced PROP_YAW, so use the heading saved at think entry.
+#[inline(never)]
+#[link_section = ".text.kit.hound.hound_in_reach"]
+unsafe fn hound_in_reach(cx: &Ctx) -> bool {
+    let (y, half_height) = if cx.target == PROP_TARGET_PLAYER {
+        (cx.player_pos[1], LOGIC_PLAYER_HALF_HEIGHT)
+    } else {
+        let ti = cx.target as usize;
+        if ti >= cx.nprops {
+            return false;
+        }
+        (PROP_POS[ti][1], prop_hit_extent(PROP_KIND[ti]).1)
+    };
+    hound_can_blast(
+        cx.aim[0] - cx.pos[0],
+        cx.aim[2] - cx.pos[2],
+        y - cx.pos[1],
+        half_height,
+        prop_yaw_value(cx.yaw_before),
+    )
+}
+
+/// The blast against a seen enemy once its rest is over.
 #[link_section = ".text.kit.hound.hound_attacks"]
 unsafe fn hound_attacks(cx: &mut Ctx) -> u32 {
-    if cx.d2 <= HOUND_REACH * HOUND_REACH && prop_attack_cooldown(cx.pi) == 0 {
+    if prop_attack_cooldown(cx.pi) == 0 && hound_in_reach(cx) {
         C_CAN_RANGE_ATTACK1
     } else {
         0
@@ -3013,7 +3034,7 @@ unsafe fn hound_attacks(cx: &mut Ctx) -> u32 {
 #[link_section = ".text.kit.hound.hound_hold"]
 unsafe fn hound_hold(cx: &Ctx) -> bool {
     let pi = cx.pi;
-    if cx.visible && cx.d2 <= HOUND_REACH * HOUND_REACH {
+    if cx.visible && hound_in_reach(cx) {
         if prop_attack_cooldown(pi) != 0 {
             let age = PROP_AI_TIMER[pi].wrapping_add(1);
             PROP_AI_TIMER[pi] = age;

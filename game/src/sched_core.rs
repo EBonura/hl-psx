@@ -1237,6 +1237,22 @@ pub fn slave_schedule(state: u8, conds: u32, mem: u8, ahead: bool, danger: bool,
 
 pub const HOUND_RADIUS: i32 = 384;
 
+/// CHoundeye::CheckRangeAttack1 checks the closest of origin, head
+/// and feet at half the blast radius. Only the facing dot is planar.
+#[inline(always)]
+pub fn hound_can_blast(dx: i32, dz: i32, dy: i32, half_height: i32, yaw: u16) -> bool {
+    const REACH: i32 = HOUND_RADIUS / 2;
+    let flat = dx * dx + dz * dz;
+    if flat == 0 || attack_distance2(flat, dy, half_height) > REACH * REACH {
+        return false;
+    }
+    let fx = psx_math::sincos::sin_q12(yaw);
+    let fz = psx_math::sincos::sin_q12((yaw + 1024) & 4095);
+    let length_q6 = psx_math::int32::isqrt_i32(flat << 12);
+    // Forward projection >= 0.3 times the horizontal distance.
+    (dx * fx + dz * fz) * 10 >= length_q6 * (3 * 64)
+}
+
 /// Keep the 1.1 bonus per other member through distance falloff. Use Q6
 /// for radial distance so crossing a damage threshold between whole
 /// world units does not grant an extra point.
@@ -2084,6 +2100,20 @@ mod tests {
         assert_eq!(scientist_ideal_state(ST_IDLE, ST_IDLE, C_NEW_ENEMY, true, 0, false), (ST_COMBAT, false));
         assert_eq!(SCHEDULES[S_SCI_COVER as usize].tasks[0], [T_SET_FAIL_SCHEDULE, SCHED_PANIC]);
         assert_eq!(SCHEDULES[S_SCI_PANIC as usize].tasks[2][0], T_SCREAM);
+    }
+
+    #[test]
+    fn hound_checks_vertical_reach_and_facing_before_it_blasts() {
+        assert!(hound_can_blast(0, 192, 36, 36, 0));
+        assert!(!hound_can_blast(0, 192, 36, 18, 0));
+        assert!(!hound_can_blast(0, 193, 36, 36, 0));
+        assert!(!hound_can_blast(0, 160, -150, 36, 0));
+        assert!(!hound_can_blast(0, 0, 36, 36, 0));
+        assert!(!hound_can_blast(60, 18, 36, 36, 0));
+        assert!(hound_can_blast(60, 19, 36, 36, 0));
+        // Crossing the c1a1b corridor past prop 7's original facing.
+        assert!(hound_can_blast(-179, 1, 36, 36, 2685));
+        assert!(!hound_can_blast(-47, 51, 36, 36, 2685));
     }
 
     #[test]
