@@ -2968,12 +2968,12 @@ impl Player {
             speed_q6,
             normal_axis,
             normal_sign,
-            self.on_ground && self.ground_mover >= 0,
+            false, // Resolve the floor step below, after combining both inputs.
         );
         // PM_LadderMove tests one unit below the current hull. Attachment
         // clears on_ground even when standing still at the foot of a ladder.
-        // Keep the existing mover assist above. On a solid world floor the
-        // outward step uses MAX_CLIMB_SPEED even while ducking.
+        // A func_wall blocks descent but is not solid world contents at
+        // that point. The outward step uses MAX_CLIMB_SPEED even while ducking.
         let into_normal = forward[normal_axis] * fwd.signum() + right[normal_axis] * strafe.signum();
         if into_normal * normal_sign > 0 {
             let mut feet = self.pos;

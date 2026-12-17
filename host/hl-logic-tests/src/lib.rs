@@ -215,3 +215,51 @@ fn c1a1_pause_at_ladder_base_then_back_away() {
     step(&mut p, 0, true);
     assert_eq!(p.pos, [880, -112, 1976]);
 }
+
+#[test]
+fn c1a1d_ladder_brush_floors_never_grant_the_world_step() {
+    use crate::phys::{Mover, Player};
+    let Some(m) = opening_supplies::room(16) else { return };
+    let find = |model| (0..m.n_ents).find(|&i| m.entity(i).submodel == model).unwrap();
+    // Each ladder meets a solid func_wall above an empty world leaf.
+    for (base, ladder, x, up, z) in [(9, 14, 1498, 52, -426), (3, 6, 1150, -188, -313)] {
+        let id = find(base);
+        let floor = m.entity(id);
+        let ladder = m.entity(find(ladder));
+        assert_eq!((floor.kind, ladder.kind), (0, 4));
+        let movers = [Mover {
+            head: floor.head,
+            head0: floor.head0,
+            off: [0; 3],
+            center: floor.center,
+            radius: psx_math::int32::isqrt_i32(floor.r2),
+            id: id as i32,
+            rc: 4096,
+            rs: 0,
+        }];
+        let step = |p: &mut Player, fwd, jump| {
+            p.update_climb(m, &movers, fwd, 0, jump, 2048, 0, ladder.center, ladder.mv);
+        };
+        for (pause, fwd, jump, delta) in [
+            (8, -127, false, [0, 0]),
+            (8, 127, false, [10, 0]),
+            (8, 0, true, [0, 14]),
+            (0, -127, false, [0, 0]),
+        ] {
+            let mut p = Player::new([x, up + 8, z + 4]);
+            for _ in 0..8 {
+                p.update(m, &movers, 0, 0, false, 0, 2048, 0);
+            }
+            assert!(!ladder_logic::touches(p.pos, ladder.center, ladder.mv));
+            p.update(m, &movers, 57, 0, false, 0, 2048, 0);
+            assert_eq!(p.pos, [x, up, z]);
+            assert!(p.on_ground && p.ground_mover == id as i16);
+            assert!(ladder_logic::touches(p.pos, ladder.center, ladder.mv));
+            for _ in 0..pause {
+                step(&mut p, 0, false);
+            }
+            step(&mut p, fwd, jump);
+            assert_eq!(p.pos, [x, up + delta[0], z + delta[1]]);
+        }
+    }
+}
