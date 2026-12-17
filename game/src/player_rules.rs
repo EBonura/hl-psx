@@ -16,6 +16,30 @@ pub const Q6: i32 = 64;
 /// Ticks per second of the simulation.
 pub const HZ: i32 = 20;
 
+pub const WALK_Q6: i32 = ups_to_q6(320);
+
+/// PM_CheckParameters reduces maxspeed before PM_Duck scales the input.
+/// Hold Use at low stick deflections and the command stays unchanged.
+#[inline(always)]
+pub const fn walk_limit(using: bool, grounded: bool, ducked: bool) -> i32 {
+    if using && grounded {
+        if ducked { (WALK_Q6 + 4) / 9 } else { WALK_Q6 / 3 }
+    } else {
+        WALK_Q6
+    }
+}
+
+/// Clamp the magnitude of the player's command, leaving velocity and
+/// direction alone. A full stick has length 4096 before the speed limit.
+#[inline(always)]
+pub fn walk_wish_q6(magnitude_q12: i32, limit_q6: i32) -> i32 {
+    if magnitude_q12 <= 0 {
+        0
+    } else {
+        ((magnitude_q12 * WALK_Q6 + 2048) >> 12).max(1).min(limit_q6)
+    }
+}
+
 /// Grounded CPushable::Move uses the default 15/20 pull factor. Test the
 /// remaining quarter of player speed before rounding the impulse to the
 /// cart's packed whole units per tick, independently on each axis.
@@ -131,12 +155,15 @@ pub const BUNNY_LIMIT_Q6: i32 = ups_to_q6(544);
 /// limit (`limit / speed * 0.65` of the velocity).
 #[cfg_attr(target_arch = "mips", optimize(size))]
 #[inline(never)]
-pub fn bunny_cap(vx: i32, vz: i32) -> (i32, i32) {
+pub fn bunny_cap(vx: i32, vz: i32, using: bool) -> (i32, i32) {
+    // PM_PreventMegaBunnyJumping reads the reduced maxspeed. Duck scales
+    // the command separately and does not lower maxspeed again.
+    let limit = if using { BUNNY_LIMIT_Q6 / 3 } else { BUNNY_LIMIT_Q6 };
     let speed = isqrt_i32(vx * vx + vz * vz);
-    if speed <= BUNNY_LIMIT_Q6 {
+    if speed <= limit {
         return (vx, vz);
     }
-    let num = BUNNY_LIMIT_Q6 * 65;
+    let num = limit * 65;
     let den = speed * 100;
     ((vx * num) / den, (vz * num) / den)
 }
@@ -788,16 +815,34 @@ mod tests {
     }
 
     #[test]
+    fn use_limits_only_ground_commands_and_reduces_the_ground_jump_threshold() {
+        assert_eq!(walk_limit(true, true, false), 341);
+        assert_eq!(walk_limit(true, true, true), 114);
+        for wish in [0, 768, 4096, 5792] {
+            let raw = wish / 4;
+            assert_eq!(walk_wish_q6(wish, walk_limit(true, true, false)), raw.min(341));
+            assert_eq!(walk_wish_q6(wish, walk_limit(false, true, false)), raw.min(1024));
+        }
+        for duck in [false, true] {
+            assert_eq!(walk_limit(true, false, duck), WALK_Q6);
+            assert_eq!(walk_limit(false, true, duck), WALK_Q6);
+        }
+        assert_eq!(bunny_cap(-580, 0, true), (-580, 0));
+        assert_eq!(bunny_cap(-581, 0, true), (-377, 0));
+        assert_eq!(bunny_cap(-581, 0, false), (-581, 0));
+    }
+
+    #[test]
     fn mega_bunny_cut_only_above_the_limit() {
-        assert_eq!(bunny_cap(1024, 0), (1024, 0));
+        assert_eq!(bunny_cap(1024, 0, false), (1024, 0));
         // whatever the speed above the limit, it comes out at 65% of the limit
         for fast in [1792, 2400, 3000] {
-            let (x, z) = bunny_cap(fast, 0);
+            let (x, z) = bunny_cap(fast, 0, false);
             let want = BUNNY_LIMIT_Q6 * 65 / 100;
             assert!((isqrt_i32(x * x + z * z) - want).abs() <= 2, "{fast}");
         }
         // direction is kept
-        let (x, z) = bunny_cap(1000, 1500);
+        let (x, z) = bunny_cap(1000, 1500, false);
         assert!(x > 0 && z > 0 && (z * 2 - x * 3).abs() < 8);
     }
 

@@ -248,10 +248,10 @@ fn c1a1d_ladder_brush_floors_never_grant_the_world_step() {
         ] {
             let mut p = Player::new([x, up + 8, z + 4]);
             for _ in 0..8 {
-                p.update(m, &movers, 0, 0, false, 0, 2048, 0);
+                p.update(m, &movers, 0, 0, false, 0, 2048, 0, player_rules::WALK_Q6);
             }
             assert!(!ladder_logic::touches(p.pos, ladder.center, ladder.mv));
-            p.update(m, &movers, 57, 0, false, 0, 2048, 0);
+            p.update(m, &movers, 57, 0, false, 0, 2048, 0, player_rules::WALK_Q6);
             assert_eq!(p.pos, [x, up, z]);
             assert!(p.on_ground && p.ground_mover == id as i16);
             assert!(ladder_logic::touches(p.pos, ladder.center, ladder.mv));

@@ -82,9 +82,8 @@ pub fn set_longjump(on: bool) {
 fn gravity_step_q6() -> i32 {
     unsafe { (GRAVITY_Q6 * GRAVITY_SCALE) >> 12 }
 }
-const MOVE_SPEED: i32 = 16; // sv_maxspeed 320 u/s
-                            // sqrt(2*800*45)/20 in Q6. The launch subtracts one half-gravity step before
-                            // the first movement sweep, yielding a 12.416-unit launch displacement.
+// sqrt(2*800*45)/20 in Q6. The launch subtracts one half-gravity step before
+// the first movement sweep, yielding a 12.416-unit launch displacement.
 const JUMP_Q6: i32 = 859;
 const STOP_SPEED: i32 = 5; // sv_stopspeed 100 u/s (friction floor)
                            // Air acceleration caps the wish speed at 30 u/s = 1.5 u/tick. Keep the half-unit:
@@ -3271,7 +3270,8 @@ impl Player {
     #[optimize(size)]
     /// Advance the player one frame. `fwd`/`strafe` are analog deltas in
     /// `-128..=127` (D-pad sends ±127) relative to `yaw` (Q0.12); `jump`
-    /// triggers when grounded.
+    /// triggers when grounded. Sample `player_rules::walk_limit` before
+    /// changing the duck hull or starting a jump.
     ///
     /// The horizontal model (`apply_wish_motion`): friction drops speed toward
     /// zero on the ground, acceleration adds along the wish DIRECTION capped by
@@ -3288,6 +3288,7 @@ impl Player {
         duck_window: u8,
         yaw: u16,
         pitch: i16,
+        wish_limit_q6: i32,
     ) {
         self.land_impact_q6 = 0;
         let was_air = !self.on_ground;
@@ -3310,7 +3311,8 @@ impl Player {
         if self.on_ground {
             vertical_q6 = 0;
             if jump {
-                vertical_q6 = self.jump_launch(duck_window, yaw, pitch);
+                let using = wish_limit_q6 < player_rules::WALK_Q6;
+                vertical_q6 = self.jump_launch(duck_window, yaw, pitch, using);
                 // One half gravity step is applied before the air-movement
                 // step; the second one follows the move.
                 vertical_q6 -= gravity_pre_q6;
@@ -3324,7 +3326,7 @@ impl Player {
         // Wish direction, ground friction and acceleration, then the
         // integrate / step / settle tail. Both are rewritten from the specs.
         let edge = self.on_ground && self.at_edge(map, movers);
-        self.apply_wish_motion(fwd, strafe, yaw, edge);
+        self.apply_wish_motion(fwd, strafe, yaw, edge, wish_limit_q6);
         self.walk_move_tail(map, movers, jump, was_air, fall_speed_q6, gravity_post_q6);
     }
 
@@ -3337,9 +3339,8 @@ impl Player {
     /// 65% of that first.
     #[inline(never)]
     #[cfg_attr(target_arch = "mips", optimize(size))]
-    fn jump_launch(&mut self, duck_window: u8, yaw: u16, pitch: i16) -> i32 {
-        let fx = self.vel[0] * PLANAR_FRAC_ONE + self.vel_frac_xz[0] as i32;
-        let fz = self.vel[2] * PLANAR_FRAC_ONE + self.vel_frac_xz[1] as i32;
+    fn jump_launch(&mut self, duck_window: u8, yaw: u16, pitch: i16, using: bool) -> i32 {
+        let (fx, fz) = self.planar_velocity_q6();
         if unsafe { LONGJUMP } && player_rules::longjump_ready(true, true, duck_window, fx, fz) {
             let sy = sincos::sin_q12(yaw);
             let cy = sincos::sin_q12((yaw + 1024) & 0xFFF);
@@ -3350,7 +3351,7 @@ impl Player {
             (self.vel[2], self.vel_frac_xz[1]) = split_planar_round(lz);
             LONGJUMP_UP_Q6
         } else {
-            let (cx, cz) = player_rules::bunny_cap(fx, fz);
+            let (cx, cz) = player_rules::bunny_cap(fx, fz, using);
             if (cx, cz) != (fx, fz) {
                 (self.vel[0], self.vel_frac_xz[0]) = split_planar_round(cx);
                 (self.vel[2], self.vel_frac_xz[1]) = split_planar_round(cz);
@@ -3364,21 +3365,21 @@ impl Player {
     /// into the post-acceleration horizontal velocity in `vel` / `vel_frac_xz`.
     /// Specified in SPEC-friction-accel.
     #[inline(always)]
-    fn apply_wish_motion(&mut self, fwd: i32, strafe: i32, yaw: u16, edge: bool) {
+    fn apply_wish_motion(
+        &mut self,
+        fwd: i32,
+        strafe: i32,
+        yaw: u16,
+        edge: bool,
+        wish_limit_q6: i32,
+    ) {
         let s = sincos::sin_q12(yaw);
         let c = sincos::sin_q12((yaw + 1024) & 0xFFF);
         let wx = (s * fwd + c * strafe) / 128;
         let wz = (c * fwd - s * strafe) / 128;
         let wish_mag = isqrt_i32(wx * wx + wz * wz);
-        let wish_speed = if wish_mag > 0 {
-            ((wish_mag * MOVE_SPEED * PLANAR_FRAC_ONE + 2048) >> 12)
-                .clamp(1, MOVE_SPEED * PLANAR_FRAC_ONE)
-        } else {
-            0
-        };
-
-        let mut fx = self.vel[0] * PLANAR_FRAC_ONE + self.vel_frac_xz[0] as i32;
-        let mut fz = self.vel[2] * PLANAR_FRAC_ONE + self.vel_frac_xz[1] as i32;
+        let wish_speed = player_rules::walk_wish_q6(wish_mag, wish_limit_q6);
+        let (mut fx, mut fz) = self.planar_velocity_q6();
 
         if self.on_ground {
             let speed = isqrt_i32(fx * fx + fz * fz);

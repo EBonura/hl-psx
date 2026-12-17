@@ -42991,6 +42991,9 @@ fn play(
                 fwd = 0;
                 strafe = 0;
             }
+            // PM_CheckParameters reads the raw Use bit, even when there is
+            // no target or ItemPostFrame is still blocked by a weapon.
+            let walk_limit = player_rules::walk_limit(use_held_raw, player.on_ground, player.crouch);
             // GoldSrc scales the command only when FL_DUCKING was already set
             // at the start of PM_Duck. The initial 0.4-second transition (and
             // the first airborne frame of a duck-jump) still use full input.
@@ -43761,6 +43764,7 @@ fn play(
                     if duck_requested { duck_window } else { 0 },
                     yaw,
                     pitch,
+                    walk_limit,
                 );
             }
             unsafe { resolve_player_actor_collision(&mut player, player_actor_start) };
