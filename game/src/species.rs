@@ -1036,6 +1036,63 @@ pub(crate) unsafe fn squid_meal_clip(pi: usize) -> Option<usize> {
     }
 }
 
+/// CheckTraceHullAttack(70) starts halfway up the 64-unit squid. Each
+/// animation event traces afresh, even the zero-damage throw after a bite.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.kit.squid.squid_contact"]
+unsafe fn squid_contact(
+    m: &Map,
+    movers: &[phys::Mover],
+    pi: usize,
+    fwd: [i32; 3],
+    player_alive: bool,
+) -> u8 {
+    let pos = PROP_POS[pi];
+    let from = [pos[0], pos[1] + 32, pos[2]];
+    let to = [
+        from[0] + ((70 * fwd[0] + 2048) >> 12),
+        from[1],
+        from[2] + ((70 * fwd[2] + 2048) >> 12),
+    ];
+    let mut best = if m.hull3_head >= 0 {
+        phys::hull_blocked_fraction_movers(m, m.hull3_head, movers, from, to)
+    } else {
+        phys::trace_line(m, movers, from, to).map(|hit| hit.frac)
+    }
+    .unwrap_or(4096);
+    let mut victim = PROP_TARGET_NONE;
+    if player_alive {
+        let [x, y, z] = LOGIC_PLAYER_POS;
+        let h = LOGIC_PLAYER_HALF_HEIGHT;
+        let mins = [x - 16, y - h, z - 16];
+        let maxs = [x + 16, y + h, z + 16];
+        if let Some(frac) = ground_logic::head_hull_contact(from, to, mins, maxs, best) {
+            best = frac;
+            victim = PROP_TARGET_PLAYER;
+        }
+    }
+    for other in 0..PROP_COUNT.min(CARRY_MAILBOX_FIRST) {
+        if other == pi
+            || PROP_ACTIVE[other] == 0
+            || !ground_logic::actor_blocks_player(
+                PROP_KIND[other],
+                PROP_HEALTH[other],
+                PROP_SCRIPT_LI[other] != u16::MAX,
+                PROP_DORMANT[other] & PROP_RUNTIME_PRISONER != 0,
+            )
+        {
+            continue;
+        }
+        let (mins, maxs) = actor_collision_bounds(PROP_KIND[other], PROP_POS[other]);
+        if let Some(frac) = ground_logic::head_hull_contact(from, to, mins, maxs, best) {
+            best = frac;
+            victim = if PROP_HEALTH[other] != 0 { other as u8 } else { PROP_TARGET_NONE };
+        }
+    }
+    victim
+}
+
 /// One tick of a bullsquid's bout (`PROP_AI_TIMER`: low 5 bits the animation ticks left, bit 7
 /// adding 32 for the whip's long bout, bit 5 a melee bout, bit 6 the whip rather than the
 /// bite): the spit 5 ticks in, the whip's or the bite's hit and the bite's throw. False when
@@ -1045,14 +1102,13 @@ pub(crate) unsafe fn squid_meal_clip(pi: usize) -> Option<usize> {
 #[link_section = ".text.kit.squid.squid_bout_tick"]
 pub(crate) unsafe fn squid_bout_tick(
     m: &Map,
+    movers: &[phys::Mover],
     pi: usize,
-    target: u8,
     aim: [i32; 3],
     health: &mut u16,
     armor: &mut u16,
 ) -> bool {
     let pos = PROP_POS[pi];
-    let d2 = dist2_xz(pos, aim);
     let t = PROP_AI_TIMER[pi];
     let left = (t & 31) | ((t >> 2) & 32);
     if left == 0 {
@@ -1061,18 +1117,29 @@ pub(crate) unsafe fn squid_bout_tick(
     PROP_STATE[pi] = PROP_STATE_ATTACK;
     let next = left - 1;
     PROP_AI_TIMER[pi] = (t & 0x60) | (next & 31) | ((next & 32) << 2);
-    let from = prop_eye(m, pi);
-    let fwd = dir_q12(pos, aim);
-    let near = d2 <= 85 * 85;
     if t & 32 == 0 && left == 25 {
+        let from = prop_eye(m, pi);
         let dir = dir_q12(from, aim);
         let slot = spawn_projectile_dir(PROJ_SPIT, skill_hit(Sk::SquidSpit), from, dir, true);
         PROJECTILES[slot].owner = pi as u8;
         cue_or(SP::BC_SPIT, sfx::HC_ATTACK, pos);
-    } else if t & 96 == 96 && left == SQUID_WHIP_TICKS - 16 && near {
+        return true;
+    }
+    let whip = t & 96 == 96 && left == SQUID_WHIP_TICKS - 16;
+    let bite = t & 96 == 32 && left == SQUID_BITE_TICKS - 5;
+    let throw = t & 96 == 32 && left == SQUID_BITE_TICKS - 7;
+    if !(whip || bite || throw) {
+        return true;
+    }
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let fwd = [sincos::sin_q12(yaw), 0, sincos::sin_q12((yaw + 1024) & 0x0fff)];
+    let target = squid_contact(m, movers, pi, fwd, *health != 0);
+    if target == PROP_TARGET_NONE {
+        return true;
+    }
+    if whip {
         // BSQUID_AE_TAILWHIP (whip frame 23): the whip's damage, the punch
         // (x 20, z -20) and a shove 200 to the squid's right and 100 up.
-        cue(SP::BC_BITE, pos);
         DMG_ALWAYSGIB = true;
         damage_target(target, skill_hit(Sk::SquidWhip), pos, health, armor);
         DMG_ALWAYSGIB = false;
@@ -1080,14 +1147,14 @@ pub(crate) unsafe fn squid_bout_tick(
             set_view_punch(Some(20), None, Some(-20));
             KNOCK = [(fwd[2] * 10) >> 12, 5, -(fwd[0] * 10) >> 12];
         }
-    } else if t & 96 == 32 && left == SQUID_BITE_TICKS - 5 && near {
+    } else if bite {
         // BSQUID_AE_BITE (bite frame 7): the bite pulls the prey 100 in and 100 up.
-        cue(SP::BC_BITE, pos);
         damage_target(target, skill_hit(Sk::SquidBite), pos, health, armor);
         if target == PROP_TARGET_PLAYER {
             KNOCK = [-(fwd[0] * 5) >> 12, 5, -(fwd[2] * 5) >> 12];
         }
-    } else if t & 96 == 32 && left == SQUID_BITE_TICKS - 7 && near {
+    } else {
+        cue(SP::BC_BITE, pos);
         // BSQUID_AE_THROW (bite frame 10): it flings a player 300 away and 300 up
         // and shakes his view (UTIL_ScreenShake 25, 0.7 s).
         if target == PROP_TARGET_PLAYER {

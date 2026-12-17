@@ -2575,7 +2575,7 @@ unsafe fn squid_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
     if cx.target == PROP_TARGET_NONE {
         return Step::Failed;
     }
-    let ran = species::squid_bout_tick(cx.m, pi, cx.target, cx.aim, cx.health, cx.armor);
+    let ran = species::squid_bout_tick(cx.m, cx.sight, pi, cx.aim, cx.health, cx.armor);
     let t = PROP_AI_TIMER[pi];
     if !ran || (t & 31) | ((t >> 2) & 32) == 0 {
         Step::Done

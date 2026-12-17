@@ -123,6 +123,21 @@ pub const fn actor_blocks_player(kind: u8, health: u8, scripted: bool, passive: 
     (health != 0 && kind != 56) || (scripted && !passive && matches!(kind, 0 | 1 | 2 | 5))
 }
 
+/// CheckTraceHullAttack uses head_hull, the same 32 by 36 box that a
+/// ducked player sweeps. A nearer brush or actor wins over this candidate.
+#[inline(always)]
+pub fn head_hull_contact(
+    from: [i32; 3],
+    to: [i32; 3],
+    mins: [i32; 3],
+    maxs: [i32; 3],
+    limit: i32,
+) -> Option<i32> {
+    sweep_player_actor(from, to, mins, maxs, 18)
+        .map(|hit| hit.frac)
+        .filter(|&frac| frac < limit)
+}
+
 /// Whether an actor should be rejected by the port's render-only solid-world
 /// line-of-sight optimization.
 ///
@@ -165,6 +180,29 @@ mod tests {
         assert!(!actor_blocks_player(56, 35, true, false));
         assert!(!actor_blocks_player(67, 0, true, true));
         assert!(!actor_blocks_player(26, 0, false, false));
+    }
+
+    #[test]
+    fn c1a1c_bite_traces_the_player_again_after_the_windup() {
+        let from = [-750, -3008, 854];
+        let to = [-820, -3008, 854];
+        let player = |x, y, z, half, limit| {
+            super::head_hull_contact(
+                from, to,
+                [x - 16, y - half, z - 16],
+                [x + 16, y + half, z + 16],
+                limit,
+            )
+        };
+        let retreat = player(-841, -3004, 858, 36, 4096).unwrap();
+        assert!(player(-841, -3004, 858, 36, retreat).is_none());
+        assert!(player(-854, -3004, 858, 36, 4096).is_none());
+        assert!(player(-810, -3004, 887, 36, 4096).is_none());
+        assert!(player(-810, -3056, 854, 36, 4096).is_some());
+        assert!(player(-810, -3056, 854, 18, 4096).is_none());
+        assert!(player(-690, -3004, 854, 36, 4096).is_none());
+        // A headcrab between the squid and Gordon takes the hit.
+        assert!(super::head_hull_contact(from, to, [-807, -3040, 842], [-783, -3016, 866], retreat).is_some());
     }
 
     /// The search the game runs: the first offset whose point `is_clear`, with how many
