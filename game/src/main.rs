@@ -6837,7 +6837,13 @@ unsafe fn save_staging() -> &'static mut [u8] {
     )
 }
 
-static mut CARRY_VALID: bool = false;
+// The arsenal can be reused for entry retries. Button history belongs to
+// the first poll after a live crossing only, like CBasePlayer::m_afButtonLast.
+const CARRY_VALID: u8 = 1;
+const CARRY_USE_HELD: u8 = 2;
+const CARRY_SWITCH_HELD: u8 = 4;
+const CARRY_FLASH_HELD: u8 = 8;
+static mut CARRY_FLAGS: u8 = 0;
 static mut CARRY_OWNED: u16 = 0;
 static mut CARRY_CLIPS: [u16; N_WEAPONS] = [0; N_WEAPONS];
 static mut CARRY_AMMO: [u16; N_AMMO] = [0; N_AMMO];
@@ -10877,7 +10883,6 @@ unsafe fn tick_pending_changelevel(
         player.crouch,
         phys::longjump_enabled(),
     );
-    CARRY_VALID = true;
     CARRY_OWNED = weapon.owned;
     CARRY_CLIPS = weapon.clip;
     CARRY_AMMO = weapon.ammo;
@@ -40976,8 +40981,8 @@ unsafe fn emit_pvs_walk(
 /// cross-map state a fresh start clears). Load overlay code (loadovl.rs).
 #[inline(never)]
 #[link_section = ".text.overlay.load.play_entry_arsenal"]
-unsafe fn play_entry_arsenal(launch: &RoomLaunch, chapter_arrival: bool, weapon: &mut Arsenal) {
-    if launch.preserve_view && CARRY_VALID {
+unsafe fn play_entry_arsenal(launch: &RoomLaunch, chapter_arrival: bool, weapon: &mut Arsenal) -> u8 {
+    if launch.preserve_view && CARRY_FLAGS & CARRY_VALID != 0 {
         weapon.owned = CARRY_OWNED;
         weapon.clip = CARRY_CLIPS;
         weapon.ammo = CARRY_AMMO;
@@ -40986,8 +40991,11 @@ unsafe fn play_entry_arsenal(launch: &RoomLaunch, chapter_arrival: bool, weapon:
             weapon.current = cur;
         }
         phys::set_longjump(logic_state::carry_longjump(launch.carry_count));
+        let flags = CARRY_FLAGS;
+        CARRY_FLAGS = CARRY_VALID;
+        flags
     } else {
-        CARRY_VALID = false;
+        CARRY_FLAGS = 0;
         GLOBAL_COUNT = 0; // fresh menu launch: clear cross-map global state
         // Fresh start: no module yet, unless a chapter start is past the
         // map that hands it out.
@@ -41008,6 +41016,7 @@ unsafe fn play_entry_arsenal(launch: &RoomLaunch, chapter_arrival: bool, weapon:
             // Mid-campaign chapter select: the arsenal earned by this chapter.
             weapon.give_chapter_loadout(launch.room_id as usize);
         }
+        0
     }
 }
 
@@ -42166,7 +42175,7 @@ fn play(
     // (CARRY_AMMO below), chapter-select seeds it in give_chapter_loadout. A
     // suitless fresh start (c1a0 before you find a gun) keeps empty hands + no
     // ammo -- seeding glock ammo here made the HUD show rounds you couldn't fire.
-    unsafe { play_entry_arsenal(&launch, chapter_arrival, &mut weapon) };
+    let entry_flags = unsafe { play_entry_arsenal(&launch, chapter_arrival, &mut weapon) };
     let mut viewmodel_anim = VM_ANIM_IDLE;
     let mut viewmodel_anim_start = sim_frame_no;
     let mut satchel_mode = SATCHEL_PACK;
@@ -42200,7 +42209,7 @@ fn play(
     } else {
         VIEW_HEIGHT
     }; // eased duck eye (HL's 0.4 s spline, linearized)
-    let mut switch_prev = false; // rising-edge latch for L1/R1 weapon cycling
+    let mut switch_prev = entry_flags & CARRY_SWITCH_HELD != 0;
     let mut weapon_icon_ticks = 0u8; // select-icon flash countdown after a switch
                                      // Rising-edge latch: the all-weapons cheat grants once per enable so a
                                      // later pickup or weaponstrip is not silently undone every tick.
@@ -42275,7 +42284,7 @@ fn play(
         lamp = e.flashlight;
         pending_vm_switch = e.pending_vm_switch;
     }
-    let mut use_was_held = false; // press edge: impulse objects react to the press only
+    let mut use_was_held = entry_flags & CARRY_USE_HELD != 0;
 
     // Tracktrain mover: the BSP cooker stores the train's path_track chain, and
     // the logic system toggles it through the func_tracktrain targetname.
@@ -42299,7 +42308,7 @@ fn play(
             POISON = player_rules::Poison::new();
         }
     }
-    let mut flash_prev = false; // rising-edge latch for the flashlight toggle
+    let mut flash_prev = entry_flags & CARRY_FLASH_HELD != 0;
     let TramStart {
         active: mut tram_active,
         audio_li: mut tram_audio_li,
@@ -44985,6 +44994,10 @@ fn play(
                     ) {
                         sfx::charger_stop();
                         LEVEL_ENTRY_GRAVITY = phys::gravity_scale();
+                        CARRY_FLAGS = CARRY_VALID
+                            | (use_was_held as u8) * CARRY_USE_HELD
+                            | (switch_prev as u8) * CARRY_SWITCH_HELD
+                            | (flash_prev as u8) * CARRY_FLASH_HELD;
                         // Walking back finds this level as it is left.
                         mapsnap::depart(launch.room_id);
                         return PlayExit::ChangeLevel(next);
