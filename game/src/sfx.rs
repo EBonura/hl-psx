@@ -56,8 +56,7 @@ pub const SLV_PAIN: u8 = 38;
 pub const SLV_DIE: u8 = 39;
 pub const BC_PAIN: u8 = 40;
 pub const BC_DIE: u8 = 41;
-#[allow(dead_code)] // completes the sound bank id table; no code names it
-pub const HEV_BELL: u8 = 42;
+// Slot 42 was the suit bell. In six small banks it now holds USE_CLICK.
 pub const GEIGER: u8 = 43; // radiation/toxic-zone click
 pub const HEV_ACTIVATE: u8 = 44; // suit power-on voice (pickup)
                                  // ids 45 and 46 held "health critical" and "near death"; hev.rs speaks them now
@@ -104,7 +103,8 @@ pub const XBOW_HITBOD: u8 = 85; // and into flesh
 pub const GRENADE_HIT: u8 = 86; // a grenade's bounce (grenade_hit1)
 pub const SATCHEL_BOUNCE: u8 = 87; // a satchel's (g_bounce2)
 pub const GRENADE_PIN: u8 = 88; // the pin of a hand grenade
-pub const WPN_SELECT: u8 = 89; // the HUD's weapon selection click
+pub const WPN_SELECT: u8 = wa::USE_CLICK_FULL as u8; // the HUD's weapon selection click
+pub(super) static mut USE_CLICK: u8 = MENU_MOVE;
 /// "No sound": past the bank, so `Hsfx` ignores it.
 pub const NO_SOUND: u8 = u8::MAX;
 pub const MENU_ACCEPT: u8 = BUTTON;
@@ -369,6 +369,7 @@ pub unsafe fn init_from_pack(pack: &[u8]) -> usize {
     let spu =
         (*core::ptr::addr_of_mut!(SPU)).insert(psx_spu::Spu::new(psx_io::periph::SpuDma::steal()));
     let ready = state().init_from_pack(spu, pack);
+    USE_CLICK = wa::use_click(pack, psx_pack::fnv1a32).unwrap_or(MENU_MOVE);
     // The bank plays on the pool's last voice: take it out of the rotation.
     state().reserve_pool_tail(BANK_VOICE);
     locate_bank_region(pack);

@@ -3550,6 +3550,7 @@ fn reference_rates(table: &'static str, map: &str) -> HashMap<&'static str, u32>
 }
 
 mod airlock;
+mod use_click;
 
 pub fn build_voices(valve: &Path, map_list: &str, output: &Path) -> Result<()> {
     cook_voices(valve, map_list, output, |_| true)
@@ -5154,6 +5155,7 @@ fn cook_voices(valve: &Path, map_list: &str, output: &Path, include: impl Fn(usi
         rates_report.extend(r);
     }
     airlock::restore(valve, map_list, &sfx_dir, output, &mut manifest, &mut unbanked, &mut rates_report)?;
+    use_click::restore(&sfx_dir, output, &manifest)?;
     fs::write(output.join("manifest.txt"), manifest.join("\n") + "\n")?;
     // What the bank audit left out, so the map cook keeps those entities (silent) and
     // the map's logic, and with it its saved-progress identity, does not change.

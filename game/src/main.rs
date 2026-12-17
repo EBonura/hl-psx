@@ -15003,7 +15003,7 @@ unsafe fn logic_try_use(
         if best == usize::MAX && best_prop == usize::MAX && !busy_talker {
             sfx::play(sfx::DRY);
         } else {
-            sfx::play_vol(sfx::MENU_MOVE, 2);
+            sfx::play_vol(sfx::USE_CLICK, 2);
         }
     }
     if best_prop != usize::MAX {

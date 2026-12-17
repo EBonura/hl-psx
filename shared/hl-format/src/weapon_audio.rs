@@ -81,6 +81,27 @@ pub const CORE_IDS: usize = 70;
 /// region. Every profile that has a region has it as its last entry.
 pub const REGION_ENTRY: usize = 90;
 
+/// PlayerUse shares the HUD's selection sample. A lightweight bank can
+/// carry it in the former suit bell slot. Old banks have silence there.
+pub const USE_CLICK_SMALL: usize = 42;
+pub const USE_CLICK_FULL: usize = 89;
+
+/// Called once on a validated core bank. Verify the encoded sample itself
+/// so a missing, stale or differently assigned slot keeps the menu click.
+pub fn use_click(pack: &[u8], hash: impl FnOnce(&[u8]) -> u32) -> Option<u8> {
+    let word = |i| Some(u32::from_le_bytes(pack.get(i..i + 4)?.try_into().ok()?) as usize);
+    let slot = match word(4)? {
+        CORE_IDS => USE_CLICK_SMALL,
+        n if n == REGION_ENTRY + 1 => USE_CLICK_FULL,
+        _ => return None,
+    };
+    if word(12 + slot * 8)? != 416 {
+        return None;
+    }
+    let at = word(8 + slot * 8)?;
+    (hash(pack.get(at..at.checked_add(416)?)?) == 0xfd4c_6b5f).then_some(slot as u8)
+}
+
 /// Bytes SPU RAM one sample of `adpcm_bytes` takes in a bank or the core: the
 /// ADPCM rounded up to a block, then the 16-byte parking tail.
 pub const fn spu_bytes(adpcm_bytes: usize) -> usize {

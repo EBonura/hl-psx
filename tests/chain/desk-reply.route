@@ -20,12 +20,12 @@ map c1a0
   @checkpoint busy
   @assert expr="i32(LOGIC_PLAYER_POS[0]) == 4 && i32(LOGIC_PLAYER_POS[2]) == 348 && i32(PROP_POS[27]) == -34 && i32(PROP_POS[29]) == 323"
   @assert expr="(u8(sched::TALK[9]) & 136) == 136 && u16(sched::TALK_UNTIL[9]) > u16(SIM_NOW)"
-  @assert expr="u8(LAST_CORE) == 65"
+  @assert expr="u8(LAST_CORE) == 42"
   @assert expr="u8(DECLINE_LEFT[0]) == 0"
   128
   2 use
   @checkpoint free
-  @assert expr="u8(LAST_CORE) == 65"
+  @assert expr="u8(LAST_CORE) == 42"
   @assert expr="u8(TALKING_PROP) == 9 && (u8(sched::TALK[9]) & 136) == 8 && u8(DECLINE_LEFT[0]) != 0"
   @face 1580 left
   4
