@@ -905,6 +905,19 @@ pub unsafe fn keep_now(cp: &save::Checkpoint) -> bool {
     ok
 }
 
+/// A manual save is taken between simulation steps. The previous step's
+/// think has run already. Leave the in-step clock alone for SaveTouch and
+/// changelevel, and make repeated saves from the same pause idempotent.
+#[cfg(not(feature = "semantic-input"))]
+#[optimize(size)]
+pub unsafe fn keep_manual(cp: &save::Checkpoint) -> bool {
+    let completed = DIMS.2;
+    DIMS.2 = completed.wrapping_add(1);
+    let kept = keep_now(cp);
+    DIMS.2 = completed;
+    kept
+}
+
 /// Leaving `room` by changelevel: file the map as it stands for a return.
 #[optimize(size)]
 pub unsafe fn depart(room: u16) {

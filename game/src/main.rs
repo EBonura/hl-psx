@@ -2455,7 +2455,7 @@ unsafe fn save_with_badge(
     let start = interrupts::vblank_count();
     // The map's progress goes to the card with the checkpoint, with every
     // visited map's, and stays in RAM as the point a death reloads.
-    if !mapsnap::keep_now(cp) {
+    if !mapsnap::keep_manual(cp) {
         return None;
     }
     let result = save::write(target, cp, mapsnap::card_bytes(), save_staging(), format);
@@ -2690,6 +2690,10 @@ fn run_pause_menu(fb: &mut DoubleBuffer) -> PauseExit {
         shown: fb.display_origin().1,
     };
     let st = unsafe {
+        // Actor damage after SaveTouch belongs to the completed frame.
+        // Use it both for the dead-player check and the card/Retry checkpoint.
+        LIVE_CHECKPOINT.health = LOGIC_PLAYER_HEALTH;
+        LIVE_CHECKPOINT.armor = LOGIC_PLAYER_ARMOR;
         if !PAUSE_REENTER {
             PAUSE_STATE = PauseState::NEW;
         }
@@ -45073,10 +45077,6 @@ fn play(
                 LOGIC_PLAYER_ARMOR = armor;
                 LOGIC_PLAYER_CLIP_AMMO = weapon.clip_display();
                 LOGIC_PLAYER_RESERVE_AMMO = weapon.reserve_display();
-                // A pause before the next step saves this finished frame.
-                // Actor attacks can change both values after SaveTouch.
-                LIVE_CHECKPOINT.health = health;
-                LIVE_CHECKPOINT.armor = armor;
             }
             #[cfg(feature = "reference-trace")]
             {
@@ -45213,12 +45213,7 @@ fn play(
             }
             telemetry_frame = telemetry_frame.wrapping_add(1);
             sim_frame_no = sim_frame_no.wrapping_add(1);
-            unsafe {
-                // SaveTouch and departure already ran at the current tick.
-                // A pause now resumes on the next think, not a second copy of this one.
-                mapsnap::note_dims(nlogic, nents, sim_frame_no as u16);
-                record_prop_anim_clips(&m, sim_frame_no);
-            }
+            unsafe { record_prop_anim_clips(&m, sim_frame_no) };
             ticks_this_visual = ticks_this_visual.saturating_add(1);
             unsafe {
                 let cam_y = step_smoothed_y(player.pos[1], player.on_ground);
