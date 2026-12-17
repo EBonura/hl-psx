@@ -15018,7 +15018,7 @@ unsafe fn logic_try_use(
                 prop_script_busy(pi),
                 prop_scientist_flag(pi, PROP_SCRIPT_NOINTERRUPT),
             );
-            if action != scientist_logic::FollowUse::Ignore
+            if PROP_HEALTH[pi] > 0
                 && scientist_logic::scientist_in_use_range(
                     player_pos,
                     PROP_POS[pi],
@@ -15032,7 +15032,7 @@ unsafe fn logic_try_use(
                 let vx = dot12(rot.m[0], delta);
                 let vy = dot12(rot.m[1], delta);
                 use scientist_logic::TalkerAim;
-                match scientist_logic::talker_aim(vx, vy, vz, in_line) {
+                match scientist_logic::talker_aim(vx, vy, vz, in_line, action) {
                     // The desk buzzer overlaps the guard. A silent guard
                     // must not take that button out of the candidate list.
                     TalkerAim::Busy => busy_talker = true,

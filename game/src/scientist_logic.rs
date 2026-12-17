@@ -865,8 +865,8 @@ pub fn player_use_score(vx: i32, vy: i32, vz: i32) -> Option<i32> {
     scientist_use_score(vx, vy, vz)
 }
 
-/// PlayerUse acknowledges a talker even while FollowerUse suppresses the
-/// reply during a scripted sentence. Keep usable controls available.
+/// PlayerUse acknowledges live talkers before FollowerUse checks speech,
+/// provocation or a non-interruptible cinematic. Keep controls available.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TalkerAim {
     Miss,
@@ -875,10 +875,10 @@ pub enum TalkerAim {
 }
 
 #[inline(always)]
-pub fn talker_aim(vx: i32, vy: i32, vz: i32, in_line: bool) -> TalkerAim {
+pub fn talker_aim(vx: i32, vy: i32, vz: i32, in_line: bool, action: FollowUse) -> TalkerAim {
     match scientist_use_score(vx, vy, vz) {
         None => TalkerAim::Miss,
-        Some(_) if in_line => TalkerAim::Busy,
+        Some(_) if in_line || action == FollowUse::Ignore => TalkerAim::Busy,
         Some(score) => TalkerAim::Ready(score),
     }
 }
@@ -1433,11 +1433,35 @@ mod tests {
         assert!(scientist_in_use_range([4, -204, 348], guard, 64));
         assert_eq!(scientist_bbox_delta([4, -176, 348], guard), [-22, 0, -9]);
         // c1a0, facing the guard at yaw 2474, then away at yaw 1574.
-        assert_eq!(talker_aim(12, 0, 20, true), TalkerAim::Busy);
-        assert!(matches!(talker_aim(12, 0, 20, false), TalkerAim::Ready(_)));
+        let action = FollowUse::Decline;
+        assert_eq!(talker_aim(12, 0, 20, true, action), TalkerAim::Busy);
+        assert!(matches!(
+            talker_aim(12, 0, 20, false, action),
+            TalkerAim::Ready(_)
+        ));
         for busy in [false, true] {
-            assert_eq!(talker_aim(22, 0, -8, busy), TalkerAim::Miss);
+            assert_eq!(talker_aim(22, 0, -8, busy, action), TalkerAim::Miss);
         }
+    }
+
+    #[test]
+    fn cowering_scientist_acknowledges_use_without_releasing_his_script() {
+        // c1a0c console-room checkpoint. Face the cowering scientist at
+        // 45 degrees between +x and -z, independently of his voice timer.
+        let actor = [200, -144, 40];
+        assert!(scientist_in_use_range([164, -108, 74], actor, 64));
+        assert_eq!(scientist_bbox_delta([164, -80, 74], actor), [20, 0, -18]);
+        let locked = follow_use(true, false, false, false, true, true);
+        assert_eq!(locked, FollowUse::Ignore);
+        assert_eq!(talker_aim(1, 0, 26, false, locked), TalkerAim::Busy);
+        assert_eq!(talker_aim(-2, 0, -27, false, locked), TalkerAim::Miss);
+        let free = follow_use(true, false, false, false, true, false);
+        assert!(matches!(
+            talker_aim(1, 0, 26, false, free),
+            TalkerAim::Ready(_)
+        ));
+        let provoked = follow_use(true, false, false, true, false, false);
+        assert_eq!(talker_aim(1, 0, 26, false, provoked), TalkerAim::Busy);
     }
 
     #[optimize(size)]
