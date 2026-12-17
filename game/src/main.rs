@@ -1109,6 +1109,18 @@ const PROP_WAIT_TILL_SEEN_BIT: u16 = 0x0400;
 /// Cook flag, bit 9 of the type word: SF_MONSTER_GAG.
 const PROP_TALK_GAG_BIT: u16 = 0x0200;
 
+/// CGenericMonster::Spawn makes a flag-4 puppet SOLID_NOT. Other
+/// passive humans can still be solid. Consult the placed actor's type
+/// word, since the model alone cannot distinguish the two cases.
+#[inline]
+unsafe fn prop_nonsolid_generic(m: &Map, pi: usize) -> bool {
+    if pi >= m.n_props || PROP_DORMANT[pi] & PROP_RUNTIME_PRISONER == 0 {
+        return false;
+    }
+    let ty = m.prop(pi).0;
+    ty as u8 == PROP_KIND[pi] && ty & hl_format::map::PROP_GENERIC_NONSOLID != 0
+}
+
 /// SF_MONSTER_GAG on a placed monster: CTalkMonster::FOkToSpeak always refuses, and
 /// CBaseMonster::RunAI plays no idle sound.
 #[inline]
@@ -26161,6 +26173,9 @@ unsafe fn prop_studio_hit_fraction(
     start: [i32; 3],
     end: [i32; 3],
 ) -> Option<i32> {
+    if prop_nonsolid_generic(m, pi) {
+        return None;
+    }
     nihilanth::note_shot(pi, start, end);
     prop_studio_segment(m, pi, start, end, 0)
 }
@@ -26500,6 +26515,7 @@ unsafe fn fire_hitscan(
         let ty = PROP_KIND[pi];
         if PROP_ACTIVE[pi] == 0
             || ty == PROP_TYPE_HOLO
+            || prop_nonsolid_generic(m, pi)
             || prop_start_health(ty) == 0
             || (PROP_HEALTH[pi] == 0 && !corpse_takes_hits(pi))
         {

@@ -12754,7 +12754,14 @@ fn collect_props_trimmed(
             } else {
                 0
             };
-        let type_word = ty | talk_prisoner | wait_till_seen | talk_gag;
+        // SF_GENERICMONSTER_NOTSOLID is a class-specific meaning of flag 4.
+        // Keep model and script lookup on the unmodified type above.
+        let nonsolid = if cls == "monster_generic" && model_type <= 1 && spawnflags & 4 != 0 {
+            hl_format::map::PROP_GENERIC_NONSOLID
+        } else {
+            0
+        };
+        let type_word = ty | talk_prisoner | wait_till_seen | talk_gag | nonsolid;
         out.push((type_word, origin, orientation, leaf, name_id, carry_id));
         if ty & DEAD == 0 && cls.starts_with("monster_") {
             if let Some((condition, target)) = monster_trigger_condition(block) {
@@ -24034,6 +24041,21 @@ mod tests {
     }
 
     #[test]
+    fn only_non_solid_generic_humans_exclude_the_model_from_weapon_traces() {
+        let ents = br#"
+        { "classname" "monster_generic" "model" "models/barney.mdl" "origin" "0 0 0" }
+        { "classname" "monster_generic" "model" "models/scientist.mdl" "origin" "0 0 0" "spawnflags" "256" }
+        { "classname" "monster_generic" "model" "models/scientist.mdl" "origin" "0 0 0" "spawnflags" "260" }
+        { "classname" "monster_barney" "origin" "0 0 0" "spawnflags" "4" }
+        "#;
+        let props = collect_props(ents, &[], &[], &[], 1.0, &mut vec![], &mut vec![]);
+        assert_eq!(props[0].0, 0x1001);
+        assert_eq!(props[1].0, 0x1000);
+        assert_eq!(props[2].0, 0x1100);
+        assert_eq!(props[3].0, 1);
+    }
+
+    #[test]
     fn opening_generic_models_resolve_to_reused_and_dedicated_types() {
         let scientist = r#""classname" "monster_generic" "model" "models/scientist.mdl""#;
         let barney = r#""classname" "monster_generic" "model" "models/barney.mdl""#;
@@ -24059,7 +24081,7 @@ mod tests {
         let props = collect_props(ents, &[], &[], &[], 1.0, &mut names, &mut Vec::new());
 
         assert_eq!(props.len(), 3); // live Barney also owns a dormant Glock slot
-        assert_eq!(props[0].0, 0x1000 | 1, "monster_generic has no Barney AI");
+        assert_eq!(props[0].0, 0x1101, "passive, non-solid Barney model");
         assert_eq!(props[0].4, 1);
         assert_eq!(props[1].0, 1);
         assert_eq!(props[1].4, 2);

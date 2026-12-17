@@ -79,6 +79,10 @@ pub mod gib_model {
 }
 
 pub mod map {
+    /// Type word bit 8: a human-model monster_generic with
+    /// SF_GENERICMONSTER_NOTSOLID. The passive flag alone allows solid puppets.
+    pub const PROP_GENERIC_NONSOLID: u16 = 0x0100;
+
     /// First of pull_needle, give_shot and return_needle in model-roster.txt.
     /// The scripted sitter has only five common slots before these clips.
     pub const fn heal_slot(ty: u8) -> Option<usize> {
