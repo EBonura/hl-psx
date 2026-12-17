@@ -1235,6 +1235,31 @@ pub fn slave_schedule(state: u8, conds: u32, mem: u8, ahead: bool, danger: bool,
     get_schedule(&SLAVE, state, conds, mem, ahead)
 }
 
+pub const HOUND_RADIUS: i32 = 384;
+
+/// Keep the 1.1 bonus per other member through distance falloff. Use Q6
+/// for radial distance so crossing a damage threshold between whole
+/// world units does not grant an extra point.
+#[inline(always)]
+pub fn hound_damage(base: u8, pack: i32, distance2: i32) -> u8 {
+    if distance2 >= HOUND_RADIUS * HOUND_RADIUS {
+        return 0;
+    }
+    let tenths = base as i32 * (10 + 11 * (pack - 1));
+    let remaining = HOUND_RADIUS * 64 - psx_math::int32::isqrt_i32(distance2 << 12);
+    (tenths * remaining / (10 * HOUND_RADIUS * 64)).min(255) as u8
+}
+
+/// A leader may have four members, but the original only specifies
+/// distinct colours for sizes 2–4 and uses the solo colour otherwise.
+#[inline(always)]
+pub const fn hound_colour(pack: i32) -> u8 {
+    match pack {
+        2..=4 => (pack - 1) as u8,
+        _ => 0,
+    }
+}
+
 /// monster_houndeye: CHoundeye::GetScheduleOfType's fixed picks over CSquadMonster's chase
 /// failure (the sleep, the wakes and the failures in combat: `hound_schedule_of_type`). Its
 /// FCanActiveIdle says yes (no squad member holds a hint node: none ever does).
@@ -2059,6 +2084,19 @@ mod tests {
         assert_eq!(scientist_ideal_state(ST_IDLE, ST_IDLE, C_NEW_ENEMY, true, 0, false), (ST_COMBAT, false));
         assert_eq!(SCHEDULES[S_SCI_COVER as usize].tasks[0], [T_SET_FAIL_SCHEDULE, SCHED_PANIC]);
         assert_eq!(SCHEDULES[S_SCI_PANIC as usize].tasks[2][0], T_SCREAM);
+    }
+
+    #[test]
+    fn sonic_damage_keeps_the_squad_bonus_through_distance_falloff() {
+        for (pack, full, colour) in [(1, 10, 0), (2, 21, 1), (3, 32, 2), (4, 43, 3), (5, 54, 0)] {
+            assert_eq!(hound_damage(10, pack, 0), full);
+            assert_eq!(hound_colour(pack), colour);
+            assert_eq!(hound_damage(10, pack, 384 * 384), 0);
+        }
+        assert_eq!(hound_damage(15, 2, 6 * 6), 31);
+        assert_eq!(hound_damage(15, 5, 0), 81);
+        // c1a1b corridor next to prop 7 at the canal entrance.
+        assert_eq!(hound_damage(10, 1, 107 * 107 + 27 * 27 + 36 * 36), 6);
     }
 
     #[test]

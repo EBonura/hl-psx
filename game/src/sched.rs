@@ -2849,23 +2849,22 @@ unsafe fn squad_mate(pi: usize, q: usize) -> bool {
     SQUAD[q] == SQUAD[pi] && PROP_ACTIVE[q] != 0 && PROP_HEALTH[q] != 0
 }
 
-/// The blast's pack: every living houndeye within 1,024 units (itself included), 1 to 4.
+/// SonicAttack reads SquadCount. The recruitment radius only matters when
+/// forming the squad. Nearby independent actors confer no blast bonus.
 #[link_section = ".text.kit.hound.hound_pack"]
 unsafe fn hound_pack(cx: &Ctx) -> i32 {
-    let pos = PROP_POS[cx.pi];
+    if !in_squad(cx.pi) {
+        return 1;
+    }
     let mut n = 0;
     let mut q = 0usize;
-    while q < cx.nprops {
-        if PROP_KIND[q] == PROP_TYPE_HOUNDEYE
-            && PROP_ACTIVE[q] != 0
-            && PROP_HEALTH[q] > 0
-            && dist2_3(PROP_POS[q], pos) < 1024 * 1024
-        {
+    while q < cx.nprops.min(LIVE_PROPS) {
+        if PROP_KIND[q] == PROP_TYPE_HOUNDEYE && squad_mate(cx.pi, q) {
             n += 1;
         }
         q += 1;
     }
-    n.clamp(1, 4)
+    n.clamp(1, 5)
 }
 
 /// CSquadMonster::StartMonster, on a squad monster's first think: one that can lead
@@ -3220,12 +3219,8 @@ unsafe fn hound_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
                 let pick = (pos[0] ^ pos[2] ^ SIM_NOW as i32) & 1;
                 species::cue(if pick == 0 { SP::HE_WARM1 } else { SP::HE_WARM3 }, pos);
             } else if left == 4 {
-                // The pack the port measured (every living houndeye within 1,024 units, up to
-                // four) where SonicAttack takes SquadCount: OPEN.md.
                 let pack = hound_pack(cx);
-                let dmg = skill_hit(Sk::HoundeyeBlast) as i32;
-                let squad = dmg * (10 + 11 * (pack.min(4) - 1)) / 10;
-                houndeye_blast(cx.m, pi, 384, squad.min(255) as u8, pack);
+                houndeye_blast(cx.m, pi, skill_hit(Sk::HoundeyeBlast), pack);
                 sfx::play_world(sfx::HE_BLAST, pos);
             } else if left == 1 {
                 // The rest: madidle2 while the cooldown runs (the threat display that follows).

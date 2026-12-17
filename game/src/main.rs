@@ -28083,29 +28083,32 @@ unsafe fn blast_sees(
 /// A houndeye's sonic wave (`CHoundeye::SonicAttack`): everything that can be
 /// hurt inside `radius` except other houndeyes takes `damage` less its share of
 /// the distance. The player who is out of sight takes half; an actor out of
-/// sight takes nothing (so a houndeye next door hurts no one). Breakables and
-/// pushables, which retail hurts through walls, are not reached yet. The two
+/// sight takes nothing. Breakables and pushables take damage through walls. The two
 /// blast circles are coloured by `pack`.
 #[inline(never)]
 #[optimize(size)]
 #[link_section = ".text.kit.hound.houndeye_blast"]
-unsafe fn houndeye_blast(m: &Map, pi: usize, radius: i32, dmg: u8, pack: i32) {
+unsafe fn houndeye_blast(m: &Map, pi: usize, dmg: u8, pack: i32) {
+    let radius2 = sched_core::HOUND_RADIUS * sched_core::HOUND_RADIUS;
+    // SonicAttack measures from the hound's origin to the target's
+    // centre. Visibility is a separate trace from above the ground.
+    let origin = PROP_POS[pi];
     let src = prop_target(PROP_KIND[pi], PROP_POS[pi]);
-    let falloff = |d: i32, full: i32| (full * (radius - d).max(0) / radius).clamp(0, 255) as u8;
+    let falloff = |d2: i32| sched_core::hound_damage(dmg, pack, d2);
     let body = [
         LOGIC_PLAYER_POS[0],
         LOGIC_PLAYER_POS[1] + 18,
         LOGIC_PLAYER_POS[2],
     ];
-    let d = isqrt_i32(dist2_3(body, src));
-    if d < radius {
-        let mut scaled = falloff(d, dmg as i32);
+    let d2 = dist2_3(LOGIC_PLAYER_POS, origin);
+    if d2 < radius2 {
+        let mut scaled = falloff(d2);
         if !blast_line_clear(m, src, body) {
             scaled /= 2;
         }
         PENDING_PLAYER_DAMAGE = PENDING_PLAYER_DAMAGE.saturating_add(scaled as u16);
         hev::pend(hev::Kind::Sonic);
-        note_damage_direction(src);
+        note_damage_direction(origin);
     }
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let mut q = 0usize;
@@ -28117,9 +28120,9 @@ unsafe fn houndeye_blast(m: &Map, pi: usize, radius: i32, dmg: u8, pack: i32) {
             && prop_start_health(PROP_KIND[q]) != 0
         {
             let t = prop_target(PROP_KIND[q], PROP_POS[q]);
-            let d = isqrt_i32(dist2_3(t, src));
-            if d < radius && blast_line_clear(m, src, t) {
-                let scaled = falloff(d, dmg as i32);
+            let d2 = dist2_3(t, origin);
+            if d2 < radius2 && blast_line_clear(m, src, t) {
+                let scaled = falloff(d2);
                 if scaled != 0 {
                     // DMG_SONIC | DMG_ALWAYSGIB (houndeye.cpp SonicAttack).
                     DMG_ALWAYSGIB = true;
@@ -28138,9 +28141,9 @@ unsafe fn houndeye_blast(m: &Map, pi: usize, radius: i32, dmg: u8, pack: i32) {
             // least its health, as a club does (corpse_club). A dead houndeye is still
             // a monster_houndeye and is skipped like a live one.
             let t = prop_target(PROP_KIND[q], PROP_POS[q]);
-            let d = isqrt_i32(dist2_3(t, src));
-            if d < radius && blast_line_clear(m, src, t) {
-                let scaled = falloff(d, dmg as i32);
+            let d2 = dist2_3(t, origin);
+            if d2 < radius2 && blast_line_clear(m, src, t) {
+                let scaled = falloff(d2);
                 if scaled != 0 {
                     corpse_club(q, scaled);
                 }
@@ -28156,12 +28159,7 @@ unsafe fn houndeye_blast(m: &Map, pi: usize, radius: i32, dmg: u8, pack: i32) {
         if ENT_ACTIVE[ei] != 0 && ENT_BRUSH_LOGIC[ei] != u16::MAX {
             let li = ENT_BRUSH_LOGIC[ei] as usize;
             if li < m.n_logic && LOGIC_KIND[li] == map::LOGIC_FUNC_BREAKABLE {
-                let d = isqrt_i32(dist2_3(blast_brush_center(ei), src));
-                let scaled = if d < radius {
-                    falloff(d, dmg as i32)
-                } else {
-                    0
-                };
+                let scaled = falloff(dist2_3(blast_brush_center(ei), origin));
                 if scaled != 0 {
                     damage_brush_ent(m, m.n_logic, nents, ei, scaled, false, SIM_NOW);
                 }
@@ -38084,7 +38082,7 @@ static mut RENDER_PHASE_Q12: i32 = 0;
 #[optimize(size)]
 unsafe fn spawn_sonic_rings(m: &Map, feet: [i32; 3], pack: i32) {
     let slot = SONIC_RING_CURSOR as usize % MAX_SONIC_RINGS;
-    SONIC_RINGS[slot] = (feet, SIM_NOW, (pack.clamp(1, 4) - 1) as u8);
+    SONIC_RINGS[slot] = (feet, SIM_NOW, sched_core::hound_colour(pack));
     let mid = [feet[0], feet[1] + SONIC_RING_HEIGHT / 2, feet[2]];
     let mut i = 0i32;
     while i < SONIC_RING_SEGMENTS {
