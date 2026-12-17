@@ -424,3 +424,19 @@ fn c1a1f_headcrab_can_see_over_the_lip_without_raising_its_hit_point() {
     assert_eq!(sight_height(59, 12), 20);
     assert_eq!(sight_height(5, 36), 36);
 }
+
+#[test]
+fn c1a1b_houndeye_can_aim_below_the_overhang_but_cannot_see_through_it() {
+    use crate::{combat_defs::MODEL_DEFS, senses::sight_height};
+    let Some(m) = load_room("data/rooms/room_28.psxc") else { return };
+    let (kind, feet, _, _) = m.prop(7);
+    assert_eq!((kind, feet), (6, [224, -216, -608]));
+    let target = MODEL_DEFS[6].target_h;
+    assert_eq!(target, 20);
+    let eye = sight_height(6, target);
+    assert_eq!(eye, 27);
+    let from = |h| [feet[0], feet[1] + h, feet[2]];
+    let crouched_eye = [-49, -186, -517];
+    assert!(phys::line_clear_world(m, from(target), crouched_eye));
+    assert!(!phys::line_clear_world(m, from(eye), crouched_eye));
+}

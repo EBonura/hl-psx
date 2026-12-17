@@ -1253,17 +1253,20 @@ pub fn hound_can_blast(dx: i32, dz: i32, dy: i32, half_height: i32, yaw: u16) ->
     (dx * fx + dz * fz) * 10 >= length_q6 * (3 * 64)
 }
 
-/// Keep the 1.1 bonus per other member through distance falloff. Use Q6
-/// for radial distance so crossing a damage threshold between whole
-/// world units does not grant an extra point.
+/// Keep the 1.1 bonus per other member through distance falloff. The
+/// truncated Q6 root can overestimate damage by at most one point even
+/// at the largest packed skill. Check its exact squared cutoff.
 #[inline(always)]
 pub fn hound_damage(base: u8, pack: i32, distance2: i32) -> u8 {
-    if distance2 >= HOUND_RADIUS * HOUND_RADIUS {
+    if distance2 < 0 || distance2 >= HOUND_RADIUS * HOUND_RADIUS {
         return 0;
     }
     let tenths = base as i32 * (10 + 11 * (pack - 1));
     let remaining = HOUND_RADIUS * 64 - psx_math::int32::isqrt_i32(distance2 << 12);
-    (tenths * remaining / (10 * HOUND_RADIUS * 64)).min(255) as u8
+    let whole = tenths * remaining / (10 * HOUND_RADIUS * 64);
+    let cutoff = (HOUND_RADIUS * (tenths - whole * 10)) as u64;
+    let over = distance2 as u64 * (tenths * tenths) as u64 > cutoff * cutoff;
+    (whole - over as i32).min(255) as u8
 }
 
 /// A leader may have four members, but the original only specifies
@@ -2127,6 +2130,9 @@ mod tests {
         assert_eq!(hound_damage(15, 5, 0), 81);
         // c1a1b corridor next to prop 7 at the canal entrance.
         assert_eq!(hound_damage(10, 1, 107 * 107 + 27 * 27 + 36 * 36), 6);
+        // Prop 1 at 332.80024 units, just past the 332.8 threshold.
+        assert_eq!(hound_damage(15, 1, 110756), 1);
+        assert_eq!(hound_damage(15, 1, 110755), 2);
     }
 
     #[test]

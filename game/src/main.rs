@@ -28093,17 +28093,18 @@ unsafe fn houndeye_blast(m: &Map, pi: usize, dmg: u8, pack: i32) {
     // SonicAttack measures from the hound's origin to the target's
     // centre. Visibility is a separate trace from above the ground.
     let origin = PROP_POS[pi];
-    let src = prop_target(PROP_KIND[pi], PROP_POS[pi]);
+    let src = prop_sight_origin(PROP_KIND[pi], origin);
+    let sight = &MOVERS[..MOVER_COUNT.min(MAX_ENTS + 1)];
     let falloff = |d2: i32| sched_core::hound_damage(dmg, pack, d2);
-    let body = [
+    let eye = [
         LOGIC_PLAYER_POS[0],
-        LOGIC_PLAYER_POS[1] + 18,
+        LOGIC_PLAYER_POS[1] + LOGIC_PLAYER_VIEW_HEIGHT,
         LOGIC_PLAYER_POS[2],
     ];
     let d2 = dist2_3(LOGIC_PLAYER_POS, origin);
     if d2 < radius2 {
         let mut scaled = falloff(d2);
-        if !blast_line_clear(m, src, body) {
+        if !actor_sight_clear(m, sight, src, eye) {
             scaled /= 2;
         }
         PENDING_PLAYER_DAMAGE = PENDING_PLAYER_DAMAGE.saturating_add(scaled as u16);
@@ -28121,7 +28122,7 @@ unsafe fn houndeye_blast(m: &Map, pi: usize, dmg: u8, pack: i32) {
         {
             let t = prop_target(PROP_KIND[q], PROP_POS[q]);
             let d2 = dist2_3(t, origin);
-            if d2 < radius2 && blast_line_clear(m, src, t) {
+            if d2 < radius2 && actor_sight_clear(m, sight, src, prop_eye(m, q)) {
                 let scaled = falloff(d2);
                 if scaled != 0 {
                     // DMG_SONIC | DMG_ALWAYSGIB (houndeye.cpp SonicAttack).
@@ -28142,7 +28143,7 @@ unsafe fn houndeye_blast(m: &Map, pi: usize, dmg: u8, pack: i32) {
             // a monster_houndeye and is skipped like a live one.
             let t = prop_target(PROP_KIND[q], PROP_POS[q]);
             let d2 = dist2_3(t, origin);
-            if d2 < radius2 && blast_line_clear(m, src, t) {
+            if d2 < radius2 && actor_sight_clear(m, sight, src, prop_eye(m, q)) {
                 let scaled = falloff(d2);
                 if scaled != 0 {
                     corpse_club(q, scaled);

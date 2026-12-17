@@ -2884,14 +2884,9 @@ unsafe fn squad_pre(cx: &mut Ctx) -> bool {
     false
 }
 
-/// Where a squad monster looks from for SquadRecruit (origin + view_ofs): the houndeye 16
-/// up, the others at their target height.
+/// SquadRecruit traces from the leader's view offset at both ends.
 fn squad_eye(kind: u8) -> i32 {
-    if kind == PROP_TYPE_HOUNDEYE {
-        16
-    } else {
-        model_def(kind).target_h
-    }
+    senses::sight_height(kind, model_def(kind).target_h)
 }
 
 /// SquadRecruit(1024, 4): every squad monster `senses::squad_recruits` accepts within 1,024
