@@ -527,6 +527,9 @@ const LIVE_PROPS: usize = CARRY_MAILBOX_FIRST;
 const CARRY_GLOBAL_BIT: u16 = 0x8000;
 const CARRY_ID_NONE: u16 = u16::MAX;
 const CARRY_TRAIN_TAG: u8 = 0xfe;
+// Barney only uses base states 0..=3. His suspicion memory travels in bit 2
+// of the mailbox state, below the four talker flags.
+const CARRY_BARNEY_SUSPICIOUS: u8 = 4;
 const _: () = assert!(CARRY_MAILBOX_FIRST == 113);
 const _: () = assert!(CARRY_CAPACITY <= logic_state::CARRY_COUNT_MASK as usize);
 const MAX_SPRITE_INSTANCES: usize = 160;
@@ -9992,8 +9995,13 @@ unsafe fn snapshot_transition_actors(m: &Map, nlogic: usize, landmark: LandmarkN
         } else {
             PROP_LOGIC_LINK[pi]
         };
+        // A living guard's first accidental hit sets a memory bit in the
+        // shared runtime byte. It does not make him dormant.
+        let suspicious = kind == PROP_TYPE_BARNEY
+            && PROP_HEALTH[pi] != 0
+            && PROP_DORMANT[pi] == PROP_RUNTIME_BARNEY_SUSPICIOUS;
         if PROP_ACTIVE[pi] == 0
-            || PROP_DORMANT[pi] != 0
+            || (PROP_DORMANT[pi] != 0 && !suspicious)
             || carry_id == 0
             || carry_id == CARRY_ID_NONE
             || !carry_actor_capable(kind)
@@ -10056,6 +10064,8 @@ unsafe fn snapshot_transition_actors(m: &Map, nlogic: usize, landmark: LandmarkN
         );
         let carry_state = if kind == 8 {
             hecu_grenades::carry_state(carry_base_state, hecu_grenades::weapons(sched::WAIT_UNTIL[pi]))
+        } else if suspicious {
+            carry_state | CARRY_BARNEY_SUSPICIOUS
         } else {
             carry_state
         };
@@ -10463,6 +10473,12 @@ unsafe fn restore_transition_actors(
     let mut slot = 0usize;
     while slot < logic_state::carry_record_count(requested).min(CARRY_CAPACITY) {
         let (kind, health, packed_state, carry_id, rel, yaw) = carry_mail_read(slot);
+        let suspicious = kind == PROP_TYPE_BARNEY && packed_state & CARRY_BARNEY_SUSPICIOUS != 0;
+        let packed_state = if suspicious {
+            packed_state & !CARRY_BARNEY_SUSPICIOUS
+        } else {
+            packed_state
+        };
         let (state, following, provoked, predisaster, hello_said) = if kind == 8 {
             (packed_state & 15, false, false, false, false)
         } else {
@@ -10516,7 +10532,7 @@ unsafe fn restore_transition_actors(
             landmark_origin[2] + rel[2] as i32,
         ];
         PROP_ACTIVE[pi] = 1;
-        PROP_DORMANT[pi] = 0;
+        PROP_DORMANT[pi] = if suspicious { PROP_RUNTIME_BARNEY_SUSPICIOUS } else { 0 };
         PROP_KIND[pi] = kind;
         PROP_POS[pi] = pos;
         PROP_YAW[pi] = yaw;
