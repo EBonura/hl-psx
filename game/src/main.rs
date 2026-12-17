@@ -20054,19 +20054,22 @@ unsafe fn talk_hurt_by_player(pi: usize) {
 #[inline(never)]
 #[optimize(size)]
 unsafe fn alert_friends(m: &Map, movers: &[phys::Mover], nprops: usize, vi: usize) {
-    let from = [PROP_POS[vi][0], PROP_POS[vi][1] + 36, PROP_POS[vi][2]];
+    // EnumFriends traces from the victim's origin, including glass.
+    // Unlike FindNearestFriend it admits living scripted witnesses.
+    let from = PROP_POS[vi];
     let mut fi = 0usize;
     while fi < nprops {
-        if fi != vi && PROP_ACTIVE[fi] != 0 && PROP_HEALTH[fi] != 0 && prop_is_human(PROP_KIND[fi])
-        {
-            prop_scientist_set_flag(fi, PROP_SCI_FOLLOWING, false);
-            let p = PROP_POS[fi];
-            if PROP_SCRIPT_MODE[fi] == 0
-                && actor_sight_clear(m, movers, from, [p[0], p[1] + 40, p[2]])
-            {
+        if fi != vi && PROP_ACTIVE[fi] != 0 && PROP_HEALTH[fi] != 0 && prop_is_talker(fi) {
+            let to = scientist_logic::talker_hull_top(PROP_POS[fi]);
+            if actor_line_clear(m, movers, from, to) {
                 prop_scientist_set_flag(fi, PROP_SCI_PROVOKED, true);
                 #[cfg(feature = "interaction-probe")]
                 reference_trace::probe(SIM_NOW as u32, "alerted", "", fi as i32);
+            }
+            // LimitFollowers runs after AlertFriends. Only an unprovoked
+            // follower speaks when dismissed, even if hidden from the victim.
+            if prop_scientist_flag(fi, PROP_SCI_FOLLOWING) {
+                stop_follower(fi, SIM_NOW);
             }
         }
         fi += 1;
@@ -20324,7 +20327,7 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
     let health_before = PROP_HEALTH[pi];
     // CTalkMonster excludes barnacle victims from both the warning and
     // the death alert. Check the live captor before death clears its link.
-    let hit_talker = player_inflicted && prop_is_human(PROP_KIND[pi]);
+    let hit_talker = player_inflicted && prop_is_talker(pi);
     let alert_talkers = hit_talker && !(PROP_STATE[pi] == barnacle::HELD && barnacle::still_held(pi));
     PROP_HEALTH[pi] = PROP_HEALTH[pi].saturating_sub(dmg);
     let cond = monster_damage::conditions(dmg, NEXT_HIT_GROUP);

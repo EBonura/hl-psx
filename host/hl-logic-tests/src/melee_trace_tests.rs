@@ -505,3 +505,38 @@ fn c1a1b_vortigaunt_strike_is_blocked_by_the_door_until_finalbust() {
     assert!(contact(1438, -410, 4096).is_none());
     assert!(contact(1497, -373, 4096).is_none());
 }
+
+#[test]
+fn c1a1b_vent_witness_has_a_death_trace_but_no_warning_trace() {
+    use crate::scientist_logic::talker_hull_top;
+    let Some(m) = load_room("data/rooms/room_28.psxc") else { return };
+    let (kind, victim, _, _) = m.prop(8);
+    assert_eq!((kind, victim), (0, [-304, -216, -696]));
+    let vent = m.logic(55);
+    assert_eq!(m.logic_name(vent.targetname), "vent_pull");
+    assert_eq!(vent.arg0, m.prop_name(11));
+    let witness = talker_hull_top(vent.origin);
+    assert_eq!(witness, [-493, 1, -725]);
+    // EnumFriends starts at the victim's feet. FindNearestFriend starts
+    // at the top of the same hull and meets the lip of the vent.
+    assert!(phys::line_clear_world(m, victim, witness));
+    assert!(!phys::line_clear_world(m, talker_hull_top(victim), witness));
+}
+
+#[test]
+fn c1a1b_friend_traces_stop_at_the_intact_glass_break_pane() {
+    use crate::scientist_logic::talker_hull_top;
+    let Some(m) = load_room("data/rooms/room_28.psxc") else { return };
+    let ei = (0..m.n_ents).find(|&i| m.entity(i).submodel == 1).unwrap();
+    let mut pane = mover(m, ei);
+    assert_ne!(m.entity(ei).blend, 0);
+    pane.head0 |= phys::MOVER_SIGHT_GLASS;
+    let victim = [720, -216, -608];
+    let witness = talker_hull_top([720, -216, -490]);
+    for from in [victim, talker_hull_top(victim)] {
+        assert!(phys::line_clear_world(m, from, witness));
+        assert!(phys::line_clear_movers_sight(m, &[pane], from, witness));
+        assert!(!phys::line_clear_movers(m, &[pane], from, witness));
+        assert!(phys::line_clear_movers(m, &[], from, witness));
+    }
+}

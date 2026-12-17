@@ -929,6 +929,14 @@ pub fn scientist_in_use_range(player: [i32; 3], origin: [i32; 3], radius: i32) -
 }
 
 #[optimize(size)]
+/// CTalkMonster checks a standing friend's origin with z replaced by
+/// absmax.z. SetObjectCollisionBox expands the 72-unit hull by one.
+#[inline(always)]
+pub fn talker_hull_top(mut pos: [i32; 3]) -> [i32; 3] {
+    pos[1] += 73;
+    pos
+}
+
 /// Vector from the player eye to the nearest point of a standing scientist's
 /// GoldSrc 32x32x72 bbox, matching UTIL_ClampVectorToBox.
 #[inline]

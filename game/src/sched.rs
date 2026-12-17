@@ -224,7 +224,7 @@ pub(crate) unsafe fn friend_shot(m: &Map, sight: &[phys::Mover], nprops: usize, 
 #[inline(never)]
 #[optimize(size)]
 unsafe fn nearest_friend(m: &Map, sight: &[phys::Mover], nprops: usize, vi: usize) -> usize {
-    let from = [PROP_POS[vi][0], PROP_POS[vi][1] + 72, PROP_POS[vi][2]];
+    let from = scientist_logic::talker_hull_top(PROP_POS[vi]);
     let mut best = usize::MAX;
     let mut best_d2 = scientist_logic::TALK_RANGE_MIN * scientist_logic::TALK_RANGE_MIN;
     let mut fi = 0usize;
@@ -232,13 +232,13 @@ unsafe fn nearest_friend(m: &Map, sight: &[phys::Mover], nprops: usize, vi: usiz
         if fi != vi
             && PROP_ACTIVE[fi] != 0
             && PROP_HEALTH[fi] != 0
-            && prop_is_human(PROP_KIND[fi])
-            && PROP_SCRIPT_MODE[fi] == 0
+            && prop_is_talker(fi)
+            && !prop_script_busy(fi)
             && PROP_STATE[fi] != barnacle::HELD
         {
-            let to = [PROP_POS[fi][0], PROP_POS[fi][1] + 72, PROP_POS[fi][2]];
+            let to = scientist_logic::talker_hull_top(PROP_POS[fi]);
             let d2 = dist2_3(from, to);
-            if d2 < best_d2 && actor_sight_clear(m, sight, from, to) {
+            if d2 < best_d2 && actor_line_clear(m, sight, from, to) {
                 best = fi;
                 best_d2 = d2;
             }
