@@ -1154,6 +1154,35 @@ pub static SLAVE: Species = Species {
     fail_melee: true,
 };
 
+/// Rotate `cur` toward `target` by at most `rate` (12-bit units), the short way.
+pub(crate) fn turn_toward(cur: u16, target: u16, rate: u16) -> u16 {
+    let diff = (target.wrapping_sub(cur) & 0xFFF) as i32;
+    let signed = if diff > 2048 { diff - 4096 } else { diff };
+    let step = signed.clamp(-(rate as i32), rate as i32);
+    ((cur as i32 + step) & 0xFFF) as u16
+}
+
+/// CBaseMonster::GetIdealState keeps the best sound's origin as an ideal
+/// yaw. A higher priority interrupt must not redirect a turn to the player.
+pub fn slave_alert_goal(
+    table: u8, has_enemy: bool, flags: u32, kind: u8, pos: [i32; 3], source: [i32; 3],
+) -> Option<u16> {
+    if table != S_ALERT_FACE || has_enemy || flags & C_HEAR_SOUND == 0 || kind != SND_PLAYER
+        || flags & (C_NEW_ENEMY | C_SEE_ENEMY | C_LIGHT_DAMAGE | C_HEAVY_DAMAGE) != 0
+    {
+        return None;
+    }
+    let dx = source[0] - pos[0];
+    let dz = source[2] - pos[2];
+    if dx == 0 && dz == 0 { None } else { Some(psx_math::atan2_q12(dx, dz)) }
+}
+
+/// CISlave::SetYawSpeed at ACT_IDLE is 50. ChangeYaw doubles it at
+/// 20 ticks per second, giving 5 degrees per tick (57 of 4096).
+pub fn slave_alert_turn(yaw: u16, goal: u16) -> u16 {
+    turn_toward(yaw, goal, 57)
+}
+
 /// CISlave::GetSchedule: a danger sound sends it to cover from the sound in any state; in
 /// combat, under 20 health (`weak`) and out of claw reach, a hit or an enemy that sees it
 /// facing it (`faced`) sends it to cover from the enemy. Else CBaseMonster's.
@@ -1784,6 +1813,41 @@ mod tests {
         assert_eq!(pick(ST_ALERT, 0, false), S_ALERT_STAND);
         // A failed chase spits.
         assert_eq!(SCHEDULES[S_SQUID_CHASE_ENEMY as usize].tasks[0], [T_SET_FAIL_SCHEDULE, SCHED_RANGE_ATTACK1]);
+    }
+
+    #[test]
+    fn c1a1b_idle_vortigaunt_faces_the_jump_without_acquiring_an_enemy() {
+        let pos = [1541, -248, -416];
+        let at = [1451, -208, -440];
+        let mut sounds = crate::senses::Sounds::EMPTY;
+        sounds.landing(at, 10 * 64, true);
+        let idle = &SCHEDULES[S_IDLE_STAND as usize];
+        let (source, kind) = sounds.heard_kind(pos, idle.sounds).unwrap();
+        let flags = idle.interrupts & C_HEAR_SOUND;
+        assert_eq!(get_ideal_state(ST_IDLE, ST_IDLE, flags, false, kind), ST_IDLE);
+        let ty = slave_schedule(ST_IDLE, flags, 0, false, false, false, false);
+        let table = schedule_of_type(&SLAVE, ty, 0, flags);
+        assert_eq!(table, S_ALERT_FACE);
+        let goal = slave_alert_goal(table, false, flags, kind, pos, source).unwrap();
+        assert_eq!(goal, 2936);
+        let mut yaw = 3072;
+        for next in [3015, 2958, 2936] {
+            yaw = slave_alert_turn(yaw, goal);
+            assert_eq!(yaw, next);
+        }
+        assert_eq!(slave_alert_turn(10, 4090), 4090);
+        assert_ne!(SCHEDULES[table as usize].interrupts & C_NEW_ENEMY, 0);
+        let interrupt = SCHEDULES[table as usize].interrupts & C_NEW_ENEMY;
+        let reacting = get_ideal_state(ST_IDLE, ST_IDLE, interrupt, true, 0);
+        assert_eq!(reacting, ST_COMBAT);
+        assert_eq!(slave_schedule(reacting, interrupt, 0, false, false, false, false), SCHED_WAKE_ANGRY);
+        assert_eq!(slave_alert_goal(table, false, flags | C_LIGHT_DAMAGE, kind, pos, source), None);
+        assert_eq!(slave_alert_goal(table, true, flags, kind, pos, source), None);
+        assert_eq!(slave_alert_goal(S_WAKE_ANGRY, false, flags, kind, pos, source), None);
+        assert_eq!(slave_alert_goal(table, false, C_NEW_ENEMY | flags, kind, pos, source), None);
+        assert_eq!(slave_alert_goal(table, false, 0, kind, pos, source), None);
+        assert_eq!(slave_alert_goal(table, false, flags, SND_DANGER, pos, source), None);
+        assert_eq!(slave_alert_goal(table, false, flags, kind, pos, pos), None);
     }
 
     #[test]

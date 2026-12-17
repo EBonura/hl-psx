@@ -604,6 +604,11 @@ unsafe fn memory(pi: usize) -> u8 {
 #[inline(always)]
 unsafe fn change(pi: usize, s: u8) {
     SCHED[pi] = s;
+    if s == S_ALERT_FACE && PROP_KIND[pi] == 9 {
+        // This schedule has no WAIT. Reuse its task word for the ideal
+        // yaw, clearing it even when entered from a flinch.
+        WAIT_UNTIL[pi] = u16::MAX;
+    }
     TASK[pi] = 0;
     FAIL[pi] = SCHED_NONE;
     SHOW[pi] |= NO_CLIP;
@@ -726,10 +731,12 @@ pub(crate) unsafe fn think(
     // listens for (ISoundMask) that its schedule hears (iSoundMask). The player's own sound
     // slot stays the tentacle's.
     let mut sound = 0;
+    let mut source = [0; 3];
     if in_pvs || st == ST_COMBAT {
         let mask = h.sound_mask & SCHEDULES[SCHED[pi] as usize].sounds;
         if mask != 0 {
-            if let Some((_, kind)) = noise_heard_kind(PROP_POS[pi], mask) {
+            if let Some((at, kind)) = noise_heard_kind(PROP_POS[pi], mask) {
+                source = at;
                 conds |= C_HEAR_SOUND;
                 sound = kind;
             }
@@ -779,6 +786,11 @@ pub(crate) unsafe fn think(
             };
             let table = (h.of_type)(&mut cx, ty, conds);
             change(pi, table);
+            if PROP_KIND[pi] == 9 && table == S_ALERT_FACE {
+                if let Some(goal) = slave_alert_goal(table, has_enemy, flags, sound, PROP_POS[pi], source) {
+                    WAIT_UNTIL[pi] = goal;
+                }
+            }
             conds &= C_STANDING;
         }
         let t = TASK[pi];
@@ -872,8 +884,9 @@ unsafe fn start_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
             Step::Running
         }
         T_WAIT_INDEFINITE | T_WAIT_PVS => Step::Running,
-        // Facing: the senses already turned the actor to its enemy (the port's actors turn
-        // at once), so the ideal yaw is reached.
+        T_FACE_IDEAL if SCHED[pi] == S_ALERT_FACE && PROP_KIND[pi] == 9
+            && WAIT_UNTIL[pi] != u16::MAX => Step::Running,
+        // Enemy facing is already handled by the senses.
         T_FACE_IDEAL | T_FACE_ENEMY | T_FACE_HINTNODE => Step::Done,
         // The cry itself is monster_voice's, on the same think.
         T_SOUND_WAKE => {
@@ -1161,6 +1174,12 @@ unsafe fn run_task(cx: &mut Ctx, h: &Hooks, task: Task) -> Step {
     let pi = cx.pi;
     let [op, arg] = task;
     match op {
+        T_FACE_IDEAL => {
+            let goal = WAIT_UNTIL[pi];
+            let yaw = slave_alert_turn(prop_yaw_value(PROP_YAW[pi]), goal);
+            PROP_YAW[pi] = prop_with_yaw(PROP_YAW[pi], yaw);
+            if yaw == goal { Step::Done } else { Step::Running }
+        }
         T_WAIT | T_WAIT_RANDOM | T_WAIT_FACE_ENEMY => {
             if time_reached(SIM_NOW, WAIT_UNTIL[pi]) {
                 Step::Done

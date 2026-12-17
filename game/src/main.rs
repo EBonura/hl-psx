@@ -17198,13 +17198,7 @@ fn yaw_from_vec(dx: i32, dz: i32) -> u16 {
     atan2_q12(dx, dz)
 }
 
-/// Rotate `cur` toward `target` by at most `rate` (12-bit units), the short way.
-fn turn_toward(cur: u16, target: u16, rate: u16) -> u16 {
-    let diff = (target.wrapping_sub(cur) & 0xFFF) as i32;
-    let signed = if diff > 2048 { diff - 4096 } else { diff };
-    let step = signed.clamp(-(rate as i32), rate as i32);
-    ((cur as i32 + step) & 0xFFF) as u16
-}
+use sched_core::turn_toward;
 
 /// Advance every actor's clip bookkeeping (PROP_ANIM_CLIP / PROP_ANIM_START)
 /// at the end of a simulation tick, with the tick number the next frames draw
