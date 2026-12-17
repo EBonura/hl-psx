@@ -12343,6 +12343,15 @@ unsafe fn tick_scripted_actor(
         }
         return true;
     }
+    if scripted_mode == scientist_logic::SCRIPT_SCANNER_RETRY {
+        // SCHED_FAIL stops, waits two seconds, then waits for the client's
+        // PVS. Keep possession and retry the walk, without firing outputs.
+        if in_player_pvs && time_reached(SIM_NOW, PROP_SCRIPT_PLAY_UNTIL[pi]) {
+            let li = prop_script_li(pi);
+            script_assign_actor(m, li, m.logic(li), pi, SIM_NOW);
+        }
+        return true;
+    }
     if scripted_mode == scientist_logic::SCRIPT_PAIR_WAIT {
         PROP_STATE[pi] = PROP_STATE_IDLE;
         if !script_wait_for_partner(m, pi, false) {
@@ -12469,6 +12478,14 @@ unsafe fn tick_scripted_actor(
             waypoint_goal
         };
         let arrived = if move_timed_out {
+            if PROP_SCRIPT_LI[pi] != u16::MAX && scientist_logic::scanner_mark_blocked(
+                m.logic(prop_script_li(pi)).arg1, goal, LOGIC_PLAYER_POS, LOGIC_PLAYER_HALF_HEIGHT,
+            ) {
+                PROP_STATE[pi] = PROP_STATE_IDLE;
+                PROP_SCRIPT_MODE[pi] = scientist_logic::SCRIPT_SCANNER_RETRY;
+                PROP_SCRIPT_PLAY_UNTIL[pi] = SIM_NOW.wrapping_add(scientist_logic::SCRIPT_SCANNER_RETRY_TICKS);
+                return true;
+            }
             // Route/floor approximation may fail on an exotic set-piece.
             // Planting at a deterministic deadline is preferable to suppressing
             // this script's completion outputs forever.

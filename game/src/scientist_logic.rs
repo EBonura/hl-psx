@@ -236,6 +236,22 @@ pub const SCRIPT_MOVE_START_ACTIVE_TICKS: u8 = 5;
 /// TASK_FACE_SCRIPT/TASK_FACE_IDEAL. It is outside the authored m_fMoveTo
 /// range and lives in the existing script-mode byte.
 pub const SCRIPT_FACE_MODE: u8 = 6;
+/// The three c1a1b scanner walks carry a distinct cooked selector. At a
+/// failed route deadline, only block a plant if Gordon occupies the mark
+/// even one unit short of the goal (CheckLocalMove's final WALK_MOVE).
+#[inline(always)]
+pub fn scanner_mark_blocked(
+    movement: u16, mark: [i32; 3], center: [i32; 3], half_height: i32,
+) -> bool {
+    movement == hl_format::logic::SCANNER_SITTER_WALK
+        && (center[0] - mark[0]).abs() < 31
+        && (center[2] - mark[2]).abs() < 31
+        && (center[1] - mark[1] - 36).abs() < half_height + 35
+}
+
+pub const SCRIPT_SCANNER_RETRY: u8 = 5;
+pub const SCRIPT_SCANNER_RETRY_TICKS: u16 = 40;
+
 /// Planted at a shared script mark, still waiting to start the gesture.
 pub const SCRIPT_PAIR_WAIT: u8 = 7;
 
@@ -1652,6 +1668,26 @@ mod tests {
                 assert_eq!(script_actor_eligible(1, 1, 1, true, 20, false, d, r),
                     d2 <= (r as i64).pow(2));
             }
+        }
+    }
+
+    #[test]
+    fn occupied_retinal_mark_cannot_be_used_as_a_timeout_teleport() {
+        let walk = hl_format::logic::SCANNER_SITTER_WALK;
+        let mark = [117, -64, -710];
+        let blocks = |p| scanner_mark_blocked(walk, mark, p, 36);
+        // Real blocked i13co #5 and i14fo #2 versus clear #6 and #8.
+        assert!(blocks([92, -28, -695]));
+        assert!(blocks([147, -28, -692]));
+        assert!(!blocks([118, -28, -597]));
+        assert!(!blocks([132, -28, -599]));
+        assert!(blocks([87, -28, -740]));
+        assert!(!blocks([86, -28, -740]));
+        assert!(!blocks([147, -28, -741]));
+        assert!(scanner_mark_blocked(walk, mark, [117, -46, -710], 18));
+        assert!(!scanner_mark_blocked(walk, mark, [117, 25, -710], 18));
+        for other in [0, 1, 2, 3, 4, 5, walk + 1] {
+            assert!(!scanner_mark_blocked(other, mark, [117, -28, -710], 36));
         }
     }
 
