@@ -34,7 +34,7 @@ pub struct Kit {
 /// the reserve growth weighed against each map's headroom, c4a1b's kits as before; a map reads
 /// only its own kits' code, so a place costs no load time); a slot is the larger of the kit's
 /// retail and development linked sizes plus 64 bytes, rounded up to 128.
-pub const KITS: [Kit; 19] = [
+pub const KITS: [Kit; 20] = [
     // AH-64 (monster_apache): flight, guns and rockets.
     Kit {
         name: "apache",
@@ -188,6 +188,14 @@ pub const KITS: [Kit; 19] = [
         classes: &["monster_headcrab", "monster_babycrab"],
         types: &[2, 59],
     },
+    // PA playback on the two opening maps with a texture-backed voice extension.
+    Kit {
+        name: "radio",
+        offset: 2304,
+        slot: 5248,
+        classes: &[],
+        types: &[],
+    },
 ];
 
 /// Bit of the kit named `name` (a const: an unknown name fails the build).
@@ -244,6 +252,7 @@ pub const ROACH: Set = bit("roach");
 pub const SQUID: Set = bit("squid");
 pub const ZOMBIE: Set = bit("zombie");
 pub const CRAB: Set = bit("crab");
+pub const RADIO: Set = bit("radio");
 
 /// Bytes of the world arena's head the kits in `set` reserve: the end of the last one's slot,
 /// padded to whole sectors (the core reads whole sectors). The model audit takes it from the

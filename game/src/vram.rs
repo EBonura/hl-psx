@@ -88,6 +88,12 @@ const _: () = assert!(
 pub const EMPTY_MATERIAL_PUB: TextureMaterial = TextureMaterial::new(0, 0);
 
 static mut ATLAS: TextureWindowAtlas<PAGES> = TextureWindowAtlas::new();
+
+#[inline(always)]
+pub unsafe fn reserve_radio(pages: usize) -> bool {
+    let atlas = &mut *core::ptr::addr_of_mut!(ATLAS);
+    (1..=pages).all(|page| atlas.reserve_empty_page() == Some(page))
+}
 static mut CLUTS: ClutRowAllocator<CLUT_ROWS> = ClutRowAllocator::new(CLUT_BASE_Y);
 
 /// Where the room's 8 bit (sky) textures go. Each takes half of a whole

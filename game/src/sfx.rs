@@ -464,7 +464,14 @@ pub unsafe fn has_window() -> bool {
 #[inline(never)]
 unsafe fn staged(id: u8) -> Option<([u8; 2], psx_asset::Audio<'static>)> {
     let window = WINDOW?;
-    Some((window.slots, psx_asset::Audio::from_bytes(window.clip(id)?).ok()?))
+    let data = if let Some(clip) = window.clip(id) {
+        clip
+    } else if crate::kit::loaded(crate::kit::kits::RADIO) {
+        crate::radio::fetch(window, id)?
+    } else {
+        return None;
+    };
+    Some((window.slots, psx_asset::Audio::from_bytes(data).ok()?))
 }
 
 /// The room's speech holds line `id`.

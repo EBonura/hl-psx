@@ -51,6 +51,14 @@ fn word(bytes: &[u8], at: usize) -> Option<usize> {
 }
 
 impl<'a> Window<'a> {
+    /// A radio strip in a room's private VRAM pages. The caller must validate
+    /// both coordinates against the active reservation before reading it.
+    pub fn radio(self, id: u8) -> Option<(u16, u16)> {
+        let v = word(self.data.get(..COUNT * 4)?, id as usize * 4)? as u32;
+        if v >> 24 != 0x80 { return None; }
+        Some(((v >> 8) as u16, v as u8 as u16))
+    }
+
     /// Offsets are relative to the table. Zero keeps a resident sample.
     pub fn clip(self, id: u8) -> Option<&'a [u8]> {
         let at = word(self.data.get(..COUNT * 4)?, usize::from(id) * 4)?;

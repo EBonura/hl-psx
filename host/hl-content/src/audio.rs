@@ -1,3 +1,4 @@
+mod radio;
 use crate::generators::bsp_entities;
 use crate::Result;
 use hl_format::music;
@@ -5039,6 +5040,23 @@ fn cook_voices(valve: &Path, map_list: &str, output: &Path, include: impl Fn(usi
         let mut window = stage_replies(valve, &bsp, map_index as u16, sentences, &planned, &mut blobs)?;
         if !hev_room.is_empty() {
             window = Some(crate::voice_window::append_hev(window, map_index as u16, &hev_room));
+        }
+        // The original two groups cannot fit in SPU RAM together with this map's effects.
+        // Keep every directly banked phrase. Stage the rest using reserved texture columns.
+        if matches!((map_index, map_name), (7, "c1a0a") | (17, "c1a1f")) {
+            let keys: Vec<_> = planned.iter().map(|p| p.entry.key.as_str()).collect();
+            let mut extra = Vec::new();
+            for key in &speaker[lines..] {
+                let source = concat_sources(valve, &key.wavs)?.ok_or("missing PA recording")?;
+                extra.push((key.key.clone(), cook_psau(&source, SPEAKER_RATE_FLOOR, false)));
+            }
+            let pixels = radio::assign(map_index, &keys, &mut blobs,
+                window.as_mut().ok_or("missing radio speech window")?, &extra)?;
+            for (i, (name, _)) in extra.iter().enumerate() {
+                manifest.push(format!("{map_index}|{}|{name}", keys.len() + i));
+            }
+            fs::write(output.join(format!("radio_{map_index}.hpa")), &pixels)?;
+            println!("  {map_name}: {} further PA announcements backed by {} VRAM bytes", extra.len(), pixels.len());
         }
         let pack = hsfx(&blobs);
         if before != predicted || pack.len() > before || before > budget {

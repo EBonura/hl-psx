@@ -2074,6 +2074,19 @@ fn cook_rooms(repository: &Path, valve: &Path, bins: &HostBins) -> Result<()> {
             append_speech(&mut room, &window, index as u16)?;
             fs::write(&world, room)?;
         }
+        // Keep the radio in the existing HLTX read. This is part of the raw texture
+        // chunk, inside both compression and the per-map kit/overlay envelopes.
+        if matches!(index, 7 | 17) {
+            let radio = fs::read(voices.join(format!("radio_{index}.hpa")))?;
+            let mut texture = fs::read(&textures)?;
+            if radio.len() != (if index == 7 { 10 } else { 7 }) * 32768 ||
+                texture.len() % 4 != 0 || texture.get(..4) != Some(b"HLTX") {
+                return Err(format!("invalid PA staging for {map}").into());
+            }
+            texture.extend_from_slice(&radio);
+            texture.extend_from_slice(b"HPA1");
+            fs::write(&textures, texture)?;
+        }
         println!("  room_{}/{} = {map}", index * 2, index * 2 + 1);
     }
     validate_world_subdivision_report(&subdivision_report, &map_names)?;

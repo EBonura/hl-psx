@@ -165,6 +165,8 @@ mod settings;
 mod ambient_ramp;
 mod sfx;
 mod speaker;
+mod radio;
+mod radio_order;
 mod sprite;
 use psx_goldsrc::telemetry;
 mod tram_logic;
@@ -41732,7 +41734,7 @@ fn play_load_world(
 
     draw_next_loading_screen(fb);
     loadmark::mark(loadmark::at::TEX_READ);
-    let tex_bytes = unsafe { streamed_map_bytes(tex_len) };
+    let tex_bytes = unsafe { radio::upload(launch.room_id, streamed_map_bytes(tex_len)).unwrap_or(&[]) };
     telemetry::stage_begin(telemetry::stage::VRAM_UPLOAD);
     let (room_texs, tex_failed) = match unsafe {
         vram::upload_tex_chunk_append_raw(

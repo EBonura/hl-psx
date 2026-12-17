@@ -1,10 +1,8 @@
 //! CSpeaker with a sentence group (its `preset`, or a group `message`): a random
 //! line of the group now and then (SpeakerThink), switched by ToggleUse.
 //!
-//! The cook banks the group's lines into the SPU the rest of the map leaves
-//! and lists them as the record's aux targets (local voice ids). A speaker
-//! keeps its timing and its hold on talk even when none of its lines is
-//! banked, as the retail one would around the same moments.
+//! Aux targets are room-local speech IDs. The two opening groups include
+//! clips staged on demand and consume a shuffled cycle before refilling.
 
 use crate::map;
 use hl_format::ambient::{
@@ -98,19 +96,23 @@ pub unsafe fn tick(m: &map::Map, now: u16) {
             } else {
                 let rec = m.logic(s.li as usize);
                 #[cfg_attr(not(feature = "interaction-probe"), allow(unused_variables))]
-                let id = if rec.aux_count != 0 {
-                    let pick = crate::impact_rng().below(rec.aux_count as u32) as usize;
+                let (id, played) = if rec.aux_count != 0 {
+                    let pick = if crate::kit::loaded(crate::kit::kits::RADIO) {
+                        crate::radio::pick(rec.aux_count, now)
+                    } else {
+                        crate::impact_rng().below(rec.aux_count as u32) as usize
+                    };
                     let id = m.logic_aux(rec.first_aux + pick).target as u8;
-                    crate::sfx::play_voice_authored(
+                    let ticks = crate::sfx::play_voice_authored(
                         id,
                         rec.origin,
                         rec.flags,
                         rec.sound1,
                         crate::sfx::speech_owner_logic(s.li as usize),
                     );
-                    id
+                    (id, ticks != 0)
                 } else {
-                    u8::MAX
+                    (u8::MAX, false)
                 };
                 #[cfg(feature = "interaction-probe")]
                 crate::reference_trace::probe_vals(
@@ -119,6 +121,10 @@ pub unsafe fn tick(m: &map::Map, now: u16) {
                     &[s.li as i32, id as i32, rec.aux_count as i32],
                 );
                 s.next = now.wrapping_add(between(SPEAKER_NEXT_TICKS));
+                if !played {
+                    k += 1;
+                    continue;
+                }
                 // g_talkWaitTime: no one talks for 5 s.
                 crate::TALKING_PROP = crate::TALKING_PROP_SPEAKER;
                 crate::TALKING_UNTIL = now

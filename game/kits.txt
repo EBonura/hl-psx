@@ -8,7 +8,7 @@ c0a0c push
 c0a0d push
 c0a0e seated
 c1a0 seated push
-c1a0a seated
+c1a0a seated radio
 c1a0b seated
 c1a0c seated zombie crab
 c1a0d seated
@@ -17,7 +17,7 @@ c1a1 zombie crab
 c1a1a zombie crab
 c1a1b hound push zombie crab
 c1a1c hound push squid zombie crab
-c1a1f push zombie crab
+c1a1f push zombie crab radio
 c1a2 push roach zombie crab
 c1a2a roach zombie crab
 c1a2b push squid zombie crab
