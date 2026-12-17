@@ -14953,12 +14953,11 @@ unsafe fn logic_try_use(
     }
 
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
+    let mut busy_talker = false;
     let mut pi = 0usize;
     while pi < nprops {
-        if prop_is_human(PROP_KIND[pi])
-            && PROP_ACTIVE[pi] != 0
-            && !sched::in_scripted_line(pi)
-        {
+        if prop_is_human(PROP_KIND[pi]) && PROP_ACTIVE[pi] != 0 {
+            let in_line = sched::in_scripted_line(pi);
             let following = prop_scientist_flag(pi, PROP_SCI_FOLLOWING);
             let action = scientist_logic::follow_use(
                 PROP_HEALTH[pi] > 0,
@@ -14981,12 +14980,17 @@ unsafe fn logic_try_use(
                 let vz = dot12(rot.m[2], delta);
                 let vx = dot12(rot.m[0], delta);
                 let vy = dot12(rot.m[1], delta);
-                if let Some(score) = scientist_logic::scientist_use_score(vx, vy, vz) {
-                    if score < best_score {
+                use scientist_logic::TalkerAim;
+                match scientist_logic::talker_aim(vx, vy, vz, in_line) {
+                    // The desk buzzer overlaps the guard. A silent guard
+                    // must not take that button out of the candidate list.
+                    TalkerAim::Busy => busy_talker = true,
+                    TalkerAim::Ready(score) if score < best_score => {
                         best = usize::MAX;
                         best_prop = pi;
                         best_score = score;
                     }
+                    _ => {}
                 }
             }
         }
@@ -14996,7 +15000,7 @@ unsafe fn logic_try_use(
     // PlayerUse clicks on the press: the select tick when something is in
     // reach, the deny tick when nothing is.
     if edge {
-        if best == usize::MAX && best_prop == usize::MAX {
+        if best == usize::MAX && best_prop == usize::MAX && !busy_talker {
             sfx::play(sfx::DRY);
         } else {
             sfx::play_vol(sfx::MENU_MOVE, 2);

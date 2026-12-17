@@ -803,6 +803,24 @@ pub fn player_use_score(vx: i32, vy: i32, vz: i32) -> Option<i32> {
     scientist_use_score(vx, vy, vz)
 }
 
+/// PlayerUse acknowledges a talker even while FollowerUse suppresses the
+/// reply during a scripted sentence. Keep usable controls available.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TalkerAim {
+    Miss,
+    Busy,
+    Ready(i32),
+}
+
+#[inline(always)]
+pub fn talker_aim(vx: i32, vy: i32, vz: i32, in_line: bool) -> TalkerAim {
+    match scientist_use_score(vx, vy, vz) {
+        None => TalkerAim::Miss,
+        Some(_) if in_line => TalkerAim::Busy,
+        Some(score) => TalkerAim::Ready(score),
+    }
+}
+
 #[optimize(size)]
 /// GoldSrc scientist PlayerUse view gate: normalized forward dot strictly >0.7.
 #[inline]
@@ -1345,6 +1363,19 @@ mod tests {
     fn npc_use_radius_measures_hull_not_floor_origin() {
         assert!(scientist_in_use_range([0, 36, 0], [75, 0, 0], 64));
         assert!(!scientist_in_use_range([0, 36, 0], [81, 0, 0], 64));
+    }
+
+    #[test]
+    fn desk_guard_acknowledges_use_but_does_not_interrupt_his_sentence() {
+        let guard = [-34, -204, 323];
+        assert!(scientist_in_use_range([4, -204, 348], guard, 64));
+        assert_eq!(scientist_bbox_delta([4, -176, 348], guard), [-22, 0, -9]);
+        // c1a0, facing the guard at yaw 2474, then away at yaw 1574.
+        assert_eq!(talker_aim(12, 0, 20, true), TalkerAim::Busy);
+        assert!(matches!(talker_aim(12, 0, 20, false), TalkerAim::Ready(_)));
+        for busy in [false, true] {
+            assert_eq!(talker_aim(22, 0, -8, busy), TalkerAim::Miss);
+        }
     }
 
     #[optimize(size)]
