@@ -236,20 +236,19 @@ impl Port {
     #[inline(always)]
     unsafe fn hold(
         &mut self,
-        mut phase: u8,
-        mut target: u8,
-        mut clip: u8,
-        mut start: u16,
-        mut born: u16,
-        mut extra: [u8; 4],
+        phase: u8,
+        target: u8,
+        clip: u8,
+        start: u16,
+        born: u16,
+        extra: [u8; 4],
     ) {
-        self.b(&mut phase);
-        self.b(&mut target);
-        self.b(&mut clip);
-        self.w(&mut start);
-        self.w(&mut born);
-        for b in &mut extra {
-            self.b(b);
+        let [sl, sh] = start.to_le_bytes();
+        let [bl, bh] = born.to_le_bytes();
+        let [a, b, c, d] = extra;
+        let mut row: [u8; HOLD_BYTES] = [phase, target, clip, sl, sh, bl, bh, a, b, c, d];
+        for byte in &mut row {
+            self.b(byte);
         }
     }
 }
