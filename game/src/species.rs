@@ -1175,8 +1175,26 @@ pub(crate) unsafe fn squid_bout_tick(
     let next = left - 1;
     PROP_AI_TIMER[pi] = (t & 0x60) | (next & 31) | ((next & 32) << 2);
     if t & 32 == 0 && left == 25 {
-        let from = prop_eye(m, pi);
-        let dir = dir_q12(from, aim);
+        let from = throwable::squid_mouth(pos, prop_yaw_value(PROP_YAW[pi]));
+        // The enemy's view offset, rather than the usual body target.
+        let target = PROP_AI_TARGET[pi];
+        let eye = if target == PROP_TARGET_PLAYER {
+            let [x, y, z] = LOGIC_PLAYER_POS;
+            [x, y + LOGIC_PLAYER_VIEW_HEIGHT, z]
+        } else if (target as usize) < PROP_COUNT.min(CARRY_MAILBOX_FIRST) {
+            prop_eye(m, target as usize)
+        } else {
+            aim
+        };
+        // Local draw so a miss doesn't shift unrelated combat decisions.
+        // +/-0.05 horizontally, -0.05..0 vertically, in Q12.
+        let mut rng = LcgRng::new(((pi as u32) << 16) | SIM_NOW as u32);
+        let spread = [
+            rng.below(409) as i32 - 204,
+            -(rng.below(205) as i32),
+            rng.below(409) as i32 - 204,
+        ];
+        let dir = throwable::squid_spit_dir(from, eye, spread);
         let slot = spawn_projectile_dir(PROJ_SPIT, skill_hit(Sk::SquidSpit), from, dir, true);
         PROJECTILES[slot].owner = pi as u8;
         cue_or(SP::BC_SPIT, sfx::HC_ATTACK, pos);

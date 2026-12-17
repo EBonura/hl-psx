@@ -27698,15 +27698,22 @@ unsafe fn spawn_projectile_dir(
             j += 1;
         }
     }
+    // Spit has its own mouth position and narrow post-aim spread. Flooring
+    // the components adds a systematic drift to the 45-unit steps.
+    let bias = if kind == PROJ_SPIT { 2048 } else { 0 };
     let mut vel = [
-        (dir[0] * speed) >> 12,
-        (dir[1] * speed) >> 12,
-        (dir[2] * speed) >> 12,
+        (dir[0] * speed + bias) >> 12,
+        (dir[1] * speed + bias) >> 12,
+        (dir[2] * speed + bias) >> 12,
     ];
     if gravity && kind != PROJ_M203 {
         vel[1] += speed / 3; // toss it up a little for an arc
     }
-    let muzzle_forward = if kind == PROJ_M203 { 16 } else { 24 };
+    let muzzle_forward = match kind {
+        PROJ_SPIT => 0,
+        PROJ_M203 => 16,
+        _ => 24,
+    };
     PROJECTILES[slot] = Projectile {
         active: true,
         pos: [

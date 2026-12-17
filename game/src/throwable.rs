@@ -1,6 +1,5 @@
-//! Throw velocity and bounce rules for the lobbed weapons (hand grenade,
-//! satchel, MP5 grenade). Pure integer arithmetic over units per tick, so the
-//! host logic tests run the exact code the console runs.
+//! Projectile launch, flight and bounce rules. Pure integer arithmetic
+//! over units per tick, so host tests run the same code as the console.
 //!
 //! Reference behaviour, written down rather than copied:
 //! * The hand grenade leaves the hand at `(90 + elevation) * 6.5` units/s,
@@ -124,6 +123,31 @@ pub fn satchel_velocity(fwd: [i32; 3], player_vel: [i32; 3]) -> [i32; 3] {
     ]
 }
 
+/// BSQUID_AE_SPIT uses the model's mouth, not an offset along the shot.
+/// Forward and right are measured from the current facing, even mid-turn.
+#[inline(always)]
+pub fn squid_mouth(pos: [i32; 3], yaw: u16) -> [i32; 3] {
+    let (fx, fz) = (sin_q12(yaw), cos_q12(yaw));
+    [
+        pos[0] + ((37 * fx + 8 * fz + 2048) >> 12),
+        pos[1] + 23,
+        pos[2] + ((37 * fz - 8 * fx + 2048) >> 12),
+    ]
+}
+
+/// The three spread offsets are added *after* normalizing, with no
+/// second normalization. Vertical spread is downward only (world Y).
+#[inline(always)]
+pub fn squid_spit_dir(from: [i32; 3], eye: [i32; 3], spread: [i32; 3]) -> [i32; 3] {
+    let [x, y, z] = [eye[0] - from[0], eye[1] - from[1], eye[2] - from[2]];
+    let d2 = x * x + y * y + z * z;
+    // Sub-unit length matters near the 64-unit ranged threshold.
+    let scale = if d2 < 1 << 23 { 16 } else { 1 };
+    let len = isqrt_i32(d2 * scale * scale).max(1);
+    let axis = |v| (v * scale * 4096) / len;
+    [axis(x) + spread[0], axis(y) + spread[1], axis(z) + spread[2]]
+}
+
 /// Ticks after launch at which a rocket's motor lights (0.4 s) and the
 /// first second of boost that follows ends.
 #[allow(dead_code)] // read by the host runner
@@ -236,6 +260,20 @@ pub fn bounce_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canal_glob_starts_at_the_mouth_and_preserves_post_aim_spread() {
+        let squid = [-750, -3040, 854];
+        assert_eq!(squid_mouth(squid, 2981), [-788, -3017, 857]);
+        let mouth = squid_mouth(squid, 3072);
+        assert_eq!(mouth, [-787, -3017, 862]);
+        let ahead = [-941, -3017, 862];
+        assert_eq!(squid_spit_dir(mouth, ahead, [204, -204, -204]), [-3892, -204, -204]);
+        let standing = squid_spit_dir(mouth, [-941, -2976, 858], [0; 3]);
+        let ducked = squid_spit_dir(mouth, [-941, -3010, 858], [0; 3]);
+        assert_eq!(standing.map(|d| (d * 45 + 2048) >> 12), [-43, 12, -1]);
+        assert_eq!(ducked.map(|d| (d * 45 + 2048) >> 12), [-45, 2, -1]);
+    }
 
     #[test]
     fn short_tap_waits_out_the_pin_pull_without_restarting_the_fuse() {
