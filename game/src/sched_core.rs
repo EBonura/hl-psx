@@ -1111,6 +1111,34 @@ pub static BULLSQUID: Species = Species {
     fail_melee: false,
 };
 
+/// CheckEnemy uses the closest of the enemy's origin, head and feet. CheckAttacks
+/// can set both spit and melee bits in the overlap. GetSchedule prefers a ready spit.
+#[inline(always)]
+pub fn squid_attack_conditions(
+    flat2: i32,
+    dy: i32,
+    half_height: i32,
+    dot: i32,
+    running: bool,
+    ready: bool,
+    lethal_whip: bool,
+) -> u32 {
+    let height = dy.abs();
+    if height > 256 || flat2 > 784 * 784 {
+        return 0;
+    }
+    let nearest = height.min((height - half_height).abs());
+    let d2 = flat2 + nearest * nearest;
+    let mut flags = 0;
+    if ready && dot >= 2048 && d2 > 64 * 64 && d2 <= 784 * 784 && !(running && d2 >= 512 * 512) {
+        flags |= C_CAN_RANGE_ATTACK1;
+    }
+    if dot >= 2868 && d2 <= 85 * 85 {
+        flags |= if lethal_whip { C_CAN_MELEE_ATTACK1 } else { C_CAN_MELEE_ATTACK2 };
+    }
+    flags
+}
+
 /// CBullsquid::GetSchedule: a hurt alert squid hops round; in combat a first sight of a
 /// headcrab (`sees_crab`: a new hated enemy and the dance not yet done) makes it dance, and
 /// it spits, whips, bites or chases, never flinching. Everything else is CBaseMonster's.
@@ -1795,6 +1823,40 @@ mod tests {
         };
         assert_eq!(schedule_of_type(&s, SCHED_IDLE_STAND, 0, 0), S_ACTIVE_IDLE);
         assert_eq!(schedule_of_type(&s, SCHED_IDLE_STAND, 3, 0), S_IDLE_STAND);
+    }
+
+    #[test]
+    fn canal_bullsquid_can_bite_during_spit_cooldown_but_must_face_the_target() {
+        let pick = |d, dot, ready| squid_attack_conditions(d * d, 36, 36, dot, false, ready, false);
+        assert_eq!(pick(64, 2868, true), C_CAN_MELEE_ATTACK2);
+        assert_eq!(pick(65, 2868, true), C_CAN_MELEE_ATTACK2 | C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(85, 2868, false), C_CAN_MELEE_ATTACK2);
+        assert_eq!(pick(86, 2868, false), 0);
+        assert_eq!(pick(64, 2867, true), 0);
+        assert_eq!(pick(65, 2048, true), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(65, 2047, true), 0);
+        // The ledge, relative to c1a1c's placed squid (-750, 854, -2988).
+        assert_eq!(squid_attack_conditions(79 * 79 + 25 * 25, -16, 36, 3733, false, false, false), C_CAN_MELEE_ATTACK2);
+        assert_eq!(squid_attack_conditions(35 * 35 + 51 * 51, -16, 36, 2803, false, false, false), 0);
+    }
+
+    #[test]
+    fn bullsquid_checks_the_nearest_hull_point_and_raw_origin_height_for_spit() {
+        let pick = |d, dy, half, run| squid_attack_conditions(d * d, dy, half, 4096, run, true, true);
+        let both = C_CAN_RANGE_ATTACK1 | C_CAN_MELEE_ATTACK1;
+        // Headcrab, standing and crouched player at the edge of whip range.
+        assert_eq!(pick(85, -12, 12, false), both);
+        assert_eq!(pick(85, 36, 36, false), both);
+        assert_eq!(pick(85, 36, 18, false), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(85, 0, 36, false), both);
+        assert_eq!(pick(60, 100, 36, false), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(511, 36, 36, true), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(512, 36, 36, true), 0);
+        assert_eq!(pick(511, 80, 36, true), 0);
+        assert_eq!(pick(784, 36, 36, false), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(784, 37, 36, false), 0);
+        assert_eq!(pick(100, -256, 36, false), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(100, 257, 36, false), 0);
     }
 
     #[test]

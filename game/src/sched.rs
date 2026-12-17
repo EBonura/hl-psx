@@ -2519,10 +2519,8 @@ unsafe fn squid_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: b
     ty
 }
 
-/// CBullsquid's attack checks as the port measured them: while no bout runs, a bite (or the
-/// whip when it would kill) within 64 units of the seen enemy, else a spit within 784 units,
-/// not from a run beyond 512, when the last spit's wait is over (it sets the next: half a
-/// second standing, five seconds on the move).
+/// CBullsquid::CheckRangeAttack1 starts the spit cooldown on eligibility,
+/// even if a different schedule wins this think.
 #[link_section = ".text.kit.squid.squid_attacks"]
 unsafe fn squid_attacks(cx: &mut Ctx) -> u32 {
     let pi = cx.pi;
@@ -2530,37 +2528,26 @@ unsafe fn squid_attacks(cx: &mut Ctx) -> u32 {
     if (t & 31) | ((t >> 2) & 32) != 0 {
         return 0;
     }
-    if cx.d2 <= 64 * 64 {
-        let victim = if cx.target == PROP_TARGET_PLAYER {
-            *cx.health
-        } else {
-            PROP_HEALTH[cx.target as usize] as u16
-        };
-        return if victim <= skill_hit(Sk::SquidWhip) as u16 {
-            C_CAN_MELEE_ATTACK1
-        } else {
-            C_CAN_MELEE_ATTACK2
-        };
-    }
-    let running = PROP_STATE[pi] == PROP_STATE_MOVE;
-    // CBullsquid::CheckRangeAttack1 also needs the enemy within 60 degrees of its facing
-    // (flDot >= 0.5, flat) and no more than 256 units above or below it.
-    let facing = enemy_dot(cx) >= 2048;
-    let origin = if cx.target == PROP_TARGET_PLAYER {
-        cx.player_pos
+    let (origin, half_height, victim) = if cx.target == PROP_TARGET_PLAYER {
+        (cx.player_pos, LOGIC_PLAYER_HALF_HEIGHT, *cx.health)
     } else {
-        PROP_POS[cx.target as usize]
+        let ti = cx.target as usize;
+        (PROP_POS[ti], prop_hit_extent(PROP_KIND[ti]).1, PROP_HEALTH[ti] as u16)
     };
-    if cx.d2 <= 784 * 784
-        && facing
-        && (origin[1] - cx.pos[1]).abs() <= 256
-        && prop_attack_cooldown(pi) == 0
-        && !(running && cx.d2 >= 512 * 512)
-    {
+    let running = PROP_STATE[pi] == PROP_STATE_MOVE;
+    let flags = squid_attack_conditions(
+        cx.d2,
+        origin[1] - cx.pos[1],
+        half_height,
+        enemy_dot(cx),
+        running,
+        prop_attack_cooldown(pi) == 0,
+        victim <= skill_hit(Sk::SquidWhip) as u16,
+    );
+    if flags & C_CAN_RANGE_ATTACK1 != 0 {
         prop_attack_cooldown_set(pi, if running { 100 } else { 10 });
-        return C_CAN_RANGE_ATTACK1;
     }
-    0
+    flags
 }
 
 /// The spit (RANGE_ATTACK1, 30 ticks), the whip (MELEE_ATTACK1) and the bite
