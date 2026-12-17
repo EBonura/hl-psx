@@ -13607,8 +13607,7 @@ unsafe fn drop_punch_angle() {
         &mut *core::ptr::addr_of_mut!(PUNCH_ROLL),
         &mut *core::ptr::addr_of_mut!(EV_PUNCH_PITCH),
     ] {
-        let a = p.abs();
-        *p = p.signum() * ((a * 16 - 91 - a * 2 / 5 + 8) / 16).max(0);
+        *p = player_rules::decay_punch_axis(*p);
     }
 }
 
@@ -21450,18 +21449,14 @@ unsafe fn note_damage_direction(source: [i32; 3]) {
     DAMAGE_EDGE[side] = DAMAGE_EDGE[side].max(player_rules::compass_intensity(right, distance));
 }
 
-/// Fall damage: same feedback as `damage_player`, but straight to health --
-/// the HEV suit does not absorb DMG_FALL (player.cpp TakeDamage bit set).
+/// Fall and drowning damage go straight to health, bypassing HEV armor.
 fn fall_damage_player(health: &mut u16, dmg: u16, kind: hev::Kind) {
     if dmg == 0 {
         return;
     }
     let before = *health;
     unsafe {
-        // CBasePlayer::PostThink calls TakeDamage and then clears the nod it
-        // set (`punchangle.x = 0`): a damaging landing only rolls the view. The
-        // only cry is PM_CheckFalling's (the caller); TakeDamage plays nothing.
-        PUNCH_PITCH = 0;
+        PUNCH_PITCH = player_rules::unarmored_hit_pitch(kind == hev::Kind::Drown);
     }
     *health = health.saturating_sub(dmg);
     hud::damage_kind(kind);
@@ -21501,7 +21496,7 @@ fn damage_player_hit(health: &mut u16, armor: &mut u16, dmg: u16) {
         // full-screen red damage wash.
         // CBasePlayer::TakeDamage: `punchangle.x = -2`, a fixed 2 degree nod
         // up (the view's pitch is positive up), whatever the damage.
-        PUNCH_PITCH = 23;
+        PUNCH_PITCH = player_rules::DAMAGE_PITCH;
     }
     if *armor > 0 {
         // GoldSrc's HEV suit keeps only 20% of generic damage on health and

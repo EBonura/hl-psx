@@ -387,6 +387,25 @@ pub const LADDER_DISMOUNT_Q6: i32 = ups_to_q6(270);
 
 // ------------------------------------------------------------------- water
 
+/// CBasePlayer::TakeDamage gives a two degree nod up in guest Q12 turns.
+pub const DAMAGE_PITCH: i32 = 23;
+
+/// PM_DropPunchAngle at 20 Hz on one axis.
+#[inline(always)]
+pub fn decay_punch_axis(p: i32) -> i32 {
+    let a = p.abs();
+    p.signum() * ((a * 16 - 91 - a * 2 / 5 + 8) / 16).max(0)
+}
+
+/// WaterMove runs in PreThink, before PM_DropPunchAngle. The guest
+/// processes breath after movement, so apply the first decay here.
+/// PostThink explicitly cancels the nod from a hard landing.
+#[inline(always)]
+pub fn unarmored_hit_pitch(drowning: bool) -> i32 {
+    if drowning { decay_punch_axis(DAMAGE_PITCH) } else { 0 }
+}
+
+
 /// Water friction: each tick keeps `1 - 0.05 * 4` of the speed, times the
 /// toucher's friction scale.
 pub const fn water_keep_q12(friction_q12: i32) -> i32 {
@@ -837,6 +856,28 @@ mod tests {
             b.tick(true, true);
         }
         assert_eq!(b.gasp(false), Some(0));
+    }
+
+    #[test]
+    fn c1a1b_underwater_hits_nod_the_view_but_hard_landings_do_not() {
+        let mut breath = Breath::new();
+        let mut pitch = 0;
+        let mut hits = 0;
+        for _ in 0..310 {
+            pitch = decay_punch_axis(pitch);
+            let (hurt, _) = breath.tick(true, true);
+            if hurt > 0 {
+                assert_eq!(pitch, 0);
+                assert_eq!(hurt, [3, 4, 5, 5][hits]);
+                pitch = unarmored_hit_pitch(true);
+                assert_eq!(pitch, 17);
+                hits += 1;
+            }
+        }
+        assert_eq!(hits, 4);
+        assert_eq!(unarmored_hit_pitch(false), 0);
+        assert_eq!(decay_punch_axis(-DAMAGE_PITCH), -17);
+        assert_eq!(decay_punch_axis(0), 0);
     }
 
     #[test]
