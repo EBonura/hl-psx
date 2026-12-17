@@ -114,6 +114,17 @@ pub const fn sight_height(kind: u8, target_height: i32) -> i32 {
     }
 }
 
+/// CBaseEntity::FVisible tests water levels asymmetrically. A submerged
+/// observer can still see a wading target, but not one on dry land.
+#[inline(always)]
+pub const fn water_visibility(observer: u8, target: u8) -> bool {
+    if observer == 3 {
+        target != 0
+    } else {
+        target != 3
+    }
+}
+
 /// The cosine (q12) of the half-angle of each species' view cone
 /// (`m_flFieldOfView`): the zombie and headcrabs 0.5, grunts and bullsquids
 /// 0.2, the wide-eyed (scientists, Barney, vortigaunts) -0.7, the turrets and
@@ -510,6 +521,21 @@ mod tests {
         assert!(!is_enemy(relation(9, 10))); // aliens leave each other alone
         assert!(is_enemy(relation(5, 8))); // zombie vs marine
         assert!(!is_enemy(relation(5, 9))); // zombie vs vortigaunt
+    }
+
+    #[test]
+    fn water_hides_a_diver_from_the_bank_until_the_eyes_surface() {
+        for observer in 0..=3 {
+            let visible = |target| water_visibility(observer, target);
+            assert_eq!(
+                [visible(0), visible(1), visible(2), visible(3)],
+                if observer == 3 {
+                    [false, true, true, true]
+                } else {
+                    [true, true, true, false]
+                }
+            );
+        }
     }
 
     #[test]

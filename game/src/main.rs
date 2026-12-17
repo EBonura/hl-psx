@@ -21689,7 +21689,43 @@ unsafe fn retained_actor_target(
         aim[1] = player_pos[1] + LOGIC_PLAYER_VIEW_HEIGHT;
     }
     let from = prop_eye(m, pi);
-    Some((target, actor_sight_clear(m, movers, from, aim)))
+    let visible = actor_sight_clear(m, movers, from, aim)
+        && (target != PROP_TARGET_PLAYER || crab_sees_player(m, pi, player_pos));
+    Some((target, visible))
+}
+
+/// The canal headcrabs use FVisible both to find Gordon and to keep
+/// sight of him. A dive can hide him without deleting the remembered enemy.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn crab_sees_player(m: &Map, pi: usize, player_pos: [i32; 3]) -> bool {
+    let kind = PROP_KIND[pi];
+    if kind != PROP_TYPE_HEADCRAB {
+        return true;
+    }
+    let [x, y, z] = PROP_POS[pi];
+    if !PLAYER_EYE_UNDER && !water_touch(m, m.n_ents, [x, y + 1, z]) {
+        return true;
+    }
+    // SV_CheckWater samples an actor's hull centre, then adds view_ofs
+    // to that centre. The player's origin is already at the centre.
+    let half = prop_hit_extent(kind).1;
+    let view = senses::sight_height(kind, model_def(kind).target_h);
+    let crab = water_state(m, m.n_ents, [x, y + half, z], half, view);
+    // PM_CheckWater uses the current (easing) duck view. The post-move
+    // eye sample has that offset, while the AI aim height snaps to 12/28.
+    let mut feet = player_pos;
+    feet[1] -= LOGIC_PLAYER_HALF_HEIGHT - 1;
+    let player_level = if !water_touch(m, m.n_ents, feet) {
+        0
+    } else if !water_touch(m, m.n_ents, player_pos) {
+        1
+    } else if PLAYER_EYE_UNDER {
+        3
+    } else {
+        2
+    };
+    senses::water_visibility(crab.level, player_level)
 }
 
 /// CBaseMonster::StartMonster puts a named monster that no script owns into
@@ -21759,7 +21795,10 @@ unsafe fn pick_target(
             && senses::in_view_cone(kind, fx, fz, player_pos[0] - pos[0], player_pos[2] - pos[2])
         {
             let to = [player_pos[0], player_pos[1] + LOGIC_PLAYER_VIEW_HEIGHT, player_pos[2]];
-            if actor_sight_clear(m, movers, from, to) && player_seen_by_waiter(pi, player_pos) {
+            if actor_sight_clear(m, movers, from, to)
+                && crab_sees_player(m, pi, player_pos)
+                && player_seen_by_waiter(pi, player_pos)
+            {
                 best = PROP_TARGET_PLAYER;
                 best_rel = rel;
                 best_d2 = d2;
