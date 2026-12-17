@@ -20240,6 +20240,10 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         return;
     }
     let health_before = PROP_HEALTH[pi];
+    // CTalkMonster excludes barnacle victims from both the warning and
+    // the death alert. Check the live captor before death clears its link.
+    let hit_talker = player_inflicted && prop_is_human(PROP_KIND[pi]);
+    let alert_talkers = hit_talker && !(PROP_STATE[pi] == barnacle::HELD && barnacle::still_held(pi));
     PROP_HEALTH[pi] = PROP_HEALTH[pi].saturating_sub(dmg);
     let cond = monster_damage::conditions(dmg, NEXT_HIT_GROUP);
     // A monster on the schedule engine takes the damage conditions to its next think,
@@ -20260,17 +20264,14 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
     // CScientist::TakeDamage provokes only when the player is the inflictor (his bullets
     // and swings), not his grenade's blast; CBarney::TakeDamage and the friends' warning
     // go by the attacker, which a blast the player caused still is.
-    if player_inflicted
-        && prop_is_human(PROP_KIND[pi])
-        && !(BLAST_DAMAGE && PROP_KIND[pi] != PROP_TYPE_BARNEY)
-    {
+    if PROP_KIND[pi] == PROP_TYPE_BARNEY {
+        if alert_talkers && PROP_HEALTH[pi] != 0 {
+            talk_hurt_by_player(pi);
+        }
+    } else if hit_talker && !BLAST_DAMAGE {
         talk_hurt_by_player(pi);
     }
-    if player_inflicted
-        && prop_is_human(PROP_KIND[pi])
-        && PROP_HEALTH[pi] != 0
-        && FRIEND_SHOT == 255
-    {
+    if alert_talkers && PROP_HEALTH[pi] != 0 && FRIEND_SHOT == 255 {
         FRIEND_SHOT = pi as u8; // CTalkMonster::TakeDamage, run by tick_props
     }
     // Damage cancels an interruptible cine without firing completion outputs.
@@ -20328,7 +20329,7 @@ unsafe fn damage_prop(pi: usize, dmg: u8, player_inflicted: bool) {
         // whoever else talks; the talk lock runs on.
         sentence_stop(pi);
         sched::stop_talking(pi);
-        if player_inflicted && prop_is_human(PROP_KIND[pi]) {
+        if alert_talkers {
             ALERT_FRIENDS = pi as u8; // CTalkMonster::Killed, run by tick_props
         }
         // GoldSrc leaves no blood pool and throws no gore at an ordinary death: its
