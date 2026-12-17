@@ -16,6 +16,28 @@ pub const Q6: i32 = 64;
 /// Ticks per second of the simulation.
 pub const HZ: i32 = 20;
 
+/// CGameRules::CanHavePlayerItem checks capacity before AddPrimaryAmmo
+/// fills an empty magazine. GiveAmmo only reports rounds added to reserve.
+/// Return the resulting clip and reserve increment, or leave the pickup.
+#[inline(always)]
+pub fn world_weapon_rounds(
+    alive: bool,
+    owned: bool,
+    clip: u16,
+    magazine: u16,
+    reserve: u16,
+    capacity: u16,
+    give: u16,
+) -> Option<(u16, u16)> {
+    if !alive || (owned && reserve >= capacity) {
+        return None;
+    }
+    let existing = if owned { clip } else { 0 };
+    let loaded = if existing == 0 { give.min(magazine) } else { 0 };
+    let added = (give - loaded).min(capacity.saturating_sub(reserve));
+    Some((existing + loaded, added))
+}
+
 /// CBarnacle::TongueTouchEnt uses an eight-unit half-box against the
 /// player's or standing talker's 16-unit half-hull, expanded by one unit
 /// in SetObjectCollisionBox. UTIL_EntitiesInBox includes touching faces.
@@ -621,6 +643,29 @@ impl Poison {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c1a1b_duplicate_glock_checks_capacity_before_loading_an_empty_magazine() {
+        let take = |owned, clip, reserve| world_weapon_rounds(true, owned, clip, 17, reserve, 250, 17);
+        assert_eq!(take(true, 0, 250), None);
+        assert_eq!(take(false, 0, 250), Some((17, 0)));
+        assert_eq!(take(true, 0, 34), Some((17, 0)));
+        assert_eq!(take(true, 6, 249), Some((6, 1)));
+        assert_eq!(take(true, 6, 34), Some((6, 17)));
+    }
+
+    #[test]
+    fn reserve_pickup_reports_only_the_rounds_that_fit() {
+        // c1a1b grenades and the c1a2 shotgun.
+        assert_eq!(world_weapon_rounds(true, false, 0, 0, 0, 10, 5), Some((0, 5)));
+        assert_eq!(world_weapon_rounds(true, true, 0, 0, 9, 10, 5), Some((0, 1)));
+        assert_eq!(world_weapon_rounds(true, false, 0, 8, 0, 125, 12), Some((8, 4)));
+        assert_eq!(world_weapon_rounds(true, true, 0, 8, 123, 125, 12), Some((8, 2)));
+        assert_eq!(world_weapon_rounds(false, false, 0, 8, 0, 125, 12), None);
+        // A crowbar has no ammunition and can be taken just once.
+        assert_eq!(world_weapon_rounds(true, false, 0, 0, 0, 0, 0), Some((0, 0)));
+        assert_eq!(world_weapon_rounds(true, true, 0, 0, 0, 0, 0), None);
+    }
 
     #[test]
     fn c1a1c_canal_tongue_matches_padded_hulls_on_both_axes() {

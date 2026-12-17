@@ -24090,6 +24090,7 @@ unsafe fn collect_pickups(
     suit_equipped: &mut bool,
     armor: &mut u16,
     health: &mut u16,
+    can_holster: bool,
     weapon: &mut Arsenal,
 ) {
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
@@ -24216,41 +24217,35 @@ unsafe fn collect_pickups(
             }
             ty @ PROP_TYPE_WEAPON_FIRST..=PROP_TYPE_WEAPON_LAST => {
                 let wid = (ty - PROP_TYPE_WEAPON_FIRST) as usize;
-                if !weapon.owns(wid) {
-                    weapon.give_weapon(wid);
-                    weapon.set_pickup_rounds(wid);
-                    // GoldSrc's single-player FShouldSwitchWeapon accepts every
-                    // newly-added, holsterable weapon. Duplicate weapon pickups
-                    // only add ammo below and deliberately keep the current gun.
-                    weapon.select(wid);
-                    hud::history_add(hud::HIST_WEAPON, wid as u8, 0);
-                    consume_weapon_pickup(m, nlogic, nents, now, pi);
-                    sfx::play(sfx::PICKUP);
-                } else {
-                    // Duplicate weapon = its DEFAULT_GIVE into the pool.
-                    // At the carry cap AddDuplicate fails and the world weapon
-                    // remains, exactly like the original DLL.
-                    let d = &WEAPON_DEFS[wid];
-                    if d.ammo != AMMO_NONE
-                        && (weapon.ammo[d.ammo] < max_reserve_for(d.ammo)
-                            || (d.clip > 0 && weapon.clip[wid] == 0))
-                    {
-                        let before = weapon.ammo[d.ammo];
-                        let give = WEAPON_DEFAULT_GIVE[wid].max(1);
-                        // AddPrimaryAmmo: an empty magazine fills first.
-                        let to_clip = if d.clip > 0 && weapon.clip[wid] == 0 {
-                            give.min(d.clip)
-                        } else {
-                            0
-                        };
-                        weapon.clip[wid] += to_clip;
-                        weapon.give_ammo(d.ammo, give - to_clip);
-                        if weapon.ammo[d.ammo] != before || to_clip != 0 {
-                            hud::history_add(hud::HIST_AMMO, d.ammo as u8, give);
-                            consume_weapon_pickup(m, nlogic, nents, now, pi);
-                            sfx::play(sfx::AMMO_PICKUP);
+                let owned = weapon.owns(wid);
+                let d = &WEAPON_DEFS[wid];
+                if let Some((clip, added)) = player_rules::world_weapon_rounds(
+                    *health != 0,
+                    owned,
+                    weapon.clip[wid],
+                    d.clip,
+                    weapon.ammo[d.ammo],
+                    max_reserve_for(d.ammo),
+                    WEAPON_DEFAULT_GIVE[wid],
+                ) {
+                    if !owned {
+                        weapon.give_weapon(wid);
+                        // FShouldSwitchWeapon asks the active weapon. A primed
+                        // grenade stays in hand even when a new gun is taken.
+                        if can_holster {
+                            weapon.select(wid);
                         }
                     }
+                    weapon.clip[wid] = clip;
+                    if added != 0 {
+                        weapon.ammo[d.ammo] += added;
+                        hud::history_add(hud::HIST_AMMO, d.ammo as u8, added);
+                    }
+                    if !owned {
+                        hud::history_add(hud::HIST_WEAPON, wid as u8, 0);
+                    }
+                    consume_weapon_pickup(m, nlogic, nents, now, pi);
+                    sfx::play(if owned { sfx::AMMO_PICKUP } else { sfx::PICKUP });
                 }
             }
             ty @ PROP_TYPE_AMMO_FIRST..=PROP_TYPE_AMMO_LAST => {
@@ -24700,20 +24695,6 @@ impl Arsenal {
             let cap = max_reserve_for(ammo);
             self.ammo[ammo] = self.ammo[ammo].saturating_add(n).min(cap);
         }
-    }
-
-    /// Apply a fresh weapon pickup's DEFAULT_GIVE: the clip fills first, the
-    /// remainder lands in the pool (net rounds match the SDK's give-then-
-    /// autoreload). Clipless weapons get the whole give as pool ammo.
-    fn set_pickup_rounds(&mut self, id: usize) {
-        let d = &WEAPON_DEFS[id];
-        if d.ammo == AMMO_NONE {
-            return;
-        }
-        let give = WEAPON_DEFAULT_GIVE[id];
-        let to_clip = give.min(d.clip);
-        self.clip[id] = to_clip;
-        self.give_ammo(d.ammo, give - to_clip);
     }
 
     /// Live magazine count of the selected weapon (0 for no-magazine weapons).
@@ -44043,6 +44024,7 @@ fn play(
                     &mut suit_equipped,
                     &mut armor,
                     &mut health,
+                    !grenade_cooking,
                     &mut weapon,
                 );
                 if weapon.current != pickup_weapon_before
