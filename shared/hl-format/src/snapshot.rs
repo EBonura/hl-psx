@@ -202,11 +202,11 @@ pub const fn class(kind: u8, v8: bool) -> u8 {
     }
 }
 
-/// Version 15 keeps the return tick while one of these controls is waiting.
+/// Version 15 keeps the return or search tick while one of these entities waits.
 #[inline(always)]
 pub const fn has_return_clock(kind: u8) -> bool {
     use crate::logic as l;
-    matches!(kind, l::LOGIC_FUNC_BUTTON | l::LOGIC_FUNC_DOOR | l::LOGIC_TRIGGER_MULTIPLE)
+    matches!(kind, l::LOGIC_FUNC_BUTTON | l::LOGIC_FUNC_DOOR | l::LOGIC_TRIGGER_MULTIPLE | l::LOGIC_SCRIPTED)
 }
 
 /// The entity kind of a func_pushable (the runtime's `ENT_KIND_PUSHABLE`).
@@ -405,7 +405,7 @@ mod tests {
     fn timed_returns_fit_even_without_a_sliding_brush() {
         use crate::logic as l;
         let empty = blob(&[], &[], &[]);
-        for kind in [l::LOGIC_FUNC_BUTTON, l::LOGIC_FUNC_DOOR, l::LOGIC_TRIGGER_MULTIPLE] {
+        for kind in [l::LOGIC_FUNC_BUTTON, l::LOGIC_FUNC_DOOR, l::LOGIC_TRIGGER_MULTIPLE, l::LOGIC_SCRIPTED] {
             let record = blob(&[(kind, 0xffff, 0)], &[], &[]);
             assert_eq!(capture_bound(&record).unwrap(), capture_bound(&empty).unwrap() + 3);
         }

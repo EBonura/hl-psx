@@ -419,7 +419,8 @@ unsafe fn walk_world(p: &mut Port, nlogic: usize, nents: usize, dead: bool, tick
             p.beverage_stock(core::ptr::addr_of_mut!(LOGIC_COUNTER[li]).cast());
         } else if layout::has_return_clock(LOGIC_KIND[li]) {
             // Moving buttons and ordinary doors wait at TOP. Stationary
-            // buttons, reversed doors and repeatable triggers use WAITING.
+            // buttons, reversed doors, repeatable triggers and a scripted
+            // sequence waiting to find its actor all use WAITING.
             p.return_deadline(
                 matches!(LOGIC_STATE[li], LOGIC_STATE_TOP | LOGIC_STATE_WAITING),
                 core::ptr::addr_of_mut!(LOGIC_NEXT[li]),

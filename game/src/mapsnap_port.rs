@@ -5,7 +5,7 @@
 /// 12: outstanding scientist heal waits. 13: a scripted_sentence's pending
 /// FindThink retry or rearm cooldown, the actor a scripted sequence owns and
 /// the pose of a corpse. 14: remaining stock of each beverage dispenser.
-/// 15: button, door and repeatable trigger deadlines. Formats 8 through 14 still load.
+/// 15: button, door, repeatable trigger and scripted actor search deadlines.
 const VERSION: u8 = 15;
 const VERSION_14: u8 = 14;
 const VERSION_13: u8 = 13;
@@ -182,7 +182,8 @@ pub const fn script_mark(pi: usize, primed: bool, placed: usize) -> u8 {
 /// What a load does with a sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScriptResume {
-    /// Nothing: it owns nobody until it is used.
+    /// Leave the saved state alone. An unowned script can be used later,
+    /// or can already have a CineThink retry scheduled on the map clock.
     Rest,
     /// Its idle clip takes its actor again.
     Prime,
@@ -197,7 +198,9 @@ pub enum ScriptResume {
 /// idle clip is primed again, as on a fresh start.
 #[inline(always)]
 pub const fn script_resume(state: u8, waiting: u8, ver: u8) -> ScriptResume {
-    if state == waiting || state == SCRIPT_IN_FLIGHT {
+    // A pending CineThink keeps its own deadline from version 15. Searching
+    // on spawn would let it seize an actor early and reset its retry phase.
+    if (state == waiting && ver <= VERSION_14) || state == SCRIPT_IN_FLIGHT {
         ScriptResume::Search
     } else if state >= SCRIPT_OWNER && state < 0x80 {
         ScriptResume::Restart((state - SCRIPT_OWNER) as usize)
@@ -296,7 +299,8 @@ mod script_tests {
         // An actor that rode in with the player.
         let carried = script_mark(41, false, 40);
         assert_eq!(script_resume(carried, WAITING, VERSION), ScriptResume::Search);
-        assert_eq!(script_resume(WAITING, WAITING, VERSION), ScriptResume::Search);
+        assert_eq!(script_resume(WAITING, WAITING, VERSION_14), ScriptResume::Search);
+        assert_eq!(script_resume(WAITING, WAITING, VERSION), ScriptResume::Rest);
     }
 
     #[test]
@@ -335,9 +339,9 @@ mod tests {
     }
 
     #[test]
-    fn pressed_buttons_keep_their_original_return_tick() {
-        // c1a0d *80, c1a1b *117, and a deadline exactly on the clock wrap.
-        for (saved, due) in [(824u16, 941u16), (2146, 2264), (65500, 0)] {
+    fn buttons_and_script_retries_keep_their_original_deadlines() {
+        // c1a0d *80, c1a1b *117, control_retinal1, and tick wrap.
+        for (saved, due) in [(824u16, 941u16), (2146, 2264), (2111, 2118), (65500, 0)] {
             let mut bytes = [0; 2];
             let mut writer = Port::new(bytes.as_mut_ptr(), bytes.len(), 0, false);
             let mut deadline = due;
