@@ -6846,6 +6846,7 @@ const CARRY_VALID: u8 = 1;
 const CARRY_USE_HELD: u8 = 2;
 const CARRY_SWITCH_HELD: u8 = 4;
 const CARRY_FLASH_HELD: u8 = 8;
+const CARRY_LIVE: u8 = 16;
 static mut CARRY_FLAGS: u8 = 0;
 static mut CARRY_OWNED: u16 = 0;
 static mut CARRY_CLIPS: [u16; N_WEAPONS] = [0; N_WEAPONS];
@@ -41004,6 +41005,13 @@ unsafe fn emit_pvs_walk(
 #[inline(never)]
 #[link_section = ".text.overlay.load.play_entry_arsenal"]
 unsafe fn play_entry_arsenal(launch: &RoomLaunch, chapter_arrival: bool, weapon: &mut Arsenal) -> u8 {
+    // A retry can reuse inventory, but a delayed SwingAgain, pump or click
+    // latch belongs only to the uninterrupted game that armed it.
+    if !launch.preserve_view || CARRY_FLAGS & CARRY_LIVE == 0 {
+        CROWBAR_RETRY = 0;
+        PUMP_IN = 0;
+        DRY_CLICKED = false;
+    }
     if launch.preserve_view && CARRY_FLAGS & CARRY_VALID != 0 {
         weapon.owned = CARRY_OWNED;
         weapon.clip = CARRY_CLIPS;
@@ -45027,6 +45035,7 @@ fn play(
                         sfx::charger_stop();
                         LEVEL_ENTRY_GRAVITY = phys::gravity_scale();
                         CARRY_FLAGS = CARRY_VALID
+                            | CARRY_LIVE
                             | (use_was_held as u8) * CARRY_USE_HELD
                             | (switch_prev as u8) * CARRY_SWITCH_HELD
                             | (flash_prev as u8) * CARRY_FLASH_HELD;
