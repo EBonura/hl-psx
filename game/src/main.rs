@@ -221,7 +221,9 @@ use psx_rt::interrupts;
 use psx_spu;
 
 use combat_defs::*;
-use scientist_logic::{PROP_TYPE_HOLO, PROP_TYPE_SITTING_SCI};
+use scientist_logic::{
+    PROP_SCI_FOLLOWING, PROP_SCRIPT_NOINTERRUPT, PROP_TYPE_HOLO, PROP_TYPE_SITTING_SCI,
+};
 use hl_format::map as cooked;
 use hl_format::gib_model;
 use hl_format::skill::Sk;
@@ -4556,10 +4558,8 @@ const PROP_OCC_VISIBLE: u8 = 1;
 const PROP_AI_TARGET_VISIBLE: u8 = 2;
 // Scientist relationship/script state shares the same spare byte.  These bits
 // are gameplay state, so render's visibility refresh must preserve all of them.
-const PROP_SCI_FOLLOWING: u8 = 4;
 const PROP_SCI_PROVOKED: u8 = 8;
 const PROP_SCI_PREDISASTER: u8 = 16;
-const PROP_SCRIPT_NOINTERRUPT: u8 = 32;
 const PROP_SCI_HELLO_SAID: u8 = 64;
 const PROP_OCC_GAMEPLAY_MASK: u8 = PROP_AI_TARGET_VISIBLE
     | PROP_SCI_FOLLOWING
@@ -11974,9 +11974,8 @@ unsafe fn script_assign_actor(m: &Map, li: usize, rec: map::LogicEnt, pi: usize,
         PROP_MOVE_COOLDOWN[pi] = 0;
         PROP_SCRIPT_PLAY_UNTIL[pi] = now;
     }
-    prop_scientist_set_flag(
-        pi,
-        PROP_SCRIPT_NOINTERRUPT,
+    PROP_OCC_VIS[pi] = scientist_logic::script_possess_flags(
+        PROP_OCC_VIS[pi],
         rec.spawnflags & SF_SCRIPT_NOINTERRUPT != 0,
     );
     // aux[0] low six bits = slot+1; high ten bits = the original

@@ -547,6 +547,21 @@ pub const fn script_timeout_speed(mode: u8, barney: bool) -> u16 {
     }
 }
 
+pub const PROP_SCI_FOLLOWING: u8 = 4;
+pub const PROP_SCRIPT_NOINTERRUPT: u8 = 32;
+
+/// PossessEntity replaces m_hTargetEnt with the cinematic. IsFollowing
+/// requires a player there, and CineCleanup never restores the old leader.
+#[inline(always)]
+pub const fn script_possess_flags(flags: u8, no_interrupt: bool) -> u8 {
+    let keep = flags & !(PROP_SCI_FOLLOWING | PROP_SCRIPT_NOINTERRUPT);
+    keep | if no_interrupt {
+        PROP_SCRIPT_NOINTERRUPT
+    } else {
+        0
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScriptOwnedUse {
     /// This script owns no actor yet, so it may search for a free candidate.
@@ -1937,6 +1952,35 @@ mod tests {
             script_prime_gate(script_primed_mode(SCRIPT_FACE_MODE), false, false),
             ScriptPrimeGate::Execute
         );
+    }
+
+    #[test]
+    fn cinematic_replaces_player_target_until_recruited_again() {
+        // c1a1b prop 14 is recruited before trigger *95 fires script 116.
+        let owned = script_possess_flags(197, false);
+        assert_eq!(owned, 193);
+        let following = owned & PROP_SCI_FOLLOWING != 0;
+        assert_eq!(
+            follow_use(true, following, false, false, false, false),
+            FollowUse::Start
+        );
+        // A non-interruptible scanner script cannot be dismissed as a follower.
+        let locked = script_possess_flags(197, true);
+        assert_eq!(locked, 225);
+        let following = locked & PROP_SCI_FOLLOWING != 0;
+        assert_eq!(
+            follow_use(true, following, false, false, true, true),
+            FollowUse::Ignore
+        );
+        let owned_bits = PROP_SCI_FOLLOWING | PROP_SCRIPT_NOINTERRUPT;
+        for before in 0..=u8::MAX {
+            for lock in [false, true] {
+                let after = script_possess_flags(before, lock);
+                assert_eq!(before & !owned_bits, after & !owned_bits);
+                assert_eq!(after & PROP_SCI_FOLLOWING, 0);
+                assert_eq!(after & PROP_SCRIPT_NOINTERRUPT != 0, lock);
+            }
+        }
     }
 
     #[optimize(size)]
