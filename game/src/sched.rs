@@ -112,6 +112,12 @@ static mut MAP_INDEX: u16 = 0;
 pub(crate) unsafe fn set_map(map_index: u16) {
     MAP_INDEX = map_index;
 }
+
+/// The c1a2 scientist is the only model with the captive activity slots.
+pub(crate) unsafe fn in_first_office() -> bool {
+    MAP_INDEX == 18
+}
+
 /// m_flStopTalkTime for a line that has no cooked voice.
 static mut TALK_UNTIL: [u16; LIVE_PROPS] = [0; LIVE_PROPS];
 

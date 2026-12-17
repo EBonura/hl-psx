@@ -136,6 +136,7 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
                 *health = 0;
                 CHEW_TICKS
             } else {
+                restart_victim(victim as usize);
                 HOLD_TICKS
             };
             setpiece_sfx::play(hl_format::setpiece_audio::BCL_BITE, b);
@@ -151,6 +152,8 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
                 if PROP_AI_TIMER[pi] == 0 {
                     damage_prop(victim, u8::MAX, false);
                 } else if PROP_AI_TIMER[pi] & 1 == 0 && actor_rand(pi, 55, 50) == 0 {
+                    // BarnacleVictimBitten restarts CHOMP, never the kill timer.
+                    restart_victim(victim);
                     setpiece_sfx::play(hl_format::setpiece_audio::BCL_CHEW, b);
                 }
             }
@@ -170,6 +173,7 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
                 } else {
                     let v = prey as usize;
                     PROP_STATE[v] = HELD;
+                    restart_victim(v);
                     PROP_AI_TIMER[v] = pi as u8;
                     PROP_DORMANT[v] &= !PROP_RUNTIME_AIRBORNE;
                     PROP_JUMP[v] = monsterjump::State::EMPTY;
@@ -229,20 +233,66 @@ unsafe fn captive(pi: usize, v: usize) -> bool {
         && PROP_AI_TIMER[v] as usize == pi
 }
 
+// Hold the animation clock even off camera. The first pose after this
+// simulation update is drawn at SIM_NOW + 1. On release the normal
+// animation recorder sees a new clip and starts it from the beginning.
+#[inline(never)]
+unsafe fn restart_victim(v: usize) {
+    if sched::in_first_office() && PROP_KIND[v] == PROP_TYPE_SCIENTIST {
+        PROP_ANIM_START[v] = SIM_NOW.wrapping_add(1);
+        PROP_ANIM_CLIP[v] = PROP_ANIM_CLIP_NONE;
+    }
+}
+
+/// defaultai.cpp: HIT then PULL on grab, CHOMP then CHEW in the mouth.
+/// The MDL timings in 20 Hz steps include odd durations which cannot be
+/// represented in the HMD8 two-tick hold field. Keep these source timings
+/// for both rendering and studio hit traces. No state changes on reads.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) unsafe fn victim_pose(
+    v: usize,
+    md: &Model,
+    now: u16,
+) -> Option<(usize, usize, u32)> {
+    if !sched::in_first_office() || PROP_KIND[v] != PROP_TYPE_SCIENTIST
+        || PROP_HEALTH[v] == 0 || md.clip_count() != 26 || !has_captor(v)
+    {
+        return None;
+    }
+    let (slot, duration, period) = if PROP_STATE[PROP_AI_TIMER[v] as usize] == PROP_STATE_MOVE {
+        (22, 9, 29)
+    } else {
+        (24, 39, 47)
+    };
+    // A shot in the same update as the grab can still query the prior tick.
+    let elapsed = now.wrapping_sub(PROP_ANIM_START[v]);
+    let t = if elapsed == u16::MAX { 0 } else { elapsed as usize };
+    Some(if t < duration {
+        md.one_shot_clip_phase(slot, duration, t)
+    } else {
+        md.looped_clip_phase(slot + 1, period, t - duration)
+    })
+}
+
+#[inline(never)]
+unsafe fn has_captor(v: usize) -> bool {
+    let pi = PROP_AI_TIMER[v] as usize;
+    pi < PROP_COUNT.min(LIVE_PROPS)
+        && PROP_KIND[pi] == PROP_TYPE_BARNACLE
+        && PROP_ACTIVE[pi] != 0
+        && PROP_HEALTH[pi] != 0
+        && PROP_AI_TARGET[pi] as usize == v
+        && matches!(PROP_STATE[pi], PROP_STATE_MOVE | PROP_STATE_ATTACK)
+}
+
 /// A captive skips its normal ground movement and schedule. Check both
 /// sides of the hold before suppressing AI, even if the captor disappeared
 /// or its slot now belongs to another actor.
 #[inline(never)]
 #[optimize(size)]
 pub(crate) unsafe fn still_held(v: usize) -> bool {
-    let pi = PROP_AI_TIMER[v] as usize;
-    if pi < PROP_COUNT.min(LIVE_PROPS)
-        && PROP_KIND[pi] == PROP_TYPE_BARNACLE
-        && PROP_ACTIVE[pi] != 0
-        && PROP_HEALTH[pi] != 0
-        && PROP_AI_TARGET[pi] as usize == v
-        && matches!(PROP_STATE[pi], PROP_STATE_MOVE | PROP_STATE_ATTACK)
-    {
+    if has_captor(v) {
         return true;
     }
     // BarnacleVictimReleased returns to gravity with zero velocity.

@@ -802,6 +802,40 @@ fn add_scanner_variant(
     Ok(())
 }
 
+// The c1a2 foodguy grab uses four native activities. Append to the
+// map-specific scientist only, keeping all existing actor slots and chunk IDs.
+fn add_office_captive(
+    maps: &[&str],
+    planned: &mut [Vec<MapVariant>],
+    chunks: &mut BTreeMap<GeometryKey, u32>,
+) -> Result<()> {
+    let Some(i) = maps.iter().position(|&m| m == "c1a2") else {
+        return Ok(());
+    };
+    let Some(v) = planned[i].iter_mut().find(|v| v.ty == 0) else {
+        return Err("c1a2: no scientist for barnacle victim".into());
+    };
+    if v.geometry.model != "scientist"
+        || v.incoming_only
+        || !v.geometry.split
+        || v.geometry.fields.len() != 22
+        || i != 18
+        || v.manifest_fields.iter().any(|f| field_label(f).starts_with("barnacled"))
+    {
+        return Err("c1a2: captive scientist model differs from expected layout".into());
+    }
+    let id = MAP_MODEL_CHUNK_BASE + chunks.len() as u32;
+    if id >= 3000 {
+        return Err("c1a2: no model chunk for barnacle victim".into());
+    }
+    for label in ["barnacled1", "barnacled2", "barnacled3", "barnacled4"] {
+        v.geometry.fields.push(format!("{label}:4"));
+        v.manifest_fields.push(format!("{label}:4"));
+    }
+    chunks.entry(v.geometry.clone()).or_insert(id);
+    Ok(())
+}
+
 pub fn cook_map_variants(
     repository: &Path,
     valve: &Path,
@@ -828,6 +862,7 @@ pub fn cook_map_variants(
         .map(|(index, key)| (key, MAP_MODEL_CHUNK_BASE + index as u32))
         .collect::<BTreeMap<_, _>>();
     add_scanner_variant(maps, &mut planned, &mut chunk_for)?;
+    add_office_captive(maps, &mut planned, &mut chunk_for)?;
 
     for (key, &chunk_id) in &chunk_for {
         let geometry = model_pack.join(format!("chunk_{chunk_id}.psxm"));
@@ -969,6 +1004,44 @@ pub fn clips_manifest(repository: &Path, map_index: usize) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn office_grab_appends_scientist_slots_without_changing_the_guard_or_other_maps() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hl-content/model-roster.txt");
+        let roster = load_roster(&path).unwrap();
+        let make = |ty| {
+            build_variant(
+                "c1a2", ty, &BTreeSet::new(), false, false, &roster[&ty], &HashMap::new(),
+            )
+        };
+        let mut sci = make(0);
+        let guard = make(1);
+        // The production model planner verifies the actual map-specific
+        // layout. This synthetic prefix exercises slot and chunk stability.
+        sci.geometry.fields.resize(22, "idle1:1".into());
+        let mut maps = ["other"; 19];
+        maps[18] = "c1a2";
+        let mut plan = vec![vec![]; 19];
+        plan[4].push(sci.clone());
+        plan[18] = vec![sci.clone(), guard.clone()];
+        let mut chunks = BTreeMap::from([
+            (sci.geometry.clone(), MAP_MODEL_CHUNK_BASE),
+            (guard.geometry.clone(), MAP_MODEL_CHUNK_BASE + 1),
+        ]);
+        let mut bad = plan.clone();
+        bad[18][0].geometry.fields.pop();
+        assert!(add_office_captive(&maps, &mut bad, &mut chunks).is_err());
+        add_office_captive(&maps, &mut plan, &mut chunks).unwrap();
+        assert_eq!(plan[4][0].geometry, sci.geometry);
+        assert_eq!(plan[18][1].geometry, guard.geometry);
+        let v = &plan[18][0];
+        assert_eq!(chunks[&v.geometry], MAP_MODEL_CHUNK_BASE + 2);
+        assert_eq!(v.geometry.fields[..22], sci.geometry.fields);
+        let added = ["barnacled1:4", "barnacled2:4", "barnacled3:4", "barnacled4:4"];
+        assert_eq!(v.geometry.fields[22..], added);
+        assert_eq!(v.manifest_fields[sci.manifest_fields.len()..], added);
+        assert!(add_office_captive(&maps, &mut plan, &mut chunks).is_err());
+    }
 
     #[test]
     fn scanner_keeps_sitstand_and_the_shared_c4a3_variant() {

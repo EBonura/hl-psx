@@ -17016,6 +17016,11 @@ fn prop_anim_frame(
     pi: usize,
     record: bool,
 ) -> (usize, usize, u32) {
+    if state == barnacle::HELD {
+        if let Some(frame) = unsafe { barnacle::victim_pose(pi, md, sim_frame_no as u16) } {
+            return frame;
+        }
+    }
     let forget_clip = || {
         if record {
             unsafe { PROP_ANIM_CLIP[pi] = PROP_ANIM_CLIP_NONE };
