@@ -1048,8 +1048,22 @@ unsafe fn squid_contact(
     fwd: [i32; 3],
     player_alive: bool,
 ) -> u8 {
+    melee_contact(m, movers, pi, fwd, player_alive, 32)
+}
+
+// CheckTraceHullAttack sweeps head_hull from half the actor's height.
+// Keep the sweep in its caller's kit: squid and zombie load independently.
+#[inline(always)]
+pub(crate) unsafe fn melee_contact(
+    m: &Map,
+    movers: &[phys::Mover],
+    pi: usize,
+    fwd: [i32; 3],
+    player_alive: bool,
+    height: i32,
+) -> u8 {
     let pos = PROP_POS[pi];
-    let from = [pos[0], pos[1] + 32, pos[2]];
+    let from = [pos[0], pos[1] + height, pos[2]];
     let to = [
         from[0] + ((70 * fwd[0] + 2048) >> 12),
         from[1],

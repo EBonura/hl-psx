@@ -2298,56 +2298,68 @@ unsafe fn zombie_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     } else {
         anim_event(PROP_KIND[pi], hl_format::anim_event::ZOMBIE_ATTACK, done)
     };
-    let (pos, aim, target) = (cx.pos, cx.aim, cx.target);
     if ev != 0 {
-        // CheckTraceHullAttack(70): a 32-wide hull swept 70 units straight ahead; the target's
-        // centre is reached within 70 + 16 in front and 16 + 16 to the side.
-        let yaw = prop_yaw_value(PROP_YAW[pi]);
-        let (dx, dz) = (aim[0] - pos[0], aim[2] - pos[2]);
-        let (s, c) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
-        let fwd = (s * dx + c * dz) >> 12;
-        let side = (c * dx - s * dz) >> 12;
-        let hit = (0..=86).contains(&fwd) && side.abs() <= 32;
-        if hit {
-            let swing = skill_hit(if t & 64 != 0 {
-                Sk::ZombieBothSlash
-            } else {
-                Sk::ZombieSlash
-            });
-            damage_target(target, swing, pos, cx.health, cx.armor);
-            if target == PROP_TARGET_PLAYER {
-                // Each claw throws the player 5 units per tick away from the zombie; the
-                // first claw also to the zombie's left, the second to its right.
-                let side = match ev {
-                    1 => -5,
-                    2 => 5,
-                    _ => 0,
-                };
-                let len = isqrt_i32(dx * dx + dz * dz).max(1);
-                species::set_knock([(dx * 5 + dz * side) / len, 0, (dz * 5 - dx * side) / len]);
-                // CZombie::HandleAnimEvent: right claw, left claw, both.
-                set_view_punch(
-                    Some(5),
-                    None,
-                    match ev {
-                        1 => Some(-18),
-                        2 => Some(18),
-                        _ => None,
-                    },
-                );
-            }
-        }
-        // claw_strike, or claw_miss for a swing that finds nothing; one swing in two, either
-        // way, with the zombie's roar.
-        setpiece_sfx::play(if hit { SP::ZO_CLAW } else { SP::ZO_MISS }, pos);
-        if hash(pi) & 1 == 0 || (hit && !setpiece_sfx::has(SP::ZO_CLAW)) {
-            sfx::play_world(sfx::ZO_ATTACK, pos);
-        }
+        zombie_strike(cx.m, cx.sight, pi, ev, cx.health, cx.armor);
     }
     if left == 1 {
         Step::Done
     } else {
         Step::Running
+    }
+}
+
+/// CZombie::HandleAnimEvent traces on each swing. The selected enemy starts
+/// the bout, but an intervening actor or door can take the next claw.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.kit.zombie.zombie_strike"]
+unsafe fn zombie_strike(
+    m: &Map,
+    movers: &[phys::Mover],
+    pi: usize,
+    ev: u8,
+    health: &mut u16,
+    armor: &mut u16,
+) {
+    let pos = PROP_POS[pi];
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let (s, c) = (sincos::sin_q12(yaw), sincos::sin_q12((yaw + 1024) & 0x0fff));
+    let target = species::melee_contact(m, movers, pi, [s, 0, c], *health != 0, 36);
+    let hit = target != PROP_TARGET_NONE;
+    if hit {
+        let swing = skill_hit(if ev == 3 { Sk::ZombieBothSlash } else { Sk::ZombieSlash });
+        let before = *armor;
+        damage_target(target, swing, pos, health, armor);
+        if target == PROP_TARGET_PLAYER {
+            // One point of suit power absorbs two damage. Even a fatal hit
+            // uses the full post-armour damage for DamageForce.
+            let damage = if settings::debug_on(settings::DEBUG_GOD) {
+                0
+            } else {
+                (swing as u16).saturating_sub((before - *armor) * 2)
+            };
+            species::set_knock(ground_logic::zombie_knock(
+                pos,
+                LOGIC_PLAYER_POS,
+                LOGIC_PLAYER_HALF_HEIGHT == PLAYER_DUCK_HALF_HEIGHT,
+                [s, c],
+                ev,
+                damage,
+            ));
+            set_view_punch(
+                Some(5),
+                None,
+                match ev {
+                    1 => Some(-18),
+                    2 => Some(18),
+                    _ => None,
+                },
+            );
+        }
+    }
+    setpiece_sfx::play(if hit { SP::ZO_CLAW } else { SP::ZO_MISS }, pos);
+    if hash(pi) & 1 == 0 || (hit && !setpiece_sfx::has(SP::ZO_CLAW)) {
+        sfx::play_world(sfx::ZO_ATTACK, pos);
     }
 }
 

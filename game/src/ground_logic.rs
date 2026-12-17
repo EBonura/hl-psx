@@ -138,6 +138,33 @@ pub fn head_hull_contact(
         .filter(|&frac| frac < limit)
 }
 
+/// CBaseMonster::TakeDamage pushes away from the zombie's centre minus
+/// ten at 5 units/s per point after armour (double ducked). CZombie adds
+/// 100 units/s along its own axes. Round once to the game's 20 Hz velocity.
+/// The contact sweep bounds the delta, stock claws do at most 40 damage.
+#[inline(always)]
+pub fn zombie_knock(
+    pos: [i32; 3],
+    player: [i32; 3],
+    ducked: bool,
+    forward: [i32; 2],
+    event: u8,
+    damage: u16,
+) -> [i32; 3] {
+    let [x, y, z] = player;
+    let (dx, dy, dz) = (x - pos[0], y - pos[1] - 26, z - pos[2]);
+    let len = psx_math::int32::isqrt_i32(dx * dx + dy * dy + dz * dz).max(1);
+    let force = damage as i32 * if ducked { 2048 } else { 1024 };
+    let [s, c] = forward;
+    let (kx, kz) = match event {
+        1 => (-c, s),
+        2 => (c, -s),
+        _ => (-s, -c),
+    };
+    let velocity = |d: i32, k: i32| (d * force / len + k * 5 + 2048) >> 12;
+    [velocity(dx, kx), velocity(dy, 0), velocity(dz, kz)]
+}
+
 /// Whether an actor should be rejected by the port's render-only solid-world
 /// line-of-sight optimization.
 ///
@@ -180,6 +207,31 @@ mod tests {
         assert!(!actor_blocks_player(56, 35, true, false));
         assert!(!actor_blocks_player(67, 0, true, true));
         assert!(!actor_blocks_player(26, 0, false, false));
+    }
+
+    #[test]
+    fn c1a1a_claws_combine_post_armour_push_and_heading() {
+        let swing = |event, damage, duck| {
+            super::zombie_knock(
+                [-1938, -288, 2],
+                [-1998, if duck { -270 } else { -252 }, 2],
+                duck,
+                [-4096, 0],
+                event,
+                damage,
+            )
+        };
+        assert_eq!(swing(1, 20, false), [-5, 1, -5]);
+        assert_eq!(swing(2, 20, false), [-5, 1, 5]);
+        assert_eq!(swing(3, 40, false), [-5, 2, 0]);
+        assert_eq!(swing(1, 4, false), [-1, 0, -5]);
+        assert_eq!(swing(3, 8, false), [3, 0, 0]);
+        assert_eq!(swing(2, 20, true), [-10, -1, 5]);
+        // A sidestepping player still gets the zombie's own lateral blow.
+        assert_eq!(
+            super::zombie_knock([-1938, -288, 2], [-1994, -252, -30], false, [-4096, 0], 1, 20),
+            [-4, 1, -7],
+        );
     }
 
     #[test]
