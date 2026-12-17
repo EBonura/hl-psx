@@ -11547,8 +11547,9 @@ unsafe fn script_find_actor(rec: map::LogicEnt) -> Option<usize> {
             p[1] - rec.origin[1],
             p[2] - rec.origin[2],
         ];
-        if scientist_logic::script_candidate_eligible(
-            scientist_logic::script_class(PROP_KIND[pi], rec.arg1),
+        if scientist_logic::script_actor_eligible(
+            PROP_KIND[pi],
+            rec.arg1,
             wanted,
             PROP_ACTIVE[pi] != 0,
             PROP_HEALTH[pi],

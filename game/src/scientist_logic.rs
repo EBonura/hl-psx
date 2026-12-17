@@ -959,6 +959,29 @@ pub fn scientist_bbox_delta(eye: [i32; 3], actor_origin: [i32; 3]) -> [i32; 3] {
     out
 }
 
+#[inline(always)]
+pub fn script_actor_eligible(
+    kind: u8,
+    movement: u16,
+    wanted: u8,
+    active: bool,
+    hp: u8,
+    busy: bool,
+    delta: [i32; 3],
+    radius: i32,
+) -> bool {
+    let class = script_class(kind, movement);
+    // c1a1b's three bound scanner steps use FIND_ENTITY_IN_SPHERE.
+    // Test the nearest point of the live scientist hull, expanded by one
+    // by SetObjectCollisionBox. Delta is actor minus search origin, so
+    // reflect [-17,-1,-17]..[17,73,17] about the origin. Y is vertical.
+    if movement == hl_format::logic::SCANNER_SITTER_WALK && wanted == 0 && radius == 150 {
+        return class == wanted && active && hp != 0 && !busy
+            && aabb_in_search_radius(delta, [-17, -73, -17], [17, 1, 17], radius);
+    }
+    script_candidate_eligible(class, wanted, active, hp, busy, delta, radius)
+}
+
 #[optimize(size)]
 /// Eligibility for classname selection. Runtime keeps the first viable actor in
 /// cooked/engine order, exactly like UTIL_FindEntityInSphere enumeration.
@@ -1592,6 +1615,30 @@ mod tests {
         assert!(scientist_use_score(22, 8, 70).is_some());
         assert_eq!(scientist_use_score(52, 0, 50), None);
         assert!(scientist_use_score(51, 0, 50).is_some());
+    }
+
+    #[test]
+    fn retinal_search_checks_standing_scientist_bounds_at_bridge() {
+        let walk = hl_format::logic::SCANNER_SITTER_WALK;
+        let at = |delta| script_actor_eligible(54, walk, 0, true, 20, false, delta, 150);
+        let edge = [149, 0, -26];
+        assert!(script_actor_eligible(0, walk, 0, true, 20, false, edge, 150));
+        assert!(!script_actor_eligible(25, walk, 0, true, 20, false, edge, 150));
+        assert!(!script_actor_eligible(54, 1, 0, true, 20, false, edge, 150));
+        assert!(!script_actor_eligible(54, walk, 0, true, 0, false, edge, 150));
+        assert!(!script_actor_eligible(54, walk, 0, true, 20, true, edge, 150));
+        assert!(!script_actor_eligible(54, walk, 0, false, 20, false, edge, 150));
+        assert!(!script_actor_eligible(0, 1, 0, true, 20, false, edge, 150));
+        // Trigger at (117, -64, -710), standing scientist at (266, -64, -736).
+        assert!(at([149, 0, -26]));
+        assert!(at([166, 0, 0]));
+        assert!(!at([167, 0, 0]));
+        assert!(at([0, -222, 0]));
+        assert!(!at([0, -223, 0]));
+        assert!(at([0, 150, 0]));
+        assert!(!at([0, 151, 0]));
+        assert!(!at([166, 0, 45]));
+        assert!(!at([492, -16, -475]));
     }
 
     #[optimize(size)]
