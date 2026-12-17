@@ -15274,6 +15274,7 @@ unsafe fn logic_hurt_touch(
     player_pos: [i32; 3],
     health: &mut u16,
     armor: &mut u16,
+    dead: bool,
     now: u16,
 ) {
     if LOGIC_STATE[li] != LOGIC_STATE_BOTTOM || !time_reached(now, LOGIC_NEXT[li]) {
@@ -15296,7 +15297,9 @@ unsafe fn logic_hurt_touch(
             if *health > 0 {
                 *health = (*health + rec.arg0).min(PLAYER_START_HEALTH);
             }
-        } else if rec.arg0 != 0 {
+        } else if !dead && *health != 0 && rec.arg0 != 0 {
+            // CBasePlayer::TakeDamage rejects dead players. HurtTouch still
+            // advances the brush clock and can hit other actors this frame.
             note_damage_direction(logic_center(rec));
             let kind = hev::hurt_kind(rec.flags);
             if rec.flags & map::LOGIC_TRIGGER_HURT_BYPASS_ARMOUR != 0 {
@@ -15450,7 +15453,7 @@ unsafe fn logic_touch_triggers(
                 // Hurt volumes are touched by monsters as well as the player,
                 // so they run whether or not the player is inside.
                 logic_hurt_touch(
-                    m, nlogic, nents, li, pmins, pmaxs, player_pos, health, armor, now,
+                    m, nlogic, nents, li, pmins, pmaxs, player_pos, health, armor, dead, now,
                 );
                 scan += 1;
                 continue;
