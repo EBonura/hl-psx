@@ -110,6 +110,14 @@ pub const fn barnacle_bite_due(origin_y: i32, height: i32, eye: i32) -> bool {
     gap > -44 && gap < 44
 }
 
+/// The first bite and random chews include suit charge in the raw slash.
+/// After the deadline, BarnacleThink requests just the victim's current HP.
+/// Both still pass through the ordinary player armor calculation.
+#[inline]
+pub const fn barnacle_bite_damage(health: u16, armor: u16, deadline: bool) -> u16 {
+    if deadline { health } else { health.saturating_add(armor) }
+}
+
 /// Convert units per second to Q6 units per tick, rounding to nearest.
 pub const fn ups_to_q6(ups: i32) -> i32 {
     (ups * Q6 + HZ / 2) / HZ
@@ -772,6 +780,17 @@ mod tests {
             assert!(!barnacle_bite_due(b[1], edge, eye));
             assert!(barnacle_bite_due(b[1], edge + 1, eye));
         }
+    }
+
+    #[test]
+    fn barnacle_slash_includes_suit_power_only_before_the_deadline() {
+        assert_eq!(barnacle_bite_damage(50, 0, false), 50);
+        assert_eq!(barnacle_bite_damage(50, 15, false), 65);
+        // Full suit leaves 60 HP and 20 armor after the first bite.
+        assert_eq!(barnacle_bite_damage(100, 100, false), 200);
+        assert_eq!(barnacle_bite_damage(60, 20, false), 80);
+        assert_eq!(barnacle_bite_damage(60, 20, true), 60);
+        assert_eq!(barnacle_bite_damage(40, 0, true), 40);
     }
 
     #[test]

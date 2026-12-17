@@ -1,7 +1,7 @@
 //! monster_barnacle: the ceiling ambusher. Prey that stays in the tongue column
 //! is hooked, hauled up at 80 units per second (barnacle.cpp BarnacleThink:
 //! BARNACLE_PULL_SPEED, 8 units per 0.1 s think) until it reaches the
-//! barnacle's mouth. Players die there, but an NPC can still be rescued. The
+//! barnacle's mouth. Armor can buy a player time to escape. The
 //! hooked player cannot walk away; shooting the barnacle drops him.
 
 use crate::*;
@@ -19,7 +19,6 @@ const LIFT: i32 = 4;
 /// A captured talker. Its timer byte names the captor until release.
 /// Values 4–5 are talker yields and 6–7 are monster attack variants.
 pub(crate) const HELD: u8 = 8;
-const CHEW_TICKS: u8 = 40;
 /// First 0.1 s think strictly after m_flKillVictimTime (10 seconds).
 const HOLD_TICKS: u8 = 202;
 /// The mouth hangs this far below the barnacle's origin, where the tongue starts.
@@ -90,10 +89,26 @@ unsafe fn find_prey(m: &Map, pi: usize, player_pos: [i32; 3]) -> u8 {
     PROP_TARGET_NONE
 }
 
+/// CBasePlayer::BarnacleVictimBitten includes suit charge. BarnacleThink
+/// uses health alone past the deadline. Both are ordinary armored slashes.
+#[inline(never)]
+#[optimize(size)]
+unsafe fn bite_player(health: &mut u16, armor: &mut u16, deadline: bool) {
+    let dmg = player_rules::barnacle_bite_damage(*health, *armor, deadline);
+    hev::set_kind(hev::Kind::Slash);
+    damage_player(health, armor, dmg);
+}
+
 /// One simulation tick of a barnacle: wait, hook, haul, chew.
 #[inline(never)]
 #[optimize(size)]
-pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut u16) {
+pub(crate) unsafe fn tick(
+    m: &Map,
+    pi: usize,
+    player_pos: [i32; 3],
+    health: &mut u16,
+    armor: &mut u16,
+) {
     let b = PROP_POS[pi];
     if SIM_NOW.wrapping_sub(LAST_SEEN) > 1 {
         BORN = SIM_NOW;
@@ -130,21 +145,44 @@ pub(crate) unsafe fn tick(m: &Map, pi: usize, player_pos: [i32; 3], health: &mut
             if !bite {
                 return;
             }
-            // BarnacleVictimBitten kills a player, but a monster hangs on.
             PROP_STATE[pi] = PROP_STATE_ATTACK;
-            PROP_AI_TIMER[pi] = if victim == PROP_TARGET_PLAYER {
-                *health = 0;
-                CHEW_TICKS
+            PROP_AI_TIMER[pi] = HOLD_TICKS;
+            if victim == PROP_TARGET_PLAYER {
+                bite_player(health, armor, false);
+                if *health != 0 {
+                    *core::ptr::addr_of_mut!(PULL) = Some(next);
+                }
             } else {
                 restart_victim(victim as usize);
-                HOLD_TICKS
-            };
+            }
             setpiece_sfx::play(hl_format::setpiece_audio::BCL_BITE, b);
         }
         PROP_STATE_ATTACK => {
             PROP_AI_TIMER[pi] -= 1;
             let victim = PROP_AI_TARGET[pi] as usize;
-            if victim < LIVE_PROPS {
+            if victim == PROP_TARGET_PLAYER as usize {
+                let timer = PROP_AI_TIMER[pi];
+                if *health == 0 {
+                    if timer & 1 == 0 {
+                        release(pi);
+                    }
+                    return;
+                }
+                if timer == 0 {
+                    bite_player(health, armor, true);
+                    // A surviving player remains past the deadline. Retry
+                    // health-only damage next think, with no random chew.
+                    if *health != 0 {
+                        PROP_AI_TIMER[pi] = 2;
+                    }
+                } else if timer & 1 == 0 && actor_rand(pi, 55, 50) == 0 {
+                    setpiece_sfx::play(hl_format::setpiece_audio::BCL_CHEW, b);
+                    bite_player(health, armor, false);
+                }
+                if *health != 0 {
+                    *core::ptr::addr_of_mut!(PULL) = Some(player_pos);
+                }
+            } else if victim < LIVE_PROPS {
                 if !captive(pi, victim) {
                     release(pi);
                     return;

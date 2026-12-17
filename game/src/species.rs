@@ -474,7 +474,7 @@ pub(crate) unsafe fn idle_think(
     armor: &mut u16,
 ) {
     if ty == 12 {
-        barnacle::tick(m, pi, player_pos, health);
+        barnacle::tick(m, pi, player_pos, health, armor);
     } else if ty == tentacle::KIND {
         tick_tentacle(m, pi, player_pos, health, armor);
     } else if ty == PROP_TYPE_LEECH {
