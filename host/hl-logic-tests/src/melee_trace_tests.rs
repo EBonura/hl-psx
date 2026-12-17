@@ -440,3 +440,27 @@ fn c1a1b_houndeye_can_aim_below_the_overhang_but_cannot_see_through_it() {
     assert!(phys::line_clear_world(m, from(target), crouched_eye));
     assert!(!phys::line_clear_world(m, from(eye), crouched_eye));
 }
+
+#[test]
+fn c1a1b_vortigaunt_strike_is_blocked_by_the_door_until_finalbust() {
+    use crate::ground_logic::head_hull_contact;
+    let Some(m) = load_room("data/rooms/room_28.psxc") else { return };
+    let (kind, feet, yaw, _) = m.prop(12);
+    assert_eq!((kind & 255, feet, yaw & 4095), (9, [1541, -248, -416], 3072));
+    let door = (0..m.n_ents).find(|&ei| m.entity(ei).submodel == 98).unwrap();
+    let wall = mover(m, door);
+    let from = [feet[0], feet[1] + 36, feet[2]];
+    let to = [from[0] - 70, from[1], from[2]];
+    let (frac, owner) = phys::hull_obstacle(m, m.hull3_head, &[wall], from, to).unwrap();
+    assert_eq!(owner, door as i32);
+    // A target who backs off after the claw sequence starts can still be
+    // reached at the logged corridor position if blocking_wall is gone.
+    let contact = |x, z, limit| {
+        head_hull_contact(from, to, [x - 16, -245, z - 16], [x + 16, -173, z + 16], limit)
+    };
+    assert!(contact(1443, -410, frac).is_none());
+    assert!(phys::hull_obstacle(m, m.hull3_head, &[], from, to).is_none());
+    assert!(contact(1443, -410, 4096).is_some());
+    assert!(contact(1438, -410, 4096).is_none());
+    assert!(contact(1497, -373, 4096).is_none());
+}

@@ -16916,7 +16916,7 @@ fn prop_clip(pi: usize, state: u8, hit_flash: bool) -> usize {
     let alt = unsafe {
         match PROP_KIND[pi] {
             6 => state == PROP_STATE_IDLE && PROP_ATTACK_COOLDOWN[pi] != 0,
-            9 => state == PROP_STATE_ATTACK && PROP_AI_TIMER[pi] == 0,
+            9 => state == PROP_STATE_ATTACK && PROP_AI_TIMER[pi] & sched_core::SLAVE_MELEE != 0,
             7 => state == PROP_STATE_ATTACK && PROP_AI_TIMER[pi] & 32 != 0,
             _ => false,
         }

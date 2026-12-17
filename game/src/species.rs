@@ -384,36 +384,44 @@ pub(crate) unsafe fn slave_zap_tick(
     }
 }
 
-/// One tick of a vortigaunt's 30-tick claw loop (its count is the attack cooldown): the
-/// three claws at attack1's events.
+/// attack1 has three ISLAVE_AE_CLAW events. Each one sweeps from
+/// half the human hull's height, even if the original target moved away.
 #[inline(never)]
 #[optimize(size)]
 pub(crate) unsafe fn slave_claw_tick(
+    m: &Map,
+    movers: &[phys::Mover],
     pi: usize,
-    target: u8,
-    pos: [i32; 3],
+    tick: u8,
     health: &mut u16,
     armor: &mut u16,
 ) {
+    if anim_event(9, hl_format::anim_event::SLAVE_CLAW, tick) != 1 {
+        return;
+    }
+    let pos = PROP_POS[pi];
+    let yaw = prop_yaw_value(PROP_YAW[pi]);
+    let fwd = [sincos::sin_q12(yaw), 0, sincos::sin_q12((yaw + 1024) & 4095)];
+    let (target, obstacle) = melee_contact(m, movers, pi, fwd, *health != 0, 36);
     let claw = skill_hit(Sk::SlaveClaw);
-    let cooldown = prop_attack_cooldown(pi);
-    // The claw loop is 30 ticks; the cooldown counts it down.
-    let left = if cooldown == 0 {
-        prop_attack_cooldown_set(pi, 30);
-        30
-    } else {
-        cooldown
-    };
-    // ISLAVE_AE_CLAW, three times in attack1 (`29 - left` ticks into it).
-    if anim_event(9, hl_format::anim_event::SLAVE_CLAW, 29u8.wrapping_sub(left)) != 0 {
-        // CISlave's claws are DMG_SLASH (its zap is DMG_SHOCK, `slave_zap_tick`).
+    if let Some(ei) = obstacle {
+        if ei >= 0 {
+            damage_brush_ent(
+                m, m.n_logic.min(MAX_LOGIC), m.n_ents.min(MAX_ENTS), ei as usize, claw, false, SIM_NOW,
+            );
+        }
+    } else if target == PROP_TARGET_PLAYER {
         hev::set_kind(hev::Kind::Slash);
         damage_target(target, claw, pos, health, armor);
-        if target == PROP_TARGET_PLAYER {
-            set_view_punch(Some(5), None, Some(-18)); // CISlave::HandleAnimEvent (claws)
-        }
-        cue(SP::SLV_CLAW, pos);
+        set_view_punch(Some(5), None, Some(-18));
+    } else if target == PROP_TARGET_NONE {
+        cue(SP::ZO_MISS, pos);
+        return;
+    } else if PROP_KIND[target as usize] != 9 {
+        // CISlave::TakeDamage rejects friendly slash damage.
+        damage_target(target, claw, pos, health, armor);
     }
+    cue(SP::SLV_CLAW, pos);
 }
 
 /// Types whose think lives in this module although the model table calls them
@@ -1052,7 +1060,7 @@ unsafe fn squid_contact(
 }
 
 // CheckTraceHullAttack sweeps head_hull from half the actor's height.
-// Keep the sweep in its caller's kit: squid and zombie load independently.
+// The squid and zombie kits load independently of the resident vortigaunt.
 #[inline(always)]
 pub(crate) unsafe fn melee_contact(
     m: &Map,

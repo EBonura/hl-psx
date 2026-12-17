@@ -1176,6 +1176,45 @@ pub fn squid_schedule(state: u8, conds: u32, mem: u8, ahead: bool, sees_crab: bo
     }
 }
 
+/// PROP_AI_TIMER stores the sequence clock, separately from m_flNextAttack.
+/// The high bit distinguishes attack1 from zapattack1 while attacking.
+pub const SLAVE_MELEE: u8 = 128;
+pub const SLAVE_CLAW_TICKS: u8 = 30;
+
+/// CISlave inherits CBaseMonster's first melee and ranged tests. A charge
+/// or its recovery prevents another zap, never a claw interruption.
+/// CheckEnemy measures the nearest of origin, head and feet. CheckAttacks
+/// projects the enemy onto the horizontal plane before the turn.
+#[inline(always)]
+pub fn slave_attack_conditions(
+    dx: i32,
+    dz: i32,
+    dy: i32,
+    half_height: i32,
+    yaw: u16,
+    grounded: bool,
+    zap_ready: bool,
+) -> u32 {
+    let flat = dx * dx + dz * dz;
+    if flat == 0 || flat > 784 * 784 {
+        return 0;
+    }
+    let d2 = attack_distance2(flat, dy, half_height);
+    let fx = psx_math::sincos::sin_q12(yaw);
+    let fz = psx_math::sincos::sin_q12((yaw + 1024) & 4095);
+    let projection = dx * fx + dz * fz;
+    // A Q5 root keeps 784 units in range and the facing tests fractional.
+    let length = psx_math::int32::isqrt_i32(flat << 10);
+    if d2 <= 64 * 64 {
+        if grounded && projection * 10 >= length * (7 * 128) {
+            return C_CAN_MELEE_ATTACK1;
+        }
+    } else if zap_ready && d2 <= 784 * 784 && projection >= length * 64 {
+        return C_CAN_RANGE_ATTACK1;
+    }
+    0
+}
+
 /// monster_alien_slave: CISlave::GetScheduleOfType (the zap for both range attacks, a failed
 /// task claws when it can) over CSquadMonster's chase failure.
 pub static SLAVE: Species = Species {
@@ -1974,6 +2013,33 @@ mod tests {
         assert_eq!(slave_alert_goal(table, false, 0, kind, pos, source), None);
         assert_eq!(slave_alert_goal(table, false, flags, SND_DANGER, pos, source), None);
         assert_eq!(slave_alert_goal(table, false, flags, kind, pos, pos), None);
+    }
+
+    #[test]
+    fn c1a1b_rushing_the_charge_requires_a_grounded_enemy_in_front() {
+        // georgeclinton on the far side of blocking_wall after finalbust.
+        let rush = |dx, y, ground, ready| slave_attack_conditions(dx, 6, y, 36, 3072, ground, ready);
+        assert_eq!(rush(-98, 39, true, true), C_CAN_RANGE_ATTACK1);
+        assert_eq!(rush(-60, 39, false, true), 0);
+        assert_eq!(rush(-60, 39, false, false), 0);
+        let interrupt = rush(-44, 37, true, false);
+        assert_eq!(interrupt, C_CAN_MELEE_ATTACK1);
+        assert_ne!(SCHEDULES[S_SLAVE_ATTACK1 as usize].interrupts & interrupt, 0);
+        let ty = slave_schedule(ST_COMBAT, C_SEE_ENEMY | interrupt, 0, false, false, false, false);
+        assert_eq!(schedule_of_type(&SLAVE, ty, 1, interrupt), S_MELEE_ATTACK1);
+
+        let pick = |x, z, y, half| slave_attack_conditions(x, z, y, half, 0, true, true);
+        assert_eq!(pick(0, 64, 36, 36), C_CAN_MELEE_ATTACK1);
+        assert_eq!(pick(0, 64, 36, 18), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(0, 65, 36, 36), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(0, 784, 36, 36), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(0, 785, 36, 36), 0);
+        assert_eq!(pick(0, -50, 36, 36), 0);
+        assert_eq!(pick(43, 42, 36, 36), 0);
+        assert_eq!(pick(42, 43, 36, 36), C_CAN_MELEE_ATTACK1);
+        assert_eq!(pick(125, 72, 36, 36), 0);
+        assert_eq!(pick(124, 72, 36, 36), C_CAN_RANGE_ATTACK1);
+        assert_eq!(pick(0, 0, 36, 36), 0);
     }
 
     #[test]

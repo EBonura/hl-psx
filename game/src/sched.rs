@@ -2655,10 +2655,6 @@ unsafe fn crab_leap_touches(pi: usize, target: u8, aim: [i32; 3], player_pos: [i
 
 // ---- monster_alien_slave ----
 
-/// CISlave::CheckRangeAttack1's reach.
-const SLAVE_RANGE: i32 = 784;
-/// The claw's reach as the port measured it.
-const SLAVE_CLAW: i32 = 70;
 /// The zap sequence (zapattack1), in ticks.
 const SLAVE_ZAP: u8 = 46;
 /// The zap sequence tick of ISLAVE_AE_ZAP_SHOOT (the beams, the shot sound).
@@ -2668,28 +2664,31 @@ unsafe fn slave_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
     species::acquire(cx.m, cx.sight, cx.pi, cx.player_pos, cx.nprops, senses::LOOK_DISTANCE)
 }
 
-/// The claw within 70 units; the zap from 64 to 784 units at an enemy in sight once the last
-/// zap's wait (m_flNextAttack, kept as the attack cooldown) is over.
+/// slSlaveAttack1 explicitly accepts a melee interrupt during the charge.
+/// The 70-unit head hull is swept only when the claw actually strikes.
 unsafe fn slave_attacks(cx: &mut Ctx) -> u32 {
     let pi = cx.pi;
+    let (y, half_height) = if cx.target == PROP_TARGET_PLAYER {
+        (cx.player_pos[1], LOGIC_PLAYER_HALF_HEIGHT)
+    } else {
+        let ti = cx.target as usize;
+        if ti >= cx.nprops {
+            return 0;
+        }
+        (PROP_POS[ti][1], prop_hit_extent(PROP_KIND[ti]).1)
+    };
     let t = TASK[pi];
     let zapping = t >> TASK_STATUS_SHIFT == TS_RUNNING
         && SCHEDULES[SCHED[pi] as usize].tasks[(t & TASK_INDEX) as usize][0] == T_RANGE_ATTACK1;
-    if zapping && PROP_AI_TIMER[pi] != 0 {
-        return 0;
-    }
-    // A zap broken off (a claw chance, a heavy hit, a danger sound) leaves no count behind.
-    PROP_AI_TIMER[pi] = 0;
-    if cx.d2 <= SLAVE_CLAW * SLAVE_CLAW {
-        C_CAN_MELEE_ATTACK1
-    } else if cx.d2 <= SLAVE_RANGE * SLAVE_RANGE
-        && cx.d2 > 64 * 64
-        && prop_attack_cooldown(cx.pi) == 0
-    {
-        C_CAN_RANGE_ATTACK1
-    } else {
-        0
-    }
+    slave_attack_conditions(
+        cx.aim[0] - cx.pos[0],
+        cx.aim[2] - cx.pos[2],
+        y - cx.pos[1],
+        half_height,
+        prop_yaw_value(cx.yaw_before),
+        enemy_on_ground(cx.target),
+        !zapping && prop_attack_cooldown(pi) == 0,
+    )
 }
 
 unsafe fn slave_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: bool) -> u8 {
@@ -2710,16 +2709,13 @@ unsafe fn slave_get_schedule(cx: &mut Ctx, st: u8, conds: u32, mem: u8, ahead: b
     slave_schedule(st, conds, mem, ahead, danger, PROP_HEALTH[pi] < 20, faced)
 }
 
-/// The zap (RANGE_ATTACK1): zapattack1 from its first pose, the charge cry at +2, the arm
-/// beams while it charges, the two beams and their sounds from +33 for the 7 ticks the
-/// sequence keeps them out, the damage at +34; the next zap 0.5 to 4 s after the shot
-/// (m_flNextAttack). The claw (MELEE_ATTACK1): the 30-tick attack1 loop, three claws at its
-/// events, for as long as the enemy stays within 70 units (the loop's count is the attack
-/// cooldown, as the port measured it).
+/// The two sequences have independent durations. Only the shot starts
+/// m_flNextAttack. A melee interrupt can cancel a charge, while an earlier
+/// shot's recovery continues to count down during attack1.
 #[optimize(size)]
 unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
     let pi = cx.pi;
-    let (pos, aim, target, visible) = (cx.pos, cx.aim, cx.target, cx.visible);
+    let (aim, target, visible) = (cx.aim, cx.target, cx.visible);
     if target == PROP_TARGET_NONE {
         return Step::Failed;
     }
@@ -2728,7 +2724,6 @@ unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
         if !started {
             PROP_STATE[pi] = PROP_STATE_ATTACK;
             PROP_AI_TIMER[pi] = SLAVE_ZAP;
-            prop_attack_cooldown_set(pi, SLAVE_ZAP);
             return Step::Running;
         }
         let casting = PROP_AI_TIMER[pi];
@@ -2748,13 +2743,24 @@ unsafe fn slave_task(cx: &mut Ctx, op: u8, _arg: u8, started: bool) -> Step {
         species::slave_zap_tick(cx.m, cx.movers, pi, SLAVE_ZAP - casting + 1, target, visible, aim, d2, cx.health, cx.armor);
         return if casting == 1 { Step::Done } else { Step::Running };
     }
-    // The claw loop.
-    if d2 > SLAVE_CLAW * SLAVE_CLAW {
+    // TASK_MELEE_ATTACK1 runs to sequence completion unless interrupted
+    // by the schedule. Moving out of reach can evade a strike mid-bout.
+    // MaintainSchedule can immediately reselect the same activity after
+    // damage. Without a change of pose its event clock continues.
+    let clawing = PROP_STATE[pi] == PROP_STATE_ATTACK && PROP_AI_TIMER[pi] & SLAVE_MELEE != 0;
+    PROP_STATE[pi] = PROP_STATE_ATTACK;
+    if !started && !clawing {
+        PROP_AI_TIMER[pi] = SLAVE_MELEE | SLAVE_CLAW_TICKS;
+        return Step::Running;
+    }
+    let left = PROP_AI_TIMER[pi] & !SLAVE_MELEE;
+    if left <= 1 {
+        PROP_AI_TIMER[pi] = 0;
+        PROP_STATE[pi] = PROP_STATE_MOVE;
         return Step::Done;
     }
-    PROP_STATE[pi] = PROP_STATE_ATTACK;
-    PROP_AI_TIMER[pi] = 0;
-    species::slave_claw_tick(pi, target, pos, cx.health, cx.armor);
+    PROP_AI_TIMER[pi] -= 1;
+    species::slave_claw_tick(cx.m, cx.sight, pi, SLAVE_CLAW_TICKS - left, cx.health, cx.armor);
     Step::Running
 }
 
