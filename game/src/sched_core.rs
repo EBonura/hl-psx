@@ -1338,7 +1338,8 @@ pub fn hound_can_blast(dx: i32, dz: i32, dy: i32, half_height: i32, yaw: u16) ->
 /// Keep the 1.1 bonus per other member through distance falloff. The
 /// truncated Q6 root can overestimate damage by at most one point even
 /// at the largest packed skill. Check its exact squared cutoff.
-#[inline(always)]
+#[inline(never)]
+#[cfg_attr(target_arch = "mips", link_section = ".text.kit.hound.hound_damage")]
 pub fn hound_damage(base: u8, pack: i32, distance2: i32) -> u8 {
     if distance2 < 0 || distance2 >= HOUND_RADIUS * HOUND_RADIUS {
         return 0;
@@ -1346,8 +1347,9 @@ pub fn hound_damage(base: u8, pack: i32, distance2: i32) -> u8 {
     let tenths = base as i32 * (10 + 11 * (pack - 1));
     let remaining = HOUND_RADIUS * 64 - psx_math::int32::isqrt_i32(distance2 << 12);
     let whole = tenths * remaining / (10 * HOUND_RADIUS * 64);
-    let cutoff = (HOUND_RADIUS * (tenths - whole * 10)) as u64;
-    let over = distance2 as u64 * (tenths * tenths) as u64 > cutoff * cutoff;
+    let cutoff = (HOUND_RADIUS * (tenths - whole * 10)) as u32;
+    let over = psx_math::WideU::mul(distance2 as u32, (tenths * tenths) as u32)
+        > psx_math::WideU::mul(cutoff, cutoff);
     (whole - over as i32).min(255) as u8
 }
 

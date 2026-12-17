@@ -2452,7 +2452,10 @@ unsafe fn crab_task(cx: &mut Ctx, _op: u8, _arg: u8, started: bool) -> Step {
     prop_face_point(pi, cx.aim);
     // HandleAnimEvent lifts the crab one unit before measuring the jump.
     prop_take_off(cx.m, pi);
-    let mut eye = core::array::from_fn(|k| cx.aim[k] - PROP_POS[pi][k]);
+    // Keep the relative coordinates in registers. A generic array loop here
+    // spilled X and scheduled its reload in the branch slot before X squared.
+    let [x, y, z] = PROP_POS[pi];
+    let mut eye = [cx.aim[0] - x, cx.aim[1] - y, cx.aim[2] - z];
     if cx.target == PROP_TARGET_PLAYER && LOGIC_PLAYER_HALF_HEIGHT != PLAYER_HULL_HALF_HEIGHT {
         eye[1] -= VIEW_HEIGHT - CROUCH_VIEW_HEIGHT;
     }
@@ -3001,6 +3004,7 @@ unsafe fn hound_sense(cx: &mut Ctx) -> Option<(u8, bool, [i32; 3])> {
 /// CheckAttacks precedes the turn toward the target. The sensing hook
 /// already advanced PROP_YAW, so use the heading saved at think entry.
 #[inline(never)]
+#[optimize(size)]
 #[link_section = ".text.kit.hound.hound_in_reach"]
 unsafe fn hound_in_reach(cx: &Ctx) -> bool {
     let (y, half_height) = if cx.target == PROP_TARGET_PLAYER {

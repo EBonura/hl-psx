@@ -2698,6 +2698,9 @@ fn compile_game(
         // Give the symbol-only twin the same spill reduction as retail (see below).
         // This recovered 5,744 B on a link that overflowed by 1,784 B on map 93.
         if matches!(profile, GuestProfile::RebindElf(_)) {
+            // Reduce inlining in the unprofiled symbol twin only. It carries every
+            // kit in resident RAM, unlike the profiled game that streams by room.
+            flags.push("-Cllvm-args=-inline-threshold=55".to_string());
             flags.push(SINK_SPILLS.to_string());
         }
         if let GuestProfile::Use(samples, hot_callsite_threshold)
@@ -4034,7 +4037,7 @@ fn twin_key(repository: &Path, features: Option<&str>) -> Result<String> {
         Ok(())
     }
     let mut hasher = Sha256::new();
-    hasher.update(b"rebind-elf-v4");
+    hasher.update(b"rebind-elf-v5");
     hasher.update(PGO_COLLECT_STACK_MIN.to_le_bytes());
     hasher.update(features.unwrap_or("").as_bytes());
     hasher.update(

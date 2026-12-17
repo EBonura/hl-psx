@@ -24,6 +24,9 @@ psx-segments = { path = "../../.psoxide/sdk/crates/psx-segments" }
 psx-engine = { path = "../../.psoxide/engine/crates/psx-engine" }
 hl-format = { path = "../../shared/hl-format" }
 
+[dev-dependencies]
+psx-gpu = { path = "../../.psoxide/sdk/crates/psx-gpu" }
+
 [lib]
 path = "src/lib.rs"
 

@@ -226,8 +226,8 @@ static mut EXTRA: Option<(crate::vram::TexSlot, TextureMaterial, [u8; 2])> = Non
 fn set_extra(slot: Option<crate::vram::TexSlot>) {
     let extra = slot.map(|slot| {
         let mat = TextureMaterial::blended(
-            slot.material.clut_word(),
-            slot.material.texture_page_word(),
+            slot.material().clut_word(),
+            slot.material().texture_page_word(),
             (128, 128, 128),
             BlendMode::Add,
         );
@@ -250,7 +250,7 @@ pub fn draw_game_title(x: i16, y: i16, grey: u8) -> bool {
     let t = (grey as u16 * 128 / 255) as u8;
     let mat = TextureMaterial::blended(
         Clut::new(HUD_WHITE_CLUT_X, HUD_CLUT_Y).uv_word(),
-        slot.material.texture_page_word(),
+        slot.material().texture_page_word(),
         (t, t, t),
         BlendMode::Add,
     );
@@ -313,8 +313,8 @@ pub fn draw_autoaim(weapon: usize, zoomed: bool) -> bool {
         return false;
     };
     let mat = TextureMaterial::blended(
-        slot.material.clut_word(),
-        slot.material.texture_page_word(),
+        slot.material().clut_word(),
+        slot.material().texture_page_word(),
         (128, 128, 128),
         BlendMode::Add,
     );

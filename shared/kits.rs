@@ -167,16 +167,16 @@ pub const KITS: [Kit; 19] = [
     // monster_bullchicken: its schedule hooks, its meal and its spit.
     Kit {
         name: "squid",
-        offset: 9856,
-        slot: 4736,
+        offset: 10240,
+        slot: 5888,
         classes: &["monster_bullchicken"],
         types: &[7],
     },
     // monster_zombie's schedule hooks (the vent zombie's too).
     Kit {
         name: "zombie",
-        offset: 8064,
-        slot: 1536,
+        offset: 7552,
+        slot: 2688,
         classes: &["monster_zombie"],
         types: &[5, 55],
     },

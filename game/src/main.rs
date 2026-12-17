@@ -150,6 +150,7 @@ mod species;
 mod tank;
 mod tentacle;
 mod throwable;
+mod tex_slot;
 mod trigger_rules;
 mod tripmine;
 use own_think::Roach;
@@ -238,7 +239,7 @@ use psx_engine::{
     },
     PrimitivePacketArena, PrimitivePacketScratch, PrimitiveSink,
 };
-use vram::{TexSlot, EMPTY_SLOT, ZERO_SLOT};
+use vram::{TexSlot, EMPTY_SLOT};
 
 // Maps stream from the disc's WORLD.PAK at runtime (no longer baked into the
 // EXE). MAP_BUF holds either one temporary texture chunk or one resident map
@@ -1798,7 +1799,7 @@ static mut POISON: player_rules::Poison = player_rules::Poison::new();
 // independently disagreeing about whether the camera is submerged.
 static mut PLAYER_EYE_UNDER: bool = false;
 static mut DEATH_OVERLAY: RectFlat = RectFlat::new(0, 0, 0, 0, 0, 0, 0);
-static mut TEX_SLOTS: [TexSlot; MAX_TEX_SLOTS] = [ZERO_SLOT; MAX_TEX_SLOTS];
+static mut TEX_SLOTS: [TexSlot; MAX_TEX_SLOTS] = [EMPTY_SLOT; MAX_TEX_SLOTS];
 
 #[inline(always)]
 unsafe fn tex_slot_ptr(index: usize) -> *const TexSlot {
@@ -1825,7 +1826,7 @@ const VM_CACHE_WORDS: usize = VM_PROJECTED_WORDS + VM_SORT_RECORD_WORDS + VM_SOR
 const VM_CACHE_START_WORD: usize = VM_POOL_WORDS - VM_CACHE_WORDS;
 const _: () = assert!(VM_CACHE_WORDS < VM_POOL_WORDS);
 const VM_SLOTS_TOTAL: usize = 40; // retained glock 11 + selected RPG peak 24 + guard
-static mut VM_SLOTS: [TexSlot; VM_SLOTS_TOTAL] = [ZERO_SLOT; VM_SLOTS_TOTAL];
+static mut VM_SLOTS: [TexSlot; VM_SLOTS_TOTAL] = [EMPTY_SLOT; VM_SLOTS_TOTAL];
 
 #[derive(Clone, Copy)]
 struct VmEntry {
@@ -3315,12 +3316,6 @@ unsafe fn init_data_defaults() {
     for mover in (*core::ptr::addr_of_mut!(MOVERS)).iter_mut() {
         *mover = phys::NO_MOVER;
     }
-    for slot in (*core::ptr::addr_of_mut!(TEX_SLOTS)).iter_mut() {
-        *slot = EMPTY_SLOT;
-    }
-    for slot in (*core::ptr::addr_of_mut!(VM_SLOTS)).iter_mut() {
-        *slot = EMPTY_SLOT;
-    }
 }
 
 unsafe fn init_pvs_link_sentinels() {
@@ -4141,7 +4136,7 @@ unsafe fn flat_packet(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMateri
 unsafe fn blend_packet_of(slot: &TexSlot, tex: usize) -> TexturedGouraudPacketMaterial {
     let blend = EMIT_POLICY.blend();
     if blend == 0 {
-        return slot.packet;
+        return slot.packet();
     }
     let key = tex as u32 | ((blend as u32) << 16);
     if BLEND_PACKET_KEY != key {
@@ -4160,7 +4155,7 @@ unsafe fn refresh_blend_packet(slot: &TexSlot, blend: u8, key: u32) {
         EMIT_BLEND_ADD_QUARTER => psx_gpu::material::BlendMode::AddQuarter,
         _ => psx_gpu::material::BlendMode::Average,
     };
-    BLEND_PACKET = TexturedGouraudPacketMaterial::from_texture(slot.material.with_blend_mode(mode));
+    BLEND_PACKET = TexturedGouraudPacketMaterial::from_texture(slot.material().with_blend_mode(mode));
     BLEND_PACKET_KEY = key;
 }
 
@@ -12802,7 +12797,7 @@ unsafe fn logic_use_entity_step(
                 return;
             }
             LOGIC_COUNTER[li] = 0;
-            let speaker = sentence_speaker(m, rec);
+            let speaker = sentence_speaker(m, &rec);
             if speaker == SENTENCE_SPEAKER_RETRY {
                 // FindThink found no acceptable speaker: the one-shot stays, no
                 // target fires, and it asks again m_flRepeat plus half a second
@@ -12871,7 +12866,7 @@ unsafe fn logic_use_entity_step(
                 }
                 // The seated scientists and G-Man also keep a talk target,
                 // even though they do not use the standing NPC scheduler.
-                sched::set_talk_target(pi, sentence_listener(m, rec, pi));
+                sched::set_talk_target(pi, sentence_listener(m, &rec, pi));
             }
             logic_sub_use_targets(m, nlogic, nents, li, &rec, now, map::USE_TOGGLE, depth + 1);
         }
@@ -15793,7 +15788,8 @@ unsafe fn logic_find_matching_prop(kind: u8, arg0: u16, origin: [i32; 3]) -> u8 
 /// for a named actor the port does not voice (the line plays at the sentence),
 /// or `SENTENCE_SPEAKER_RETRY` when nobody may speak now.
 #[optimize(size)]
-unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
+#[inline(never)]
+unsafe fn sentence_speaker(m: &Map, rec: &map::LogicEnt) -> u8 {
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let selector = m.logic_name(rec.arg1);
     let class = if selector.eq_ignore_ascii_case("monster_barney") {
@@ -15841,7 +15837,7 @@ unsafe fn sentence_speaker(m: &Map, rec: map::LogicEnt) -> u8 {
 /// CScriptedSentence::AcceptableSpeaker for live candidate `pi` (a non-talker, the
 /// hologram or the G-Man, is always allowed to speak).
 #[optimize(size)]
-unsafe fn sentence_accepts(m: &Map, rec: map::LogicEnt, pi: usize) -> bool {
+unsafe fn sentence_accepts(m: &Map, rec: &map::LogicEnt, pi: usize) -> bool {
     if !prop_is_human_hot_candidate(PROP_KIND[pi]) {
         return true;
     }
@@ -15854,7 +15850,7 @@ unsafe fn sentence_accepts(m: &Map, rec: map::LogicEnt, pi: usize) -> bool {
 /// The sentence's listener (m_iszListener) as a talk target: the player, the named
 /// actor, or none (`PROP_TARGET_NONE`).
 #[optimize(size)]
-unsafe fn sentence_listener(m: &Map, rec: map::LogicEnt, speaker: usize) -> u8 {
+unsafe fn sentence_listener(m: &Map, rec: &map::LogicEnt, speaker: usize) -> u8 {
     if rec.aux_count == 0 {
         return PROP_TARGET_NONE;
     }
@@ -24563,7 +24559,7 @@ fn draw_muzzle_flash(phase: u32) {
     let (cx, cy) = unsafe { VM_MUZZLE_SCREEN };
     let r: i16 = if phase & 1 == 0 { 22 } else { 17 };
     let slot = sprite::slot_for(sprite::WPN_HOT_GLOW, 0);
-    if !slot.valid {
+    if !slot.valid() {
         return;
     }
     let d = sprite::def(sprite::WPN_HOT_GLOW);
@@ -24574,7 +24570,7 @@ fn draw_muzzle_flash(phase: u32) {
     fx_quad_textured_material(
         [(cx - r, cy - r), (cx + r, cy - r), (cx - r, cy + r), (cx + r, cy + r)],
         [(0, 0), (uw, 0), (0, uh), (uw, uh)],
-        slot.material
+        slot.material()
             .with_blend_mode(BlendMode::Add)
             .with_tint((150, 140, 110)),
     );
@@ -25817,7 +25813,7 @@ unsafe fn queue_impact_marks(
 ) {
     let marks = sprite::decal_slot();
     let mark_packet = TexturedGouraudPacketMaterial::from_texture(
-        marks.material.with_blend_mode(BlendMode::Average),
+        marks.material().with_blend_mode(BlendMode::Average),
     );
     let (n_painted, defs, recs, tex) = m.l5_decals();
     let (n_movers, mover_recs) = m.l5_mover_decals();
@@ -25827,17 +25823,17 @@ unsafe fn queue_impact_marks(
         0
     });
     let painted_packet = TexturedGouraudPacketMaterial::from_texture(
-        painted.material.with_blend_mode(BlendMode::Average),
+        painted.material().with_blend_mode(BlendMode::Average),
     );
     let near = render::NEAR_Z;
     let far = far_view();
     let h_proj = render::projection_h();
-    let first = if marks.valid && IMPACT_MARKS_LIVE {
+    let first = if marks.valid() && IMPACT_MARKS_LIVE {
         0
     } else {
         MAX_IMPACT_MARKS
     };
-    let last = if painted.valid && n_painted + n_movers != 0 {
+    let last = if painted.valid() && n_painted + n_movers != 0 {
         MAX_IMPACT_MARKS + n_painted + n_movers
     } else {
         MAX_IMPACT_MARKS
@@ -28190,39 +28186,28 @@ unsafe fn houndeye_blast(m: &Map, pi: usize, dmg: u8, pack: i32) {
     let nprops = PROP_COUNT.min(CARRY_MAILBOX_FIRST);
     let mut q = 0usize;
     while q < nprops {
+        // Both a live monster and its damageable corpse need the same range,
+        // occlusion and falloff checks. A dead hound remains immune.
+        let alive = PROP_HEALTH[q] != 0;
         if q != pi
             && PROP_ACTIVE[q] != 0
-            && PROP_HEALTH[q] != 0
             && PROP_KIND[q] != PROP_TYPE_HOUNDEYE
-            && prop_start_health(PROP_KIND[q]) != 0
+            && if alive { prop_start_health(PROP_KIND[q]) != 0 } else { corpse_takes_hits(q) }
         {
             let t = prop_target(PROP_KIND[q], PROP_POS[q]);
             let d2 = dist2_3(t, origin);
             if d2 < radius2 && actor_sight_clear(m, sight, src, prop_eye(m, q)) {
                 let scaled = falloff(d2);
                 if scaled != 0 {
-                    // DMG_SONIC | DMG_ALWAYSGIB (houndeye.cpp SonicAttack).
-                    DMG_ALWAYSGIB = true;
-                    damage_prop(q, scaled, false);
-                    DMG_ALWAYSGIB = false;
-                }
-            }
-        } else if q != pi
-            && PROP_ACTIVE[q] != 0
-            && PROP_HEALTH[q] == 0
-            && PROP_KIND[q] != PROP_TYPE_HOUNDEYE
-            && corpse_takes_hits(q)
-        {
-            // A body keeps DAMAGE_YES, so SonicAttack reaches it too, and DMG_SONIC is
-            // one of DMG_GIB_CORPSE: CBaseMonster::DeadTakeDamage bursts it on a blow at
-            // least its health, as a club does (corpse_club). A dead houndeye is still
-            // a monster_houndeye and is skipped like a live one.
-            let t = prop_target(PROP_KIND[q], PROP_POS[q]);
-            let d2 = dist2_3(t, origin);
-            if d2 < radius2 && actor_sight_clear(m, sight, src, prop_eye(m, q)) {
-                let scaled = falloff(d2);
-                if scaled != 0 {
-                    corpse_club(q, scaled);
+                    if alive {
+                        // DMG_SONIC | DMG_ALWAYSGIB (houndeye.cpp SonicAttack).
+                        DMG_ALWAYSGIB = true;
+                        damage_prop(q, scaled, false);
+                        DMG_ALWAYSGIB = false;
+                    } else {
+                        // DMG_SONIC belongs to DMG_GIB_CORPSE.
+                        corpse_club(q, scaled);
+                    }
                 }
             }
         }
@@ -31717,7 +31702,7 @@ unsafe fn emit_projected(
         return;
     }
     let slot = &*tex_slot_ptr(tri.tex);
-    if !slot.valid {
+    if !slot.valid() {
         return;
     }
     let mut rgb = fog_world_rgb(
@@ -31991,7 +31976,7 @@ unsafe fn emit_soft_quad_split(
     let slot = &*tex_slot_ptr(tex);
     // Backdrop/liquid/blended surfaces keep the proven path: sky must not be
     // fogged or split, and swaying UVs are generated per source vertex.
-    if !slot.valid || slot.backdrop || EMIT_POLICY.blend() != 0 || EMIT_POLICY.wave() {
+    if !slot.valid() || slot.backdrop || EMIT_POLICY.blend() != 0 || EMIT_POLICY.wave() {
         return false;
     }
     // Require initial headroom; the recursive tree repeats its reserve check
@@ -32727,7 +32712,7 @@ unsafe fn try_emit_quad_ctx(
         corners[3].idx as usize,
     );
     let slot = &*tex_slot_ptr(tex);
-    if !slot.valid {
+    if !slot.valid() {
         return true;
     }
     proj_quad_verts(m, [a, b, c, d], frame);
@@ -35072,7 +35057,7 @@ unsafe fn emit_proj_fast(
             return true;
         }
         let slot = &*tex_slot_ptr(tex);
-        if !slot.valid {
+        if !slot.valid() {
             return true;
         }
         // Wholly beyond one display edge and every vertex unclamped (a clamped triangle takes the
@@ -35496,7 +35481,7 @@ unsafe fn emit_proj_fast_tri(
             return true;
         }
         let slot = &*tex_slot_ptr(tri.tex);
-        if !slot.valid {
+        if !slot.valid() {
             return true;
         }
         // Wholly beyond one display edge and every vertex unclamped (a clamped triangle takes the
@@ -35697,7 +35682,7 @@ unsafe fn emit_actor_occluding_face(
         return false;
     }
     let slot = &*tex_slot_ptr(tri.tex);
-    if !slot.valid || slot.backdrop {
+    if !slot.valid() || slot.backdrop {
         return false;
     }
     if CULL
@@ -36243,7 +36228,7 @@ unsafe fn try_emit_native_residue(
         return false;
     }
     let slot = &*tex_slot_ptr(tri.tex);
-    if !slot.valid || EMIT_POLICY.cutout() {
+    if !slot.valid() || EMIT_POLICY.cutout() {
         return false;
     }
     let mut p = [Projected {
@@ -36507,7 +36492,7 @@ unsafe fn emit_depth_split_quad(
     nq: &mut usize,
 ) -> bool {
     let slot = &*tex_slot_ptr(tex);
-    if !slot.valid || slot.backdrop || EMIT_POLICY.blend() != 0 || EMIT_POLICY.wave() {
+    if !slot.valid() || slot.backdrop || EMIT_POLICY.blend() != 0 || EMIT_POLICY.wave() {
         return false;
     }
     // (b, a, c, d) is (q00, q10, q01, q11), the GT4 Z order the fast path
@@ -37426,7 +37411,7 @@ unsafe fn draw_model(
             continue;
         }
         let slot = slots[(((run >> 16) & 0xff) as usize).min(slots.len() - 1)];
-        if !slot.valid {
+        if !slot.valid() {
             run_first = run_end;
             r += 1;
             continue;
@@ -37435,7 +37420,7 @@ unsafe fn draw_model(
         // packet from the source material so the Hazard Course hologram can
         // retain the model texture while using the PS1 additive blend bit.
         let base_material =
-            TexturedPacketMaterial::from_texture(slot.material.with_blend_mode(blend));
+            TexturedPacketMaterial::from_texture(slot.material().with_blend_mode(blend));
         let flat_material = TexturedPacketMaterial {
             tex_window_word: base_material.tex_window_word,
             color_command_word: (base_material.color_command_word & 0xff00_0000) | shade_word,
@@ -37674,7 +37659,7 @@ unsafe fn emit_billboard_rgb_mode(
     tint: (u8, u8, u8),
     blend: BlendMode,
 ) {
-    if !sl.valid {
+    if !sl.valid() {
         return;
     }
     let Some((sx, sy, sz)) = project_world_point(center, rot, base_t) else {
@@ -37694,7 +37679,7 @@ unsafe fn emit_billboard_rgb_mode(
     // Existing callers select Add for glows/explosions. Bubble index-alpha
     // textures select Average; their cooked STP bits distinguish half-alpha
     // texels from opaque texels, while zero texels remain transparent.
-    let mat = sl.material.with_blend_mode(blend);
+    let mat = sl.material().with_blend_mode(blend);
     let packet = TexturedGouraudPacketMaterial::from_texture(mat);
     let otz = clamp_otz((sz >> OT_SHIFT) as usize);
     let (uv_tl, uv_tr, uv_bl, uv_br) = (
@@ -37951,7 +37936,7 @@ unsafe fn draw_beam_textured(
     let d = sprite::def(sprite_id);
     let frame = (BEAM_ANIM >> 2) as usize % d.n_frames.max(1) as usize;
     let sl = sprite::slot_for(sprite_id, frame);
-    if d.n_frames == 0 || !sl.valid {
+    if d.n_frames == 0 || !sl.valid() {
         draw_beam(packets, ot, start, end, half_world, color, rot, base_t);
         return;
     }
@@ -37984,7 +37969,7 @@ unsafe fn draw_beam_textured(
         let z = ((1i32 << 20) / iz - BEAM_DEPTH_BIAS).max(render::NEAR_Z);
         clamp_otz((z as usize) >> OT_SHIFT)
     };
-    let mat = sl.material.with_blend_mode(BlendMode::Add);
+    let mat = sl.material().with_blend_mode(BlendMode::Add);
     let packet = TexturedGouraudPacketMaterial::from_texture(mat);
     if hw <= 1 {
         // A one-pixel textured strip samples only the sprite's dark falloff
@@ -39072,7 +39057,7 @@ fn sky_sign_of(a: i32, b: i32, e0: (i32, i32), e1: (i32, i32)) -> i32 {
 #[optimize(size)]
 unsafe fn sky_piece(m: &Map, face: usize, src: usize, n: usize) -> bool {
     let slot = &TEX_SLOTS[m.sky_tex_base + face];
-    if !slot.valid {
+    if !slot.valid() {
         return false;
     }
     // Grow the piece by `SKY_GROW` pixels, in place. The rounded cut points
@@ -39165,7 +39150,7 @@ unsafe fn sky_piece(m: &Map, face: usize, src: usize, n: usize) -> bool {
     while j < n {
         sky_tri(
             face,
-            &slot.material,
+            &slot.material(),
             [
                 &*cur.as_ptr(),
                 &*cur.as_ptr().add(j - 1),
@@ -39764,7 +39749,7 @@ unsafe fn draw_viewmodel(
             let tri = md.triangle(t);
             let tex_id = tri.tex;
             let slot = slots[tex_id.min(slots.len() - 1)];
-            if !slot.valid {
+            if !slot.valid() {
                 continue;
             }
             let (a, b, c) = (
@@ -39827,7 +39812,7 @@ unsafe fn draw_viewmodel(
     // Consecutive triangles mostly share a texture: reload the 16-byte packet
     // material only when it changes.
     let mut packet_tex = usize::MAX;
-    let mut packet = slots[0].packet;
+    let mut packet = slots[0].packet();
     for bucket in (0..VM_SORT_BUCKETS).rev() {
         let mut link = *heads.add(bucket);
         while link != VM_SORT_NONE {
@@ -39837,7 +39822,7 @@ unsafe fn draw_viewmodel(
             let tex = ((record >> VM_SORT_TEX_SHIFT) & 0xff) as usize;
             let shade = ((record >> VM_SORT_SHADE_SHIFT) & 0xff) as u8;
             if tex != packet_tex {
-                packet = slots[tex.min(slots.len() - 1)].packet;
+                packet = slots[tex.min(slots.len() - 1)].packet();
                 packet_tex = tex;
             }
             let a = (packed_indices & model::RENDER_FACE_INDEX_MASK) as usize;

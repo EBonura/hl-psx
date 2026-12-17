@@ -263,3 +263,7 @@ fn c1a1d_ladder_brush_floors_never_grant_the_world_step() {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../game/src/tex_slot.rs"]
+mod tex_slot;

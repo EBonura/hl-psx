@@ -316,14 +316,14 @@ unsafe fn sprite_quad_blend(
     let Some((cx, cy, z)) = cam(at, rot, base_t) else {
         return;
     };
-    if !slot.valid {
+    if !slot.valid() {
         return;
     }
     let d = sprite::def(id);
     let r = ((half * render::projection_h()) / z).clamp(1, 110);
     let otz = clamp_otz(((z - 10).max(render::NEAR_Z) as usize) >> OT_SHIFT);
     let packet = TexturedGouraudPacketMaterial::from_texture(
-        slot.material.with_blend_mode(blend),
+        slot.material().with_blend_mode(blend),
     );
     let uw = d.crush_w.saturating_sub(1).min(255) as u8;
     let uh = d.crush_h.saturating_sub(1).min(255) as u8;

@@ -1095,7 +1095,10 @@ unsafe fn squid_contact(
 
 // CheckTraceHullAttack sweeps head_hull from half the actor's height.
 // The squid and zombie kits load independently of the resident vortigaunt.
-#[inline(always)]
+// Keep one copy of the sweep in resident code. Both streaming kits and the
+// resident claw action use it, including on maps where neither kit is loaded.
+#[inline(never)]
+#[optimize(size)]
 pub(crate) unsafe fn melee_contact(
     m: &Map,
     movers: &[phys::Mover],

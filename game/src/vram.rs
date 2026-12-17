@@ -16,7 +16,8 @@
 //! below now proves the separation at compile time.
 
 use hl_format::map as cooked;
-use psx_gpu::material::{TextureMaterial, TextureWindow, TexturedGouraudPacketMaterial};
+use psx_gpu::material::{TextureMaterial, TextureWindow};
+pub use crate::tex_slot::{TexSlot, EMPTY_SLOT};
 use psx_vram::{
     upload_bytes, ClutRowAllocator, TextureDepth, TexturePage, TextureWindowAtlas, VramRect,
 };
@@ -84,45 +85,7 @@ const _: () = assert!(
     "the CLUT block runs off the bottom of VRAM"
 );
 
-#[derive(Copy, Clone)]
-pub struct TexSlot {
-    pub material: TextureMaterial,
-    pub packet: TexturedGouraudPacketMaterial,
-    pub valid: bool,
-    /// A solid single-colour texture (every texel index 0) -- e.g. GoldSrc's
-    /// `black` backdrop wall. These sit nearly coplanar with the real geometry
-    /// in front of them; without a Z-buffer the per-triangle OT can tie-break the
-    /// wrong way and the backdrop occludes the detail. The renderer biases these
-    /// to the back of the OT so the foreground always wins (a backdrop is, by
-    /// definition, behind everything near it).
-    pub backdrop: bool,
-}
-
-pub const EMPTY_MATERIAL_PUB: TextureMaterial = TextureMaterial::opaque(0, 0, (128, 128, 128));
-const EMPTY_MATERIAL: TextureMaterial = EMPTY_MATERIAL_PUB;
-
-pub const EMPTY_SLOT: TexSlot = TexSlot {
-    material: EMPTY_MATERIAL,
-    packet: TexturedGouraudPacketMaterial::from_texture(EMPTY_MATERIAL),
-    valid: false,
-    backdrop: false,
-};
-
-/// All-zero twin of [`EMPTY_SLOT`], used only so the slot tables land in
-/// `.bss` rather than `.data`; the real default is installed at boot. A
-/// non-zero initializer is stored in the executable and copied to RAM at
-/// load, where `.bss` costs neither.
-pub const ZERO_SLOT: TexSlot = TexSlot {
-    material: TextureMaterial::opaque(0, 0, (0, 0, 0)),
-    packet: TexturedGouraudPacketMaterial {
-        tex_window_word: 0,
-        color0_command_word: 0,
-        clut_high_word: 0,
-        tpage_high_word: 0,
-    },
-    valid: false,
-    backdrop: false,
-};
+pub const EMPTY_MATERIAL_PUB: TextureMaterial = TextureMaterial::new(0, 0);
 
 static mut ATLAS: TextureWindowAtlas<PAGES> = TextureWindowAtlas::new();
 static mut CLUTS: ClutRowAllocator<CLUT_ROWS> = ClutRowAllocator::new(CLUT_BASE_Y);
@@ -325,7 +288,7 @@ pub unsafe fn upload_tex_blob_raw(
                 EMPTY_SLOT
             }
         };
-        if entry.eight_bit && !entry.shared_clut && slot.valid {
+        if entry.eight_bit && !entry.shared_clut && slot.valid() {
             shared_clut_ready = true;
         }
         unsafe {
@@ -412,18 +375,10 @@ fn upload_one(
         }
 
         let win = TextureWindow::power_of_two_tile(u0, v0, w as u8, h as u8);
-        let material = TextureMaterial::opaque(clut_word, tpage.uv_word(0), (128, 128, 128))
-            .with_texture_window(win);
-        let packet = TexturedGouraudPacketMaterial::from_texture(material);
         // Every texel index 0 -> a solid single-colour fill (the `black`
         // backdrop, now grey-lifted by the cook). Flag it for OT back-biasing.
         let backdrop = !pix.is_empty() && pix.iter().all(|&b| b == 0);
-        Some(TexSlot {
-            material,
-            packet,
-            valid: true,
-            backdrop,
-        })
+        TexSlot::indexed(clut_word, tpage.uv_word(0), win, backdrop)
     }
 }
 
@@ -435,7 +390,7 @@ pub fn upload_4bit(w: u16, h: u16, clut: &[u8], pix: &[u8]) -> Option<TexSlot> {
 
 /// The page-local texel origin of a 4 bit slot's atlas window.
 pub fn window_origin(slot: &TexSlot) -> [u8; 2] {
-    let w = slot.material.texture_window_word();
+    let w = slot.packet().tex_window_word;
     [((w >> 10 & 31) * 8) as u8, ((w >> 15 & 31) * 8) as u8]
 }
 
@@ -454,15 +409,15 @@ fn rect_fits_vram(x: u16, y: u16, w: u16, h: u16) -> bool {
 /// pixels and palette are still where the slot points and the room's textures will be
 /// placed around them.
 pub fn reserve_again(slot: &TexSlot, w: u16, h: u16) -> bool {
-    if !slot.valid {
+    if !slot.valid() {
         return false;
     }
     // One byte stands in for the palette: only its presence matters to a dry allocation.
     match upload_one(w, h, &[0], &[], false, true) {
         Some(s) => {
-            s.packet.tex_window_word == slot.packet.tex_window_word
-                && s.packet.clut_high_word == slot.packet.clut_high_word
-                && s.packet.tpage_high_word == slot.packet.tpage_high_word
+            s.packet().tex_window_word == slot.packet().tex_window_word
+                && s.packet().clut_high_word == slot.packet().clut_high_word
+                && s.packet().tpage_high_word == slot.packet().tpage_high_word
         }
         None => false,
     }
