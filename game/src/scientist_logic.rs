@@ -707,17 +707,6 @@ pub enum FollowUse {
     Stop,
 }
 
-/// A scripted sitter is still a monster_scientist, but only enter a
-/// class-selected script when the cooker bound its own animation stream.
-#[inline(always)]
-pub const fn script_class(kind: u8, movement: u16) -> u8 {
-    if kind == PROP_TYPE_SCRIPTED_SITTING_SCI && movement == hl_format::logic::SCANNER_SITTER_WALK {
-        0
-    } else {
-        kind
-    }
-}
-
 #[inline(always)]
 pub const fn script_play_slot(kind: u8, movement: u16, slot: u8) -> u8 {
     if slot != u8::MAX && kind == PROP_TYPE_SCRIPTED_SITTING_SCI
@@ -970,22 +959,23 @@ pub fn script_actor_eligible(
     delta: [i32; 3],
     radius: i32,
 ) -> bool {
-    let class = script_class(kind, movement);
-    // c1a1b's three bound scanner steps use FIND_ENTITY_IN_SPHERE.
-    // Test the nearest point of the live scientist hull, expanded by one
-    // by SetObjectCollisionBox. Delta is actor minus search origin, so
-    // reflect [-17,-1,-17]..[17,73,17] about the origin. Y is vertical.
-    if movement == hl_format::logic::SCANNER_SITTER_WALK && wanted == 0 && radius == 150 {
-        return class == wanted && active && hp != 0 && !busy
-            && aabb_in_search_radius(delta, [-17, -73, -17], [17, 1, 17], radius);
+    if !active || hp == 0 || busy || radius < 0 {
+        return false;
     }
-    script_candidate_eligible(class, wanted, active, hp, busy, delta, radius)
+    // Only the three c1a1b scanner walks have a sitter slot. A tagged
+    // request must still select a scientist with its authored radius.
+    let scanner = movement == hl_format::logic::SCANNER_SITTER_WALK;
+    if scanner {
+        if wanted != 0 || radius != 150 || (kind != 0 && kind != PROP_TYPE_SCRIPTED_SITTING_SCI) {
+            return false;
+        }
+    } else if kind != wanted {
+        return false;
+    }
+    script_point_in_range(delta, radius, scanner)
 }
 
-#[optimize(size)]
-/// Eligibility for classname selection. Runtime keeps the first viable actor in
-/// cooked/engine order, exactly like UTIL_FindEntityInSphere enumeration.
-#[inline]
+#[cfg(test)]
 pub fn script_candidate_eligible(
     kind: u8,
     wanted_kind: u8,
@@ -995,8 +985,34 @@ pub fn script_candidate_eligible(
     delta: [i32; 3],
     radius: i32,
 ) -> bool {
-    if kind != wanted_kind || !active || health == 0 || script_busy || radius < 0 {
-        return false;
+    script_actor_eligible(kind, 0, wanted_kind, active, health, script_busy, delta, radius)
+}
+
+#[inline(always)]
+fn script_point_in_range(mut delta: [i32; 3], radius: i32, scanner: bool) -> bool {
+    // The map's radius comes from the signed 16-bit wait field. Once each
+    // component is in range, 3 * 32767^2 fits u32 even on the diagonal.
+    if radius <= i16::MAX as i32 {
+        let r = radius as u32;
+        // AABB searches are strict, ordinary point searches inclusive.
+        // FIND_ENTITY_IN_SPHERE uses absolute bounds, expanded by one.
+        // Centre the 72-unit standing hull above the feet. Even wrapping
+        // at i32::MAX leaves the centre far outside this 150-unit search.
+        if scanner {
+            delta[1] = delta[1].wrapping_add(36);
+        }
+        let mut d2 = scanner as u32;
+        let mut i = 0;
+        while i < 3 {
+            let half = if !scanner { 0 } else if i == 1 { 37 } else { 17 };
+            let d = delta[i].unsigned_abs().saturating_sub(half);
+            if d > r {
+                return false;
+            }
+            d2 += d * d;
+            i += 1;
+        }
+        return d2 <= r * r;
     }
     // Three squares of at most 2^31 each stay below 2^64; the former saturating
     // signed sum only saturated above 2^63, which no radius squared (at most
@@ -1618,11 +1634,35 @@ mod tests {
     }
 
     #[test]
+    fn script_radius_map_domain_and_extreme_coordinates() {
+        for v in [i32::MIN, -32768, -1, 0, 1, 32767, i32::MAX] {
+            for r in [0, 1, 150, 32767, 32768, i32::MAX] {
+                for delta in [[v, 0, 0], [v, v, v], [0, v, 0], [1, 1, v]] {
+                    let d2: i128 = delta.iter().map(|x| (*x as i128).pow(2)).sum();
+                    assert_eq!(
+                        script_candidate_eligible(1, 1, true, 40, false, delta, r),
+                        d2 <= (r as i128).pow(2)
+                    );
+                }
+            }
+        }
+        for r in 0..=i16::MAX as i32 {
+            for d in [[r, 0, 0], [r, 1, 0], [0, 0, -r - 1], [r, r, r], [r / 2; 3]] {
+                let d2: i64 = d.iter().map(|x| (*x as i64).pow(2)).sum();
+                assert_eq!(script_actor_eligible(1, 1, 1, true, 20, false, d, r),
+                    d2 <= (r as i64).pow(2));
+            }
+        }
+    }
+
+    #[test]
     fn retinal_search_checks_standing_scientist_bounds_at_bridge() {
         let walk = hl_format::logic::SCANNER_SITTER_WALK;
         let at = |delta| script_actor_eligible(54, walk, 0, true, 20, false, delta, 150);
         let edge = [149, 0, -26];
         assert!(script_actor_eligible(0, walk, 0, true, 20, false, edge, 150));
+        assert!(!script_actor_eligible(54, walk, 0, true, 20, false, [0; 3], 151));
+        assert!(!script_actor_eligible(1, walk, 1, true, 20, false, [0; 3], 150));
         assert!(!script_actor_eligible(25, walk, 0, true, 20, false, edge, 150));
         assert!(!script_actor_eligible(54, 1, 0, true, 20, false, edge, 150));
         assert!(!script_actor_eligible(54, walk, 0, true, 0, false, edge, 150));
@@ -1639,6 +1679,14 @@ mod tests {
         assert!(!at([0, 151, 0]));
         assert!(!at([166, 0, 45]));
         assert!(!at([492, -16, -475]));
+        for axis in 0..3 {
+            for v in (-256..=256).chain([i32::MIN, i32::MAX, i32::MAX - 35]) {
+                let mut delta = edge;
+                delta[axis] = v;
+                let expected = aabb_in_search_radius(delta, [-17, -73, -17], [17, 1, 17], 150);
+                assert_eq!(at(delta), expected);
+            }
+        }
     }
 
     #[optimize(size)]
@@ -1647,8 +1695,8 @@ mod tests {
         let walk = hl_format::logic::SCANNER_SITTER_WALK;
         assert_eq!(walk as u8, 1);
         let eligible = |kind, movement, live, hp, busy, dx| {
-            script_candidate_eligible(
-                script_class(kind, movement), 0, live, hp, busy, [dx, 0, 0], 150,
+            script_actor_eligible(
+                kind, movement, 0, live, hp, busy, [dx, 0, 0], 150,
             )
         };
         assert!(eligible(54, walk, true, 20, false, 149));
@@ -1658,7 +1706,9 @@ mod tests {
         assert!(!eligible(54, walk, false, 20, false, 0));
         assert!(!eligible(54, walk, true, 0, false, 0));
         assert!(!eligible(54, walk, true, 20, true, 0));
-        assert!(!eligible(54, walk, true, 20, false, 151));
+        assert!(eligible(54, walk, true, 20, false, 151));
+        assert!(!eligible(54, walk, true, 20, false, 167));
+        assert!(!eligible(0, 1, true, 20, false, 151));
         assert_eq!(script_play_slot(54, walk, 21), 10);
         assert_eq!(script_play_slot(0, walk, 21), 21);
         assert_eq!(script_play_slot(54, walk, u8::MAX), u8::MAX);
