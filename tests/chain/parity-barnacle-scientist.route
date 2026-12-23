@@ -1,0 +1,29 @@
+@journey name=hl-eaten title="Office ceiling ambush" prologue=segment segment_row=18 debug=fly sync=poll max_ticks=9000
+# Fly for placement only. Crossing trigger *130 starts barnaclefood1.
+# It moves foodguy (slot 26) below the barnacle in slot 1. The side
+# angle in haul exposes a stale tongue segment hanging below his feet.
+map c1a2 next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @aim at=2531,-495,-650 lat=3 vlat=3
+  @hold f96 until y>=-642 timeout=90
+  @aim at=2729,-482,-578 lat=4 vlat=4
+  6 f60
+  9 s90
+  @aim at=2729,-474,-578 lat=4 vlat=4
+  @checkpoint trap
+  @assert sym=PROP_AI_TARGET offset=1 size=1 op=eq value=26
+  @assert sym=PROP_STATE offset=1 size=1 op=eq value=1
+  @probe
+  24
+  @checkpoint haul
+  @assert sym=PROP_STATE offset=26 size=1 op=eq value=8
+  @assert sym=PROP_STATE offset=1 size=1 op=eq value=1
+  @assert sym=PROP_POS offset=316 size=4 signed op=between value=-464 value_hi=-432
+  @probe
+  60
+  @checkpoint bite
+  @assert sym=PROP_STATE offset=1 size=1 op=eq value=2
+  @assert sym=PROP_STATE offset=26 size=1 op=eq value=8
+  @probe
+  @stop

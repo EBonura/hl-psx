@@ -1,0 +1,79 @@
+@journey name=hl-c1a1b-computer title="Half-Life computer at the airlock" prologue=segment segment_row=15 max_ticks=80000 sync=poll
+
+map c1a1b
+  30
+  @weapon crowbar
+  100
+  @face 1018 left
+  10
+  @hold f-122 s-36 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-318 timeout=48
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-164 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-140 timeout=40
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-358 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-350 timeout=60
+  20
+  @hold s38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-118 timeout=60
+  20
+  @checkpoint atbtn
+  @probe
+  @face 300 right
+  10
+  @checkpoint faced
+  @probe
+  # press until the aira door manager has started (ENT_PHASE[38] leaves 0): a missed press stops here, not at the door
+  @hold use until sym=ENT_PHASE offset=152 size=4 signed=true op=ge value=1 timeout=40
+  10
+  @face 1018 right
+  10
+  @hold f110 s63 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-323 timeout=51
+  @hold f-60 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-298 timeout=40
+  20
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-180 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-156 timeout=40
+  # the doorway is y -198..-176 for the hull origin: one south hold from the north side, crouched (a standing s38 hold slides 18 units, a crouched one a few)
+  # dead band on y -194..-180 with the slide settled before each read (a single crouched hold ended on y -200 on the crab builds)
+  25 duck
+  @hold s38 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-182 timeout=80
+  25 duck
+  @hold s-38 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-191 timeout=80
+  25 duck
+  @hold s38 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-184 timeout=80
+  25 duck
+  @hold s-38 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-191 timeout=80
+  25 duck
+  # the aira doors cycle: start through the slot only when the door is nearly open (the slab shoves a player in it, and stops a standing one)
+  @wait expr="i32(ENT_PHASE[38]) < 400" timeout=200
+  4
+  @checkpoint door
+  @probe
+  @hold f127 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-215 timeout=400
+  @checkpoint passed
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-217 timeout=45
+  @checkpoint f0
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-192 timeout=40
+  @checkpoint f1
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-164 timeout=40
+  @checkpoint f2
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-259 timeout=45
+  @checkpoint f3
+  @hold f-105 s-40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-157 timeout=28
+  @face 3080 right
+  @checkpoint monitor
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) >= -314 && i32(LOGIC_PLAYER_POS[2]) <= -286"
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -269 && i32(LOGIC_PLAYER_POS[0]) <= -155"
+  @probe
+  @assert expr="u8(ENT_ACTIVE[31]) == 1"
+  @swing ent=31 timeout=45
+  @checkpoint broken
+  @probe
+  @assert expr="u8(ENT_ACTIVE[31]) == 0"
+  20
+  @checkpoint after
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) > 0"
+  @stop

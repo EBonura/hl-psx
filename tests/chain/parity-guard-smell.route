@@ -1,0 +1,40 @@
+@journey name=hl-olfactory title="Barney notices the zombie after he stops following" prologue=segment segment_row=12 debug=fly sync=poll max_ticks=12000
+# Developer fly only positions Gordon in the upper hall. Barney
+# kills the zombie, follows back into scent range, then waits.
+# The original CScientist::ISoundMask ignores this scent.
+map c1a1 next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  25
+  @checkpoint arrival
+  @probe
+  @aim at=1048,875,2100 lat=4 vlat=4
+  @hold f127 until y>=2081 timeout=160
+  7
+  @checkpoint hall
+  @probe
+  325
+  @aim at=1168,763,1968 lat=4 vlat=4
+  @hold f70 until x>=1125 timeout=50
+  @aim at=1168,763,1968 lat=4 vlat=4
+  136
+  3 use
+  6
+  @checkpoint leader
+  @assert expr="u8(PROP_HEALTH[11]) == 0 && u8(PROP_HEALTH[9]) > 0"
+  @assert expr="(u8(PROP_OCC_VIS[9]) & 4) == 4"
+  @aim at=755,767,1831 lat=4 vlat=4
+  @hold f70 until x<=855 timeout=60
+  80
+  @checkpoint following
+  @assert expr="(u8(PROP_OCC_VIS[9]) & 4) == 4 && i32(PROP_POS[27]) < 1040"
+  @aim at=962,766,1892 lat=4 vlat=4
+  @hold f70 until x>=919 timeout=48
+  @aim at=962,766,1892 lat=4 vlat=4
+  3 use
+  6
+  @checkpoint dismissed
+  @assert expr="(u8(PROP_OCC_VIS[9]) & 4) == 0"
+  @wait expr="(u8(MOUTHS[0]) == 9 && u8(MOUTHS[1]) == 120) || (u8(MOUTHS[4]) == 9 && u8(MOUTHS[5]) == 120)" timeout=180
+  @checkpoint listening
+  75
+  @stop

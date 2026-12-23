@@ -1,0 +1,125 @@
+# type|GoldSrc model basename|cooked clip specification
+0|scientist|13:4,0:6,24:6,8:3,31:3,run1:4,crouch:3,crouch_idle:2,crouchstand:3,run:4,dieforward:4,dieforward1:3,diebackward:3,headshot:3,gutshot:3,pull_needle:5,give_shot:5,return_needle:4,pondering:3,retina:3,beatdoor:3,ceiling_dangle:3,deskidle=pondering,pondering2=pondering,pondering3=pondering,pause=pondering,writeboard=pondering,converse1=pondering,converse2=pondering,push_button=beatdoor,wave=beatdoor,no=pondering,tieshoe=pondering,checktie=pondering,buysoda=pondering,idle1=@0
+1|barney|0:4,4:6,6:6,17:3,25:4,draw:2,run:4,dieviolent:3,diegutshot:4,dieforward:3,diebackward:4,diecrump:3,sit1:6,standing_idle:2,intropush:8,laseridle:2,laser_top:2,laser_bottom:2,flashlight=standing_idle,cprbarney=sit1,sit2=sit1,sit3=sit1,relaxstand=sit1,almostidle=standing_idle,almost=standing_idle,barn_wave=intropush,c3a2_draw=standing_idle,idle1=@0
+2|headcrab|0:4,4:4,10:4,6:2,7:8,idle1=@0
+3|w_suit|0
+4|w_battery|0
+5|zombie|0:4,10:8,8:10,3:2,17:3,attack2:4,diebackward:4,dieforward:4,dieheadshot:4,dieheadshot2:4,laflinch:2,raflinch:2,llflinch:2,rlflinch:2,eatbody:4,eatbodystand=eatbody,idle1=@0,attack1=@2
+6|houndeye|0:4,3:4,10:8,12:2,6:3,madidle2:3,jumpback:4,die1:3,die2:3,die3:3,die_crumple:4,jumpwindow:5,gotosleep:4,sleep:2,sleeptostand:3,wakefast:3,idle1=@0
+7|bullsquid|7:4,1:5,10:4,3:2,16:5,bite:4,whip:5,die1:5,eat:4,sniff:4,walk:4,suprisedhop:4,seecrab:4,idle=@0
+8|hgrunt|11:4,1:8,18:6,4:2,35:3,10:8,9:8,idle1=@0,throwgrenade=@5,launchgrenade=@6
+9|islave|0:4,4:4,12:4,13:2,19:3,attack1:3,diebackward:3,dieforward:3,dieheadshot:3,laflinch:2,raflinch:2,llflinch:2,rlflinch:2,grab:3,downup=grab,pushup=grab,updown=grab,jabber=grab,jibber=grab,idle1=@0
+10|agrunt|0:4,2:4,19:4,6:2,25:3,idle1=@0
+11|controller|15:4,16:4,0:4,6:2,18:3
+12|barnacle|0:6,4:4,5:4,3:5,6:7
+13|leech|3:4,0:4,2:4,3:2,6:3
+14|roach|1:4,0:4
+15|gman|0:2,6:2,0:2,0:2,0:2,listen:3,bigno:3,bigyes:3,idle01=@0
+16|garg|2:2,5:4,7:3,12:3,14:5,attack:4,stomp:4
+17|nihilanth|0:2,19:2,1:5,9:3,12:5,attack2:3,recharge:4,float_open:2,attack1_open:3
+18|big_mom|0:4,2:6,9:6,10:4,4:8,5:6,8:6
+19|icky|0:4,1:6,8:6,5:4,3:8
+20|sentry|2:2,2:2,1:2,2:2,5:3
+21|turret|2:3,2:3,1:3,2:2,5:3
+22|miniturret|0:3,3:3,1:3,0:2,5:3
+23|apache|0:6,0:6,0:6,0:6,0:6
+24|boid|0:4,0:4
+25|scientist|71:4,72:4,73:4,73:2,39:3,74:4,75:4
+26|w_crowbar|0:1
+27|w_9mmhandgun|0:1
+28|w_357|0:1
+29|w_9mmAR|0:1
+30|w_shotgun|0:1
+31|w_crossbow|0:1
+32|w_rpg|0:1
+33|w_gauss|0:1
+34|w_egon|0:1
+35|w_hgun|0:1
+36|w_grenade|0:1
+37|w_squeak|0:1
+38|w_satchel|0:1
+39|w_satchel|0:1
+40|w_9mmclip|0:1
+41|w_9mmARclip|0:1
+42|w_shotbox|0:1
+43|w_357ammobox|0:1
+44|w_crossbow_clip|0:1
+45|w_rpgammo|0:1
+46|w_gaussammo|0:1
+47|w_ARgrenade|0:1
+48|w_medkit|0:1
+49|w_longjump|0:1
+# The tentacle is drawn as authored (MOVETYPE_FLY): its Pit_Idle (0) lies wholly below the pit
+# mouth, where CTentacle keeps it until it hears a sound, then it rises to the noise's level and
+# strikes (game/src/tentacle.rs, which names these slots): Pit_Idle, rise_to_Temp1,
+# Temp1_to_Floor, Floor_Idle, Engine_death1 (the shared death slot 4), Floor_Strike, Floor_Tap,
+# Floor_to_Lev1, then per level 1..3 its idle, strike, tap and the transition up (none above 3),
+# then per level 0..3 its turn to the rear (Rotate), Rear and Rear_Idle, for a noise behind it.
+50|tentacle2|0:1,1:16,2:12,3:8,48:8,7:8,8:8,12:8,13:8,17:8,18:8,22:8,23:8,27:8,28:8,32:8,33:8,37:8,38:8,9:4,10:6,11:4,19:4,20:6,21:4,29:4,30:6,31:4,39:4,40:4,41:4
+51|hassassin|0:4,3:4,5:4,2:2,10:3
+52|loader|idle:2,boxwalk:4,0:1,0:1,herodie:6,rampwalk:10,idle1=idle
+53|forklift|idle2:4,0:1,0:1,0:1,0:1,patha:8,pathb:12,idle1=idle2
+54|scientist|13:2,0:6,24:6,8:3,31:3,pull_needle:5,give_shot:5,return_needle:4,sitidle:2,sitstand:4,idle1=@0
+55|zombie|0:2,10:8,8:10,3:3,17:3,eatbody:4,ventclimbidle:2,ventclimb:3,eatbodystand=eatbody,idle1=@0,attack1=@2
+56|holo|troom_talkidle:4,walk:4,troom_quadjump:4,cjump_hole:4,crouch_hole:4,healthkit:4,longjump:4,kickup:4,idle1=@0
+# Types 57-61: entities the campaign places but that had no cooked model at all.
+# v_tripmine is a viewmodel whose bodygroup 3 is the world mine (blank hands +
+# tripmine_boned_world), exactly what CTripmineGrenade::Spawn sets.
+57|v_tripmine|body=3,7:1,7:1,7:1,7:1,7:1
+58|w_squeak|0:2,3:4,3:2,0:1,0:1
+59|baby_headcrab|0:4,4:4,10:4,6:2,7:3
+60|bigrat|0:4,4:4,4:2,0:1,7:3
+61|osprey|0:4,0:4,0:4,0:4,0:4
+# Types 62-72: monster_generic / monster_furniture / cycler scenery props. Each
+# is one authored pose, except the Xen flora cyclers, which loop sequence 0 as
+# CCycler does (framerate 1); the five-clip layout is the runtime's fixed shape.
+62|GIB_legbone|0:1,0:1,0:1,0:1,0:1
+63|PELVIS|0:1,0:1,0:1,0:1,0:1
+64|RIBCAGE|0:1,0:1,0:1,0:1,0:1
+65|Riblet1|0:1,0:1,0:1,0:1,0:1
+66|ZOMBIEGibs1|0:1,0:1,0:1,0:1,0:1
+67|filecabinet|0:1,0:1,0:1,0:1,0:1
+68|hair|spin:16,0:1,0:1,0:1,0:1
+69|fungus|idle1:16,0:1,0:1,0:1,0:1
+70|fungus(small)|idle1:16,0:1,0:1,0:1,0:1
+71|fungus(large)|idle1:16,0:1,0:1,0:1,0:1
+72|pipe_bubbles|0:1,0:1,0:1,0:1,0:1
+73|light|0:1,0:1,0:1,0:1,0:1
+74|tree|0:2,0:2,0:2,0:2,0:2
+75|can|0:1,0:1,0:1,0:1,0:1
+76|w_weaponbox|0:1,0:1,0:1,0:1,0:1
+77|rengine|0:1,0:1,0:1,0:1,0:1
+78|metalplategibs|0:1,0:1,0:1,0:1,0:1
+79|glassgibs|0:1,0:1,0:1,0:1,0:1
+80|computergibs|0:1,0:1,0:1,0:1,0:1
+81|woodgibs|0:1,0:1,0:1,0:1,0:1
+82|concrete_gibs|0:1,0:1,0:1,0:1,0:1
+83|fleshgibs|0:1,0:1,0:1,0:1,0:1
+84|cindergibs|0:1,0:1,0:1,0:1,0:1
+85|ceilinggibs|0:1,0:1,0:1,0:1,0:1
+86|rockgibs|0:1,0:1,0:1,0:1,0:1
+87|hgibs|0:1,0:1,0:1,0:1,0:1
+88|agibs|0:1,0:1,0:1,0:1,0:1
+89|mil_crategibs|0:1,0:1,0:1,0:1,0:1
+90|tech_crategibs|0:1,0:1,0:1,0:1,0:1
+91|ventgibs|0:1,0:1,0:1,0:1,0:1
+92|metalplategibs_dark|0:1,0:1,0:1,0:1,0:1
+93|office_gibs|0:1,0:1,0:1,0:1,0:1
+94|mbarrel|0:1,0:1,0:1,0:1,0:1
+95|med_crategibs|0:1,0:1,0:1,0:1,0:1
+96|bookgibs|0:1,0:1,0:1,0:1,0:1
+97|cactusgibs|0:1,0:1,0:1,0:1,0:1
+98|metalgibs|0:1,0:1,0:1,0:1,0:1
+99|garbagegibs|0:1,0:1,0:1,0:1,0:1
+100|webgibs|0:1,0:1,0:1,0:1,0:1
+101|catwalkgibs|0:1,0:1,0:1,0:1,0:1
+102|concretegibs|0:1,0:1,0:1,0:1,0:1
+103|wetfloorsign_gibs|0:1,0:1,0:1,0:1,0:1
+104|metalplategibs_green|0:1,0:1,0:1,0:1,0:1
+105|mechgibs|0:1,0:1,0:1,0:1,0:1
+106|bonegibs|0:1,0:1,0:1,0:1,0:1
+107|bleachbones|0:1,0:1,0:1,0:1,0:1
+# Types 108-109: cyclers of models a monster type does not already cook as
+# scenery (CCycler::Spawn: any model, sequence 0 looped).
+108|apache|0:6,0:1,0:1,0:1,0:1
+109|protozoa|orbit:16,0:1,0:1,0:1,0:1

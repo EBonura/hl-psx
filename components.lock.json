@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "components": {
+    "sdk": {
+      "repository": "EBonura/PSoXide",
+      "revision": "f5083654f5799108e90db0a159d60a50fdbc533f",
+      "guest_tree": "841c5f52ce4ed32886610030d50ac4a3ee51e9b5765e18f9691986909ab5efc1",
+      "paths": [
+        "sdk",
+        "crates",
+        "tools/mkisopsx",
+        "tools/psoxide-link",
+        "tools/psoxide-pgo",
+        "tools/psoxide-hazard",
+        "tools/guest_symbol_gate.sh",
+        "tools/sdk-examples.mk",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "engine",
+        "assets/audio",
+        "assets/textures",
+        "tools/psoxide-dev",
+        "tools/psoxide-hwtest",
+        "tools/psoxide-perf",
+        "tools/psoxide-size",
+        "tools/psoxide-test",
+        "tools/xtask",
+        "tools/build_guest_staged.sh",
+        "tools/engine-examples.mk"
+      ]
+    },
+    "emulator": {
+      "repository": "EBonura/PSoXide-emulator",
+      "revision": "b7cebf7154beb40ff31ea5de2bab77611e81a563",
+      "paths": [
+        "emu/crates/emulator-core",
+        "emu/crates/frontend",
+        "emu/crates/psoxide-debug-ui",
+        "emu/crates/psoxide-jit",
+        "emu/crates/psoxide-settings",
+        "emu/crates/psoxide-validation",
+        "emu/crates/psx-gpu-render",
+        "emu/crates/psx-webdisc",
+        "assets/branding/demo-disc-cover.png",
+        "assets/branding/demo-disc-label.png",
+        "assets/home"
+      ]
+    }
+  }
+}

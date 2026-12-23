@@ -1,0 +1,23 @@
+@journey name=hl-empty-fire title="PlayerUse and empty Glock clicks" prologue=load card_fixture=tests/cards/c1a1b-charged.mcd card_sha256=f9e0604151f3da6eb96d13df1c4664c4afbcd88e9586988a9670d12f7f738a0b sync=poll max_ticks=40000
+map c1a1b next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @checkpoint resumed
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 50"
+  @weapon glock
+  55
+  @checkpoint equipped
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO) > 0"
+  @probe
+  4 use
+  20
+  @checkpoint denied
+  @hold attack until sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=eq value=0 timeout=500
+  120 attack
+  @checkpoint held
+  @assert expr="u8(DRY_CLICKED) == 1 && u16(LOGIC_PLAYER_CLIP_AMMO) == 0"
+  @probe
+  6
+  @checkpoint released
+  @assert expr="u8(DRY_CLICKED) == 0"
+  @stop

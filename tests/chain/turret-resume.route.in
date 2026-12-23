@@ -1,0 +1,8 @@
+@journey name=hl-turret-armor title="Office ceiling turret preserves fractional armour damage across loads" prologue=load card_fixture=CARD_SOURCE card_sha256=CARD_DIGEST max_ticks=40000 sync=poll
+map c1a2 next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  12
+  @checkpoint reload
+  @assert expr="u8(PROP_HEALTH[4])==32 && u8(PROP_MOVE_COOLDOWN[4])==10"
+  @assert expr="u8(PROP_KIND[4]) == 22 && u8(PROP_AI_TARGET[4]) == 255"
+  @stop

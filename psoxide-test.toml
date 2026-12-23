@@ -1,0 +1,170 @@
+# Half-Life's test description for psoxide-test (the SDK's harness, tools/psoxide-test).
+# It declares what to build and check; the harness decides how. Baseline: psoxide-test.baseline.toml.
+# Counter-Strike (EBonura/cs-psx) is the same codebase and keeps the same file, stage for stage.
+schema = 1
+name = "Half-Life"
+repository = "EBonura/hl-psx"
+
+# The shipping disc: the full cook from the original game files (the startup movie through
+# ffmpeg), the profiled link with the committed layout, the intro stage, the pack. `cargo hl-build
+# build` cooks every time (the cook has no cache of its own), so this build also re-cooks;
+# journeys and the harness files stay out of its key.
+[[build]]
+name = "ship"
+out = "build/ship"
+commands = [
+  # The sample profile is rebound through the git blob it was collected from (psoxide-pgo
+  # rebind): the clean stage's depth-1 clone needs the history first.
+  ["sh", "-c", "if [ -f .git/shallow ]; then git fetch -q --unshallow origin; fi"],
+  # The intro is compiled in one fixed stage, emptied first. Its code layout depends on the stage's
+  # absolute path: the staged SDK is a path dependency outside the intro workspace, cargo hashes it
+  # by that path, the hash enters the symbol names and the linker orders sections by name. A stage
+  # inside each clone gave the clean clone another intro than the working tree (2026-11-19); this
+  # path gives the installed bytes. Emptied first because a leftover target or staged SDK once
+  # linked other code than the pin's (the game's default /tmp/hl-psx-intro-stage-v1 is shared with
+  # hand builds). The lock keeps two builds on one machine out of each other's stage.
+  ["sh", "-c", "until mkdir /tmp/hl-psx-intro-stage-psoxide-test.lock 2>/dev/null; do p=$(cat /tmp/hl-psx-intro-stage-psoxide-test.lock/pid 2>/dev/null); if [ -n \"$p\" ] && ! kill -0 \"$p\" 2>/dev/null; then rm -rf /tmp/hl-psx-intro-stage-psoxide-test.lock; else sleep 10; fi; done; echo $$ > /tmp/hl-psx-intro-stage-psoxide-test.lock/pid; trap 'rm -rf /tmp/hl-psx-intro-stage-psoxide-test.lock' EXIT; rm -rf /tmp/hl-psx-intro-stage-psoxide-test; HLPSX_INTRO_STAGE=/tmp/hl-psx-intro-stage-psoxide-test cargo hl-build build --half-life \"$0\"", "{input:half-life}"],
+  # The gate reads a map row `hl_psx::SIM_NOW (.0)` as `(.0)`: list those statics by name.
+  ["sh", "-c", "awk 'NF == 6 && $6 ~ /^[(][.][0-9]+[)]$/ {print $1, $5}' .hlpsx/hl-psx.map > {out}/symbols.txt"],
+]
+collect = { "hl-psx.bin" = "dist/hl-psx.bin", "hl-psx.cue" = "dist/hl-psx.cue", "hl-psx.exe" = "game/target/mipsel-sony-psx/release/hl-psx.exe", "hl-psx.map" = ".hlpsx/hl-psx.map", "hl-intro.map" = ".hlpsx/intro/hl-intro.map", "hl-psx.order" = ".hlpsx/hl-psx.order", "hl-psx.order.placed" = ".hlpsx/hl-psx.order.placed", "hl-psx.overlays" = ".hlpsx/hl-psx.overlays" }
+disc = "hl-psx.cue"
+map = "hl-psx.map"
+exe = "hl-psx.exe"
+# The ordering file the ship link followed (game/pgo/hl-psx.layout placed on this code), with its
+# .placed sidecar: the build stage proves the link map followed it.
+order = "hl-psx.order"
+# The layout `psoxide-test layout` searches: HLPSX_NO_LAYOUT gives the unordered first link.
+layout_files = ["game/pgo/hl-psx.layout"]
+unordered_env = { HLPSX_NO_LAYOUT = "1" }
+# The code kits and overlays each traced window runs with, by window name: the
+# search places the resident text around them (hl-build write_pgo_overlays).
+overlays = "hl-psx.overlays"
+
+# The probe disc (scripts/gate.sh's): the interaction probe from tests/probes/gate.txt, no intro,
+# rooms t0a0b (98) and c1a1b (14); the journeys in tests/probe-journeys.txt play it. It runs
+# after the ship build: it rewrites dist/ and the link map, which the ship build collected first.
+[[build]]
+name = "probe"
+out = "build/probe"
+commands = [
+  ["cargo", "hl-build", "pack", "--no-intro", "--features", "interaction-probe", "--half-life", "{input:half-life}"],
+  ["sh", "-c", "awk 'NF == 6 && $6 ~ /^[(][.][0-9]+[)]$/ {print $1, $5}' .hlpsx/hl-psx.map > {out}/symbols.txt"],
+]
+# HLPSX_PROBE is read by game/build.rs, which runs in game/.
+env = { HLPSX_PROBE = "../tests/probes/gate.txt", HLPSX_BENCH_MAPS = "98,14,37,38,93,70,74" }
+collect = { "hl-psx.bin" = "dist/hl-psx.bin", "hl-psx.cue" = "dist/hl-psx.cue", "hl-psx.map" = ".hlpsx/hl-psx.map" }
+disc = "hl-psx.cue"
+map = "hl-psx.map"
+
+[[size]]
+build = "ship"
+
+# The anchored c4a3 window (land-d559 w11, c1b-hl/anc.sh): the movie plays, then from the title
+# the menu enters play-order map 94 (scripts/mapnav.sh's presses, each held 8 frames), and the
+# window runs from the map's simulation tick 300 to tick 1300. The tape is that route transcribed
+# onto the guest's own pad polls (the window lies at polls 1540..2540 of its 2977). `from` is a
+# range: before the game loads, the intro program's data at SIM_NOW's address counts 0..294 and
+# holds 2081, so ">= 300" would already hold during the intro.
+[[speed]]
+name = "c4a3"
+build = "ship"
+tape = "tests/pgo/c4a3.pxtape"
+from = { kind = "ram", sym = "hl_psx::SIM_NOW (.0)", size = 2, op = "between", value = 300, value_hi = 400 }
+until = { kind = "ram", sym = "hl_psx::SIM_NOW (.0)", size = 2, op = "ge", value = 1300 }
+max_polls = 2977
+offsets = [-48, -36, -24, -12, 0, 12, 24, 36]
+launch_args = ["--embedded-playtest", "--no-memcard"]
+
+# Traced by the layout search beside c4a3, never measured: map 0 (c0a0) entered from the title the
+# way scripts/pgo-rung-bench.sh does on the intro disc (Start twice past the movie, then
+# scripts/mapnav.sh 0 1100). SIM_NOW resets at each map change, so this spans c0a0 tick 300
+# through c0a0a to c0a0b tick 1300, including both loads (hl-build's tram window).
+[[trace]]
+name = "tram"
+build = "ship"
+from = { kind = "ram", sym = "hl_psx::SIM_NOW (.0)", size = 2, op = "between", value = 300, value_hi = 400 }
+until = { kind = "ram", sym = "hl_psx::SIM_NOW (.0)", size = 2, op = "ge", value = 1300 }
+max_polls = 4600
+launch_args = ["--embedded-playtest", "--no-memcard", "--pad-pulses", "0x0008@100+8,0x0008@170+8,0x0040@1100+4,0x0040@1116+4,0x0040@1132+4,0x0040@1148+4,0x4000@1164+4,0x4000@1180+4,0x4000@1196+4"]
+
+[journeys]
+files = "tests/*.toml"
+precheck = ["smoke-boot-play", "smoke-movie", "journey"]
+
+# The smoke plays the shipping disc: its state words (INTRO_MOVIE, MENU_STATE, SIM_NOW) ship.
+[cross]
+smoke = ["tests/smoke-boot-play.toml", "tests/smoke-movie.toml"]
+
+# The source CI's checks (.github/workflows/source-ci.yml), then the fleet's load-delay scanner.
+# Left out, red on the pinned tree and never run by the old lane scripts (findings for the owner):
+# scripts/check-source-only.sh refuses the committed tapes and card fixtures as tracked binaries
+# and two journeys over its 2 MiB limit; rustfmt on the game, hl-content, hl-logic-tests and
+# hl-format crates; scripts/golden.sh check (three local goldens differ from the manifest).
+[[host]]
+name = "no64"
+command = ["sh", "scripts/check-no64.sh"]
+
+[[host]]
+name = "fmt-builder"
+command = ["cargo", "fmt", "--manifest-path", "host/hl-build/Cargo.toml", "--package", "hl-psx-build", "--", "--check"]
+
+[[host]]
+name = "fmt-bsp"
+command = ["cargo", "fmt", "--manifest-path", "host/hl-bsp/Cargo.toml", "--package", "hl-bsp", "--", "--check"]
+
+[[host]]
+name = "fmt-intro-cook"
+command = ["cargo", "fmt", "--manifest-path", "host/hl-intro-cook/Cargo.toml", "--package", "hl-intro-cook", "--", "--check"]
+
+[[host]]
+name = "fmt-intro"
+command = ["cargo", "fmt", "--manifest-path", "intro/Cargo.toml", "--package", "hl-intro", "--", "--check"]
+
+[[host]]
+name = "fmt-census"
+command = ["cargo", "fmt", "--manifest-path", "host/hl-census/Cargo.toml", "--package", "hl-census", "--", "--check"]
+
+[[host]]
+name = "test-builder"
+command = ["cargo", "test", "--manifest-path", "host/hl-build/Cargo.toml", "--locked"]
+
+[[host]]
+name = "test-bsp"
+command = ["cargo", "test", "--manifest-path", "host/hl-bsp/Cargo.toml", "--locked"]
+
+[[host]]
+name = "test-content"
+command = ["cargo", "test", "--manifest-path", "host/hl-content/Cargo.toml", "--locked"]
+
+[[host]]
+name = "test-intro-cook"
+command = ["cargo", "test", "--manifest-path", "host/hl-intro-cook/Cargo.toml", "--locked"]
+
+[[host]]
+name = "test-census"
+command = ["cargo", "test", "--manifest-path", "host/hl-census/Cargo.toml", "--locked"]
+
+[[host]]
+name = "test-logic"
+command = ["cargo", "test", "--manifest-path", "host/hl-logic-tests/Cargo.toml", "--locked"]
+
+[[host]]
+name = "test-format"
+command = ["cargo", "test", "--manifest-path", "shared/hl-format/Cargo.toml"]
+
+# Load-delay hazards in guest asm (fleet rule since SDK 580daa02), with the pin's own scanner.
+[[host]]
+name = "check-mfc0"
+command = ["cargo", "run", "-q", "--release", "--locked", "--manifest-path", ".psoxide/tools/psoxide-hazard/Cargo.toml", "--bin", "check-mfc0", "--", "game", "intro", "host", "shared"]
+
+# The clone cooks from the original files like the working build (no cook store is seeded). Each
+# stages its intro inside itself (build/intro-stage).
+[clean]
+build = "ship"
+seed = [".psoxide"]
+compare = ["hl-psx.bin", "hl-psx.cue", "hl-psx.exe"]
+
+[[install]]
+build = "ship"
+name = "Half-Life (hl-psx)"

@@ -1,0 +1,38 @@
+@journey name=hl-ladder-sound title="Player hears ladder rungs during the straight climb in c1a1d" prologue=load card_fixture=tests/cards/c1a1d-arrival.mcd card_sha256=611722dbff3983e1cca728c49134b4ab87a04af8d441a7f0c71f5168b2af74bc max_ticks=40000 sync=poll
+# Uses the same arrival card and controls as stage-c1a1d. Face the
+# ladder head-on so horizontal speed cannot trigger a step by itself.
+map c1a1d next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @face 3948 right
+  @hold f127 until y>=-272 timeout=60
+  @face 1000 right
+  @hold f127 until x>=884 timeout=60
+  @face 100 left
+  @hold f127 until y>=-20 timeout=80
+  @checkpoint b1
+  @probe
+  @face 1000 right
+  @hold f127 until x>=1000 timeout=60
+  @checkpoint b2
+  @probe
+  @hold f127 until x>=1148 timeout=60
+  # The run east slides on past the ladder band (x 1195 from the canal card) and the wall south of it stops the strafe back: settle on x before the turn.
+  @align f40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=1146 hi=1160 timeout=100 settle=30
+  @face 2048 right
+  @hold f127 until y<=-300 timeout=80
+  @hold f-60 until y>=-304 timeout=30
+  # the strafe leaves the player sliding ~50 units: settle onto the ladder band x 1146..1160 on RAM, never on a count
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=1146 hi=1160 timeout=100 settle=30
+  @hold f30 until y<=-312 timeout=20
+  8
+  @checkpoint c1
+  @probe
+  @hold f127 l60 until up>=-100 timeout=60
+  @checkpoint c2
+  @probe
+  @assert expr="u8(STEP_CLOCK) >= 1 && u8(STEP_CLOCK) <= 9"
+  @hold f127 l60 until up>=20 timeout=80
+  @checkpoint c3
+  @probe
+  @assert expr="u8(STEP_CLOCK) >= 1 && u8(STEP_CLOCK) <= 9"

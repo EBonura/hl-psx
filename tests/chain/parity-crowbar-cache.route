@@ -1,0 +1,19 @@
+@journey name=hl-crowbar title="First crowbar switch and return" prologue=segment segment_row=16 boot_wait=102 sync=poll max_ticks=5800
+map c1a1c next x
+  @wait expr="u16(SIM_NOW) >= 100" timeout=1440
+  @checkpoint first
+  @assert expr="u8(VM_LIVE_WM) == 0"
+  @assert expr="u8(VM_CACHED_WM) == 4"
+  50
+  @weapon crowbar
+  @checkpoint drawn
+  @assert expr="u8(VM_LIVE_WM) == 4"
+  @assert expr="u8(VM_CACHED_WM) == 0"
+  @assert expr="u8(VM_STREAM_WM) == 255"
+  50
+  @weapon glock dir=next
+  @checkpoint restored
+  @assert expr="u8(VM_LIVE_WM) == 0"
+  @assert expr="u8(VM_CACHED_WM) == 4"
+  50
+  @stop

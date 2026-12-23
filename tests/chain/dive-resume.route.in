@@ -1,0 +1,16 @@
+@journey name=hl-canal-dive title="Lower Canal · Resume the dive after a cold start" prologue=load card_fixture=CARD_SOURCE card_sha256=CARD_DIGEST sync=poll max_ticks=120000
+map c1a1c next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  @wait expr="u16(SIM_NOW)>=630" timeout=240
+  @checkpoint breathless
+  @assert expr="u16(LOGIC_PLAYER_HEALTH)==70"
+  @assert expr="u8(PLAYER_WATER_LEVEL)==3"
+  @hold l127 until sym=LOGIC_PLAYER_PITCH size=2 signed=true op=ge value=775 timeout=70
+  @hold f127 until sym=PLAYER_WATER_LEVEL size=1 op=le value=2 timeout=110
+  @checkpoint surfacing
+  @assert expr="u16(LOGIC_PLAYER_HEALTH)==55"
+  240
+  @checkpoint recovery
+  @assert expr="u16(LOGIC_PLAYER_HEALTH)==65"
+  @probe
+  @stop

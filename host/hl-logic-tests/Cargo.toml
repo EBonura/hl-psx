@@ -1,0 +1,42 @@
+[package]
+name = "hl-logic-tests"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Host runner for the PS1 crate's pure-logic unit tests"
+
+[workspace]
+
+[dependencies]
+psx-goldsrc = { path = "../../.psoxide/engine/crates/psx-goldsrc" }
+psx-asset = { path = "../../.psoxide/sdk/crates/psx-asset" }
+psx-io = { path = "../../.psoxide/sdk/crates/psx-io" }
+psx-display = { path = "../../.psoxide/sdk/crates/psx-display" }
+psx-pad = { path = "../../.psoxide/sdk/crates/psx-pad" }
+psx-settings = { path = "../../.psoxide/sdk/crates/psx-settings", default-features = false }
+psx-font = { path = "../../.psoxide/sdk/crates/psx-font" }
+psx-hw = { path = "../../.psoxide/crates/psx-hw" }
+psx-spu = { path = "../../.psoxide/sdk/crates/psx-spu" }
+psx-sfx = { path = "../../.psoxide/sdk/crates/psx-sfx" }
+psx-gte = { path = "../../.psoxide/sdk/crates/psx-gte" }
+psx-math = { path = "../../.psoxide/sdk/crates/psx-math" }
+psx-pack = { path = "../../.psoxide/sdk/crates/psx-pack" }
+psx-segments = { path = "../../.psoxide/sdk/crates/psx-segments" }
+psx-engine = { path = "../../.psoxide/engine/crates/psx-engine" }
+hl-format = { path = "../../shared/hl-format" }
+
+[dev-dependencies]
+psx-gpu = { path = "../../.psoxide/sdk/crates/psx-gpu" }
+
+[lib]
+path = "src/lib.rs"
+# This crate has no documentation examples of its own.
+doctest = false
+
+# The included game modules gate UI-only helpers on the game's own Cargo
+# features; tell check-cfg about the ones they name.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("semantic-input", "reference-trace", "deep-reference-trace", "interaction-probe", "logic-sweep", "packet-probe"))', 'cfg(hl_voice_windows)'] }
+# The included game modules keep statics and helpers the host build never reaches.
+dead_code = "allow"
+static_mut_refs = "allow"

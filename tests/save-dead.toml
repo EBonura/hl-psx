@@ -1,0 +1,80 @@
+# No save while dead: GoldSrc's save command refuses a dead player ("Can't save: dead"), and the
+# pause menu here does the same. Runs on the probe disc (scripts/gate.sh builds it from
+# tests/probes/gate.txt; a probe disc boots the room the held buttons name, L1 plus the room id in
+# the low byte of the pad, here t0a0 = room 96: Right and Down). The probe drops the player's
+# health to zero at map tick 60; the journey opens the pause menu on the death camera and picks
+# Save Game. Broken, the menu opens the card page (PAUSE_STATE.page 0) and Cross writes a save
+# of a dead player to the card; fixed, it stays on the root page (2) and nothing is written.
+name = "hl-save-dead"
+title = "Half-Life: a dead player cannot save"
+disc = "build/probe/hl-psx.cue"
+symbols = ["build/probe/hl-psx.map", "build/probe/symbols.txt"]
+pad = "dualshock"
+card_observe = true
+max_ticks = 4000
+
+[[step]]
+label = "a probe disc boots the map the held buttons name: L1 with the room id in the low byte of the pad (t0a0 is room 96: Right and Down)"
+press = ["l1", "right", "down"]
+hold = 180
+
+[[step]]
+label = "the probe kills the player at map tick 60"
+wait_until = { kind = "ram", sym = "LOGIC_PLAYER_HEALTH", size = 2, op = "eq", value = 0 }
+timeout = 3000
+
+[[step]]
+label = "the death camera"
+sync = "poll"
+wait = 20
+
+[[step]]
+label = "pause: the game reads Start at its next pad poll"
+press = ["start"]
+sync = "poll"
+hold = 2
+
+[[step]]
+label = "the pause menu is open when Down moves its cursor to Save Game (PAUSE_STATE.sel 1)"
+press = ["down"]
+sync = "poll"
+hold_until = { kind = "ram", sym = "PAUSE_STATE", size = 4, op = "eq", value = 1 }
+timeout = 900
+
+[[step]]
+label = "Save Game"
+press = ["cross"]
+sync = "poll"
+hold = 2
+wait = 30
+
+[[step]]
+checkpoint = "refused"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "PAUSE_STATE"
+offset = 24
+size = 1
+op = "eq"
+value = 2
+
+[[step]]
+label = "Cross again on the same row changes nothing"
+press = ["cross"]
+sync = "poll"
+hold = 2
+wait = 60
+
+[[step]]
+checkpoint = "still-refused"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "PAUSE_STATE"
+offset = 24
+size = 1
+op = "eq"
+value = 2
+[[step.assert]]
+kind = "card_unchanged"

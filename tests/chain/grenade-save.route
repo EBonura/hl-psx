@@ -1,0 +1,101 @@
+@journey name=hl-grenade-save title="Lower Canal · save a thrown grenade and watch it explode under water" prologue=load card_fixture=tests/cards/c1a1c-canal.mcd card_sha256=ec095d93dd874b0b0a4be549880a348f4cdc408ef621f3750e6f01227836200f sync=poll max_ticks=120000
+map c1a1c next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @checkpoint resumed
+  @probe
+  # pause, Debug (sixth row), All Weapons (second row), back out
+  @raw [[step]]
+  @raw label = "pause"
+  @raw press = ["start"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw label = "down to Debug (row 5)"
+  @raw press = ["down"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw repeat = 5
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "PAUSE_STATE", size = 4, op = "eq", value = 5 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "open Debug, down to All Weapons, toggle it"
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["down"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw [[step]]
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "DEBUG_FLAGS", size = 1, op = "eq", value = 2 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "back to the root page, then resume"
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 10
+  @face 2048 right
+  @hold f127 until y<=-190 timeout=60
+  8
+  @checkpoint s190
+  @probe
+  @face 3072 right
+  @hold f127 until x<=-1140 timeout=80
+  8
+  @checkpoint w1140
+  @probe
+  @face 4000 right
+  @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 4080 || i16(LOGIC_PLAYER_YAW) <= 20" timeout=20
+  @align s40 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=-1158 hi=-1142 timeout=80
+  @hold f127 until y>=-100 timeout=80
+  8
+  @checkpoint n100
+  @probe
+  @hold f127 until y>=80 timeout=80
+  8
+  @hold f127 until y>=200 timeout=40
+  @weapon snark
+  @weapon tripmine
+  @weapon satchel
+  @weapon grenade
+  @hold l-127 until sym=LOGIC_PLAYER_PITCH size=2 signed=true op=le value=-290 timeout=28
+  @checkpoint armed
+  4 attack
+  @raw [[step]]
+  @raw label = "L1 must not put away the primed grenade"
+  @raw press = ["r2","l1"]
+  @raw sync = "poll"
+  @raw hold = 3
+  @raw wait = 1
+  # A live bullsquid shot can occupy slot zero when the grenade is released.
+  @wait expr="(u8(PROJECTILES[38])==1 && u8(PROJECTILES[30])==2 && u8(PROJECTILES[32])<=39) || (u8(PROJECTILES[78])==1 && u8(PROJECTILES[70])==2 && u8(PROJECTILES[72])<=39)" timeout=40
+  @save
+  @raw [[step]]
+  @raw label = "Return to the live grenade"
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  54
+  @checkpoint detonate
+  @assert expr="u8(PUFF_CURSOR)==1 && u8(PUFFS[10])==3"
+  @stop

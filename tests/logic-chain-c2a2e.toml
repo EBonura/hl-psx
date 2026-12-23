@@ -1,0 +1,45 @@
+# The deepest map-logic chain of the shipped maps: c2a2e's five exploding crates, each firing all
+# five env_explosions named crateexpl3, break one another depth first inside one blast. Needs a
+# map-boot disc built with `--features debug-map-boot,chain-probe`: at sim tick 120 of c2a2e the
+# game sets off a blast at the first crateexpl3 point and then records the stack's depth.
+name = "logic-chain-c2a2e"
+title = "Half-Life: c2a2e's exploding crates chain without dropping a step"
+disc = "build/probe/hl-psx.cue"
+symbols = ["build/probe/hl-psx.map", "build/probe/symbols.txt"]
+pad = "dualshock"
+max_ticks = 8000
+
+[[step]]
+label = "a probe disc boots the map the held buttons name: L1 with the room id (46) in the low byte of the pad"
+press = ["l1", "l3", "r3", "start", "right"]
+sync = "poll"
+hold_until = { kind = "ram", sym = "SIM_NOW", size = 2, op = "ge", value = 8 }
+timeout = 4000
+
+[[step]]
+label = "the chain-probe blast at tick 120 sets off the crates"
+wait_until = { kind = "ram", sym = "SIM_NOW", size = 2, op = "ge", value = 240 }
+timeout = 3000
+
+[[step]]
+checkpoint = "after-the-chain"
+golden = false
+[[step.assert]]
+kind = "not_flat"
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_LOGIC_NEST_DROPS"
+size = 4
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "HLPSX_STACK_PEAK"
+size = 4
+op = "between"
+value = 1
+value_hi = 19712
+# The five crates and the five explosions they fire are gone (cooked logic indices of c2a2e).
+[[step.assert]]
+kind = "expr"
+expr = "u8(LOGIC_STATE[113]) == 255 && u8(LOGIC_STATE[115]) == 255 && u8(LOGIC_STATE[116]) == 255 && u8(LOGIC_STATE[118]) == 255 && u8(LOGIC_STATE[119]) == 255 && u8(LOGIC_STATE[121]) == 255 && u8(LOGIC_STATE[122]) == 255 && u8(LOGIC_STATE[124]) == 255 && u8(LOGIC_STATE[125]) == 255 && u8(LOGIC_STATE[127]) == 255"

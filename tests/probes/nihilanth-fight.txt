@@ -1,0 +1,69 @@
+# Nihilanth end to end (c4a3, room 94). trigger_auto starts the fight at tick 300. Keep hurting him (he only visits a crystal while hurt),
+# destroy one crystal per cycle, then irritation 2 opens the head; .357 shots at the head take the floor away. Read `nih` lines
+# (irritation level spheres health seq dead).
+0 god 1
+0 trace 20
+0 watch 17
+2 weapons
+4 weapon 2
+400 hurtkind 17 255
+410 hurtkind 17 255
+420 hurtkind 17 255
+600 fire crystal1 on
+730 hurtkind 17 255
+740 hurtkind 17 255
+750 hurtkind 17 255
+930 fire crystal2 on
+1060 hurtkind 17 255
+1070 hurtkind 17 255
+1080 hurtkind 17 255
+1260 fire crystal3 on
+1390 hurtkind 17 255
+1400 hurtkind 17 255
+1410 hurtkind 17 255
+1590 fire crystal4 on
+1720 hurtkind 17 255
+1730 hurtkind 17 255
+1740 hurtkind 17 255
+# Head open (irritation 2, level 10): shots on his brain (probe op nihhead marks the next hit as a head shot) take the 800 health floor away; read until n_dead, n_ending and the changelevel.
+1800 nihhead
+1801 hurtkind 17 255
+1830 nihhead
+1831 hurtkind 17 255
+1860 nihhead
+1861 hurtkind 17 255
+1890 nihhead
+1891 hurtkind 17 255
+1920 nihhead
+1921 hurtkind 17 255
+1950 nihhead
+1951 hurtkind 17 255
+1980 nihhead
+1981 hurtkind 17 255
+2010 nihhead
+2011 hurtkind 17 255
+2100 pos
+2200 pos
+2300 pos
+2400 pos
+2500 pos
+2600 pos
+2700 pos
+2800 pos
+2900 pos
+3000 pos
+3100 pos
+3200 pos
+3300 pos
+3400 pos
+3500 pos
+3600 pos
+3700 pos
+3800 pos
+3900 pos
+4000 pos
+4100 pos
+4200 pos
+4300 pos
+4400 pos
+4500 pos

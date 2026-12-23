@@ -1,0 +1,22 @@
+@journey name=hl-mortal title="Office dying guard" prologue=segment segment_row=20 debug=fly sync=poll max_ticks=5200
+# Developer flight places Gordon outside duct *27. Breaking its vent
+# fires the dying guard script and BA_MORTAL0. Slot 14 speaks line 11.
+map c1a2b next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  27
+  @hold f127 until x<=815 timeout=55
+  @hold s-127 until y<=-1692 timeout=68
+  2 jump
+  4
+  @weapon crowbar
+  15
+  @checkpoint face
+  @probe
+  1 attack
+  21
+  1 attack
+  68
+  @checkpoint after
+  @assert expr="(u8(MOUTHS[0]) == 14 && u8(MOUTHS[1]) == 11) || (u8(MOUTHS[4]) == 14 && u8(MOUTHS[5]) == 11)"
+  @probe
+  @stop

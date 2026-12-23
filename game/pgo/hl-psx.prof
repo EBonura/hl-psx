@@ -1,0 +1,6800 @@
+# psoxide-pgo source: d2a9203b9df25dcdc350afc72c82b831f40753f7
+# psoxide-pgo file: ab4c406a8e59306d377600c41d3e038a054dc460 game/src/env_blood.rs
+# psoxide-pgo file: 8c7a10958f4d081d8a9e1c2be82cae70f044d50f game/src/env_bubbles.rs
+# psoxide-pgo file: 575ac7dd6a158c6ca20267198ddce7aef217c7dc game/src/env_funnel.rs
+# psoxide-pgo file: c2cadabf76833a4e2d5875b7d48e9d23cbf806e0 game/src/env_funnel_fx.rs
+# psoxide-pgo file: 68da5a0d194ae8ff0265ea4253645734b52f2379 game/src/hev.rs
+# psoxide-pgo file: 22ecfe92a1c86d606412e454052e1f0165bdb5a4 game/src/logic_state.rs
+# psoxide-pgo file: 090c5d57771d91c6c9e8a031aca7571831b29770 game/src/main.rs
+# psoxide-pgo file: b47b7afd4021b46e77d776c7fc0df4c1eb1c9403 game/src/map.rs
+# psoxide-pgo file: 82cc11a8a58439ceaa715f7598447a289a276664 game/src/mapsnap.rs
+# psoxide-pgo file: b3e533c2b9f21028fbda8b22954c7ce4dc8487e3 game/src/monster_voice.rs
+# psoxide-pgo file: 0579daf8c4af6e505baa372ccfbd9686812855fc game/src/phys.rs
+# psoxide-pgo file: 8a70ecb51cad7a9e8a56490e5a61c5bc87914e4f game/src/player_rules.rs
+# psoxide-pgo file: c8201c1bcad8d6a9a57f73f14cec51b6c33305f0 game/src/render.rs
+# psoxide-pgo file: fadaa231364864a238ca7883664ef0cf78dbdd74 game/src/settings.rs
+# psoxide-pgo file: 6a51df80d3aabe0df38ed57a46dff49b419177ae game/src/sfx.rs
+# psoxide-pgo file: a1bd6b81e220acaeee87a47d4275569319eadb81 game/src/species.rs
+# psoxide-pgo file: e03e8244aec6ac189cad7925fba365fe7c6ea153 game/src/sprite.rs
+# psoxide-pgo file: 6e83e72dc4957b27ef8a1469f419d0d2c623da0e game/src/tram_logic.rs
+# psoxide-pgo file: 5537fd3688d650c9afbfc6e5e102ea9c699cdb59 game/src/tri_core.rs
+# psoxide-pgo file: 7bd1119a8acf851fde7e334076db2b54c7441e18 game/src/vram.rs
+# psoxide-pgo file: 4771f622892287b48c584c9e4e1fefe3a4cb4388 game/src/weaponbox.rs
+# psoxide-pgo func: 26436 26437 6 <hl_psx::Arsenal>::any_weapon
+# psoxide-pgo func: 26470 26471 6 <hl_psx::Arsenal>::clip_display
+# psoxide-pgo func: 26442 26443 6 <hl_psx::Arsenal>::def
+# psoxide-pgo func: 26321 26322 6 <hl_psx::Arsenal>::new
+# psoxide-pgo func: 26446 26447 6 <hl_psx::Arsenal>::owns
+# psoxide-pgo func: 26475 26476 6 <hl_psx::Arsenal>::reserve_display
+# psoxide-pgo func: 26503 26569 6 <hl_psx::Arsenal>::tick
+# psoxide-pgo func: 17755 17756 6 <hl_psx::CameraVisibility>::actor_bounds
+# psoxide-pgo func: 17724 17741 6 <hl_psx::CameraVisibility>::box_bounds
+# psoxide-pgo func: 17725 17728 6 <hl_psx::CameraVisibility>::box_bounds::{closure#0} @hl_psx
+# psoxide-pgo func: 17750 17751 6 <hl_psx::CameraVisibility>::known_leaf
+# psoxide-pgo func: 17745 17746 6 <hl_psx::CameraVisibility>::leaf
+# psoxide-pgo func: 17680 17684 6 <hl_psx::CameraVisibility>::view_center
+# psoxide-pgo func: 17689 17690 6 <hl_psx::CameraVisibility>::view_sphere
+# psoxide-pgo func: 17699 17701 6 <hl_psx::CameraVisibility>::world_sphere_gte
+# psoxide-pgo func: 3990 3993 6 <hl_psx::EmitPolicy>::for_face
+# psoxide-pgo func: 3965 3981 6 <hl_psx::EmitPolicy>::from_surface
+# psoxide-pgo func: 4026 4027 6 <hl_psx::EmitPolicy>::tram_grid
+# psoxide-pgo func: 4006 4007 6 <hl_psx::EmitPolicy>::wave
+# psoxide-pgo func: 4052 4053 6 <hl_psx::EmitPolicy>::with_far_key
+# psoxide-pgo func: 4041 4045 6 <hl_psx::EmitPolicy>::with_local_depth
+# psoxide-pgo func: 4062 4063 6 <hl_psx::EmitPolicy>::with_tram_grid
+# psoxide-pgo func: 4032 4033 6 <hl_psx::EmitPolicy>::with_underwater_blend
+# psoxide-pgo func: 37335 37369 6 <hl_psx::SplitWalk as psx_rt::scratchpad::StackEntry>::enter
+# psoxide-pgo func: 3405 3405 6 <hl_psx::WorldProjectionKey as core::cmp::PartialEq>::eq
+# psoxide-pgo func: 51 55 1 <hl_psx::env_bubbles::Scheduler>::tick
+# psoxide-pgo func: 116 122 2 <hl_psx::env_funnel::Burst>::advance
+# psoxide-pgo func: 119 120 4 <hl_psx::hev::Suit>::clear_queue
+# psoxide-pgo func: 1999 2010 7 <hl_psx::map::Map>::apply_dynamic_loop_light
+# psoxide-pgo func: 1589 1591 7 <hl_psx::map::Map>::clipnode
+# psoxide-pgo func: 2519 2521 7 <hl_psx::map::Map>::cooked_group_plane
+# psoxide-pgo func: 2968 2969 7 <hl_psx::map::Map>::dynamic_loop_active
+# psoxide-pgo func: 2728 2745 7 <hl_psx::map::Map>::face_bounds
+# psoxide-pgo func: 2594 2595 7 <hl_psx::map::Map>::face_group
+# psoxide-pgo func: 2816 2821 7 <hl_psx::map::Map>::face_is_loop
+# psoxide-pgo func: 2891 2896 7 <hl_psx::map::Map>::face_liquid
+# psoxide-pgo func: 2589 2590 7 <hl_psx::map::Map>::face_plane_cooked
+# psoxide-pgo func: 2915 2920 7 <hl_psx::map::Map>::face_tex
+# psoxide-pgo func: 2905 2906 7 <hl_psx::map::Map>::face_translucent
+# psoxide-pgo func: 2800 2804 7 <hl_psx::map::Map>::face_tris
+# psoxide-pgo func: 1722 1727 7 <hl_psx::map::Map>::l5_decal_count
+# psoxide-pgo func: 2482 2489 7 <hl_psx::map::Map>::leaf_liquid
+# psoxide-pgo func: 1443 1470 7 <hl_psx::map::Map>::logic
+# psoxide-pgo func: 3024 3039 7 <hl_psx::map::Map>::loop_corners4
+# psoxide-pgo func: 3109 3122 7 <hl_psx::map::Map>::loop_render_tri
+# psoxide-pgo func: 2976 2978 7 <hl_psx::map::Map>::loop_vert
+# psoxide-pgo func: 2938 2960 7 <hl_psx::map::Map>::loop_vert_static
+# psoxide-pgo func: 2925 2926 7 <hl_psx::map::Map>::loopvert_o
+# psoxide-pgo func: 2461 2463 7 <hl_psx::map::Map>::paired_pvs
+# psoxide-pgo func: 2987 2988 7 <hl_psx::map::Map>::patch_subdiv_active
+# psoxide-pgo func: 2995 2996 7 <hl_psx::map::Map>::patch_undecided
+# psoxide-pgo func: 1185 1186 7 <hl_psx::map::Map>::prop_orientation
+# psoxide-pgo func: 1872 1877 7 <hl_psx::map::Map>::reset_dynamic_face
+# psoxide-pgo func: 3012 3020 7 <hl_psx::map::Map>::set_patch_subdiv_active
+# psoxide-pgo func: 3000 3008 7 <hl_psx::map::Map>::set_patch_undecided
+# psoxide-pgo func: 1208 1218 7 <hl_psx::map::Map>::sprite_prop
+# psoxide-pgo func: 1313 1319 7 <hl_psx::map::Map>::submodel
+# psoxide-pgo func: 1695 1701 7 <hl_psx::map::Map>::tri_idx
+# psoxide-pgo func: 1686 1689 7 <hl_psx::map::Map>::tri_uv_words
+# psoxide-pgo func: 1678 1681 7 <hl_psx::map::Map>::tri_word
+# psoxide-pgo func: 1650 1661 7 <hl_psx::map::Map>::vert
+# psoxide-pgo func: 1259 1260 7 <hl_psx::map::Map>::way_pass
+# psoxide-pgo func: 951 956 10 <hl_psx::phys::Mover>::pick
+# psoxide-pgo func: 3346 3350 10 <hl_psx::phys::Player>::clear_velocity
+# psoxide-pgo func: 3515 3516 10 <hl_psx::phys::Player>::half_height
+# psoxide-pgo func: 3357 3359 10 <hl_psx::phys::Player>::set_vertical_velocity
+# psoxide-pgo func: 109 205 18 <hl_psx::tri_core::TriCore as psx_rt::scratchpad::StackEntry>::enter
+# psoxide-pgo func: 42422 42430 6 hl_psx::account_streamed_chunk
+# psoxide-pgo func: 4902 4903 6 hl_psx::ai_reacquire
+# psoxide-pgo func: 7172 7177 6 hl_psx::aim_rotation
+# psoxide-pgo func: 8759 8760 6 hl_psx::axial_brush_angles_q8
+# psoxide-pgo func: 2343 2349 6 hl_psx::begin_loading
+# psoxide-pgo func: 33488 33489 6 hl_psx::cached_world_uv_words
+# psoxide-pgo func: 32697 32731 6 hl_psx::camera_leaf
+# psoxide-pgo func: 3576 3579 6 hl_psx::clear_group_bits
+# psoxide-pgo func: 25834 26070 6 hl_psx::collect_pickups
+# psoxide-pgo func: 25868 25868 6 hl_psx::collect_pickups::{closure#0} @hl_psx
+# psoxide-pgo func: 25872 25872 6 hl_psx::collect_pickups::{closure#1} @hl_psx
+# psoxide-pgo func: 25873 25873 6 hl_psx::collect_pickups::{closure#2} @hl_psx
+# psoxide-pgo func: 17434 17435 6 hl_psx::culled_gte
+# psoxide-pgo func: 26910 26930 6 hl_psx::decay_combat_fx
+# psoxide-pgo func: 12142 12143 6 hl_psx::door_auto_returns
+# psoxide-pgo func: 5463 5464 6 hl_psx::dot_plane
+# psoxide-pgo func: 39341 39556 6 hl_psx::draw_model
+# psoxide-pgo func: 2385 2387 6 hl_psx::draw_next_loading_screen
+# psoxide-pgo func: 41809 41992 6 hl_psx::draw_viewmodel
+# psoxide-pgo func: 41782 41802 6 hl_psx::draw_vm_tri
+# psoxide-pgo func: 4423 4427 6 hl_psx::emit_packet_of
+# psoxide-pgo func: 43069 43171 6 hl_psx::emit_pvs_entry
+# psoxide-pgo func: 43245 43272 6 hl_psx::emit_pvs_walk
+# psoxide-pgo func: 34031 34162 6 hl_psx::emit_soft_quad_split
+# psoxide-pgo func: 37781 37939 6 hl_psx::emit_submodel_face
+# psoxide-pgo func: 37825 37825 6 hl_psx::emit_submodel_face::{closure#2} @hl_psx
+# psoxide-pgo func: 37601 37617 6 hl_psx::emit_submodel_loop_tri
+# psoxide-pgo func: 37621 37638 6 hl_psx::emit_submodel_loop_tri_projected
+# psoxide-pgo func: 37556 37597 6 hl_psx::emit_submodel_tri
+# psoxide-pgo func: 38614 38667 6 hl_psx::emit_world_face_patches
+# psoxide-pgo func: 38069 38093 6 hl_psx::emit_world_loop_tri
+# psoxide-pgo func: 8647 8673 6 hl_psx::ent_draw_offset
+# psoxide-pgo func: 33223 33231 6 hl_psx::entity_uses_live_pvs
+# psoxide-pgo func: 53 54 0 hl_psx::env_blood::advance_lifetime
+# psoxide-pgo func: 61 63 1 hl_psx::env_bubbles::advance_position
+# psoxide-pgo func: 43 47 3 hl_psx::env_funnel_fx::tick
+# psoxide-pgo func: 8705 8723 6 hl_psx::fan_angle_q12
+# psoxide-pgo func: 8823 8825 6 hl_psx::fan_collision_disabled
+# psoxide-pgo func: 8688 8693 6 hl_psx::fan_logic_index
+# psoxide-pgo func: 8727 8734 6 hl_psx::fan_rotation
+# psoxide-pgo func: 1567 1605 6 hl_psx::finish_deferred_overlays
+# psoxide-pgo func: 1572 1572 6 hl_psx::finish_deferred_overlays::{closure#0} @hl_psx
+# psoxide-pgo func: 1577 1578 6 hl_psx::finish_deferred_overlays::{closure#1} @hl_psx
+# psoxide-pgo func: 1600 1600 6 hl_psx::finish_deferred_overlays::{closure#2} @hl_psx
+# psoxide-pgo func: 36274 36284 6 hl_psx::finish_world_affine_candidates
+# psoxide-pgo func: 37031 37061 6 hl_psx::flashlight_model_shade
+# psoxide-pgo func: 35256 35274 6 hl_psx::fog_rgb_word_no_flash
+# psoxide-pgo func: 35620 35627 6 hl_psx::fog_world_rgb
+# psoxide-pgo func: 326 327 4 hl_psx::hev::actor_kind
+# psoxide-pgo func: 273 274 4 hl_psx::hev::set_kind
+# psoxide-pgo func: 3360 3365 6 hl_psx::invalidate_weapon_tri_cache
+# psoxide-pgo func: 37738 37751 6 hl_psx::is_intro_tram_floor_quad
+# psoxide-pgo func: 8196 8227 6 hl_psx::ladder_touch
+# psoxide-pgo func: 42542 42551 6 hl_psx::load_accounted_map_chunk
+# psoxide-pgo func: 42468 42469 6 hl_psx::load_streamed_chunk
+# psoxide-pgo func: 15149 15161 6 hl_psx::logic_fire_door_close_target
+# psoxide-pgo func: 10323 10327 6 hl_psx::logic_manager_has_pending_events
+# psoxide-pgo func: 15414 15702 6 hl_psx::logic_pre_tick
+# psoxide-pgo func: 15098 15145 6 hl_psx::logic_process_events
+# psoxide-pgo func: 515 517 5 hl_psx::logic_state::event_caller
+# psoxide-pgo func: 491 500 5 hl_psx::logic_state::event_meta
+# psoxide-pgo func: 1143 1144 5 hl_psx::logic_state::pack_pendulum_phase
+# psoxide-pgo func: 1168 1185 5 hl_psx::logic_state::pendulum_accelerate
+# psoxide-pgo func: 1157 1161 5 hl_psx::logic_state::pendulum_heartbeat_ticks
+# psoxide-pgo func: 1138 1139 5 hl_psx::logic_state::pendulum_think_index
+# psoxide-pgo func: 1212 1263 5 hl_psx::logic_state::pendulum_tick
+# psoxide-pgo func: 1046 1100 5 hl_psx::logic_state::rotating_tick
+# psoxide-pgo func: 1000 1001 5 hl_psx::logic_state::tick_reached
+# psoxide-pgo func: 10180 10185 6 hl_psx::logic_take_tracktrain_command
+# psoxide-pgo func: 15357 15369 6 hl_psx::logic_tick_pendulum
+# psoxide-pgo func: 15259 15299 6 hl_psx::logic_tick_rotating
+# psoxide-pgo func: 8052 8054 6 hl_psx::logic_valid_brush
+# psoxide-pgo func: 14256 14257 6 hl_psx::maker_delay
+# psoxide-pgo func: 128 129 7 hl_psx::map::rd_i16
+# psoxide-pgo func: 116 117 7 hl_psx::map::rd_i32
+# psoxide-pgo func: 122 124 7 hl_psx::map::rd_u16
+# psoxide-pgo func: 112 121 7 hl_psx::map::rd_u32
+# psoxide-pgo func: 487 491 7 hl_psx::map::tex_anim_display
+# psoxide-pgo func: 457 458 7 hl_psx::map::tex_anim_select
+# psoxide-pgo func: 984 987 8 hl_psx::mapsnap::depart
+# psoxide-pgo func: 155 156 8 hl_psx::mapsnap::note_dims
+# psoxide-pgo func: 1299 1300 6 hl_psx::model_def
+# psoxide-pgo func: 5478 5479 6 hl_psx::model_local_scale
+# psoxide-pgo func: 5483 5485 6 hl_psx::model_local_scale_and_shift
+# psoxide-pgo func: 5469 5470 6 hl_psx::model_local_to_world_q12
+# psoxide-pgo func: 335 336 6 hl_psx::model_ptr
+# psoxide-pgo func: 5502 5503 6 hl_psx::model_unscale_depth
+# psoxide-pgo func: 59 64 9 hl_psx::monster_voice::voiced
+# psoxide-pgo func: 36856 36893 6 hl_psx::native_affine_patch_mask
+# psoxide-pgo func: 33442 33452 6 hl_psx::next_proj_token
+# psoxide-pgo func: 37067 37078 6 hl_psx::off_display::<4> @hl_psx
+# psoxide-pgo func: 646 661 6 hl_psx::outward_point
+# psoxide-pgo func: 647 647 6 hl_psx::outward_point::{closure#0} @hl_psx
+# psoxide-pgo func: 8782 8783 6 hl_psx::pendulum_accel_q19
+# psoxide-pgo func: 8794 8795 6 hl_psx::pendulum_angle_q12
+# psoxide-pgo func: 8829 8831 6 hl_psx::pendulum_collision_disabled
+# psoxide-pgo func: 8787 8788 6 hl_psx::pendulum_phase_q19
+# psoxide-pgo func: 8800 8807 6 hl_psx::pendulum_rotation
+# psoxide-pgo func: 15330 15335 6 hl_psx::pendulum_state
+# psoxide-pgo func: 114 115 10 hl_psx::phys::axial_dot_q5
+# psoxide-pgo func: 257 267 10 hl_psx::phys::crossing_frac
+# psoxide-pgo func: 104 105 10 hl_psx::phys::dot_q5
+# psoxide-pgo func: 52 53 10 hl_psx::phys::gravity_scale
+# psoxide-pgo func: 272 276 10 hl_psx::phys::lerp_q12
+# psoxide-pgo func: 1141 1142 10 hl_psx::phys::longjump_enabled
+# psoxide-pgo func: 1156 1171 10 hl_psx::phys::mover_bounds_center
+# psoxide-pgo func: 2762 2765 10 hl_psx::phys::mover_hull_clear
+# psoxide-pgo func: 2774 2781 10 hl_psx::phys::mover_may_hold
+# psoxide-pgo func: 899 900 10 hl_psx::phys::mover_rotation_axis_tag
+# psoxide-pgo func: 119 128 10 hl_psx::phys::plane_delta
+# psoxide-pgo func: 134 139 10 hl_psx::phys::plane_normal
+# psoxide-pgo func: 146 156 10 hl_psx::phys::plane_normal_q12
+# psoxide-pgo func: 148 150 10 hl_psx::phys::plane_normal_q12::component
+# psoxide-pgo func: 371 486 10 hl_psx::phys::recurse
+# psoxide-pgo func: 2476 2529 10 hl_psx::phys::trace_all
+# psoxide-pgo func: 44491 49605 6 hl_psx::play
+# psoxide-pgo func: 352 353 11 hl_psx::player_rules::compass_fade
+# psoxide-pgo func: 250 256 11 hl_psx::player_rules::duck_window_next
+# psoxide-pgo func: 406 438 11 hl_psx::player_rules::step_tick
+# psoxide-pgo func: 25798 25809 6 hl_psx::player_touches_pickup
+# psoxide-pgo func: 33435 33439 6 hl_psx::proj_quad_verts
+# psoxide-pgo func: 33480 33483 6 hl_psx::proj_submodel_vert
+# psoxide-pgo func: 33425 33428 6 hl_psx::proj_vert
+# psoxide-pgo func: 39029 39127 6 hl_psx::project_hmd7_model_inner
+# psoxide-pgo func: 38925 38939 6 hl_psx::project_hmd7_triangle_words
+# psoxide-pgo func: 26875 26881 6 hl_psx::project_world_point
+# psoxide-pgo func: 5025 5026 6 hl_psx::prop_attack_cooldown
+# psoxide-pgo func: 5030 5032 6 hl_psx::prop_attack_cooldown_set
+# psoxide-pgo func: 5036 5039 6 hl_psx::prop_attack_cooldown_tick
+# psoxide-pgo func: 1193 1207 6 hl_psx::prop_authored_tilt
+# psoxide-pgo func: 1170 1171 6 hl_psx::prop_body_value
+# psoxide-pgo func: 4885 4887 6 hl_psx::prop_hotlist_count
+# psoxide-pgo func: 18606 18607 6 hl_psx::prop_is_human
+# psoxide-pgo func: 18596 18597 6 hl_psx::prop_is_scientist
+# psoxide-pgo func: 16915 16922 6 hl_psx::prop_mouth_open
+# psoxide-pgo func: 18047 18053 6 hl_psx::prop_render_radius
+# psoxide-pgo func: 18510 18543 6 hl_psx::prop_render_transform
+# psoxide-pgo func: 5011 5012 6 hl_psx::prop_scientist_flag
+# psoxide-pgo func: 5016 5020 6 hl_psx::prop_scientist_set_flag
+# psoxide-pgo func: 33652 33662 6 hl_psx::push_tri_uv_words_packed
+# psoxide-pgo func: 32729 32730 6 hl_psx::pvs_cam_leaf_load
+# psoxide-pgo func: 22305 22308 6 hl_psx::pvs_entry_kind
+# psoxide-pgo func: 4314 4322 6 hl_psx::pvs_entry_sealed
+# psoxide-pgo func: 33134 33143 6 hl_psx::pvs_leaf_visible
+# psoxide-pgo func: 19 20 12 hl_psx::render::projection_h
+# psoxide-pgo func: 4124 4129 6 hl_psx::reset_emit_policy
+# psoxide-pgo func: 8811 8817 6 hl_psx::rotating_local_center
+# psoxide-pgo func: 15174 15179 6 hl_psx::rotating_state
+# psoxide-pgo func: 6448 6449 6 hl_psx::scale12
+# psoxide-pgo func: 6453 6454 6 hl_psx::scale12_vec
+# psoxide-pgo func: 3562 3564 6 hl_psx::scratch_bit
+# psoxide-pgo func: 3568 3572 6 hl_psx::scratch_bit_assign
+# psoxide-pgo func: 3043 3044 6 hl_psx::scratch_get
+# psoxide-pgo func: 3052 3057 6 hl_psx::scratch_set
+# psoxide-pgo func: 4100 4112 6 hl_psx::set_emit_cached_face
+# psoxide-pgo func: 4093 4096 6 hl_psx::set_emit_face
+# psoxide-pgo func: 33365 33367 6 hl_psx::set_view_fix
+# psoxide-pgo func: 176 179 13 hl_psx::settings::apply_all
+# psoxide-pgo func: 167 172 13 hl_psx::settings::apply_audio
+# psoxide-pgo func: 160 162 13 hl_psx::settings::apply_display
+# psoxide-pgo func: 162 162 13 hl_psx::settings::apply_display::{closure#0} @hl_psx
+# psoxide-pgo func: 74 79 13 hl_psx::settings::bright
+# psoxide-pgo func: 401 402 13 hl_psx::settings::debug_on
+# psoxide-pgo func: 365 366 13 hl_psx::settings::skill
+# psoxide-pgo func: 627 628 14 hl_psx::sfx::play_map_world
+# psoxide-pgo func: 693 695 14 hl_psx::sfx::stop_map_loop
+# psoxide-pgo func: 707 708 14 hl_psx::sfx::update_map_loops
+# psoxide-pgo func: 489 510 15 hl_psx::species::idle_think
+# psoxide-pgo func: 481 482 15 hl_psx::species::idle_thinks
+# psoxide-pgo func: 37219 37327 6 hl_psx::split_examine
+# psoxide-pgo func: 37236 37239 6 hl_psx::split_examine::{closure#0} @hl_psx
+# psoxide-pgo func: 37242 37248 6 hl_psx::split_examine::{closure#1} @hl_psx
+# psoxide-pgo func: 37304 37304 6 hl_psx::split_examine::{closure#2} @hl_psx
+# psoxide-pgo func: 37193 37194 6 hl_psx::split_level
+# psoxide-pgo func: 334 342 16 hl_psx::sprite::def
+# psoxide-pgo func: 329 330 16 hl_psx::sprite::n_sprites
+# psoxide-pgo func: 5130 5133 6 hl_psx::sprite_is_visible
+# psoxide-pgo func: 5137 5146 6 hl_psx::sprite_set_visible
+# psoxide-pgo func: 4286 4305 6 hl_psx::static_brush_cacheable
+# psoxide-pgo func: 15340 15343 6 hl_psx::store_pendulum_state
+# psoxide-pgo func: 15184 15188 6 hl_psx::store_rotating_state
+# psoxide-pgo func: 4471 4480 6 hl_psx::sway_uv
+# psoxide-pgo func: 4497 4501 6 hl_psx::sway_uv3
+# psoxide-pgo func: 3532 3535 6 hl_psx::tex_anim_tick
+# psoxide-pgo func: 1789 1790 6 hl_psx::tex_slot_ptr
+# psoxide-pgo func: 31323 31376 6 hl_psx::tick_debris
+# psoxide-pgo func: 31798 31802 6 hl_psx::tick_explosions
+# psoxide-pgo func: 25392 25752 6 hl_psx::tick_props
+# psoxide-pgo func: 14635 14704 6 hl_psx::tick_screen_fx
+# psoxide-pgo func: 22678 22815 6 hl_psx::tick_trains
+# psoxide-pgo func: 8047 8048 6 hl_psx::time_reached
+# psoxide-pgo func: 22405 22406 6 hl_psx::train_corner_teleports
+# psoxide-pgo func: 22400 22401 6 hl_psx::train_corner_wait_for_trigger
+# psoxide-pgo func: 22411 22415 6 hl_psx::train_corner_wait_ticks
+# psoxide-pgo func: 22420 22425 6 hl_psx::train_cycle_start
+# psoxide-pgo func: 6976 6983 6 hl_psx::train_hud_position
+# psoxide-pgo func: 22362 22363 6 hl_psx::train_logic_index
+# psoxide-pgo func: 22430 22439 6 hl_psx::train_next_corner
+# psoxide-pgo func: 22439 22439 6 hl_psx::train_next_corner::{closure#0} @hl_psx
+# psoxide-pgo func: 194 196 17 hl_psx::tram_logic::add_camera_step_q16
+# psoxide-pgo func: 384 388 17 hl_psx::tram_logic::rider_motion_decision
+# psoxide-pgo func: 220 221 17 hl_psx::tram_logic::visible_yaw_q12
+# psoxide-pgo func: 229 230 17 hl_psx::tram_logic::world_rotation_angle_q8
+# psoxide-pgo func: 6774 6776 6 hl_psx::tram_reference_waypoint
+# psoxide-pgo func: 6991 6995 6 hl_psx::tram_should_carry_player
+# psoxide-pgo func: 6533 6540 6 hl_psx::tram_step_for_speed
+# psoxide-pgo func: 6797 6798 6 hl_psx::tram_world_rotation
+# psoxide-pgo func: 34743 35083 6 hl_psx::try_emit_quad_ctx
+# psoxide-pgo func: 34876 34878 6 hl_psx::try_emit_quad_ctx::{closure#1} @hl_psx
+# psoxide-pgo func: 35033 35047 6 hl_psx::try_emit_quad_ctx::{closure#3} @hl_psx
+# psoxide-pgo func: 32718 32719 6 hl_psx::valid_pvs_leaf
+# psoxide-pgo func: 5382 5383 6 hl_psx::view_rotation
+# psoxide-pgo func: 5394 5421 6 hl_psx::view_rotation_roll
+# psoxide-pgo func: 5952 5959 6 hl_psx::viewmodel_for
+# psoxide-pgo func: 40725 40727 6 hl_psx::viewmodel_otz
+# psoxide-pgo func: 41432 41448 6 hl_psx::vm_normal_shade
+# psoxide-pgo func: 5812 5875 6 hl_psx::vm_switch_pump
+# psoxide-pgo func: 429 433 19 hl_psx::vram::rect_fits_vram
+# psoxide-pgo func: 337 414 19 hl_psx::vram::upload_one
+# psoxide-pgo func: 3765 3771 6 hl_psx::water_ent
+# psoxide-pgo func: 3776 3777 6 hl_psx::water_ent_count
+# psoxide-pgo func: 8129 8191 6 hl_psx::water_state
+# psoxide-pgo func: 26239 26240 6 hl_psx::wdef_of
+# psoxide-pgo func: 3336 3337 6 hl_psx::weapon_projected_ptrs
+# psoxide-pgo func: 3347 3348 6 hl_psx::weapon_tri_indices_ptr
+# psoxide-pgo func: 3342 3343 6 hl_psx::weapon_tri_records_ptr
+# psoxide-pgo func: 73 75 20 hl_psx::weaponbox::touches
+# psoxide-pgo func: 75 76 20 hl_psx::weaponbox::touches::{closure#0} @hl_psx
+# psoxide-pgo func: 32667 32684 6 hl_psx::world_order_key
+# psoxide-pgo func: 33458 33475 6 hl_psx::world_projection_token
+hl_psx::play:5356553:0
+ 0: 1
+ 9: hl_psx::settings::apply_all:14
+  1: hl_psx::settings::apply_display:5
+   1: 2
+   2: psx_goldsrc::driver::with::<(), hl_psx::settings::apply_display::{closure#0}> @hl_psx:3
+    2: hl_psx::settings::apply_display::{closure#0} @hl_psx:3
+     0: 1
+     0: <psx_display::offset::ScreenOffset<24>>::apply_to @hl_psx:2
+      1: <psx_gpu::display::DisplayConfig>::with_offset:2
+       1: 2
+  2: hl_psx::settings::apply_audio:9
+   1: 2
+   2: 2
+   3: 2
+   5: psx_spu::set_main_volume:3
+    1: <psx_spu::Volume>::register_bits:2
+     1: 2
+    1: psx_spu::write_reg16:1
+     7: core::ptr::write_volatile::<u16> @hl_psx:1
+      11: 1
+ 18: 2
+ 28: <[&str]>::get::<usize> @hl_psx:2
+  4: <usize as core::slice::index::SliceIndex<[&str]>>::get @hl_psx:2
+   1: 1
+   3: 1
+ 31: <&str as core::cmp::PartialEq>::eq @hl_psx:2
+  1: <str as core::cmp::PartialEq>::eq:2
+   1: <&[u8] as core::cmp::PartialEq>::eq @hl_psx:2
+    1.1: <[u8] as core::cmp::PartialEq>::eq @hl_psx:2
+     2: 1
+     5: <u8 as core::slice::cmp::SlicePartialEq<u8>>::equal_same_length @hl_psx:1
+      6: 1
+ 33: hl_psx::begin_loading:3
+  4: 1
+  4: psx_rt::interrupts::vblank_count:2
+   4: core::ptr::read_volatile::<u32> @hl_psx:2
+    11: 2
+ 34: hl_psx::draw_next_loading_screen:2
+  1: 2
+ 62: 1
+ 63.1: 1
+ 72.1: 1
+ 84: 1
+ 86: hl_psx::load_accounted_map_chunk:2
+  6: hl_psx::load_streamed_chunk:0
+  7: hl_psx::account_streamed_chunk:2
+   6: 1
+   7: <u32>::saturating_add:1
+    1: 1
+ 201: 1
+ 240: <hl_psx::Arsenal>::new:2
+  1: 2
+ 274: <hl_psx::phys::WaterJumpState>::new:2
+  1: 2
+ 291: 1
+ 311: hl_psx::tram_reference_waypoint:1
+  2: 1
+ 348: 2
+ 349: 1
+ 372: 1
+ 382: <psx_tick::FixedClock>::new:3
+  1: 1
+  16: 2
+ 384: psx_rt::interrupts::vblank_count:1
+  4: core::ptr::read_volatile::<u32> @hl_psx:1
+   11: 1
+ 390: 1
+ 391: 1
+ 392: 1
+ 393: 1
+ 401: 1
+ 407: 2
+ 410: 429
+ 415: psx_rt::interrupts::vblank_count:521
+  4.1: core::ptr::read_volatile::<u32> @hl_psx:521
+   11.1: 521
+ 415.1: <psx_tick::FixedClock>::due:5134
+  1: 495
+  1: psx_tick::reached:458
+   1: <u32>::wrapping_sub:458
+    1: 458
+  4: 478
+  15: <psx_tick::FixedClock>::consume:3703
+   1: 465
+   1: <u32>::wrapping_add:430
+    1: 430
+   2: 464
+   2: <u32>::wrapping_add:443
+    1: 443
+   3: 461
+   3: <u16>::saturating_add:503
+    1: 503
+   4: 451
+   4: <u32>::saturating_add:486
+    1: 486
+ 492: 524
+ 520: 465
+ 603: <i32 as core::cmp::Ord>::max @hl_psx:514
+  4.21: 514
+ 607: <hl_psx::Arsenal>::tick:4253
+  3: 489
+  14: 455
+  14: <hl_psx::Arsenal>::owns:471
+   1: 471
+  21: 484
+  23: 464
+  26: 476
+  29: 453
+  32: 518
+  63: 443
+ 619: 4
+ 619: hl_psx::viewmodel_anim_finished:41
+  4: <usize as core::cmp::Ord>::min @hl_psx:4
+   4: 4
+  4.2: 5
+  5: <u8 as core::cmp::Ord>::min @hl_psx:4
+   4.2: 4
+  6: <psx_asset::hmd8::Model>::clip_hold_ticks:24
+   1: <psx_asset::hmd8::Model>::clip_rec:18
+    1: 1
+    4: 2
+    4: <psx_asset::hmd8::Model>::clip_count:1
+     1: 1
+    4: <usize as core::cmp::Ord>::min @hl_psx:4
+     4: 4
+    4: <usize>::saturating_sub:2
+     1: 2
+    5: 2
+    5: psx_asset::hmd8::fits:2
+     1: 2
+    9: psx_asset::hmd8::rd_u16:4
+     3: <*const u8>::add @hl_psx:1
+      34: 1
+     4: <*const u8>::read @hl_psx:1
+      5.1: core::ptr::read::<u8> @hl_psx:1
+       39: 1
+     4.1: <*const u8>::read @hl_psx:2
+      5.3: core::ptr::read::<u8> @hl_psx:2
+       39: 2
+   4.1: 1
+   5: 3
+   10: 2
+  6: <u32>::wrapping_sub:4
+   1: 4
+ 628: 1
+ 647: hl_psx::decay_combat_fx:210606
+  4: <psx_fx::particles::ParticlePool<64>>::update @hl_psx:87956
+   1.1: <core::slice::iter::IterMut<psx_fx::particles::Particle> as core::iter::traits::iterator::Iterator>::next @hl_psx:58637
+    23: 29297
+    23: <core::ptr::non_null::NonNull<psx_fx::particles::Particle> as core::cmp::PartialEq>::eq @hl_psx:29340
+     1: 29340
+   2: 29319
+  7.1: 516
+  8.1: 4
+  12: hl_psx::tick_debris:120665
+   2.1: 29427
+   3.1: 29372
+   6.1: 3026
+   21: hl_psx::env_blood::advance_lifetime:2753
+    1: <u8>::saturating_sub:2753
+     1: 2753
+   24.1: 125
+   25: hl_psx::env_bubbles::advance_position:121
+    2.1: 121
+   32.1: 2885
+   32.3: 2481
+   33.1: 371
+   33.3: 270
+   34: 252
+   42.1: 2558
+   47.1: 2526
+   48.1: 2577
+   48.3: 2533
+   49.1: 2514
+   49.3: 2495
+   50.1: 2541
+   50.3: 2528
+   53: 29310
+  14: hl_psx::env_funnel_fx::tick:480
+   2: <hl_psx::env_funnel::Burst>::advance:480
+    1: 480
+  16: hl_psx::tick_explosions:0
+  18: 477
+  18: <u8>::saturating_add:508
+   1: 508
+ 649: hl_psx::tick_screen_fx:6346
+  1: 482
+  16: 460
+  17: 6
+  19: 466
+  22: hl_psx::player_rules::compass_fade:481
+   1: 481
+  22.1: 493
+  22.4: 481
+  25: 483
+  28: 511
+  31: 460
+  31: <u8>::saturating_sub:476
+   1: 476
+  32: 482
+  33: 4
+  35: 509
+  49: 12
+  49: <u16>::saturating_add:20
+   1: 20
+  50: 16
+  55: 10
+  59: 491
+  60: 1
+  62: <u16 as core::cmp::Ord>::max @hl_psx:1
+   4.3: 1
+  63: 1
+ 650: 491
+ 652: 1
+ 662: 490
+ 670: 439
+ 675: 28
+ 682: 469
+ 702: 454
+ 711.1: 478
+ 725: 443
+ 725.2: 433
+ 731: 21
+ 735: 471
+ 736: 489
+ 740: 456
+ 744: <psx_goldsrc::semantic_input::Sample>::held:497
+  1.3: 497
+ 745: 486
+ 758: 488
+ 758.6: 483
+ 759: 494
+ 760: 440
+ 764: <psx_goldsrc::semantic_input::Sample>::held:482
+  1.4: 482
+ 765: <psx_goldsrc::semantic_input::Sample>::held:463
+  1.4: 463
+ 766: 448
+ 778: 477
+ 780: 482
+ 783: 460
+ 793: 455
+ 797.1: 497
+ 813: hl_psx::vm_switch_pump:492
+  1: 486
+  6: 3
+  29: 3
+ 834: hl_psx::invalidate_weapon_tri_cache:2
+  1: 1
+  3: 1
+ 849: 1
+ 849: <u8 as core::cmp::Ord>::max @hl_psx:2
+  4.26: 2
+ 853: 446
+ 853.1: 391
+ 894: 471
+ 894.1: 26
+ 901: 490
+ 912: 494
+ 920: 473
+ 955: 497
+ 960: psx_goldsrc::semantic_input::angle_step_nearest:1378
+  1: 462
+  2: 467
+  3: 441
+  5: 8
+ 960.1: 461
+ 962: 501
+ 962: psx_goldsrc::semantic_input::angle_step_nearest:1420
+  1.1: 481
+  2.3: 473
+  3.1: 458
+  5.1: 8
+ 963: <i16 as core::cmp::Ord>::clamp:464
+  9.24: 464
+ 965: 499
+ 966: 464
+ 966.3: 497
+ 971: 451
+ 971.3: 485
+ 976: 470
+ 977: 481
+ 981: 499
+ 982: 460
+ 984: 452
+ 990: 464
+ 991: 477
+ 992: 490
+ 993: 491
+ 995: 473
+ 996: 82
+ 997: 75
+ 998: 101
+ 1000: 85
+ 1002: 461
+ 1003.3: 481
+ 1004: 505
+ 1005: 447
+ 1005: <hl_psx::Arsenal>::clip_display:973
+  1: 482
+  1.1: 491
+ 1006: 448
+ 1006: <hl_psx::Arsenal>::reserve_display:1407
+  1: 445
+  1: <hl_psx::Arsenal>::def:476
+   1: hl_psx::wdef_of:476
+    1.1: 476
+  1.1: 486
+ 1007: 469
+ 1009: hl_psx::logic_pre_tick:349680
+  1: hl_psx::logic_process_events:94735
+   6: 467
+   9.1: 30316
+   10.1: 30345
+   11: 30336
+   12: hl_psx::logic_state::event_caller:44
+    1: 24
+    2: 20
+   13: 24
+   15: hl_psx::logic_state::event_meta:26
+    8: 26
+   16: 33
+   17: 31
+   30: 39
+   31: 24
+   31.1: 38
+   32.1: 33
+   33: 34
+   34: hl_psx::logic_manager_has_pending_events:1967
+    2.1: 587
+    3.1: 590
+    4: 583
+    4: hl_psx::logic_state::event_caller:98
+     1.1: 98
+    4.1: 109
+   36.1: 5
+   39: 27
+   43: 476
+   47: 470
+  2: 478
+  5: 494
+  6: 463
+  24.1: 30911
+  25: 31014
+  26: 19482
+  26.1: 19275
+  40: 30868
+  40.1: 30934
+  41: 2424
+  41.1: 2474
+  46: 79
+  48.1: 93
+  49.1: 106
+  51: 2
+  51: <hl_psx::env_bubbles::Scheduler>::tick:99
+   1: 97
+   4: <u16>::wrapping_add:2
+    1: 2
+  51: <i16 as core::cmp::Ord>::max @hl_psx:2
+   4: 2
+  52: 5
+  59: 308
+  59.1: hl_psx::logic_tick_rotating:4322
+   1: 300
+   1: hl_psx::logic_valid_brush:338
+    2: 338
+   4.1: 310
+   5: hl_psx::rotating_state:1216
+    2.1: 324
+    3.1: 285
+    4: 299
+    5: 308
+   6: hl_psx::logic_state::rotating_tick:378
+    7: 290
+    8: 1
+    8: hl_psx::logic_state::tick_reached:1
+     1: <u16>::wrapping_sub:1
+      1: 1
+    19: 51
+    20: 35
+   9: 270
+   10: 309
+   13: hl_psx::store_rotating_state:896
+    1: 322
+    2: 284
+    3: 290
+   14: 305
+  64: 399
+  64.1: 336
+  64.1: hl_psx::logic_tick_pendulum:7417
+   1: hl_psx::logic_valid_brush:386
+    2: 386
+   4.1: 400
+   5: hl_psx::logic_state::pendulum_tick:3943
+    7: 343
+    8: 3
+    8: hl_psx::logic_state::tick_reached:2
+     1: <u16>::wrapping_sub:2
+      1: 2
+    10: hl_psx::logic_state::pendulum_accelerate:3
+     15: 1
+     16: <i32 as core::cmp::Ord>::max @hl_psx:1
+      4.2: 1
+     16: <i32>::abs:1
+      4: 1
+    28: hl_psx::logic_state::pendulum_think_index:249
+     1: 249
+    29: hl_psx::logic_state::pendulum_heartbeat_ticks:670
+     2: 230
+     3: 235
+     4: 205
+    30: hl_psx::logic_state::tick_reached:248
+     1.1: <u16>::wrapping_sub:248
+      1.1: 248
+    35: 215
+    35.1: 398
+    36: <i32>::wrapping_add:138
+     1: 138
+    38: 120
+    39: <u16 as core::cmp::Ord>::min @hl_psx:107
+     4.2: 107
+    40: hl_psx::logic_state::pendulum_accelerate:811
+     8: <i32 as core::cmp::Ord>::max @hl_psx:108
+      4: 108
+     14: 109
+     15: 110
+     15.3: 60
+     16: <i32 as core::cmp::Ord>::max @hl_psx:117
+      4.2: 117
+     16: <i32>::abs:115
+      4: 115
+     17: 84
+     17: <i32 as core::cmp::Ord>::clamp:108
+      9: 108
+    48: <u16>::wrapping_add:80
+     1.1: 80
+    48: hl_psx::logic_state::pendulum_heartbeat_ticks:339
+     2: 130
+     3: 105
+     4: 104
+    49: hl_psx::logic_state::pack_pendulum_phase:105
+     1.1: 105
+    51: hl_psx::logic_state::pack_pendulum_phase:112
+     1: 112
+   6: hl_psx::pendulum_state:1537
+    2.1: 399
+    3.1: 381
+    4: 395
+    5: 362
+   9: hl_psx::pendulum_accel_q19:101
+    1: 101
+   12: hl_psx::store_pendulum_state:1050
+    1: 343
+    2: 337
+    3: 370
+  87.1: 27909
+  88: 27579
+  104: hl_psx::time_reached:238
+   1: <u16>::wrapping_sub:238
+    1.1: 238
+  104.1: 260
+  112.3: 1
+  114.3: 5
+  117: 3
+  118.1: 5
+  119: 3
+  119: <u16>::wrapping_add:3
+   1.1: 3
+  119: hl_psx::maker_delay:4
+   1: <u16 as core::cmp::Ord>::min @hl_psx:4
+    4: 4
+  160: 3359
+  161: 3465
+  163: 646
+  163: hl_psx::logic_valid_brush:609
+   2: 609
+  164: 672
+  167.1: 371
+  168: 19
+  170: 3
+  172: <i32 as core::cmp::Ord>::min @hl_psx:322
+   4.2: 322
+  172.1: 355
+  174: 12
+  175: hl_psx::sfx::stop_map_loop:17
+   2: 17
+  176: 14
+  177: 3
+  177: hl_psx::sfx::play_map_world:0
+  180.4: 20
+  181.1: 20
+  192: 15
+  192: hl_psx::door_auto_returns:0
+  192.3: 2
+  193: <u16>::wrapping_add:1
+   1.3: 1
+  204: 291
+  205.1: 315
+  206: 19
+  208: 2
+  210: <i32 as core::cmp::Ord>::max @hl_psx:297
+   4.4: 297
+  210.1: 308
+  211: 297
+  212: 19
+  213: hl_psx::sfx::stop_map_loop:22
+   2.1: 22
+  214: 17
+  215: 2
+  218.4: 14
+  220: 19
+  234: 20
+  234: hl_psx::logic_fire_door_close_target:22
+   8: 21
+   12: 1
+  237: 16
+  237: hl_psx::door_auto_returns:0
+  271: 2806
+  272: 2335
+  272: hl_psx::door_auto_returns:0
+  273: hl_psx::time_reached:84
+   1.1: <u16>::wrapping_sub:84
+    1.2: 84
+  273.1: 93
+  277: 23
+  279: hl_psx::time_reached:2
+   1.2: <u16>::wrapping_sub:2
+    1.3: 2
+  279.1: 2
+ 1012: 487
+ 1023: hl_psx::logic_take_tracktrain_command:499
+  1: 499
+ 1076: 479
+ 1077: hl_psx::tram_logic::add_camera_step_q16:58
+  1: 24
+  2: 34
+ 1087: 475
+ 1091.1: 103
+ 1094: 95
+ 1103: 85
+ 1103: hl_psx::tram_step_for_speed:262
+  1: 79
+  5: <i32>::saturating_add:88
+   1: 88
+  7: 95
+ 1105: 87
+ 1110: 78
+ 1111: 101
+ 1112: 90
+ 1116.1: 89
+ 1122: 92
+ 1122.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:95
+  1.2: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:95
+   1.2: <usize as core::cmp::PartialOrd>::lt:6
+    0.50: 6
+   1.14: 89
+ 1123: 5
+ 1123.1: 6
+ 1123.1: <hl_psx::map::Map>::way_pass:5
+  1: 5
+  1: hl_psx::map::rd_u16:0
+ 1124: 3
+ 1127: 1
+ 1141: 98
+ 1143: 80
+ 1144: 77
+ 1150: 94
+ 1151: 93
+ 1152: 95
+ 1154: 92
+ 1161: 436
+ 1175: 102
+ 1186: hl_psx::tram_logic::visible_yaw_q12:495
+  1: 495
+ 1188: 480
+ 1189: 478
+ 1190: 498
+ 1191: 468
+ 1193: 469
+ 1193: <[i32; 3] as core::cmp::PartialEq>::ne @hl_psx:488
+  1.6: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_ne @hl_psx:488
+   1.6: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:488
+    4.12: 488
+ 1194: 95
+ 1202: 85
+ 1211: 101
+ 1213: 44
+ 1213: hl_psx::tram_should_carry_player:162
+  1: 31
+  2: 46
+  3: 38
+  4: 47
+ 1216: 1
+ 1218: 43
+ 1219: 47
+ 1219: hl_psx::tram_should_carry_player:186
+  1: 48
+  2: 41
+  3: 38
+  4: 59
+ 1226: 50
+ 1232: 42
+ 1233: <hl_psx::phys::Player>::set_vertical_velocity:11
+  1: 5
+  2: 6
+ 1236: 36
+ 1237: 50
+ 1255: 389
+ 1261: 485
+ 1265: 520
+ 1266: 476
+ 1308: hl_psx::tick_trains:25092
+  2.1: 600
+  3: 597
+  3.1: 615
+  7: hl_psx::train_logic_index:300
+   1: 300
+  7.1: 320
+  8: 309
+  9: 320
+  10: 303
+  21: 313
+  22: 308
+  23: 291
+  23.1: 318
+  24: 312
+  30: <usize as core::cmp::Ord>::min @hl_psx:299
+   4: 299
+  30.1: 327
+  31: hl_psx::train_next_corner:410
+   6: 338
+   9: <core::option::Option<usize>>::filter::<hl_psx::train_next_corner::{closure#0}> @hl_psx:36
+    6: hl_psx::train_next_corner::{closure#0} @hl_psx:36
+     0: 36
+   9: hl_psx::train_cycle_start:36
+    1: 36
+  37: 45
+  43: 327
+  44: 335
+  45: 301
+  46: 322
+  46: <i32 as core::cmp::Ord>::max @hl_psx:331
+   4.2: 331
+  46: psx_math::int32::isqrt_i32:11343
+   1: 319
+   4: psx_math::int32::isqrt_u32:11024
+    3.1: 2466
+    6.1: 2862
+    7: 2838
+    13: 2858
+  50: <u16 as core::cmp::Ord>::max @hl_psx:311
+   4.4: 311
+  50.1: 331
+  54.1: 330
+  55: 343
+  56.1: 317
+  57.1: 325
+  58: 317
+  62: hl_psx::train_corner_teleports:334
+   1: 334
+  65.1: 332
+  67: 333
+  69.1: 10
+  70.1: 4
+  71: 6
+  74: 5
+  77: 5
+  77: hl_psx::train_corner_wait_for_trigger:7
+   1: 7
+  82: 6
+  82: hl_psx::train_corner_wait_ticks:1
+   4: 1
+  89.1: 6
+  90.3: 4
+  92: 7
+  93: 7
+  94: 5
+  105: 5
+  122: hl_psx::train_next_corner:9
+   6.2: 7
+   9.2: <core::option::Option<usize>>::filter::<hl_psx::train_next_corner::{closure#0}> @hl_psx:1
+    6.2: hl_psx::train_next_corner::{closure#0} @hl_psx:1
+     0.1: 1
+   9.2: hl_psx::train_cycle_start:1
+    1.1: 1
+  127.1: 263
+  128: 308
+  129: 327
+  129.3: 308
+  130: 312
+  130.3: 312
+  131: 308
+  131.3: 309
+  133: 339
+ 1314: 491
+ 1353.1: 30488
+ 1386: hl_psx::ent_draw_offset:136409
+  1.2: 30338
+  2.1: 624
+  3: 604
+  6: 29777
+  7: 53
+  13: 9006
+  13: hl_psx::scale12_vec:9106
+   1: hl_psx::scale12:9106
+    1: 9106
+  14: 8905
+  15: 9040
+  16: 9058
+  17: 9104
+  22: 3276
+  24: 17518
+ 1390: 17618
+ 1393: 29049
+ 1393: hl_psx::fan_collision_disabled:28333
+  2: 28333
+ 1394: 28475
+ 1394: hl_psx::pendulum_collision_disabled:28519
+  2: 28519
+ 1406: 28481
+ 1408: 44
+ 1410: 2191
+ 1411: 1301
+ 1411.1: 378
+ 1411.1: hl_psx::pendulum_phase_q19:375
+  1.1: 375
+ 1412: psx_goldsrc::visibility_logic::brush_blocks_actor_visual_los:27010
+  1.3: 386
+  1.4: 26624
+ 1416: 9912
+ 1425: 28435
+ 1429: 351
+ 1429.1: 2174
+ 1429.2: 49
+ 1429.3: hl_psx::phys::mover_rotation_axis_tag:380
+  1: 380
+ 1429.4: hl_psx::phys::mover_rotation_axis_tag:2147
+  1: 2147
+ 1429.5: hl_psx::phys::mover_rotation_axis_tag:43
+  1: 43
+ 1432: 48
+ 1433: 44
+ 1436: 57
+ 1437: 57
+ 1439.2: 590
+ 1439.5: 25885
+ 1443: hl_psx::fan_angle_q12:3934
+  2: hl_psx::fan_logic_index:1219
+   4.1: 578
+   5: 584
+   5.3: 57
+  2.1: 47
+  3: 46
+  6: 499
+  7: 525
+  11: 500
+  13: 528
+  17: 570
+ 1443.1: hl_psx::fan_rotation:2202
+  5: <psx_gte_core::math::Mat3I16>::rotate_y:2202
+   1: psx_gte_core::transform::cos_1_3_12:1643
+    2: <u16>::wrapping_add:498
+     1: 498
+    2: psx_gte_core::transform::sin_1_3_12:1145
+     1: 548
+     1.1: 597
+   2: psx_gte_core::transform::sin_1_3_12:559
+    1.3: 559
+ 1445: 25261
+ 1445.2: 353
+ 1446: hl_psx::pendulum_angle_q12:723
+  1: 365
+  1: hl_psx::pendulum_phase_q19:358
+   1.1: 358
+ 1446.1: hl_psx::pendulum_rotation:345
+  1: 345
+ 1453: 2156
+ 1454: hl_psx::axial_brush_angles_q8:2187
+  1: 2187
+ 1455: 2166
+ 1458: 2079
+ 1459: 2097
+ 1460: 1815
+ 1461: 212
+ 1462: 115
+ 1468.1: 28420
+ 1469: 28196
+ 1470: 18479
+ 1470.1: 18404
+ 1471: 28466
+ 1471.1: 28266
+ 1475: 28457
+ 1476: 28351
+ 1477: 27781
+ 1478: 27725
+ 1479: 27420
+ 1488.1: 27489
+ 1488.2: 27688
+ 1488.3: 26792
+ 1493: 28532
+ 1493: hl_psx::phys::mover_bounds_center:9424
+  7: 2216
+  8: 1
+  8.1: 1
+  9: 2170
+  10: 580
+  11: 593
+  13: 1669
+  15: 2194
+ 1494.1: 2247
+ 1513: 477
+ 1514: 84
+ 1515: 83
+ 1516: 91
+ 1517: 97
+ 1522: hl_psx::tram_world_rotation:510
+  1: <psx_gte_core::math::Mat3I16>::rotate_y:331
+   1: psx_gte_core::transform::cos_1_3_12:246
+    2: <u16>::wrapping_add:86
+     1: 86
+    2: psx_gte_core::transform::sin_1_3_12:160
+     1: 69
+     1.1: 91
+   2: psx_gte_core::transform::sin_1_3_12:85
+    1.3: 85
+  1: hl_psx::tram_logic::world_rotation_angle_q8:179
+   1: 94
+   1: <u16>::wrapping_sub:85
+    1: 85
+ 1523.1: 98
+ 1524: 94
+ 1527: 76
+ 1529: 90
+ 1529: <[i32; 3] as core::cmp::PartialEq>::ne @hl_psx:97
+  1.7: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_ne @hl_psx:97
+   1.7: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:97
+    4.13: 97
+ 1535.1: 94
+ 1536: 86
+ 1548: 95
+ 1551: 482
+ 1568: 456
+ 1573.2: 5650
+ 1574.1: 5654
+ 1578: 477
+ 1580: <[hl_psx::phys::Mover; 181] as core::ops::index::IndexMut<core::ops::range::RangeTo<usize>>>::index_mut @hl_psx:487
+  1: <[hl_psx::phys::Mover] as core::ops::index::IndexMut<core::ops::range::RangeTo<usize>>>::index_mut @hl_psx:487
+   1: <core::ops::range::RangeTo<usize> as core::slice::index::SliceIndex<[hl_psx::phys::Mover]>>::index_mut @hl_psx:487
+    1.1: <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[hl_psx::phys::Mover]>>::index_mut @hl_psx:487
+     3: 487
+ 1586: 462
+ 1587: 111
+ 1589: 454
+ 1591: 467
+ 1603: 437
+ 1604: 454
+ 1606: hl_psx::ladder_touch:126303
+  21.1: 30548
+  22.1: 30478
+  23: 30558
+  23.2: 552
+  24: psx_goldsrc::ladder_logic::touches:1709
+   1: 535
+   1: <i32>::abs:557
+    4: 557
+   1.1: 596
+   9: 7
+   9: <i32>::abs:4
+    4.3: 4
+   9.1: 4
+   10: <i32>::abs:3
+    4.6: 3
+   10.1: 3
+  25: 522
+  26: psx_goldsrc::ladder_logic::touches_mount_assist:894
+   6: 166
+   10: 120
+   10: <i32>::abs:127
+    4.3: 127
+   11: 110
+   11: <i32>::abs:125
+    4.6: 125
+   12: 124
+   13: 60
+   15: 60
+   15.3: 2
+  27: 385
+  27.1: 160
+  31: 30497
+ 1609: 461
+ 1636: 476
+ 1651: psx_goldsrc::ground_logic::advance_duck_activation:469
+  6: 469
+ 1652: 458
+ 1658: hl_psx::player_rules::duck_window_next:983
+  1: 503
+  3: 480
+ 1665: 479
+ 1668: 466
+ 1678: 479
+ 1679: 441
+ 1685: 510
+ 1685.1: hl_psx::water_state:7094
+  7: 503
+  8: 467
+  10: 459
+  19: 481
+  21: hl_psx::water_ent_count:468
+   1: 468
+  21.2: 474
+  22: hl_psx::water_ent:555
+   2: 280
+   2.1: 275
+  24: hl_psx::ent_draw_offset:587
+   1.2: 285
+   24: 302
+  26: 292
+  27: 294
+  28: 292
+  32.1: 324
+  33: <i32>::abs:305
+   4: 305
+  33.1: 285
+  33.3: 305
+  34: <i32>::abs:83
+   4.3: 83
+  34.1: 82
+  34.3: 74
+  35: <i32>::abs:51
+   4.6: 51
+  35.1: 49
+  35.3: 42
+  45: 296
+  49: 326
+ 1687: 505
+ 1688: 482
+ 1714: hl_psx::phys::clear_player_touches:487
+  2: 487
+ 1715: 478
+ 1716: 489
+ 1716: hl_psx::settings::debug_on:494
+  1: 494
+ 1717: <hl_psx::phys::Player>::record_mover_contacts::<hl_psx::play::{closure#15}> @hl_psx:189700
+  6.1: <core::slice::iter::Iter<hl_psx::phys::Mover> as core::iter::traits::iterator::Iterator>::next @hl_psx:56783
+   23: 28347
+   23: <core::ptr::non_null::NonNull<hl_psx::phys::Mover> as core::cmp::PartialEq>::eq @hl_psx:28436
+    1: 28436
+  7: 28320
+  7: hl_psx::play::{closure#15} @hl_psx:103112
+   1: 28534
+   1.2: hl_psx::fan_logic_index:74578
+    4.1: 28535
+    5: 28328
+    5.3: 17715
+  8: hl_psx::phys::mover_may_hold:137
+   1: 43
+   4: 40
+   5: 47
+   7: 7
+  9: 5
+  9: hl_psx::phys::mover_hull_clear:30
+   1: 4
+   2: 5
+   3: 4
+   3: <hl_psx::phys::Mover>::pick:12
+    1: 5
+    2.1: 5
+    5: 2
+   3.2: 5
+  14: 504
+  14.1: 374
+  14.1: hl_psx::play::{closure#15} @hl_psx:435
+   1: 372
+   1.2: hl_psx::fan_logic_index:63
+    4.1: 21
+    5: 21
+    5.3: 21
+ 1723: 471
+ 1731: 479
+ 1731.4: 479
+ 1744: 503
+ 1750: 464
+ 1756: 471
+ 1763: 483
+ 1763.1: 61
+ 1764: 17
+ 1766: 20
+ 1767: 20
+ 1780: 23
+ 1781: 26
+ 1787: 33
+ 1788: 27
+ 1788: hl_psx::tram_logic::rider_motion_decision:13
+  4: 13
+ 1789: 3
+ 1797: 2
+ 1799: 3
+ 1826: 23
+ 1826: <i32 as core::cmp::Ord>::clamp:17
+  9.27: 17
+ 1826.1: 25
+ 1839: 438
+ 1840: 133
+ 1854: 454
+ 1854.3: 466
+ 1871: 481
+ 1912: 480
+ 1913: hl_psx::hev::clear_queue:18
+  1: <hl_psx::hev::Suit>::clear_queue:18
+   1: 18
+ 1915: 479
+ 1926: 487
+ 1926: psx_math::int32::isqrt_i32:5075
+  4: psx_math::int32::isqrt_u32:5075
+   3.1: 2817
+   6.1: 755
+   7: 757
+   13: 746
+ 1927: 513
+ 1928: 415
+ 1929: 395
+ 1930: psx_math::sincos::sin_q12:2270
+  2: 380
+  3: 343
+  4.1: 394
+  5: 364
+  5.1: 384
+  6: 405
+ 1931: 405
+ 1931: <i32 as core::cmp::Ord>::clamp:400
+  9.30: 400
+ 1931.1: 407
+ 1969: 450
+ 1969: hl_psx::player_rules::step_tick:0
+ 1970: 486
+ 1974: 34
+ 1977: 466
+ 1984: 5
+ 1994: 8
+ 2014: 492
+ 2023: 472
+ 2039: 454
+ 2040: 460
+ 2040: <[i32; 3] as core::cmp::PartialEq>::eq @hl_psx:455
+  1.3: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:455
+   4.14: 455
+ 2040.1: 458
+ 2040.2: 224
+ 2044: 237
+ 2047: 255
+ 2052: 484
+ 2062: 477
+ 2063: 465
+ 2066: 441
+ 2071: 512
+ 2084: 462
+ 2171: 494
+ 2172: 465
+ 2173: 475
+ 2176: hl_psx::collect_pickups:44939
+  18: 507
+  18: <usize as core::cmp::Ord>::min @hl_psx:429
+   4: 429
+  19: hl_psx::prop_hotlist_count:501
+   2: 501
+  19.1: 468
+  23.1: 3138
+  24: 3076
+  25: 3146
+  25.1: 3118
+  29: 3118
+  29.3: 3149
+  30.1: 3142
+  31.1: 635
+  32: 673
+  32.2: 664
+  33: 644
+  34: <[usize; 3]>::map::<hl_psx::collect_pickups::{closure#0}, i32> @hl_psx:642
+   6: <[usize; 3]>::try_map::<core::ops::try_trait::NeverShortCircuit<i32>, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#0}>> @hl_psx:642
+    11: core::array::try_from_fn::<core::ops::try_trait::NeverShortCircuit<i32>, 3, &mut core::array::drain::Drain<usize, 3, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#0}>>> @hl_psx:642
+     6: core::array::try_from_fn_erased::<core::ops::try_trait::NeverShortCircuit<i32>, &mut core::array::drain::Drain<usize, 3, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#0}>>> @hl_psx:642
+      7: <&mut core::array::drain::Drain<usize, 3, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#0}>> as core::ops::function::FnMut<(usize,)>>::call_mut @hl_psx:642
+       14: <core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#0}> as core::ops::function::FnMut<(usize,)>>::call_mut @hl_psx:642
+        1: hl_psx::collect_pickups::{closure#0} @hl_psx:642
+         0.3: 642
+  35: hl_psx::weaponbox::touches:1534
+   2: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::all::<hl_psx::weaponbox::touches::{closure#0}> @hl_psx:1534
+    11: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::all::check<usize, hl_psx::weaponbox::touches::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<()>> @hl_psx:1534
+     8: 424
+     8: core::iter::traits::iterator::Iterator::all::check::<usize, hl_psx::weaponbox::touches::{closure#0}>::{closure#0} @hl_psx:1110
+      1: hl_psx::weaponbox::touches::{closure#0} @hl_psx:1110
+       1.1: 664
+       1.4: 446
+  38: <[usize; 3]>::map::<hl_psx::collect_pickups::{closure#1}, i32> @hl_psx:669
+   6.1: <[usize; 3]>::try_map::<core::ops::try_trait::NeverShortCircuit<i32>, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#1}>> @hl_psx:669
+    11: core::array::try_from_fn::<core::ops::try_trait::NeverShortCircuit<i32>, 3, &mut core::array::drain::Drain<usize, 3, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#1}>>> @hl_psx:669
+     6: core::array::try_from_fn_erased::<core::ops::try_trait::NeverShortCircuit<i32>, &mut core::array::drain::Drain<usize, 3, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#1}>>> @hl_psx:669
+      7: <&mut core::array::drain::Drain<usize, 3, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#1}>> as core::ops::function::FnMut<(usize,)>>::call_mut @hl_psx:669
+       14: <core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#1}> as core::ops::function::FnMut<(usize,)>>::call_mut @hl_psx:669
+        1: hl_psx::collect_pickups::{closure#1} @hl_psx:669
+         0.1: 669
+  39: <[usize; 3]>::map::<hl_psx::collect_pickups::{closure#2}, i32> @hl_psx:469
+   6.2: <[usize; 3]>::try_map::<core::ops::try_trait::NeverShortCircuit<i32>, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#2}>> @hl_psx:469
+    11: core::array::try_from_fn::<core::ops::try_trait::NeverShortCircuit<i32>, 3, &mut core::array::drain::Drain<usize, 3, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#2}>>> @hl_psx:469
+     6: core::array::try_from_fn_erased::<core::ops::try_trait::NeverShortCircuit<i32>, &mut core::array::drain::Drain<usize, 3, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#2}>>> @hl_psx:469
+      7: <&mut core::array::drain::Drain<usize, 3, core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#2}>> as core::ops::function::FnMut<(usize,)>>::call_mut @hl_psx:469
+       14: <core::ops::try_trait::Wrapped<i32, usize, hl_psx::collect_pickups::{closure#2}> as core::ops::function::FnMut<(usize,)>>::call_mut @hl_psx:469
+        1: hl_psx::collect_pickups::{closure#2} @hl_psx:469
+         0.1: 469
+  45.1: 2485
+  45.3: hl_psx::player_touches_pickup:11228
+   6: 2497
+   7: psx_goldsrc::pickup_logic::touches_sodacan:549
+    1: psx_goldsrc::pickup_logic::touches_box:549
+     10: 147
+     13: 138
+     14: 1
+     16: 129
+     16: <i32>::abs:134
+      4: 134
+   8: <core::ops::range::RangeInclusive<u8>>::contains::<u8> @hl_psx:2404
+    5: <core::ops::range::RangeInclusive<u8> as core::ops::range::RangeBounds<u8>>::contains::<u8> @hl_psx:2404
+     5.1: 2404
+   9: psx_goldsrc::pickup_logic::touches_weapon:2533
+    1: psx_goldsrc::pickup_logic::touches_box:2533
+     10: 870
+     13: 492
+     14: 58
+     16: 496
+     16: <i32>::abs:558
+      4: 506
+      4.3: 52
+     16.2: 59
+   11: psx_goldsrc::pickup_logic::touches_item:3245
+    1: psx_goldsrc::pickup_logic::touches_box:3245
+     10: 1539
+     13: 525
+     14: 19
+     16: 582
+     16: <i32>::abs:569
+      4: 557
+      4.3: 12
+     16.2: 11
+  49.4: 687
+  99: 426
+  100.1: 1
+  208.1: 390
+ 2183: <hl_psx::phys::Player>::half_height:479
+  1: 479
+ 2191: 418
+ 2192: 448
+ 2200: 473
+ 2201: 468
+ 2201.3: 473
+ 2206: 451
+ 2206.3: 496
+ 2211: 456
+ 2212: 467
+ 2213: 481
+ 2214: 470
+ 2216: 492
+ 2217: 455
+ 2222: 473
+ 2223: 475
+ 2224: 465
+ 2225: 478
+ 2227: 472
+ 2228.3: 468
+ 2229: 456
+ 2230: 485
+ 2230: <hl_psx::Arsenal>::clip_display:962
+  1: 486
+  1.1: 476
+ 2231: 475
+ 2231: <hl_psx::Arsenal>::reserve_display:1451
+  1: 469
+  1: <hl_psx::Arsenal>::def:498
+   1: hl_psx::wdef_of:498
+    1.1: 498
+  1.1: 484
+ 2232: 496
+ 2239: 491
+ 2250: hl_psx::phys::longjump_enabled:476
+  1: 476
+ 2251: 486
+ 2253: 498
+ 2255: 491
+ 2256: 485
+ 2257: 456
+ 2259: <i32 as core::cmp::Ord>::clamp:475
+  9.36: 475
+ 2259: hl_psx::phys::gravity_scale:464
+  1: 464
+ 2260: hl_psx::settings::skill:912
+  1: 427
+  1: <usize as core::cmp::Ord>::min @hl_psx:485
+   4: 485
+ 2262: 486
+ 2296: hl_psx::mapsnap::note_dims:484
+  1: 484
+ 2297: 485
+ 2302: 477
+ 2302.1: 1
+ 2305.1: 1
+ 2314: 1
+ 2344: 471
+ 2353: 1
+ 2355: 490
+ 2356: 457
+ 2357: 461
+ 2357.3: 452
+ 2362: psx_math::int32::isqrt_i32:5054
+  4.1: psx_math::int32::isqrt_u32:5054
+   3.1: 3234
+   7: 927
+   13: 893
+ 2363: 495
+ 2364: 485
+ 2365: 474
+ 2367: 453
+ 2367: <i32 as core::cmp::Ord>::max @hl_psx:467
+  4.32: 467
+ 2367.1: 459
+ 2368: 476
+ 2374: 466
+ 2375: 486
+ 2385: 469
+ 2388: <core::option::Option<([i32; 3], u16)>>::take @hl_psx:481
+  2: core::mem::replace::<core::option::Option<([i32; 3], u16)>> @hl_psx:481
+   14: 481
+ 2390: <hl_psx::phys::Player>::clear_velocity:1
+  4: 1
+ 2392: 1
+ 2397: 450
+ 2415: 480
+ 2418: 487
+ 2439: 479
+ 2470: 479
+ 2496: 480
+ 2505: 508
+ 2517: 482
+ 2518: 496
+ 2536: 487
+ 2536: hl_psx::aim_rotation:9435
+  1: hl_psx::view_rotation:7989
+   1: hl_psx::view_rotation_roll:7989
+    1: 415
+    1: <u16>::wrapping_sub:473
+     1: 473
+    2: 440
+    2: <psx_gte_core::math::Mat3I16>::rotate_x:1420
+     1: psx_gte_core::transform::cos_1_3_12:471
+      2: psx_gte_core::transform::sin_1_3_12:471
+       1.1: 471
+     2: psx_gte_core::transform::sin_1_3_12:473
+      1.3: 473
+     4: 476
+    2.1: <psx_gte_core::math::Mat3I16>::rotate_y:2825
+     1: psx_gte_core::transform::cos_1_3_12:1402
+      2: <u16>::wrapping_add:479
+       1: 479
+      2: psx_gte_core::transform::sin_1_3_12:923
+       1: 443
+       1.1: 480
+     2: psx_gte_core::transform::sin_1_3_12:915
+      1.1: 447
+      1.3: 468
+     4: 508
+    2.2: <psx_gte_core::math::Mat3I16>::mul:1936
+     5: psx_gte_core::transform::clamp_i32_to_i16:496
+      1: <i32 as core::cmp::Ord>::clamp:496
+       9: 496
+     5.1: psx_gte_core::transform::dot_q12_i16:953
+      4.3: 482
+      7: 471
+     8: 487
+    23.3: 480
+  2: 476
+  3: 490
+  3: <i32 as core::cmp::Ord>::clamp:480
+   9: 480
+ 2538: 466
+ 2541: 508
+ 2547: 480
+ 2553: 480
+ 2555: 507
+ 2557: 471
+ 2589: 495
+ 2640.4: 485
+ 2644: 477
+ 2652: 465
+ 2795: 475
+ 2798: 455
+ 2847: 507
+ 2848: 479
+ 2853: 489
+ 2855.1: 212
+ 2876: 3
+ 2881: hl_psx::sfx::update_map_loops:475
+  1: 475
+ 2882: 462
+ 2883: 16
+ 2885: 506
+ 2885: <u16>::wrapping_add:486
+  1.4: 486
+ 2888: 462
+ 2893: 471
+ 2899: 500
+ 2912: 488
+ 2917: <[i32; 3] as core::cmp::PartialEq>::ne @hl_psx:493
+  1.8: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_ne @hl_psx:493
+   1.8: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:493
+    4.16: 493
+ 2928: 473
+ 2929: hl_psx::tick_props:260926
+  8: 455
+  8: <u32>::wrapping_add:472
+   1: 472
+  10: 461
+  10: <usize as core::cmp::Ord>::min @hl_psx:477
+   4: 477
+  11: 493
+  23: 501
+  25.1: 11723
+  26.1: 11706
+  31.1: 9493
+  32: 9450
+  37: hl_psx::prop_attack_cooldown_tick:19059
+   1: hl_psx::prop_attack_cooldown:9587
+    1.1: 9587
+   2: 9338
+   3: 69
+   3: hl_psx::prop_attack_cooldown_set:65
+    1: 65
+  38: 9580
+  42.1: 8446
+  51: hl_psx::prop_scientist_set_flag:2262
+   4.1: 2262
+  93.1: 2272
+  94.1: 2294
+  95.1: 2285
+  114: hl_psx::ai_reacquire:80
+   1: 42
+   1: <u32>::wrapping_add:38
+    1.1: 38
+  114.1: 6228
+  114.3: 45
+  115: 12
+  126: hl_psx::model_def:12329
+   1: <usize as core::cmp::Ord>::min @hl_psx:6152
+    4.4: 6152
+   1.2: 6177
+  132: 6254
+  134: hl_psx::species::idle_thinks:2234
+   1: 2234
+  135.1: 2064
+  136.1: 1978
+  137.1: 1961
+  142.1: 4225
+  143.1: 4270
+  144: 769
+  146: 4248
+  146.4: 2219
+  154: 4248
+  156.1: 4263
+  157: hl_psx::pvs_leaf_visible:12308
+   1.1: 4197
+   8: 4001
+   8.1: 4110
+  161.1: 4247
+  161.10: 3970
+  167.1: 4163
+  171.1: 4026
+  172: hl_psx::prop_scientist_flag:4032
+   1.1: 4032
+  185: 4202
+  185.1: 873
+  185.2: 3392
+  188: 876
+  188: <u32>::wrapping_add:840
+   1.2: 840
+  190: 126
+  209.1: 4319
+  211: 4164
+  213.2: 4164
+  214.3: 3996
+  215: 4207
+  215.1: 4175
+  226: 4238
+  235: <u32>::wrapping_add:1148
+   1.3: 1148
+  235.2: 1169
+  236: 162
+  240.1: 4281
+  241.1: 3402
+  242.1: 3314
+  243: 950
+  270.1: 3333
+  276: 3324
+  276.2: 230
+  285.1: 3261
+  286.1: 226
+  287.1: 218
+  291: 3060
+  299: 2778
+  299.1: 2079
+  302.1: 2023
+  311: hl_psx::hev::actor_kind:765
+   1: 765
+  311: hl_psx::hev::set_kind:349
+   1: 349
+  312: hl_psx::monster_voice::voiced:1345
+   2: 410
+   3: 657
+   5: 136
+   5.2: 142
+  317: 810
+  353: 303
+  353: hl_psx::species::idle_think:392
+   10: 250
+   19: 142
+  355: 830
+ 2932: 483
+ 2947: 479
+ 2950: 514
+ 2953: 479
+ 2954: 479
+ 2955: 498
+ 2956: 504
+ 2958: 484
+ 2965: 477
+ 2966: 446
+ 2967: 471
+ 2967: <hl_psx::Arsenal>::clip_display:986
+  1: 497
+  1.1: 489
+ 2968: 470
+ 2968: <hl_psx::Arsenal>::reserve_display:1418
+  1: 457
+  1: <hl_psx::Arsenal>::def:492
+   1: hl_psx::wdef_of:492
+    1.1: 492
+  1.1: 469
+ 3009: 489
+ 3025: 1
+ 3049: 504
+ 3052: 484
+ 3070: 482
+ 3074: 466
+ 3077: 1
+ 3099: hl_psx::mapsnap::depart:0
+ 3100: 1
+ 3105: <u32>::wrapping_add:450
+  1.5: 450
+ 3106: 457
+ 3116: 521
+ 3119: <psx_tick::FixedClock>::end_frame:4427
+  1: 459
+  1: <usize as core::cmp::Ord>::min @hl_psx:435
+   4: 435
+  2: <u32>::saturating_add:456
+   1: 456
+  2.1: 459
+  2.3: 417
+  3: 437
+  3: <u32>::saturating_add:438
+   1: 438
+  4: 444
+  4: <u16 as core::cmp::Ord>::max @hl_psx:449
+   4: 449
+  4.1: 433
+ 3130: 459
+ 3150: 437
+ 3150: <psx_tick::FixedClock>::phase_q12:1763
+  1: <u32>::wrapping_sub:466
+   1: 466
+  3: 439
+  6: 433
+  6.3: 425
+ 3150: psx_rt::interrupts::vblank_count:443
+  4.2: core::ptr::read_volatile::<u32> @hl_psx:443
+   11.2: 443
+ 3156: 414
+ 3157: 429
+ 3161: 444
+ 3166: 465
+ 3183: 457
+ 3185: 422
+ 3185: <psx_gte_core::math::Mat3I16>::rotate_y:2191
+  1: psx_gte_core::transform::cos_1_3_12:1305
+   2: <u16>::wrapping_add:446
+    1: 446
+   2: psx_gte_core::transform::sin_1_3_12:859
+    1: 422
+    1.1: 437
+  2: psx_gte_core::transform::sin_1_3_12:886
+   1.1: 438
+   1.3: 448
+ 3185: <u16>::wrapping_sub:448
+  1: 448
+ 3187: 459
+ 3192: 447
+ 3192: <i32 as core::cmp::Ord>::clamp:866
+  9.9: 447
+  11.9: 419
+ 3201: 465
+ 3201: <i32 as core::cmp::Ord>::clamp:450
+  9.12: 450
+ 3202: 448
+ 3203: 439
+ 3229: 436
+ 3230: psx_gte::scene::set_projection_plane:468
+  65468: 468
+ 3231: hl_psx::render::set_projection_h:455
+  1: <psx_goldsrc::render::FullView>::set_projection_h:455
+   1: 455
+ 3237: psx_gte::scene::load_rotation:4351
+  1: 453
+  2: 438
+  3: 463
+  4: 422
+  5: 445
+  12: 434
+  12.1: 411
+  12.2: 444
+  12.3: 434
+  12.4: 407
+ 3239: psx_gte::scene::load_translation:1308
+  65502.7: 435
+  65502.8: 445
+  65502.9: 428
+ 3240: hl_psx::set_view_fix:924
+  1: 475
+  2: 449
+ 3245: 437
+ 3245.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:454
+  1.4: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:454
+   1.2: 454
+ 3246.1: hl_psx::project_world_point:0
+ 3259: 419
+ 3262: <u16>::wrapping_add:456
+  1.1: 456
+ 3263: 445
+ 3267: 454
+ 3267: hl_psx::world_projection_token:3906
+  6: 463
+  12: 448
+  12: <hl_psx::WorldProjectionKey as core::cmp::PartialEq>::eq:1210
+   0: <[[i16; 3]; 3] as core::cmp::PartialEq>::eq @hl_psx:433
+    1: <[i16; 3] as core::array::equality::SpecArrayEq<[i16; 3], 3>>::spec_eq @hl_psx:433
+     4: 433
+   0.1: <[i32; 3] as core::cmp::PartialEq>::eq @hl_psx:373
+    1.1: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:373
+     4.1: 373
+   0.2: 404
+  12.2: 337
+  15: hl_psx::next_proj_token:869
+   2: 293
+   2: <u16>::wrapping_add:266
+    1: 266
+   3: 307
+   3.3: 2
+   5: 1
+  16: 311
+  17: 268
+ 3280: psx_goldsrc::driver::with::<(), hl_psx::play::{closure#17}> @hl_psx:450
+  2.1: 450
+ 3294: 437
+ 3294: <psx_goldsrc::present::FramePresent>::is_pending:453
+  1: 453
+ 3297: 455
+ 3301: <psx_gpu::ot::OrderingTable<640>>::clear @hl_psx:42915
+  7: <psx_gpu::ot::OrderingTable<640>>::clear_software @hl_psx:42915
+   8: core::ptr::write::<u32> @hl_psx:448
+    23: 448
+   20: 33565
+   51.1: 3058
+   53: core::ptr::write::<u32> @hl_psx:2914
+    23.1: 2914
+   55: <*mut u32>::add @hl_psx:2930
+    34.2: 2930
+ 3302: <psx_gpu::ot::OrderingTable<1>>::clear @hl_psx:435
+  7.1: <psx_gpu::ot::OrderingTable<1>>::clear_software @hl_psx:435
+   8: core::ptr::write::<u32> @hl_psx:435
+    23: 435
+ 3303: <psx_gpu::ot::OrderingTable<1>>::clear @hl_psx:457
+  7.2: <psx_gpu::ot::OrderingTable<1>>::clear_software @hl_psx:457
+   8: core::ptr::write::<u32> @hl_psx:457
+    23: 457
+ 3304: 452
+ 3309: hl_psx::tex_anim_tick:1302
+  1: 449
+  2: 419
+  2: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::map::<(&[u8], &[u8]), hl_psx::tex_anim_tick::{closure#0}> @hl_psx:434
+   5: <core::iter::adapters::map::Map<core::ops::range::Range<usize>, hl_psx::tex_anim_tick::{closure#0}>>::new @hl_psx:434
+    1: 434
+ 3310: hl_psx::map::tex_anim_select:438
+  1: 438
+ 3317: <psx_engine::render::PrimitivePacketArena>::new::<1432> @hl_psx:479
+  2: 479
+ 3318: 418
+ 3319: 436
+ 3321: 406
+ 3328: 469
+ 3330: 452
+ 3331: 461
+ 3340: 447
+ 3340: hl_psx::pvs_cam_leaf_load:441
+  1: core::ptr::read_volatile::<i32> @hl_psx:441
+   11: 441
+ 3341: 441
+ 3343: 442
+ 3344: 443
+ 3344: hl_psx::valid_pvs_leaf:451
+  1: 451
+ 3346: 457
+ 3346.4: 447
+ 3346.4: <hl_psx::map::Map>::leaf_liquid:861
+  6: 437
+  7: 424
+  7: hl_psx::map::rd_u16:0
+ 3347: 398
+ 3352: 424
+ 3352: hl_psx::pvs_cam_leaf_load:451
+  1: core::ptr::read_volatile::<i32> @hl_psx:451
+   11: 451
+ 3357: 428
+ 3362: 461
+ 3370: 436
+ 3373: 443
+ 3378: 456
+ 3379: 406
+ 3380: 427
+ 3380.3: 433
+ 3382.1: 445
+ 3383: 450
+ 3395: 17
+ 3396: 19
+ 3399: 16
+ 3399: <hl_psx::map::Map>::paired_pvs:41
+  1: 23
+  2: hl_psx::map::rd_u32:18
+   3: 18
+ 3411: 20
+ 3416: 23
+ 3416.1: 12
+ 3419: 25
+ 3431: 483
+ 3457: 451
+ 3458: hl_psx::reset_emit_policy:2226
+  1: 430
+  2: <hl_psx::map::Map>::reset_dynamic_face:1796
+   2: 427
+   3: 447
+   4: 477
+   5: 445
+ 3465: 421
+ 3466: 459
+ 3467: 451
+ 3475: 432
+ 3477: 432
+ 3478: 449
+ 3479: 1
+ 3480: 1
+ 3480: <u16 as core::cmp::Ord>::min @hl_psx:1
+  4.15: 1
+ 3485: 1
+ 3489: 435
+ 3490: 422
+ 3490.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:80510
+  1.5: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:80510
+   1.3: 80510
+ 3491: 80714
+ 3491.1: 80600
+ 3494: hl_psx::scratch_bit_assign:196958
+  1: <*mut u32>::add @hl_psx:49223
+   34: 49223
+  2: 49436
+  3: <*mut u32>::read @hl_psx:49189
+   5: core::ptr::read::<u32> @hl_psx:49189
+    39: 49189
+  4: 49110
+ 3494.1: hl_psx::scratch_bit_assign:157870
+  1: <*mut u32>::add @hl_psx:31623
+   34: 31623
+  2: 31539
+  3: <*mut u32>::read @hl_psx:31689
+   5: core::ptr::read::<u32> @hl_psx:31689
+    39: 31689
+  4: 31552
+  4: <*mut u32>::write @hl_psx:31467
+   5: core::ptr::write::<u32> @hl_psx:31467
+    23: 31467
+ 3495.3: 49000
+ 3496: 45
+ 3496.1: 46
+ 3497.1: 114
+ 3498: 16
+ 3499: 118
+ 3499.1: 118
+ 3500: 19
+ 3503.1: 17
+ 3505: 11
+ 3506: 13
+ 3507: 11
+ 3509: 13
+ 3509: <i32 as core::cmp::Ord>::max @hl_psx:13
+  4.15: 13
+ 3509: psx_goldsrc::emit::words::dot12:18
+  1: 18
+ 3510: 17
+ 3510: <i32 as core::cmp::Ord>::min @hl_psx:12
+  4.38: 12
+ 3510: <psx_goldsrc::pvs_faces::PvsFaceRec>::set_band:11
+  1: 11
+ 3515.1: 101
+ 3515.1: hl_psx::pvs_entry_sealed:410
+  4: 112
+  7.1: 98
+  8: 97
+  8.1: 103
+ 3518: 99
+ 3519.1: 103
+ 3521: 85
+ 3522: 101
+ 3523: 111
+ 3525: 98
+ 3525: <i32 as core::cmp::Ord>::max @hl_psx:102
+  4.19: 102
+ 3525: psx_goldsrc::emit::words::dot12:105
+  1: 105
+ 3526: 82
+ 3526: <i32 as core::cmp::Ord>::min @hl_psx:91
+  4.42: 91
+ 3527: <psx_goldsrc::pvs_faces::PvsFaceRec>::set_band:99
+  1.1: 99
+ 3535: hl_psx::pvs_entry_kind:98
+  3: 98
+ 3542.1: 102
+ 3546: 430
+ 3550.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:15
+  1.6: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:15
+   1.4: 9
+   1.6: <usize as core::cmp::PartialOrd>::lt:6
+    0.17: 6
+ 3551.1: 7
+ 3552: 5
+ 3554: 2
+ 3555: <[u16]>::copy_from_slice @hl_psx:1
+  5: core::slice::copy_from_slice_impl::<u16> @hl_psx:1
+   23: core::ptr::copy_nonoverlapping::<u16> @hl_psx:1
+    21: 1
+ 3556.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:57
+  1.7: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:57
+   1.5: 57
+ 3557: hl_psx::scratch_bit:249
+  1: <*mut u32>::add @hl_psx:79
+   34: 79
+  1: <*mut u32>::read @hl_psx:79
+   5: core::ptr::read::<u32> @hl_psx:79
+    39: 79
+  2: 91
+ 3560: 49
+ 3560.1: 40
+ 3561: 38
+ 3561.1: 45
+ 3562.1: 120
+ 3564: 119
+ 3564.1: 122
+ 3565: 92
+ 3565: hl_psx::pvs_entry_sealed:447
+  4: 118
+  7.1: 111
+  8: 100
+  8.1: 118
+ 3568: 85
+ 3569: <psx_goldsrc::pvs_faces::PvsFaceRec>::band:87
+  1: 87
+ 3569.1: 104
+ 3576: 98
+ 3576: hl_psx::pvs_entry_kind:114
+  3: 114
+ 3577.1: 114
+ 3578: 103
+ 3578.1: 88
+ 3579.1: 109
+ 3580: 97
+ 3592: <*mut hl_psx::PvsWalkCtx>::write @hl_psx:448
+  5: core::ptr::write::<hl_psx::PvsWalkCtx> @hl_psx:448
+   23: 448
+ 3599: hl_psx::far_view:433
+  1: 433
+ 3605.1: 442
+ 3606: 462
+ 3610: 1
+ 3610.1: 3
+ 3611: 2
+ 3611.1: 5
+ 3612: 2
+ 3616: <usize as core::cmp::Ord>::min @hl_psx:3
+  4.34: 3
+ 3621: 423
+ 3621.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:49061
+  1.8: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:49061
+   1.13: 49061
+ 3622: 80393
+ 3622: hl_psx::scratch_bit:241391
+  1: <*mut u32>::add @hl_psx:80483
+   34: 80483
+  1: <*mut u32>::read @hl_psx:80435
+   5: core::ptr::read::<u32> @hl_psx:80435
+    39: 80435
+  2: 80473
+ 3625: 49156
+ 3625.1: 49070
+ 3626: 49289
+ 3629: 49052
+ 3629.1: 49427
+ 3636: 439
+ 3639: hl_psx::reset_emit_policy:2175
+  1: 425
+  2: <hl_psx::map::Map>::reset_dynamic_face:1750
+   2: 439
+   3: 433
+   4: 436
+   5: 442
+ 3641: hl_psx::finish_world_affine_candidates:681
+  1: 432
+  10: 249
+ 3729: 433
+ 3729.2: 427
+ 3730: 451
+ 3730: <psx_engine::render::PrimitivePacketArena>::remaining:1279
+  1: 392
+  1: <psx_engine::render::PrimitivePacketArena>::capacity:428
+   1: 428
+  1: <usize>::saturating_sub:459
+   1: 459
+ 3744: 444
+ 3757: hl_psx::clear_group_bits:471
+  3: <*mut u32>::write @hl_psx:471
+   5: core::ptr::write::<u32> @hl_psx:471
+    23: 471
+ 3758: 459
+ 3761: 433
+ 3766: <usize as core::cmp::Ord>::min @hl_psx:470
+  4.17: 470
+ 3766: <usize>::div_ceil:859
+  1.1: 408
+  3.3: 451
+ 3768.1: 444
+ 3769.1: 440
+ 3773.1: 885
+ 3774.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:51650
+  1.9: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:51650
+   1.9: 25128
+   1.9: <usize as core::cmp::PartialOrd>::lt:653
+    0.31: 653
+   4.9: <usize as core::iter::range::Step>::forward_unchecked:25869
+    2.9: <usize>::unchecked_add:25869
+     12.9: 25869
+ 3775: 25823
+ 3775.1: 12872
+ 3775.2: 13017
+ 3778: 13639
+ 3778.2: 13687
+ 3778.3: 13682
+ 3782: 13626
+ 3782.1: 13729
+ 3783: 13636
+ 3784: 12953
+ 3785: psx_goldsrc::visibility_logic::pvs_visible_now:8629
+  5: 8629
+ 3786: hl_psx::entity_uses_live_pvs:56448
+  1: 12970
+  4.1: 12199
+  5: 12248
+  8: 11718
+  8.1: 7313
+ 3793: 6472
+ 3793: hl_psx::static_brush_cacheable:34248
+  3: 6655
+  5: <i32>::abs:794
+   4: 284
+   4.3: 251
+   4.6: 259
+  5.1: 249
+  5.3: 258
+  5.4: 239
+  6: 268
+  10.1: 6301
+  11: 6430
+  12: 115
+  12.1: 132
+  18: 6405
+  18.1: 417
+  19: 5985
+ 3794: 710
+ 3794.1: 708
+ 3798.1: 6587
+ 3798.4: 6653
+ 3801: 5930
+ 3802: hl_psx::ent_draw_offset:27154
+  1.2: 5950
+  2: 64
+  2.1: 93
+  3: 79
+  6: 5742
+  13: 1872
+  13: hl_psx::scale12_vec:1868
+   1: hl_psx::scale12:1868
+    1: 1868
+  14: 1896
+  15: 1830
+  16: 1878
+  17: 1867
+  22: 448
+  24: 3567
+ 3803: 3504
+ 3805.1: 5840
+ 3806: 5882
+ 3812.1: 174
+ 3813: 165
+ 3813: hl_psx::fan_angle_q12:1417
+  1.1: 173
+  2: hl_psx::fan_logic_index:363
+   4.1: 187
+   5: 167
+   5.3: 9
+  2.1: 7
+  3: 11
+  6: 181
+  7: 181
+  11: 162
+  13: 159
+  17: 180
+ 3813.1: hl_psx::fan_rotation:184
+  2: 184
+ 3814: 189
+ 3814: hl_psx::rotating_local_center:1254
+  1: 178
+  2: 186
+  2: psx_goldsrc::emit::words::dot12:195
+   1: 195
+  3: 163
+  3: psx_goldsrc::emit::words::dot12:188
+   1: 188
+  4: 164
+  4: psx_goldsrc::emit::words::dot12:180
+   1: 180
+ 3816: 120
+ 3816: hl_psx::pendulum_angle_q12:197
+  1: 85
+  1: hl_psx::pendulum_phase_q19:112
+   1.1: 112
+ 3816.1: hl_psx::pendulum_rotation:207
+  1: 98
+  2: 109
+ 3816.2: hl_psx::rotating_local_center:712
+  1: 115
+  2: 75
+  2: psx_goldsrc::emit::words::dot12:112
+   1: 112
+  3: 97
+  3: psx_goldsrc::emit::words::dot12:121
+   1: 121
+  4: 90
+  4: psx_goldsrc::emit::words::dot12:102
+   1: 102
+ 3817.5: 263
+ 3818.1: 275
+ 3819: 264
+ 3820: 254
+ 3821: 278
+ 3821: psx_goldsrc::emit::words::dot12:264
+  1: 264
+ 3822: 263
+ 3822: psx_goldsrc::emit::words::dot12:273
+  1: 273
+ 3823: 269
+ 3823: psx_goldsrc::emit::words::dot12:272
+  1: 272
+ 3826: 5210
+ 3827: 5369
+ 3828: 5340
+ 3829: 5292
+ 3832: 5363
+ 3836: 173
+ 3836: <hl_psx::CameraVisibility>::box_bounds:2864
+  7: <hl_psx::CameraVisibility>::view_center:492
+   2: 150
+   4: 182
+   4: psx_goldsrc::emit::words::dot12:160
+    1: 160
+  11: <hl_psx::CameraVisibility>::box_bounds::{closure#0} @hl_psx:1273
+   1: <i32>::abs:176
+    4: 176
+   1.1: 155
+   1.2: 161
+   1.3: 161
+   2: <i32>::abs:152
+    4.3: 152
+   2.1: 150
+   3: <i32>::abs:153
+    4.6: 153
+   3.1: 165
+  13: 162
+  13: hl_psx::far_view:124
+   1: 124
+  13.1: 136
+  17: 88
+  17: <i32 as core::cmp::Ord>::max @hl_psx:90
+   4.4: 90
+  17: <i32>::abs:195
+   4: 108
+   4.3: 87
+  17.1: 122
+  17.3: 76
+  17.4: 106
+ 3838: 5662
+ 3840: 5749
+ 3845: 1879
+ 3846: 226
+ 3850: 1686
+ 3877: hl_psx::fan_angle_q12:192
+  1.1: 25
+  2: hl_psx::fan_logic_index:63
+   4.1: 32
+   5: 25
+   5.3: 6
+  2.1: 8
+  3: 6
+  6: 17
+  7: 20
+  11: 16
+  13: 19
+  17: 18
+ 3879: hl_psx::pendulum_angle_q12:92
+  1: 46
+  1: hl_psx::pendulum_phase_q19:46
+   1.1: 46
+ 3881.1: 119
+ 3885: 118
+ 3886: 25
+ 3886: hl_psx::fan_rotation:121
+  2: 26
+  4: <psx_gte_core::math::Mat3I16>::rotate_z:10
+   1: psx_gte_core::transform::cos_1_3_12:4
+    2: psx_gte_core::transform::sin_1_3_12:4
+     1.1: 4
+   3: 4
+   4: 2
+  5: <psx_gte_core::math::Mat3I16>::rotate_y:85
+   1: psx_gte_core::transform::cos_1_3_12:29
+    2: psx_gte_core::transform::sin_1_3_12:29
+     1.1: 29
+   2: psx_gte_core::transform::sin_1_3_12:11
+    1.3: 11
+   3: 27
+   4: 18
+ 3887.2: 123
+ 3888: 43
+ 3888: hl_psx::pendulum_rotation:324
+  1: 32
+  2: 50
+  5: 52
+  5: <psx_gte_core::math::Mat3I16>::rotate_y:190
+   1: psx_gte_core::transform::cos_1_3_12:50
+    2: psx_gte_core::transform::sin_1_3_12:50
+     1.1: 50
+   2: psx_gte_core::transform::sin_1_3_12:46
+    1.3: 46
+   3: 51
+   4: 43
+ 3890: 115
+ 3892: <psx_gte_core::math::Mat3I16>::mul:1243
+  4.1: 117
+  5: 190
+  5: psx_gte_core::transform::clamp_i32_to_i16:186
+   1: <i32 as core::cmp::Ord>::clamp:186
+    9: 186
+  5.1: psx_gte_core::transform::dot_q12_i16:750
+   4: 186
+   4: <i32>::saturating_add:193
+    1: 193
+   4.3: 193
+   7: 178
+ 3893: psx_gte::scene::load_rotation:852
+  12: 171
+  12.1: 167
+  12.2: 178
+  12.3: 164
+  12.4: 172
+ 3897: 176
+ 3899: psx_goldsrc::emit::words::dot12:192
+  1: 192
+ 3900: psx_goldsrc::emit::words::dot12:190
+  1: 190
+ 3901: psx_goldsrc::emit::words::dot12:187
+  1: 187
+ 3903: psx_gte::scene::load_translation:506
+  65502.4: 166
+  65502.16: 168
+  65502.17: 172
+ 3904: hl_psx::set_view_fix:357
+  1: 190
+  2: 167
+ 3905: hl_psx::next_proj_token:523
+  2: 184
+  2: <u16>::wrapping_add:176
+   1: 176
+  3: 158
+  5: 2
+  8: 3
+ 3906: 188
+ 3906: <hl_psx::map::Map>::submodel:1838
+  1: 178
+  3: 178
+  3: hl_psx::map::rd_u32:808
+   3: 167
+   3: <[u8]>::get_unchecked::<usize> @hl_psx:152
+    7: <usize as core::slice::index::SliceIndex<[u8]>>::get_unchecked @hl_psx:152
+     14: 152
+   4: 159
+   5: 152
+   9: 178
+  4: hl_psx::map::rd_u32:674
+   3: 146
+   4: 183
+   5: 160
+   9: 185
+ 3907: hl_psx::reset_emit_policy:878
+  1: 166
+  2: <hl_psx::map::Map>::reset_dynamic_face:712
+   2: 169
+   3: 172
+   4: 179
+   5: 192
+ 3908: 153
+ 3908.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:7506
+  1.10: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:7506
+   1.10: 3737
+   1.10: <usize as core::cmp::PartialOrd>::lt:3769
+    0.32: 3769
+ 3909: 3757
+ 3909: psx_goldsrc::visibility_logic::brush_packet_blend:3764
+  1: 3764
+ 3909.1: hl_psx::set_emit_face:22510
+  1: 3676
+  2: <hl_psx::EmitPolicy>::for_face:11341
+   1: <hl_psx::EmitPolicy>::from_surface:11341
+    7: 3755
+    13: 3804
+    14: 3782
+  2: <hl_psx::EmitPolicy>::with_underwater_blend:3747
+   1: 3747
+  3: 3746
+ 3910: 3780
+ 3910: <hl_psx::map::Map>::face_tris:0
+ 3911: 3731
+ 3921: hl_psx::reset_emit_policy:855
+  1: 170
+  2: <hl_psx::map::Map>::reset_dynamic_face:685
+   2: 187
+   3: 158
+   4: 179
+   5: 161
+ 3922: psx_gte::scene::load_rotation:1685
+  1: 171
+  2: 153
+  3: 182
+  4: 173
+  5: 163
+  12: 166
+  12.1: 169
+  12.2: 155
+  12.3: 178
+  12.4: 175
+ 3923: hl_psx::set_view_fix:369
+  1: 179
+  2: 190
+ 3927: 1721
+ 3937: psx_gte::scene::load_translation:3028
+  65502.6: 1005
+  65502.20: 1001
+  65502.21: 1022
+ 3938: hl_psx::set_view_fix:2077
+  1: 1047
+  2: 1030
+ 3948: hl_psx::map::tex_anim_select:1033
+  1: 1033
+ 3950: 1037
+ 3951: 981
+ 3951.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:61940
+  1.11: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:61940
+   1.11: 20655
+   1.11: <usize as core::cmp::PartialOrd>::lt:20590
+    0.33: 20590
+   4.11: <usize as core::iter::range::Step>::forward_unchecked:20695
+    2.11: <usize>::unchecked_add:20695
+     12.11: 20695
+ 3952: 20710
+ 3953: <hl_psx::map::Map>::face_plane_cooked:0
+  1: <hl_psx::map::Map>::cooked_group_plane:0
+  1: <hl_psx::map::Map>::face_group:0
+ 3954: 3603
+ 3962: 17018
+ 3962: <hl_psx::map::Map>::face_group:0
+ 3963: 17013
+ 3963: hl_psx::scratch_bit:67840
+  1: 16942
+  1: <*mut u32>::add @hl_psx:17143
+   34: 17143
+  1: <*mut u32>::read @hl_psx:16872
+   5: core::ptr::read::<u32> @hl_psx:16872
+    39: 16872
+  2: 16883
+ 3964: hl_psx::scratch_bit_assign:21703
+  4: 10922
+  4: <*mut u32>::write @hl_psx:10781
+   5: core::ptr::write::<u32> @hl_psx:10781
+    23: 10781
+ 3965: <hl_psx::map::Map>::cooked_group_plane:0
+ 3966: 10777
+ 3966: hl_psx::dot_plane:11065
+  1: 11065
+ 3966.1: hl_psx::scratch_bit_assign:32675
+  1: <*mut u32>::add @hl_psx:10950
+   34: 10950
+  3: <*mut u32>::read @hl_psx:10696
+   5: core::ptr::read::<u32> @hl_psx:10696
+    39: 10696
+  4: 11029
+ 3968: 10739
+ 3968: hl_psx::scratch_bit:16947
+  1: <*mut u32>::read @hl_psx:6162
+   5: core::ptr::read::<u32> @hl_psx:6162
+    39: 6162
+  2: 10785
+ 3969: <hl_psx::map::Map>::face_tris:0
+ 3971: <u32>::saturating_add:8830
+  1: 8830
+ 3975: <hl_psx::map::Map>::face_bounds:0
+ 3977: <hl_psx::CameraVisibility>::world_sphere_gte:48691
+  1: psx_gte::scene::transform_vertex_scheduled:9501
+   3: psx_gte::scene::transform_vertex_mips:9501
+    11: 9501
+  2: <hl_psx::CameraVisibility>::view_sphere:39190
+   1: hl_psx::far_view:9480
+    1: 9480
+   1: psx_goldsrc::visibility_logic::sphere_in_camera_frustum:29710
+    1: 5721
+    4: 5489
+    5: <i32>::abs:5569
+     4: 5569
+    5.1: 5564
+    8: <i32>::abs:3715
+     4.3: 3715
+    8.1: 3652
+ 3984: <hl_psx::map::Map>::face_tris:0
+ 3986: 2812
+ 3986: psx_goldsrc::visibility_logic::brush_packet_blend:2845
+  1.1: 2845
+ 3986.1: hl_psx::set_emit_face:16459
+  1: 2680
+  2: <hl_psx::EmitPolicy>::for_face:8169
+   1: <hl_psx::EmitPolicy>::from_surface:8169
+    7: 2505
+    13: 2829
+    14: 2835
+  2: <hl_psx::EmitPolicy>::with_underwater_blend:2812
+   1: 2812
+  3: 2798
+ 3987: 2840
+ 3987: <hl_psx::map::Map>::face_is_loop:8258
+  2: 2707
+  4: <*const u8>::add @hl_psx:2802
+   34: 2802
+  5: <*const u8>::read @hl_psx:2749
+   5: core::ptr::read::<u8> @hl_psx:2749
+    39: 2749
+ 3987.1: 216
+ 3987.2: 2594
+ 3988: 2655
+ 3991: <hl_psx::map::Map>::face_tex:2538
+  5: <*const u8>::read @hl_psx:2538
+   5: core::ptr::read::<u8> @hl_psx:2538
+    39: 2538
+ 4001: 238
+ 4015: hl_psx::reset_emit_policy:5034
+  1: 1031
+  2: <hl_psx::map::Map>::reset_dynamic_face:4003
+   2: 1018
+   3: 985
+   4: 1011
+   5: 989
+ 4016: hl_psx::map::tex_anim_select:966
+  1: 966
+ 4019: 714
+ 4021: 666
+ 4021: psx_goldsrc::emit::words::dot12:733
+  1: 733
+ 4022: 683
+ 4022: psx_goldsrc::emit::words::dot12:689
+  1: 689
+ 4023: 713
+ 4023: psx_goldsrc::emit::words::dot12:726
+  1: 726
+ 4025: psx_gte::scene::load_translation:2081
+  65502.5: 712
+  65502.18: 669
+  65502.19: 700
+ 4026: hl_psx::set_view_fix:1430
+  1: 733
+  2: 697
+ 4027: hl_psx::next_proj_token:2090
+  2: 691
+  2: <u16>::wrapping_add:679
+   1: 679
+  3: 706
+  3.3: 9
+  5: 3
+  8: 2
+ 4028: 708
+ 4028: <hl_psx::map::Map>::submodel:7534
+  1: 681
+  3: 692
+  3: hl_psx::map::rd_u32:3464
+   3: 707
+   3: <[u8]>::get_unchecked::<usize> @hl_psx:660
+    7: <usize as core::slice::index::SliceIndex<[u8]>>::get_unchecked @hl_psx:660
+     14: 660
+   4: 725
+   5: 688
+   9: 684
+  4: hl_psx::map::rd_u32:2697
+   3: 679
+   4: 668
+   5: 660
+   9: 690
+ 4029: hl_psx::reset_emit_policy:3477
+  1: 677
+  2: <hl_psx::map::Map>::reset_dynamic_face:2800
+   2: 692
+   3: 707
+   4: 712
+   5: 689
+ 4033: 713
+ 4033.3: 95
+ 4034: hl_psx::map::tex_anim_select:674
+  1: 674
+ 4040: 645
+ 4040.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:25977
+  1.12: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:25977
+   1.12: 8634
+   1.12: <usize as core::cmp::PartialOrd>::lt:8684
+    0.34: 8684
+   4.12: <usize as core::iter::range::Step>::forward_unchecked:8659
+    2.12: <usize>::unchecked_add:8659
+     12.12: 8659
+ 4041: 8719
+ 4041: psx_goldsrc::visibility_logic::brush_packet_blend:8919
+  1.2: 8919
+ 4041.1: hl_psx::set_emit_face:52492
+  1: 8745
+  2: <hl_psx::EmitPolicy>::for_face:26235
+   1: <hl_psx::EmitPolicy>::from_surface:26235
+    7: 8722
+    13: 8770
+    14: 8743
+  2: <hl_psx::EmitPolicy>::with_underwater_blend:8720
+   1: 8720
+  3: 8792
+ 4042: 8710
+ 4042: <hl_psx::map::Map>::face_tris:0
+ 4043: <hl_psx::map::Map>::face_plane_cooked:0
+  1: <hl_psx::map::Map>::cooked_group_plane:0
+  1: <hl_psx::map::Map>::face_group:0
+ 4056: 8699
+ 4056: hl_psx::dot_plane:8978
+  1: 8978
+ 4057: <u32>::saturating_add:4707
+  1: 4707
+ 4060: <hl_psx::map::Map>::face_bounds:0
+ 4061: 4034
+ 4062: 4074
+ 4065: 1994
+ 4075: 658
+ 4076: hl_psx::reset_emit_policy:3549
+  1: 706
+  2: <hl_psx::map::Map>::reset_dynamic_face:2843
+   2: 753
+   3: 716
+   4: 690
+   5: 684
+ 4077: hl_psx::map::tex_anim_select:675
+  1: 675
+ 4081: 431
+ 4084.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:467
+  1.13: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:467
+   1.6: 467
+ 4085.1: 459
+ 4095: 450
+ 4097: hl_psx::reset_emit_policy:209
+  1: 39
+  2: <hl_psx::map::Map>::reset_dynamic_face:170
+   2: 45
+   3: 46
+   4: 41
+   5: 38
+ 4103: 53
+ 4104: hl_psx::tram_world_rotation:357
+  1: <psx_gte_core::math::Mat3I16>::rotate_y:265
+   1: psx_gte_core::transform::cos_1_3_12:130
+    2: <u16>::wrapping_add:47
+     1: 47
+    2: psx_gte_core::transform::sin_1_3_12:83
+     1: 38
+     1.1: 45
+   2: psx_gte_core::transform::sin_1_3_12:45
+    1.3: 45
+   3: 50
+   4: 40
+  1: hl_psx::tram_logic::world_rotation_angle_q8:92
+   1: 45
+   1: <u16>::wrapping_sub:47
+    1: 47
+ 4105: 47
+ 4107: 60
+ 4108: 38
+ 4109: 41
+ 4112: 47
+ 4113: 50
+ 4114: 47
+ 4117: 39
+ 4118: 43
+ 4119: 43
+ 4125: 43
+ 4126: 31
+ 4127: 49
+ 4129: 47
+ 4130: 33
+ 4130: psx_goldsrc::emit::words::dot12:51
+  1: 51
+ 4134: 31
+ 4134: psx_goldsrc::emit::words::dot12:50
+  1: 50
+ 4138: 41
+ 4138: psx_goldsrc::emit::words::dot12:61
+  1: 61
+ 4143: 45
+ 4144: 48
+ 4144: psx_goldsrc::emit::words::dot12:60
+  1: 60
+ 4144.1: psx_goldsrc::emit::words::dot12:51
+  1: 51
+ 4145: 50
+ 4145: psx_goldsrc::emit::words::dot12:60
+  1: 60
+ 4145.1: psx_goldsrc::emit::words::dot12:56
+  1: 56
+ 4146: 46
+ 4146: psx_goldsrc::emit::words::dot12:51
+  1: 51
+ 4146.1: psx_goldsrc::emit::words::dot12:60
+  1: 60
+ 4149: 33
+ 4149: <[[i16; 3]; 3] as core::cmp::PartialEq>::eq @hl_psx:35
+  1.5: <[i16; 3] as core::array::equality::SpecArrayEq<[i16; 3], 3>>::spec_eq @hl_psx:35
+   4.9: 35
+ 4150: 26
+ 4150: <[i32; 3] as core::cmp::PartialEq>::eq @hl_psx:23
+  1.6: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:23
+   4.10: 23
+ 4151: <[i32; 3] as core::cmp::PartialEq>::eq @hl_psx:17
+  1.7: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:17
+   4.11: 17
+ 4152.1: 9
+ 4152.3: 9
+ 4155.1: 213
+ 4156: 212
+ 4163: 215
+ 4164: <psx_gpu::frame::OtFrame<640>>::add_raw @hl_psx:1064
+  2.1: <psx_gpu::ot::OrderingTable<640>>::link @hl_psx:1064
+   5: <usize as core::cmp::Ord>::min @hl_psx:209
+    4: 209
+   7: <psx_gpu::ot::OrderingTable<640>>::link_unchecked @hl_psx:855
+    3: <psx_gpu::ot::OrderingTable<640>>::link_tag_high_unchecked @hl_psx:855
+     11: <[u32]>::get_unchecked_mut::<usize> @hl_psx:217
+      7: <usize as core::slice::index::SliceIndex<[u32]>>::get_unchecked_mut @hl_psx:217
+       7: 217
+     12: 219
+     14: 216
+     15: 203
+ 4165: 213
+ 4165.1: 202
+ 4166.1: 210
+ 4169: 209
+ 4172: 16
+ 4174: psx_gte::scene::load_rotation:294
+  1: 33
+  2: 35
+  3: 35
+  4: 32
+  12: 38
+  12.1: 36
+  12.2: 22
+  12.3: 27
+  12.4: 36
+ 4175: psx_gte::scene::load_translation:101
+  65502.2: 31
+  65502.12: 35
+  65502.13: 35
+ 4176: hl_psx::set_view_fix:78
+  1: 42
+  2: 36
+ 4177: hl_psx::next_proj_token:118
+  2: 39
+  2: <u16>::wrapping_add:38
+   1: 38
+  3: 39
+  5: 1
+  8: 1
+ 4178: 35
+ 4179: 35
+ 4180: 35
+ 4189: hl_psx::clear_group_bits:35
+  3: <*mut u32>::write @hl_psx:35
+   5: core::ptr::write::<u32> @hl_psx:35
+    23: 35
+ 4190: 32
+ 4190.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:19580
+  1.14: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:19580
+   1.7: 6571
+   1.14: <usize as core::cmp::PartialOrd>::lt:6567
+    0.22: 6567
+   4.14: <usize as core::iter::range::Step>::forward_unchecked:6442
+    2.14: <usize>::unchecked_add:6442
+     12.7: 6442
+ 4191: hl_psx::set_emit_face:92356
+  1: 6555
+  2: 6579
+  2: <hl_psx::EmitPolicy>::for_face:65997
+   1: <hl_psx::EmitPolicy>::from_surface:32993
+    13: 6643
+    13.2: 6571
+    14: 6672
+    15: 6571
+    16: 6536
+   2: <hl_psx::map::Map>::face_liquid:26400
+    2: 6546
+    4: 6544
+    4: <*const u8>::add @hl_psx:6664
+     34: 6664
+    5: <*const u8>::read @hl_psx:6646
+     5: core::ptr::read::<u8> @hl_psx:6646
+      39: 6646
+   3: <hl_psx::map::Map>::face_translucent:6604
+    1: 6604
+  2: <hl_psx::EmitPolicy>::with_underwater_blend:6646
+   1: 6646
+  3: 6579
+ 4192: 6650
+ 4192: <hl_psx::map::Map>::face_tris:0
+ 4193: <hl_psx::map::Map>::face_group:0
+ 4194: 6575
+ 4194: hl_psx::scratch_bit:26502
+  1: 6596
+  1: <*mut u32>::add @hl_psx:6692
+   34: 6692
+  1: <*mut u32>::read @hl_psx:6583
+   5: core::ptr::read::<u32> @hl_psx:6583
+    39: 6583
+  2: 6631
+ 4195: hl_psx::scratch_bit_assign:4927
+  4: 2483
+  4: <*mut u32>::write @hl_psx:2444
+   5: core::ptr::write::<u32> @hl_psx:2444
+    23: 2444
+ 4196: <hl_psx::map::Map>::face_plane_cooked:0
+  1: <hl_psx::map::Map>::cooked_group_plane:0
+  1: <hl_psx::map::Map>::face_group:0
+ 4197: 2509
+ 4197: hl_psx::dot_plane:2593
+  1: 2593
+ 4197.1: hl_psx::scratch_bit_assign:10004
+  1: <*mut u32>::add @hl_psx:2547
+   34: 2547
+  3: <*mut u32>::read @hl_psx:2420
+   5: core::ptr::read::<u32> @hl_psx:2420
+    39: 2420
+  4: 2489
+  4: <*mut u32>::write @hl_psx:2548
+   5: core::ptr::write::<u32> @hl_psx:2548
+    23: 2548
+ 4199: 6629
+ 4199: hl_psx::scratch_bit:10668
+  1: <*mut u32>::read @hl_psx:4035
+   5: core::ptr::read::<u32> @hl_psx:4035
+    39: 4035
+  2: 6633
+ 4200: <u32>::saturating_add:3332
+  1: 3332
+ 4209: 3302
+ 4220: 33
+ 4221: 40
+ 4222: 18
+ 4224: 25
+ 4225: 28
+ 4226: 27
+ 4227: 22
+ 4230: psx_gte::scene::load_rotation:438
+  1: 43
+  2: 46
+  3: 48
+  4: 44
+  5: 40
+  12: 44
+  12.1: 39
+  12.2: 48
+  12.3: 45
+  12.4: 41
+ 4231: hl_psx::set_view_fix:96
+  1: 52
+  2: 44
+ 4232: hl_psx::reset_emit_policy:236
+  1: 43
+  2: <hl_psx::map::Map>::reset_dynamic_face:193
+   2: 58
+   3: 45
+   4: 47
+   5: 43
+ 4241: 451
+ 4245: psx_gte::scene::load_rotation:4327
+  1: 426
+  2: 418
+  3: 411
+  4: 455
+  5: 447
+  12: 448
+  12.1: 426
+  12.2: 447
+  12.3: 399
+  12.4: 450
+ 4246: psx_gte::scene::load_translation:1351
+  65502.1: 453
+  65502.10: 465
+  65502.11: 433
+ 4249: 406
+ 4249: <usize as core::cmp::Ord>::min @hl_psx:455
+  4.19: 455
+ 4256: <psx_engine::render::PrimitivePacketArena>::remaining_words:1751
+  1: <psx_engine::render::PrimitivePacketArena>::remaining:1328
+   1.1: 453
+   1.1: <psx_engine::render::PrimitivePacketArena>::capacity:439
+    1.1: 439
+   1.1: <usize>::saturating_sub:436
+    1: 436
+  1: <usize>::saturating_mul:423
+   1: <usize>::checked_mul:423
+    2: core::intrinsics::unlikely:423
+     1: 423
+ 4257: 414
+ 4258: 445
+ 4259: 305
+ 4261: 168
+ 4264: 300
+ 4266: <*mut u32>::add @hl_psx:306
+  34: 306
+ 4266: hl_psx::model_ptr:311
+  1: <*mut u32>::add @hl_psx:311
+   34: 311
+ 4269: <core::option::Option<psx_engine::render::PrimitivePacketWordReservation>>::as_mut @hl_psx:168
+  1: 168
+ 4270: <psx_engine::render::PrimitivePacketWordReservation>::words_mut:565
+  2: 130
+  5: 142
+  5: <*mut psx_engine::render::PrimitivePacketSlot>::add @hl_psx:151
+   34.1: 151
+  8: 142
+ 4275: 457
+ 4280: 445
+ 4280: <usize as core::cmp::Ord>::min @hl_psx:446
+  4.21: 446
+ 4281.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:10844
+  1.15: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:10844
+   1.8: 419
+   1.15: <usize as core::cmp::PartialOrd>::lt:10425
+    0.24: 10425
+ 4282.1: 10759
+ 4286.1: 8691
+ 4289: 8492
+ 4290: 8561
+ 4290: hl_psx::prop_render_transform:120891
+  2.1: 8734
+  3: 8438
+  5: 8760
+  10: 8599
+  14.1: 8709
+  20: 8633
+  21: 8691
+  22: 8631
+  28: 8734
+  31: 8687
+  32: 8686
+  32: <i32>::abs:8516
+   4.9: 8516
+  32.3: 8514
+  33: 8559
+ 4292: <usize as core::cmp::Ord>::min @hl_psx:8681
+  4.29: 8681
+ 4292.2: 8751
+ 4293: 8712
+ 4296: 8367
+ 4296.1: 8599
+ 4297: 8345
+ 4304: 8566
+ 4307: 298
+ 4309: hl_psx::prop_render_radius:17621
+  3: 8624
+  3.2: 305
+  6: hl_psx::model_def:8692
+   1.2: 8692
+ 4327: 1276
+ 4327: <hl_psx::CameraVisibility>::actor_bounds:43749
+  1: 8704
+  1: <hl_psx::CameraVisibility>::known_leaf:33721
+   1: 8378
+   1: hl_psx::pvs_leaf_visible:16723
+    8.1: 8427
+    9: 8296
+   1.2: 8620
+  1.2: 1324
+ 4332.1: 225
+ 4333: 231
+ 4334: 191
+ 4334: <u32>::wrapping_add:186
+  1.2: 186
+ 4336.1: 49
+ 4337.1: 42
+ 4338: 52
+ 4340.1: 210
+ 4344: 130
+ 4345: 168
+ 4346: 29
+ 4346.2: 32
+ 4348: 33
+ 4366: hl_psx::prop_body_value:150
+  1: 150
+ 4368: hl_psx::prop_is_human:139
+  1: hl_psx::prop_is_scientist:139
+   1: 139
+ 4369: 44
+ 4369: hl_psx::prop_mouth_open:0
+ 4376: 175
+ 4376: <[hl_psx::vram::TexSlot; 176] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:187
+  1.1: <[hl_psx::vram::TexSlot] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:187
+   1.11: <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[hl_psx::vram::TexSlot]>>::index @hl_psx:187
+    2: <usize>::checked_sub:187
+     6: 187
+ 4384: 198
+ 4384.4: 171
+ 4388: 187
+ 4392: 173
+ 4393: 156
+ 4399: 172
+ 4399: <psx_asset::hmd8::Model>::has_tracks:162
+  1: 162
+ 4401: 190
+ 4416: 180
+ 4420.2: 186
+ 4427: hl_psx::flashlight_model_shade:186
+  1: 186
+ 4451: 190
+ 4463: hl_psx::prop_authored_tilt:1071
+  6: 173
+  10: 195
+  13: 178
+  14: <hl_psx::map::Map>::prop_orientation:525
+   1: 189
+   1: hl_psx::map::rd_i32:336
+    1: hl_psx::map::rd_u32:336
+     5: 159
+     9: 177
+ 4475: 171
+ 4476: 194
+ 4481: psx_gte::scene::load_rotation:1700
+  1: 164
+  2: 175
+  3: 180
+  4: 166
+  5: 177
+  12: 164
+  12.1: 153
+  12.2: 165
+  12.3: 178
+  12.4: 178
+ 4482: psx_gte::scene::load_translation:528
+  65502.3: 169
+  65502.14: 176
+  65502.15: 183
+ 4485: 435
+ 4550: 442
+ 4551: 135
+ 4562: 446
+ 4564: 121
+ 4565: <core::option::Option<psx_engine::render::PrimitivePacketStream>>::expect @hl_psx:155
+  1: 155
+ 4568: 436
+ 4570: <*mut u32>::add @hl_psx:435
+  34.2: 435
+ 4593: 437
+ 4595.1: 6360
+ 4597: 6265
+ 4597: <hl_psx::map::Map>::sprite_prop:25156
+  1: 6237
+  4: 6321
+  4: hl_psx::map::rd_i16:0
+  5: 6337
+  5: hl_psx::map::rd_i16:0
+  6: 6261
+  6: hl_psx::map::rd_i16:0
+  8: hl_psx::map::rd_i16:0
+  10: hl_psx::map::rd_u16:0
+ 4599: 6258
+ 4599: hl_psx::sprite_is_visible:25362
+  1: 6287
+  2: 6302
+  2.1: 6374
+  3: 6399
+ 4602: 2934
+ 4603: 2920
+ 4603: hl_psx::sprite::n_sprites:2942
+  1: 2942
+ 4606: 2912
+ 4606: <hl_psx::CameraVisibility>::leaf:10379
+  1: hl_psx::pvs_leaf_visible:10379
+   1.1: 2617
+   8: 2554
+   8.1: 2608
+   9: 2600
+ 4609: hl_psx::sprite::def:931
+  8: <[hl_psx::sprite::SpriteDef]>::get::<usize> @hl_psx:931
+   4.1: <usize as core::slice::index::SliceIndex<[hl_psx::sprite::SpriteDef]>>::get @hl_psx:931
+    1: 931
+ 4610: <u8 as core::cmp::Ord>::max @hl_psx:946
+  4.11: 946
+ 4621: 943
+ 4622: hl_psx::sprite_set_visible:9
+  1: 2
+  5.1: 3
+  9: 4
+ 4625.1: 932
+ 4626: 913
+ 4627: 975
+ 4628: 936
+ 4628.3: 968
+ 4659: 450
+ 4660: 447
+ 4661: 453
+ 4664: 444
+ 4666.1: 444
+ 4667.1: 448
+ 4668: 454
+ 4668.1: 411
+ 4668.1: <hl_psx::map::Map>::l5_decal_count:449
+  1: 449
+ 4668.5: 272
+ 4669.1: 269
+ 4709: 299
+ 4710: 303
+ 4733: 295
+ 4733: hl_psx::viewmodel_for:1248
+  1: 303
+  2: 2
+  5: 306
+  6: 323
+  7: 314
+ 4734: 308
+ 4741: 323
+ 4745: 307
+ 4749: 449
+ 4772.1: 438
+ 4793: 428
+ 4797: psx_goldsrc::driver::with::<(), hl_psx::play::{closure#18}> @hl_psx:424
+  2.2: hl_psx::play::{closure#18} @hl_psx:424
+   0: 424
+ 4800: 454
+ 4801: 439
+ 4851: psx_goldsrc::driver::with::<(), hl_psx::play::{closure#19}> @hl_psx:443
+  2.3: 443
+ 4857: 443
+ 4858: 464
+ 4863: <hl_psx::Arsenal>::any_weapon:418
+  1: 418
+ 4868: <hl_psx::Arsenal>::clip_display:458
+  1: 458
+ 4874: hl_psx::train_hud_position:342
+  1: 342
+ 4885: <psx_gpu::frame::PrimitiveArena<psx_gpu::prim::RectFlat>>::new @hl_psx:445
+  1: 445
+ 4888: 429
+ 4894.1: 445
+ 4897: 440
+ 4897.1: 284
+ 4900: 301
+ 4902: 303
+ 4902: <[hl_psx::vram::TexSlot; 40] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:578
+  1.3: <[hl_psx::vram::TexSlot] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:578
+   1.10: <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[hl_psx::vram::TexSlot]>>::index @hl_psx:578
+    2: <usize>::checked_sub:295
+     6: 295
+    6: core::slice::index::get_offset_len_noubcheck::<hl_psx::vram::TexSlot> @hl_psx:283
+     7: 283
+ 4910: 301
+ 4910.1: 301
+ 4916: 467
+ 4917: <core::option::Option<(psx_asset::hmd8::Model, usize, usize, usize, usize, u32)>>::map::<hl_psx::DeferredViewmodel, hl_psx::play::{closure#20}> @hl_psx:264
+  5.7: 264
+ 4928: <psx_gpu::display::DoubleBuffer>::draw_origin:868
+  1: 433
+  1: <psx_gpu::display::DoubleBuffer>::top:435
+   1: 435
+ 4934: hl_psx::fx_chain_reset:864
+  1: 418
+  2: 446
+ 4935: 441
+ 4936: 469
+ 4937: 471
+ 4945: 463
+ 4946: 431
+ 4947: 447
+ 4947: hl_psx::settings::debug_on:446
+  1: 446
+ 4957: 429
+__psx_rt_wait_idle:6780183:434
+ 0: 448
+ 1: psx_rt::present::wait_idle_on::<psx_rt::present::Hardware> @psx_rt:6779272
+  1: psx_rt::present::wait_slot_empty_on::<psx_rt::present::Hardware> @psx_rt:2176
+   1: <psx_rt::present::Hardware as psx_rt::present::Port>::vblanks:470
+    1: psx_rt::interrupts::vblank_count:470
+     4: core::ptr::read_volatile::<u32> @psx_rt:470
+      11: 470
+   4: <psx_rt::present::Hardware as psx_rt::present::Port>::kick:439
+    6: 439
+   5: 426
+   5: <psx_rt::present::Hardware as psx_rt::present::Port>::head:415
+    2: core::ptr::read_volatile::<u32> @psx_rt:415
+     11: 415
+   20: psx_rt::present::since::<psx_rt::present::Hardware> @psx_rt:426
+    1.1: <psx_rt::present::Hardware as psx_rt::present::Port>::vblanks:426
+     1: psx_rt::interrupts::vblank_count:426
+      4: core::ptr::read_volatile::<u32> @psx_rt:426
+       11: 426
+  2: <psx_rt::present::Hardware as psx_rt::present::Port>::vblanks:455
+   1: psx_rt::interrupts::vblank_count:455
+    4: core::ptr::read_volatile::<u32> @psx_rt:455
+     11: 455
+  4.1: 1355368
+  4.1: <psx_rt::present::Hardware as psx_rt::present::Port>::flip:1355294
+   2: core::ptr::read_volatile::<u32> @psx_rt:1355294
+    11: 1355294
+  4.2: 460
+  4.2: <psx_rt::present::Hardware as psx_rt::present::Port>::is_channel_busy:839
+   2: psx_io::dma::is_busy:839
+    1: 404
+    1: psx_io::dma::control:435
+     2: psx_io::read_u32:435
+      3: core::ptr::read_volatile::<u32> @psx_rt:435
+       11: 435
+  6: 1354927
+  6: psx_rt::present::since::<psx_rt::present::Hardware> @psx_rt:2709753
+   1: <psx_rt::present::Hardware as psx_rt::present::Port>::vblanks:1354855
+    1: psx_rt::interrupts::vblank_count:1354855
+     4: core::ptr::read_volatile::<u32> @psx_rt:1354855
+      11: 1354855
+   1: <u32>::wrapping_sub:1354898
+    1: 1354898
+ 3: 463
+hl_psx::draw_viewmodel:4707911:579
+ 8: 579
+ 11: 561
+ 11: <psx_asset::hmd8::Model>::triangle_count:579
+  1: 579
+ 16: <psx_asset::hmd8::Model>::vertex_count:551
+  1: 551
+ 16: <usize as core::cmp::Ord>::min @hl_psx:580
+  4: 580
+ 17: <psx_asset::hmd8::Model>::local_to_world_q12:594
+  1: 594
+ 18: hl_psx::model_local_scale_and_shift:2346
+  1: hl_psx::model_local_scale:1749
+   1: <i32 as core::cmp::Ord>::max @hl_psx:585
+    4: 585
+   1: hl_psx::model_local_to_world_q12:575
+    1: 575
+   1.1: 589
+  2.1: 597
+ 20: hl_psx::weapon_projected_ptrs:1697
+  1: <*mut u32>::add @hl_psx:543
+   34: 543
+  1: hl_psx::model_ptr:1154
+   1: 579
+   1: <*mut u32>::add @hl_psx:575
+    34: 575
+ 22: 567
+ 23: 561
+ 24: 580
+ 24: hl_psx::render::projection_h:563
+  1: <psx_goldsrc::render::FullView as psx_goldsrc::render::View>::projection_h:563
+   1: 563
+ 25: 624
+ 41: 236
+ 41: <usize as core::cmp::Ord>::min @hl_psx:217
+  4.2: 217
+ 41.2: 246
+ 42: 224
+ 42: <[i16; 3] as core::cmp::PartialEq>::ne @hl_psx:230
+  1: <i16 as core::array::equality::SpecArrayEq<i16, 3>>::spec_ne @hl_psx:230
+   1: <i16 as core::array::equality::SpecArrayEq<i16, 3>>::spec_eq @hl_psx:230
+    4: 230
+ 43: psx_gte::scene::load_rotation:1588
+  1: 185
+  2: 183
+  3: 180
+  4: 164
+  12: 167
+  12.1: 178
+  12.2: 167
+  12.3: 196
+  12.4: 168
+ 45: psx_gte::scene::project_vertex_scheduled:607
+  3: psx_gte::scene::project_vertex_mips:607
+   2: <psx_gte_core::math::Vec3I16>::z_packed:213
+    1: 213
+   7: 191
+   36: 203
+ 46: 191
+ 46.2: 196
+ 47: 190
+ 50: 236
+ 62: 228
+ 63: 210
+ 64: 219
+ 65: 229
+ 72: hl_psx::weapon_tri_records_ptr:215
+  1: hl_psx::model_ptr:215
+   1.1: 215
+ 75: <*mut u16>::write @hl_psx:257
+  5: core::ptr::write::<u16> @hl_psx:257
+   23: 257
+ 77.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:171806
+  1.1: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:171806
+   1.1: 86007
+   1.1: <usize as core::cmp::PartialOrd>::lt:85799
+    0.4: 85799
+ 82: <psx_asset::hmd8::Model>::triangle:1200759
+  1: <psx_asset::hmd8::Model>::tri_in_blob:85903
+   3: psx_asset::hmd8::fits:85903
+    1: 85903
+  11: <psx_asset::hmd8::Model>::triangle_unchecked:1114856
+   13: 85844
+   14: psx_asset::hmd8::rd_u16:86113
+    4: 86113
+   15: psx_asset::hmd8::rd_u16:85958
+    4: 85958
+   21: 85896
+   27: 85595
+   27: psx_asset::hmd8::rd_u16:171111
+    4: 85528
+    4.4: <*const u8>::read @hl_psx:85583
+     5.15: core::ptr::read::<u8> @hl_psx:85583
+      39.2: 85583
+   27: psx_asset::hmd8::unpack_normal_555:514339
+    6: psx_asset::hmd8::unpack_normal_555::{closure#0} @hl_psx:514339
+     2: 85791
+     2.3: 85885
+     2.6: 85386
+     3: 85704
+     3.1: 86004
+     3.2: 85569
+ 85: <usize as core::cmp::Ord>::min @hl_psx:85779
+  4.6: 85779
+ 85.2: 85653
+ 86: 86013
+ 91: psx_goldsrc::emit::words::projected_soa_get:171272
+  5: <*const u16>::add @hl_psx:85825
+   34: 85825
+  5: <*const u16>::read @hl_psx:85447
+   5.1: core::ptr::read::<u16> @hl_psx:85447
+    39.2: 85447
+ 95: 86062
+ 98: 85658
+ 99: 81463
+ 99: hl_psx::culled_gte:81708
+  1: psx_gte::scene::screen_area_scheduled:81708
+   10: 81708
+ 108: hl_psx::model_unscale_depth:58486
+  1: 58486
+ 109: 58604
+ 112: hl_psx::viewmodel_otz:174715
+  1: 58076
+  1: <u32>::saturating_sub:58377
+   1: 58377
+  2: <usize as core::cmp::Ord>::min @hl_psx:58262
+   4.8: 58262
+ 121: <*mut u32>::write @hl_psx:57945
+  5.1: core::ptr::write::<u32> @hl_psx:57945
+   23.1: 57945
+ 122: <*mut u32>::write @hl_psx:58106
+  5.2: core::ptr::write::<u32> @hl_psx:58106
+   23.2: 58106
+ 123.1: 58206
+ 125: hl_psx::settings::bright:117207
+  2: 58544
+  5: 58663
+ 125: hl_psx::vm_normal_shade:81480
+  1: 23172
+  2: 58308
+ 125.1: 58514
+ 128: <*mut u16>::write @hl_psx:58162
+  5.3: core::ptr::write::<u16> @hl_psx:58162
+   23.2: 58162
+ 135: 591
+ 140: hl_psx::weapon_tri_records_ptr:601
+  1.1: <*mut u32>::add @hl_psx:291
+   34.3: 291
+  1.1: hl_psx::model_ptr:310
+   1.3: <*mut u32>::add @hl_psx:310
+    34.3: 310
+ 141: hl_psx::weapon_tri_indices_ptr:262
+  1.1: <*mut u32>::add @hl_psx:262
+   34.3: 262
+ 150.1: 304
+ 151.1: <core::iter::adapters::rev::Rev<core::ops::range::Range<usize>> as core::iter::traits::iterator::Iterator>::next @hl_psx:35822
+  1: <core::ops::range::Range<usize> as core::iter::traits::double_ended::DoubleEndedIterator>::next_back @hl_psx:35822
+   1: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next_back @hl_psx:35822
+    1: 17890
+    3: <usize as core::iter::range::Step>::backward_unchecked:17932
+     2: <usize>::unchecked_sub:17932
+      12: 17932
+ 152: 18097
+ 152: <*mut u16>::add @hl_psx:17851
+  34.4: 17851
+ 153.1: 75140
+ 154: 75065
+ 155: <*mut u32>::add @hl_psx:75364
+  34.5: 75364
+ 155: <*mut u32>::read @hl_psx:75287
+  5: core::ptr::read::<u32> @hl_psx:75287
+   39: 75287
+ 157: 75401
+ 159: 75211
+ 160: <usize as core::cmp::Ord>::min @hl_psx:22351
+  4.4: 22351
+ 160.2: 22473
+ 177: hl_psx::draw_vm_tri:1128680
+  8: psx_io::gpu::wait_command_ready:225488
+   1: psx_io::gpu::wait_ready:225488
+    5: 75326
+    5: <psx_hw::gpu::GpuStat>::contains:74971
+     64821.1: <psx_hw::gpu::_::InternalBitFlags>::contains:74971
+      64821: 74971
+    5: psx_io::gpu::status:75191
+     3: psx_io::read_u32:75191
+      3: core::ptr::read_volatile::<u32> @hl_psx:75191
+       11: 75191
+  10: 75394
+  11: psx_io::gpu::write_command:44558
+   1: 22161
+   8: psx_io::write_u32:22397
+    3: core::ptr::write_volatile::<u32> @hl_psx:22397
+     11: 22397
+  14: 53131
+  14: psx_io::gpu::write_command:150854
+   1.1: 53090
+   1.1: psx_io::gpu::handoff::is_slow:75489
+    3.1: 75489
+   8.1: psx_io::write_u32:22275
+    3.1: core::ptr::write_volatile::<u32> @hl_psx:22275
+     11.1: 22275
+  15: psx_io::gpu::write_command:128595
+   1.2: 53073
+   8.2: psx_io::write_u32:75522
+    3.2: core::ptr::write_volatile::<u32> @hl_psx:75522
+     11.2: 75522
+  16: psx_io::gpu::write_command:75384
+   8.3: psx_io::write_u32:75384
+    3.3: core::ptr::write_volatile::<u32> @hl_psx:75384
+     11.3: 75384
+  17: psx_io::gpu::write_command:75112
+   8.4: psx_io::write_u32:75112
+    3.4: core::ptr::write_volatile::<u32> @hl_psx:75112
+     11.4: 75112
+  18: 75195
+  18: psx_io::gpu::write_command:75337
+   8.5: psx_io::write_u32:75337
+    3.5: core::ptr::write_volatile::<u32> @hl_psx:75337
+     11.5: 75337
+  19: psx_io::gpu::write_command:74739
+   8.6: psx_io::write_u32:74739
+    3.6: core::ptr::write_volatile::<u32> @hl_psx:74739
+     11.6: 74739
+  20: psx_io::gpu::write_command:74893
+   8.7: psx_io::write_u32:74893
+    3.7: core::ptr::write_volatile::<u32> @hl_psx:74893
+     11.7: 74893
+ 179: 75334
+ 183: 578
+psx_goldsrc::present::title_flip:5772111:248
+ 2: 285
+ 2: psx_rt::interrupts::try_wait_vblank:5766714
+  1: psx_rt::interrupts::vblank_count:274
+   4: core::ptr::read_volatile::<u32> @psx_rt:274
+    11: 274
+  2: psx_rt::wait::wait_while::<psx_rt::interrupts::try_wait_vblank::{closure#0}, psx_rt::interrupts::try_wait_vblank::{closure#1}, psx_rt::interrupts::try_wait_vblank::{closure#2}> @psx_rt:5766440
+   7.1: 2883271
+   7.1: psx_rt::interrupts::try_wait_vblank::{closure#0} @psx_rt:2883169
+    0: psx_rt::interrupts::vblank_count:2883169
+     4: core::ptr::read_volatile::<u32> @psx_rt:2883169
+      11: 2883169
+ 5: <psx_gpu::display::DoubleBuffer>::begin_deferred_swap:1109
+  1: <psx_gpu::display::DoubleBuffer>::draw_origin:661
+   1: 275
+   1: <psx_gpu::display::DoubleBuffer>::top:386
+    1: 254
+    2: 132
+  2: 312
+  3: psx_hw::gpu::gp1::display_start:136
+   1: 136
+ 6: psx_io::gpu::write_display_control:845
+  1: 325
+  1: psx_io::gpu::handoff::is_slow:256
+   3: 256
+  8: psx_io::write_u32:264
+   3: core::ptr::write_volatile::<u32> @psx_goldsrc:264
+    11: 264
+ 7: <psx_gpu::display::DoubleBuffer>::apply_draw_target:2865
+  1: <psx_gpu::display::DoubleBuffer>::draw_origin:240
+   1: <psx_gpu::display::DoubleBuffer>::top:240
+    1: 240
+  2: 324
+  3: psx_gpu::gpu::write_draw_target:2301
+   1: psx_gpu::gpu::draw_target:1212
+    2: psx_hw::gpu::gp0::draw_area_top_left:345
+     1: 345
+    3: 274
+    3: psx_hw::gpu::gp0::draw_area_bottom_right:311
+     1: 311
+    4: psx_hw::gpu::gp0::draw_offset:282
+     1: 282
+   2: psx_io::gpu::write_command:572
+    1: 289
+    8: psx_io::write_u32:283
+     3: core::ptr::write_volatile::<u32> @psx_gpu:283
+      11: 283
+   3: psx_io::gpu::write_command:297
+    8.1: psx_io::write_u32:297
+     3.1: core::ptr::write_volatile::<u32> @psx_gpu:297
+      11.1: 297
+   4: psx_io::gpu::write_command:220
+    8.2: psx_io::write_u32:220
+     3.2: core::ptr::write_volatile::<u32> @psx_gpu:220
+      11.2: 220
+ 8: 293
+<hl_psx::SplitWalk as psx_rt::scratchpad::StackEntry>::enter:3353719:19658
+ 0: 19931
+ 2: 19989
+ 3: 19695
+ 4: 19963
+ 7.1: 24457
+ 8: hl_psx::split_examine:2847086
+  8: 44335
+  9: 44348
+  10: 41982
+  11: 40133
+  12: 37074
+  16: 35839
+  37: 35748
+  38: hl_psx::split_examine::{closure#0} @hl_psx:178934
+   1: <i32>::abs:35539
+    4: 35539
+   1.3: 35858
+   2: 35667
+   2: <i32>::abs:35686
+    4.3: 35686
+   3: <i32 as core::cmp::Ord>::max @hl_psx:36184
+    4: 36184
+  38.1: hl_psx::split_examine::{closure#1} @hl_psx:192498
+   1: 35502
+   5: <i32 as core::cmp::Ord>::max @hl_psx:61256
+    4: 30605
+    4.2: 30651
+   6: 34343
+   6: <u32>::abs_diff:30766
+    6: 30766
+   6.2: 30631
+  39: 35580
+  39: hl_psx::split_examine::{closure#0} @hl_psx:179986
+   1: <i32>::abs:35784
+    4: 35784
+   1.3: 35977
+   2: 36104
+   2: <i32>::abs:35938
+    4.3: 35938
+   3: <i32 as core::cmp::Ord>::max @hl_psx:36183
+    4: 36183
+  39.1: hl_psx::split_examine::{closure#1} @hl_psx:195093
+   1: 35934
+   5: <i32 as core::cmp::Ord>::max @hl_psx:62100
+    4: 31171
+    4.2: 30929
+   6: 34727
+   6: <u32>::abs_diff:31093
+    6: 31093
+   6.2: 31239
+  40: hl_psx::split_examine::{closure#0} @hl_psx:174174
+   1: <i32>::abs:35719
+    4: 35719
+   1.3: 35791
+   2: 30956
+   2: <i32>::abs:35707
+    4.3: 35707
+   3: <i32 as core::cmp::Ord>::max @hl_psx:36001
+    4: 36001
+  40.1: hl_psx::split_examine::{closure#1} @hl_psx:192959
+   1: 35904
+   5: <i32 as core::cmp::Ord>::max @hl_psx:61171
+    4: 30733
+    4.2: 30438
+   6: 34645
+   6: <u32>::abs_diff:30561
+    6: 30561
+   6.2: 30678
+  42: 36021
+  43: hl_psx::world_order_key:423487
+   1: 26739
+   2: psx_goldsrc::ordering::world_order_key::<640> @hl_psx:289670
+    4: 26647
+    5: 26548
+    5: <psx_goldsrc::ordering::PrimitiveDepths>::representative:75952
+     1: 26779
+     2: 17905
+     6.3: 18092
+     15: <i32 as core::cmp::Ord>::max @hl_psx:8705
+      4.1: 8705
+     16: <i32 as core::cmp::Ord>::max @hl_psx:4471
+      4.10: 4471
+    5: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:26702
+     1: <usize as core::cmp::Ord>::clamp:26702
+      9: 26702
+    7: 27020
+    7.3: 26263
+    11: 26741
+    16: 26736
+    16.1: 11
+    17: <usize>::saturating_sub:56
+     1: 56
+    21: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:26994
+     1.1: <usize as core::cmp::Ord>::clamp:26994
+      9.3: 26994
+   15: 26856
+   16: 26753
+   16: <i32 as core::cmp::Ord>::max @hl_psx:26905
+    4: 26905
+   17: <i32 as core::cmp::Ord>::clamp:26564
+    9: 26564
+  47: 26875
+  47: hl_psx::push_tri_uv_words_packed:0
+  58: 9236
+  59: hl_psx::split_level:9220
+   1: 9220
+  63.1: 27634
+  64.1: 27508
+  64.3: 27762
+  65.1: 27517
+  65.3: 27551
+  66.1: 27518
+  66.3: 27732
+  67.1: 27470
+  67.3: 27318
+  68: 27744
+  69.1: 27428
+  69.3: 15277
+  70: 15431
+  71: <i32 as core::cmp::Ord>::max @hl_psx:30722
+   4: 15371
+   4.2: 15351
+  71.4: 15500
+  72: 15208
+  73: 15613
+  73: <i32 as core::cmp::Ord>::max @hl_psx:15343
+   4.4: 15343
+  73.3: 15335
+  74.1: 15337
+  74.3: 15353
+  75.1: 15625
+  75.3: 15241
+  76: 15397
+  76: <i32 as core::cmp::Ord>::clamp:15398
+   9: 15398
+  76.1: 15435
+  77: 15630
+  77: <i32 as core::cmp::Ord>::clamp:15359
+   9.3: 15359
+  77.1: 15436
+  80.1: 27497
+  80.3: 15311
+  81.1: 27578
+  81.3: 15466
+  86: hl_psx::split_examine::{closure#2} @hl_psx:15625
+   0.2: 15625
+  86.3: 15500
+  86.5: 15483
+  86.5: hl_psx::outward_point:61949
+   2: hl_psx::outward_point::{closure#0} @hl_psx:15529
+    0: 15529
+   3: 15296
+   9: 15292
+   11: hl_psx::outward_point::{closure#0} @hl_psx:7946
+    0.1: 7946
+   11.2: 7886
+  89: 15314
+  89.1: 15587
+  90.1: 15463
+  92.1: 15329
+  94: 15496
+  101: 9232
+  102: 9169
+  106: 9358
+  107: 9221
+  108: 9164
+ 12: 44274
+ 15: hl_psx::split_level:33991
+  1: 33991
+ 16: 33840
+ 17: 24346
+ 18: 24462
+ 21: 24637
+ 22: 24652
+ 22.3: 24494
+ 22.5: 24647
+ 23: 24683
+ 24: 24679
+ 25: 24742
+ 26: 24494
+ 27: 24637
+ 34: 20020
+hl_psx::emit_pvs_walk:3153240:49204
+ 0: 49390
+ 11: 210501
+ 12: 209879
+ 16: 161640
+ 16.1: 161639
+ 18: 107
+ 21.1: 103
+ 22: 96
+ 24: hl_psx::emit_pvs_entry:2310480
+  8: 161490
+  9: 161207
+  10: 160844
+  11: 161296
+  13: 161217
+  20: 154184
+  21.1: 151063
+  22: 150696
+  22.1: 150951
+  22.2: 72
+  26: psx_gte::scene::transform_vertex_scheduled:151118
+   3: psx_gte::scene::transform_vertex_mips:151118
+    11: 151118
+  31: psx_goldsrc::visibility_logic::sphere_in_camera_frustum:431582
+   1: 150960
+   4: 69180
+   5: <i32>::abs:69130
+    4: 69130
+   5.1: 69222
+   8: <i32>::abs:36528
+    4.3: 36528
+   8.1: 36562
+  38: 36147
+  41: 27998
+  41: <psx_goldsrc::pvs_faces::PvsFaceRec>::special:27463
+   1: 27463
+  42: hl_psx::set_emit_cached_face:35253
+   4: 3557
+   4: <hl_psx::EmitPolicy>::from_surface:13959
+    13.2: 3377
+    14: 3497
+    15: 3515
+    16: 3570
+   5: <psx_goldsrc::pvs_faces::PvsFaceRec>::liquid:3548
+    1: 3548
+   7: <psx_goldsrc::pvs_faces::PvsFaceRec>::cutout:3573
+    1: 3573
+   11: 3470
+   11: <hl_psx::EmitPolicy>::with_underwater_blend:3589
+    1: 3589
+   12: 3557
+  44: 24574
+  45: hl_psx::reset_emit_policy:3001
+   1.1: 587
+   2: <hl_psx::map::Map>::reset_dynamic_face:2414
+    2.1: 593
+    3.1: 600
+    4.1: 602
+    5.1: 619
+  48: 24382
+  48.1: 22873
+  52: 23010
+  57: <psx_goldsrc::pvs_faces::PvsFaceRec>::count:22986
+   1: 22986
+  59: <psx_goldsrc::pvs_faces::PvsFaceRec>::refined_topology:22997
+   1: 22997
+  66: 5036
+  66: <psx_goldsrc::pvs_faces::PvsFaceRec>::is_loop:5111
+   1: 5111
+  66.1: 952
+  68: 4069
+  73: <psx_goldsrc::pvs_faces::PvsFaceRec>::count:3970
+   1.2: 3970
+  83: 1033
+  87: <psx_goldsrc::pvs_faces::PvsFaceRec>::count:1036
+   1.1: 1036
+  98: 2878
+  99: 2933
+  99: <hl_psx::map::Map>::face_bounds:0
+  101: 2844
+  101: <i32 as core::cmp::Ord>::max @hl_psx:2868
+   4: 2868
+  101: psx_goldsrc::emit::words::dot12:2897
+   1: 2897
+  102: 2794
+  102: <i32 as core::cmp::Ord>::min @hl_psx:2807
+   4: 2807
+  102.1: 2848
+ 27: 49405
+hl_psx::try_emit_quad_ctx:2406396:38514
+ 0: 38707
+ 15: <*const hl_psx::QuadCtx>::read @hl_psx:38756
+  5: core::ptr::read::<hl_psx::QuadCtx> @hl_psx:38756
+   39: 38756
+ 20: 38824
+ 29: hl_psx::tex_slot_ptr:38811
+  1: <*const hl_psx::vram::TexSlot>::add @hl_psx:38811
+   34: 38811
+ 30: 38657
+ 33: hl_psx::proj_quad_verts:0
+ 35: hl_psx::scratch_get:77371
+  1: psx_goldsrc::emit::words::projected_soa_get:77371
+   5: <*const u16>::add @hl_psx:38797
+    34.1: 38797
+   5: <*const u16>::read @hl_psx:38574
+    5.2: core::ptr::read::<u16> @hl_psx:38574
+     39.1: 38574
+ 56: 38557
+ 67: 6548
+ 72: 32051
+ 73: 32428
+ 73: <hl_psx::EmitPolicy>::tram_grid:31988
+  1: 31988
+ 75: 32356
+ 75: hl_psx::off_display::<4> @hl_psx:193808
+  4.1: 32412
+  5: 32352
+  6: 32330
+  7: 32085
+  8: 32274
+  11: 32355
+ 79: 5187
+ 80: 2007
+ 80: <hl_psx::map::Map>::set_patch_undecided:10055
+  1: 1987
+  4: <*const u8>::add @hl_psx:2012
+   34: 2012
+  4: <hl_psx::map::Map>::loopvert_o:2020
+   1: 2020
+  7: <*mut u16>::read_unaligned @hl_psx:2019
+   5: core::ptr::read_unaligned::<u16> @hl_psx:2019
+    9: core::ptr::copy_nonoverlapping::<u8> @hl_psx:2019
+     21: 2019
+  8: <*mut u16>::write_unaligned @hl_psx:2017
+   5: core::ptr::write_unaligned::<u16> @hl_psx:2017
+    5: core::ptr::copy_nonoverlapping::<u8> @hl_psx:2017
+     21: 2017
+ 91: 26766
+ 92: 1115
+ 99: 274
+ 107: 26874
+ 108: hl_psx::world_order_key:55353
+  2: psx_goldsrc::ordering::world_order_key::<640> @hl_psx:39592
+   4: 3921
+   5: 3909
+   5: <psx_goldsrc::ordering::PrimitiveDepths>::representative:11763
+    1: 3917
+    2: 3936
+    6.3: 3910
+   5: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:3986
+    1: <usize as core::cmp::Ord>::clamp:3986
+     9: 3986
+   7: 3913
+   11: 3888
+   16: 3858
+   16.1: 11
+   17: <usize>::saturating_sub:442
+    1: 442
+   21: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:3901
+    1.1: <usize as core::cmp::Ord>::clamp:3901
+     9.3: 3901
+  15: 3947
+  16: 3891
+  16: <i32 as core::cmp::Ord>::max @hl_psx:3957
+   4: 3957
+  17: <i32 as core::cmp::Ord>::clamp:3966
+   9: 3966
+ 112: hl_psx::world_order_key:43560
+  2: psx_goldsrc::ordering::world_order_key::<640> @hl_psx:31761
+   5: 3889
+   5: <psx_goldsrc::ordering::PrimitiveDepths>::representative:11685
+    1: 3910
+    2: 3892
+    6.3: 3883
+   5: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:4006
+    1: <usize as core::cmp::Ord>::clamp:4006
+     9: 4006
+   7.5: 17
+   11: 3926
+   16: 3841
+   17: <usize>::saturating_sub:454
+    1: 454
+   21: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:3943
+    1.1: <usize as core::cmp::Ord>::clamp:3943
+     9.3: 3943
+  15: 3908
+  16: <i32 as core::cmp::Ord>::max @hl_psx:3995
+   4: 3995
+  17: <i32 as core::cmp::Ord>::clamp:3896
+   9: 3896
+ 116: 3890
+ 116: psx_goldsrc::render::refined_pair_depth_compatible:5190
+  1: <usize>::abs_diff:3861
+   6: 3861
+  2: 1329
+ 117: 1636
+ 120: 2297
+ 137: hl_psx::try_emit_quad_ctx::{closure#1} @hl_psx:50605
+  1: 25307
+  2: 25298
+ 139: 23103
+ 139.2: 22762
+ 144: 22038
+ 172: 22090
+ 173: 22071
+ 174: 21856
+ 175: 21842
+ 177: 22031
+ 178: 106
+ 180: 21901
+ 181: hl_psx::fog_rgb_word_no_flash:62131
+  1: 21894
+  2: 21328
+  8: 3788
+  11: 3043
+  16: 2951
+  16: <u32>::wrapping_mul:3052
+   1: 3052
+  17: 3066
+  17: <u32>::wrapping_mul:3009
+   1: 3009
+ 182: hl_psx::fog_rgb_word_no_flash:41356
+  2: 21883
+  8: 3826
+  11: 3172
+  16: 3144
+  16: <u32>::wrapping_mul:3146
+   1: 3146
+  17: 3093
+  17: <u32>::wrapping_mul:3092
+   1: 3092
+ 183: hl_psx::fog_rgb_word_no_flash:40639
+  2: 21936
+  8: 3676
+  11: 3013
+  16: 3012
+  16: <u32>::wrapping_mul:3001
+   1: 3001
+  17: 3040
+  17: <u32>::wrapping_mul:2961
+   1: 2961
+ 184: hl_psx::fog_rgb_word_no_flash:41053
+  2: 22083
+  8: 3802
+  11: 3063
+  16: 2969
+  16: <u32>::wrapping_mul:3039
+   1: 3039
+  17: 3070
+  17: <u32>::wrapping_mul:3027
+   1: 3027
+ 187: 21991
+ 191: 22209
+ 191: <hl_psx::EmitPolicy>::wave:21658
+  1: 21658
+ 191.1: 21795
+ 194: 21576
+ 201: hl_psx::emit_packet_of:0
+ 207: 22108
+ 208: 13500
+ 208: hl_psx::native_affine_patch_mask:175529
+  9: 21954
+  9: <hl_psx::map::Map>::patch_undecided:17247
+   1: 8598
+   1: <hl_psx::map::Map>::loopvert_o:8649
+    1: 8649
+   1: hl_psx::map::rd_u16:0
+  9.2: 8653
+  10: 8695
+  10: <hl_psx::map::Map>::patch_subdiv_active:0
+   1: hl_psx::map::rd_u16:0
+  35: 13435
+  36: 8779
+  36: <hl_psx::map::Map>::set_patch_subdiv_active:52677
+   1: 8720
+   4: <*const u8>::add @hl_psx:8808
+    34: 8808
+   4: <hl_psx::map::Map>::loopvert_o:8506
+    1: 8506
+   7: <*mut u16>::read_unaligned @hl_psx:9060
+    5: core::ptr::read_unaligned::<u16> @hl_psx:9060
+     9: core::ptr::copy_nonoverlapping::<u8> @hl_psx:9060
+      21: 9060
+   8: 8742
+   8: <*mut u16>::write_unaligned @hl_psx:8841
+    5: core::ptr::write_unaligned::<u16> @hl_psx:8841
+     5: core::ptr::copy_nonoverlapping::<u8> @hl_psx:8841
+      21: 8841
+  37: <hl_psx::map::Map>::set_patch_undecided:44089
+   1: 8892
+   4: <*const u8>::add @hl_psx:8985
+    34: 8985
+   4: <hl_psx::map::Map>::loopvert_o:8721
+    1: 8721
+   7: <*mut u16>::read_unaligned @hl_psx:8798
+    5: core::ptr::read_unaligned::<u16> @hl_psx:8798
+     9: core::ptr::copy_nonoverlapping::<u8> @hl_psx:8798
+      21: 8798
+   8: <*mut u16>::write_unaligned @hl_psx:8693
+    5: core::ptr::write_unaligned::<u16> @hl_psx:8693
+     5: core::ptr::copy_nonoverlapping::<u8> @hl_psx:8693
+      21: 8693
+ 211: 22104
+ 217: 443
+ 222: 427
+ 231.1: 423
+ 232: 416
+ 232.1: 114
+ 232.2: 125
+ 233: 135
+ 247: 21581
+ 249: 42
+ 290: <core::option::Option<usize>>::unwrap_or_else::<hl_psx::try_emit_quad_ctx::{closure#2}> @hl_psx:315358
+  4: 21553
+  6: hl_psx::try_emit_quad_ctx::{closure#2} @hl_psx:293805
+   1: hl_psx::world_order_key:293805
+    1: 19767
+    2: psx_goldsrc::ordering::world_order_key::<640> @hl_psx:195337
+     4: 19616
+     5: 19260
+     5: <psx_goldsrc::ordering::PrimitiveDepths>::representative:39255
+      2: 19440
+      2.1: 19815
+     5: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:19535
+      1: <usize as core::cmp::Ord>::clamp:19535
+       9: 19535
+     7: 19403
+     7.3: 19577
+     11: 19443
+     16: 19539
+     16.1: 108
+     21: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:19601
+      1.1: <usize as core::cmp::Ord>::clamp:19601
+       9.3: 19601
+    15: 19709
+    16: 19683
+    16: <i32 as core::cmp::Ord>::max @hl_psx:19526
+     4: 19526
+    17: <i32 as core::cmp::Ord>::clamp:19783
+     9: 19783
+ 296: 21759
+ 296: hl_psx::emplace_packet::<psx_gpu::prim::QuadTexturedGouraud, hl_psx::try_emit_quad_ctx::{closure#3}> @hl_psx:173195
+  4: 21600
+  4: <core::option::Option<&mut psx_gpu::prim::QuadTexturedGouraud> as core::ops::try_trait::Try>::branch @hl_psx:21516
+   1: 21516
+  5: <*mut psx_gpu::prim::QuadTexturedGouraud>::write @hl_psx:21849
+   5: core::ptr::write::<psx_gpu::prim::QuadTexturedGouraud> @hl_psx:21849
+    23: 21849
+  5: hl_psx::try_emit_quad_ctx::{closure#3} @hl_psx:108230
+   3: 21840
+   5: 21689
+   8: 21555
+   11: 21523
+   14: 21623
+ 323: <psx_gpu::frame::OtFrame<640>>::add_raw @hl_psx:129446
+  2: <psx_gpu::ot::OrderingTable<640>>::link @hl_psx:129446
+   5: <usize as core::cmp::Ord>::min @hl_psx:21601
+    4: 21601
+   7: <psx_gpu::ot::OrderingTable<640>>::link_unchecked @hl_psx:107845
+    3: <psx_gpu::ot::OrderingTable<640>>::link_tag_high_unchecked @hl_psx:107845
+     11: <[u32]>::get_unchecked_mut::<usize> @hl_psx:21890
+      7: <usize as core::slice::index::SliceIndex<[u32]>>::get_unchecked_mut @hl_psx:21890
+       7: 21890
+     12: 21451
+     14: 21482
+     14: core::ptr::write_volatile::<u32> @hl_psx:21496
+      11: 21496
+     15: 21526
+ 324: 21654
+ 325: 21384
+ 326: 17091
+ 326: <u32>::saturating_add:17132
+  1: 17132
+ 327: 17044
+ 327.1: 4291
+ 328: 4335
+ 340.1: 38881
+psx_pad::pad_exchange::<psx_io::periph::ControllerPort> @psx_pad:3269255:6463
+ 0: 6560
+ 7: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::exchange @psx_pad:3256242
+  7: 6680
+  7: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::wait_status_set @psx_pad:12892
+   2.1: 6495
+   2.1: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::status:6397
+    4: psx_io::read_u32:6397
+     3: core::ptr::read_volatile::<u32> @psx_pad:6397
+      11: 6397
+  10: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::transmit:6168
+   2: psx_io::write_u8:6168
+    3: core::ptr::write_volatile::<u8> @psx_pad:6168
+     11: 6168
+  14: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::status:672259
+   4: psx_io::read_u32:672259
+    3: core::ptr::read_volatile::<u32> @psx_pad:672259
+     11: 672259
+  15: 672418
+  16: 672728
+  19: 672496
+  25: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::receive:6588
+   2: psx_io::read_u8:6588
+    3: core::ptr::read_volatile::<u8> @psx_pad:6588
+     11: 6588
+  26: 6356
+  27: 5914
+  28: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::wait_status_any @psx_pad:403284
+   3: 134464
+   3: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::status:134146
+    4: psx_io::read_u32:134146
+     3: core::ptr::read_volatile::<u32> @psx_pad:134146
+      11: 134146
+   4: 134674
+  29: 5803
+  33: 5639
+  33: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::wait_status_clear @psx_pad:94774
+   2.1: 47252
+   2.1: <psx_io::periph::ControllerPort as psx_io::controller_port::Transport>::status:47522
+    4: psx_io::read_u32:47522
+     3: core::ptr::read_volatile::<u32> @psx_pad:47522
+      11: 47522
+  36: 5722
+  41: 6521
+ 8: 6453
+hl_psx::finish_deferred_overlays:3012573:389
+ 0: 468
+ 1: 440
+ 1: <core::option::Option<hl_psx::DeferredOverlays>>::take @hl_psx:441
+  2: core::mem::replace::<core::option::Option<hl_psx::DeferredOverlays>> @hl_psx:441
+   14: 441
+ 1.1: 455
+ 5: psx_goldsrc::driver::with::<(), hl_psx::finish_deferred_overlays::{closure#0}> @hl_psx:3004111
+  2: hl_psx::finish_deferred_overlays::{closure#0} @hl_psx:3004111
+   0: psx_gpu::chain::wait:3004111
+    1: psx_gpu::chain::wait_walk:3004111
+     1: psx_io::dma::wait_done:3004111
+      4: psx_io::dma::is_busy:1502249
+       1: 751089
+       1: psx_io::dma::control:751160
+        2: psx_io::read_u32:751160
+         3: core::ptr::read_volatile::<u32> @hl_psx:751160
+          11: 751160
+      4.1: 751140
+      5: 750722
+ 6: 434
+ 9: 442
+ 10: psx_goldsrc::driver::with::<(), hl_psx::finish_deferred_overlays::{closure#1}> @hl_psx:549
+  2.1: hl_psx::finish_deferred_overlays::{closure#1} @hl_psx:549
+   1: <i16>::saturating_add:276
+    1: 276
+   1: <psx_gpu::gpu::Gpu>::set_draw_offset:273
+    1: 273
+ 14: 433
+ 14.1: 307
+ 17: 291
+ 18: 252
+ 19: 295
+ 19: <[hl_psx::vram::TexSlot; 40] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:578
+  1: <[hl_psx::vram::TexSlot] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:578
+   1: <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[hl_psx::vram::TexSlot]>>::index @hl_psx:578
+    2: <usize>::checked_sub:304
+     6: 304
+    6: core::slice::index::get_offset_len_noubcheck::<hl_psx::vram::TexSlot> @hl_psx:274
+     7: 274
+ 20: 257
+ 21: 291
+ 22: 264
+ 32: 433
+ 33: psx_goldsrc::driver::with::<(), hl_psx::finish_deferred_overlays::{closure#2}> @hl_psx:280
+  2.2: hl_psx::finish_deferred_overlays::{closure#2} @hl_psx:280
+   0: <psx_gpu::gpu::Gpu>::set_draw_offset:280
+    1.1: 280
+ 35: 455
+ 37: hl_psx::fx_chain_submit:649
+  1: 441
+  4: 76
+  5: hl_psx::fx_chain_reset:132
+   1: 67
+   2: 65
+ 38: 448
+<psx_font::FontAtlas>::draw_text_with_spacing:1872363:5111
+ 0: 5133
+ 10: <psx_vram::TexturePage>::apply_as_draw_mode:83505
+  1: psx_io::gpu::wait_command_ready:13834
+   1: psx_io::gpu::wait_ready:13834
+    5: 4624
+    5: <psx_hw::gpu::GpuStat>::contains:4332
+     64821.1: <psx_hw::gpu::_::InternalBitFlags>::contains:4332
+      64821: 4332
+    5: psx_io::gpu::status:4878
+     3: psx_io::read_u32:4878
+      3: core::ptr::read_volatile::<u32> @psx_vram:4878
+       11: 4878
+  2: psx_hw::gpu::gp0::draw_mode:15148
+   8: 5339
+   9: 4795
+   12: 5014
+  2: psx_io::gpu::write_command:14712
+   1: 4919
+   1: psx_io::gpu::handoff::is_slow:4929
+    3: 4929
+   8: psx_io::write_u32:4864
+    3: core::ptr::write_volatile::<u32> @psx_vram:4864
+     11: 4864
+  3: 5108
+  4: 5007
+  6: 5020
+  13: psx_io::gpu::wait_command_ready:14626
+   1.1: psx_io::gpu::wait_ready:14626
+    5.1: 5023
+    5.1: <psx_hw::gpu::GpuStat>::contains:4612
+     64821.3: <psx_hw::gpu::_::InternalBitFlags>::contains:4612
+      64821.1: 4612
+    5.1: psx_io::gpu::status:4991
+     3.1: psx_io::read_u32:4991
+      3.1: core::ptr::read_volatile::<u32> @psx_vram:4991
+       11.1: 4991
+  14: psx_io::gpu::write_command:10050
+   1.1: 4870
+   1.1: psx_io::gpu::handoff::is_slow:5180
+    3.1: 5180
+ 18.1: <core::str::iter::Chars as core::iter::traits::iterator::Iterator>::next:190508
+  3: core::str::validations::next_code_point::<core::slice::iter::Iter<u8>> @psx_font:190508
+   2: <core::slice::iter::Iter<u8> as core::iter::traits::iterator::Iterator>::next @psx_font:63079
+    23: 63079
+   2.1: 64029
+   3: 63400
+ 19: <psx_font::FontAtlas>::glyph_uv:699823
+  2: 63297
+  3: 63830
+  3.1: 63842
+  7: 63477
+  7.1: 63296
+  8: 63380
+  9: psx_font::cell_width:191528
+   1: 64153
+   1: <u16 as core::cmp::Ord>::max @psx_font:64047
+    4: 64047
+   1.1: 63328
+  10: 63203
+  11: 63970
+ 21: <psx_font::BitmapFont>::glyph_advance:63124
+  1: <psx_font::BitmapFont>::glyph_index:63124
+   3: 63124
+ 26: psx_io::gpu::wait_command_ready:189227
+  1: psx_io::gpu::wait_ready:189227
+   5: 63401
+   5: <psx_hw::gpu::GpuStat>::contains:62665
+    64821.1: <psx_hw::gpu::_::InternalBitFlags>::contains:62665
+     64821: 62665
+   5: psx_io::gpu::status:63161
+    3: psx_io::read_u32:63161
+     3: core::ptr::read_volatile::<u32> @psx_font:63161
+      11: 63161
+ 31: 63153
+ 31: psx_io::gpu::write_commands:190850
+  1: 63277
+  1: psx_io::gpu::handoff::is_slow:63544
+   3: 63544
+  9: psx_io::write_u32:64029
+   3: core::ptr::write_volatile::<u32> @psx_font:64029
+    11: 64029
+ 33: psx_hw::gpu::pack_vertex:63520
+  1: 63520
+ 34: psx_hw::gpu::pack_texcoord:63835
+  1: 63835
+ 39: <psx_font::BitmapFont>::glyph_advance:254370
+  1: <psx_font::BitmapFont>::glyph_index:127051
+   2: 63221
+   4: 63830
+  2: <core::option::Option<u16>>::and_then::<u8, <psx_font::BitmapFont>::glyph_advance::{closure#0}> @psx_font:127319
+   5: <psx_font::BitmapFont>::glyph_advance::{closure#0} @psx_font:127319
+    1: 63842
+    2: <core::option::Option<&[u8]>>::and_then::<u8, <psx_font::BitmapFont>::glyph_advance::{closure#0}::{closure#0}> @psx_font:63477
+     4: 63477
+ 42: 5315
+hl_psx::draw_model:662987:180
+ 0: 195
+ 24: 167
+ 29: hl_psx::settings::bright:516
+  1: 185
+  2: 163
+  5: 168
+ 40: <psx_asset::hmd8::Model>::local_to_world_q12:178
+  1: 178
+ 40: hl_psx::model_local_scale_and_shift:738
+  1: hl_psx::model_local_scale:548
+   1: <i32 as core::cmp::Ord>::max @hl_psx:178
+    4: 178
+   1: hl_psx::model_local_to_world_q12:189
+    1: 189
+   1.1: 181
+  2.1: 190
+ 45: 160
+ 45.1: 170
+ 51: 189
+ 55: 181
+ 55: psx_goldsrc::emit::words::dot12:178
+  1: 178
+ 56: 189
+ 56: psx_goldsrc::emit::words::dot12:195
+  1: 195
+ 57: 170
+ 57: psx_goldsrc::emit::words::dot12:189
+  1: 189
+ 59: 168
+ 60: <psx_asset::hmd8::Model>::vertex_count:168
+  1: 168
+ 60: <usize as core::cmp::Ord>::min @hl_psx:163
+  4: 163
+ 63: 201
+ 71: <psx_gte_core::math::Vec3I32>::new:183
+  1: 183
+ 83: 185
+ 83.1: 4329
+ 84: 4292
+ 84: <*const u32>::add @hl_psx:4272
+  34: 4272
+ 85: 4334
+ 85: <usize as core::cmp::Ord>::min @hl_psx:4377
+  4.2: 4377
+ 86: 4415
+ 91: 4358
+ 96: 2877
+ 96: <usize as core::cmp::Ord>::min @hl_psx:2907
+  4.4: 2907
+ 96.2: 2943
+ 97: 2887
+ 106: <psx_gpu::material::TexturedPacketMaterial>::from_texture:31299
+  2: <psx_gpu::material::TextureMaterial>::texture_window_word:14204
+   1: <psx_gpu::material::TextureWindow>::word:14204
+    1: psx_hw::gpu::gp0::tex_window:14204
+     1: 2889
+     2: 2803
+     3: 2795
+     4: 2902
+     5: 2815
+  3: <psx_gpu::material::TextureMaterial>::flat_textured_polygon_header:5700
+   2: 2826
+   2: <psx_gpu::material::TextureMaterial>::textured_polygon_command:2874
+    1: psx_hw::gpu::gp0::polygon_opcode:2874
+     12: 2874
+  4: 2851
+  5: <psx_gpu::material::TextureMaterial>::texture_page_word:5705
+   2: 2818
+   3: 2887
+  5.1: 2839
+ 118: 2926
+ 118.1: 99557
+ 119: 99636
+ 121: 99249
+ 137: 93007
+ 137: hl_psx::culled_gte:93815
+  1: psx_gte::scene::screen_area_scheduled:93815
+   10: 93815
+ 138: 30685
+ 139: 13468
+ 170: psx_goldsrc::ordering::model_depth_key::<640> @hl_psx:35367
+  1: 17601
+  2: <u32 as core::cmp::Ord>::clamp:17766
+   9: 17766
+ 171: 17320
+ 215.1: 184
+psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit> @hl_psx:1177682:18416
+ 0: 18639
+ 19: <core::slice::iter::Iter<&psx_goldsrc::render::CVert> as core::iter::traits::iterator::Iterator>::all::<psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#0}> @hl_psx:36818
+  6: 18569
+  6: psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#0} @hl_psx:18249
+   0: 18249
+ 20: <core::slice::iter::Iter<&psx_goldsrc::render::CVert> as core::iter::traits::iterator::Iterator>::all::<psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#1}> @hl_psx:33484
+  6: 16574
+  6: psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#1} @hl_psx:16910
+   0: 16910
+ 21: <core::slice::iter::Iter<&psx_goldsrc::render::CVert> as core::iter::traits::iterator::Iterator>::all::<psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#2}> @hl_psx:28560
+  6: 14406
+  6: psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#2} @hl_psx:14154
+   0: 14154
+ 22: 2158
+ 22: hl_psx::render::quad_outside_vertical:57949
+  1: psx_goldsrc::render::quad_outside_vertical::<psx_goldsrc::render::FullView> @hl_psx:57949
+   1: <psx_goldsrc::render::FullView as psx_goldsrc::render::View>::projection_h:12160
+    1: 12160
+   3: <core::slice::iter::Iter<&psx_goldsrc::render::CVert> as core::iter::traits::iterator::Iterator>::all::<psx_goldsrc::render::quad_outside_vertical<psx_goldsrc::render::FullView>::{closure#0}> @hl_psx:24507
+    6: 12250
+    6: psx_goldsrc::render::quad_outside_vertical::<psx_goldsrc::render::FullView>::{closure#0} @hl_psx:12257
+     0: 12257
+   5: <core::slice::iter::Iter<&psx_goldsrc::render::CVert> as core::iter::traits::iterator::Iterator>::all::<psx_goldsrc::render::quad_outside_vertical<psx_goldsrc::render::FullView>::{closure#1}> @hl_psx:21282
+    6: 10699
+    6: psx_goldsrc::render::quad_outside_vertical::<psx_goldsrc::render::FullView>::{closure#1} @hl_psx:10583
+     0: 10583
+ 28: 8931
+ 40: 9102
+ 40: <i32 as core::cmp::Ord>::max @hl_psx:9109
+  4: 9109
+ 40: psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#3} @hl_psx:72403
+  1: 8901
+  2: <i32>::abs:9215
+   4: 9215
+  3: 9075
+  3: <i32 as core::cmp::Ord>::max @hl_psx:8938
+   4: 8938
+  3: <i32>::abs:9181
+   4.3: 9181
+  4: 8871
+  4: <i32 as core::cmp::Ord>::max @hl_psx:9012
+   4.2: 9012
+  4: <i32>::abs:9210
+   4.6: 9210
+ 40.1: psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#3} @hl_psx:72438
+  1: 9017
+  2: <i32>::abs:9126
+   4: 9126
+  3: 8895
+  3: <i32 as core::cmp::Ord>::max @hl_psx:9141
+   4: 9141
+  3: <i32>::abs:9037
+   4.3: 9037
+  4: 9085
+  4: <i32 as core::cmp::Ord>::max @hl_psx:9017
+   4.2: 9017
+  4: <i32>::abs:9120
+   4.6: 9120
+ 41: <i32 as core::cmp::Ord>::max @hl_psx:9090
+  4.2: 9090
+ 41: psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#3} @hl_psx:62917
+  1: 8885
+  3: 9089
+  3: <i32 as core::cmp::Ord>::max @hl_psx:9011
+   4: 9011
+  3: <i32>::abs:8841
+   4.3: 8841
+  4: 8979
+  4: <i32 as core::cmp::Ord>::max @hl_psx:9048
+   4.2: 9048
+  4: <i32>::abs:9064
+   4.6: 9064
+ 41.1: psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#3} @hl_psx:71857
+  1: 8893
+  2: <i32>::abs:9006
+   4: 9006
+  3: 8890
+  3: <i32 as core::cmp::Ord>::max @hl_psx:8991
+   4: 8991
+  3: <i32>::abs:8976
+   4.3: 8976
+  4: 9025
+  4: <i32 as core::cmp::Ord>::max @hl_psx:9044
+   4.2: 9044
+  4: <i32>::abs:9032
+   4.6: 9032
+ 46: <i32 as core::cmp::Ord>::min @hl_psx:9253
+  4: 9253
+ 47: <i32 as core::cmp::Ord>::min @hl_psx:9121
+  4.2: 9121
+ 48: <i32 as core::cmp::Ord>::min @hl_psx:9052
+  4.4: 9052
+ 49: <i32 as core::cmp::Ord>::max @hl_psx:8993
+  4.4: 8993
+ 58: 8995
+ 58: psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#5} @hl_psx:54404
+  0: 9131
+  0: <i32>::saturating_mul:36241
+   1: <i32>::checked_mul:18078
+    1: <i32>::overflowing_mul:8910
+     1: 8910
+    2: core::intrinsics::unlikely:9168
+     1: 9168
+   1.1: <i32>::checked_mul:18163
+    1.1: <i32>::overflowing_mul:9111
+     1: 9111
+    2.1: core::intrinsics::unlikely:9052
+     1.1: 9052
+  0.1: 9032
+ 58.1: psx_goldsrc::emit::warp_cell_edge_over:82201
+  1: <i32 as core::cmp::Ord>::max @hl_psx:11706
+   4: 5875
+   4.2: 5831
+  4: <u32 as core::cmp::Ord>::max @hl_psx:3360
+   4.4: 3360
+  5: <u32 as core::cmp::Ord>::min @hl_psx:3314
+   4: 3314
+  6: 5755
+  6: <i32 as core::cmp::Ord>::min @hl_psx:11652
+   4.1: <i32 as core::cmp::PartialOrd>::lt:5784
+    0.4: 5784
+   4.2: 5868
+  6: <u32 as core::cmp::Ord>::min @hl_psx:5721
+   4.5: 5721
+  6.2: 5790
+  7: psx_engine::tess::error_level:34903
+   4: <u32 as core::cmp::Ord>::min @hl_psx:5772
+    4: 5772
+   5: <u32 as core::cmp::Ord>::min @hl_psx:5829
+    4.2: 5829
+   8: <u32>::abs_diff:5781
+    6: 5781
+   8.1: 5945
+   9: 5796
+   10: 5780
+ 58.3: psx_goldsrc::emit::warp_cell_edge_over:77288
+  1: <i32 as core::cmp::Ord>::max @hl_psx:10863
+   4: 5468
+   4.2: 5395
+  4: <u32 as core::cmp::Ord>::max @hl_psx:3227
+   4.4: 3227
+  5: <u32 as core::cmp::Ord>::min @hl_psx:3168
+   4: 3168
+  6: 5464
+  6: <i32 as core::cmp::Ord>::min @hl_psx:10758
+   4.1: <i32 as core::cmp::PartialOrd>::lt:5374
+    0.4: 5374
+   4.2: 5384
+  6: <u32 as core::cmp::Ord>::min @hl_psx:5508
+   4.5: 5508
+  6.2: 5444
+  7: psx_engine::tess::error_level:32856
+   4: <u32 as core::cmp::Ord>::min @hl_psx:5516
+    4: 5516
+   5: <u32 as core::cmp::Ord>::min @hl_psx:5434
+    4.2: 5434
+   8: <u32>::abs_diff:5492
+    6: 5492
+   8.1: 5446
+   9: 5507
+   10: 5461
+ 59: 8887
+ 59: psx_goldsrc::emit::emit_soft_cell::<hl_psx::GameEmit>::{closure#5} @hl_psx:27321
+  0: <i32>::saturating_mul:27321
+   1: <i32>::checked_mul:18234
+    1: <i32>::overflowing_mul:9106
+     1: 9106
+    2: core::intrinsics::unlikely:9128
+     1: 9128
+   1.1: <i32>::checked_mul:9087
+    2.1: core::intrinsics::unlikely:9087
+     1.1: 9087
+ 59.1: psx_goldsrc::emit::warp_cell_edge_over:85038
+  1: <i32 as core::cmp::Ord>::max @hl_psx:11890
+   4: 5969
+   4.2: 5921
+  4: <u32 as core::cmp::Ord>::max @hl_psx:3553
+   4.4: 3553
+  5: <u32 as core::cmp::Ord>::min @hl_psx:3872
+   4: 3872
+  6: 6031
+  6: <i32 as core::cmp::Ord>::min @hl_psx:11724
+   4.1: <i32 as core::cmp::PartialOrd>::lt:5842
+    0.4: 5842
+   4.2: 5882
+  6: <u32 as core::cmp::Ord>::min @hl_psx:5945
+   4.5: 5945
+  6.2: 6036
+  7: psx_engine::tess::error_level:35987
+   4: <u32 as core::cmp::Ord>::min @hl_psx:5970
+    4: 5970
+   5: <u32 as core::cmp::Ord>::min @hl_psx:6005
+    4.2: 6005
+   8: <u32>::abs_diff:6006
+    6: 6006
+   8.1: 6008
+   9: 6032
+   10: 5966
+ 59.3: psx_goldsrc::emit::warp_cell_edge_over:80308
+  1: <i32 as core::cmp::Ord>::max @hl_psx:11464
+   4: 5758
+   4.2: 5706
+  4: <u32 as core::cmp::Ord>::max @hl_psx:3246
+   4.4: 3246
+  5: <u32 as core::cmp::Ord>::min @hl_psx:3743
+   4: 3743
+  6: 5830
+  6: <i32 as core::cmp::Ord>::min @hl_psx:11280
+   4.1: <i32 as core::cmp::PartialOrd>::lt:5602
+    0.4: 5602
+   4.2: 5678
+  6: <u32 as core::cmp::Ord>::min @hl_psx:5677
+   4.5: 5677
+  6.2: 5713
+  7: psx_engine::tess::error_level:33355
+   4: <u32 as core::cmp::Ord>::min @hl_psx:5737
+    4: 5737
+   5: <u32 as core::cmp::Ord>::min @hl_psx:5767
+    4.2: 5767
+   8: <u32>::abs_diff:5757
+    6: 5757
+   8.1: 5684
+   9: 5682
+   10: 4728
+ 65: 5760
+ 65: <psx_engine::render::PrimitivePacketArena>::remaining:11858
+  1: 977
+  1: <psx_engine::render::PrimitivePacketArena>::capacity:4426
+   1: 974
+   1.1: 500
+   1.2: 2952
+  1: <usize>::saturating_sub:3010
+   1: 3010
+  1.1: 478
+  1.2: 2967
+ 65.1: 3344
+ 65.2: 4807
+ 65.3: 1006
+ 65.4: 478
+ 65.5: 2929
+ 68: 991
+ 68: <i32>::saturating_mul:2980
+  1: <i32>::checked_mul:2980
+   2: core::intrinsics::unlikely:2980
+    1: 2980
+ 68.4: 2991
+ 69: psx_goldsrc::emit::soft_cell_mid:10588
+  1: 1341
+  3: 1292
+  4: 1314
+  5: 1341
+  8: 1335
+  9: 1312
+  10: 1319
+  12: 1334
+ 70: psx_goldsrc::emit::soft_cell_mid:10538
+  1: 1311
+  3: 1287
+  4: 1314
+  5: 1314
+  8: 1335
+  9: 1319
+  10: 1317
+  12: 1341
+ 71: 1334
+ 73: 1299
+ 75: 1323
+ 79: 1331
+ 81: 1314
+ 89: <i32>::saturating_mul:2647
+  1.1: <i32>::checked_mul:2647
+   2.1: core::intrinsics::unlikely:2647
+    1.1: 2647
+ 89.1: 2606
+ 90: psx_goldsrc::emit::soft_cell_mid:7065
+  1: 915
+  3: 859
+  4: 860
+  5: 915
+  8: 876
+  9: 877
+  10: 881
+  12: 882
+ 91: psx_goldsrc::emit::soft_cell_mid:6904
+  1: 874
+  3: 833
+  4: 874
+  5: 860
+  8: 865
+  9: 862
+  10: 860
+  12: 876
+ 92: 915
+ 94: 868
+ 96: 892
+ 100: 855
+ 102: 840
+ 110: psx_goldsrc::emit::soft_cell_mid:18192
+  1: 2294
+  3: 2315
+  4: 2223
+  5: 2321
+  8: 2248
+  9: 2237
+  10: 2230
+  12: 2324
+ 111: psx_goldsrc::emit::soft_cell_mid:18147
+  1: 2324
+  3: 2221
+  4: 2232
+  5: 2249
+  8: 2287
+  9: 2253
+  10: 2310
+  12: 2271
+ 112: psx_goldsrc::emit::soft_cell_mid:18148
+  1: 2309
+  3: 2234
+  4: 2321
+  5: 2279
+  8: 2221
+  9: 2221
+  10: 2253
+  12: 2310
+ 113: psx_goldsrc::emit::soft_cell_mid:18134
+  1: 2234
+  3: 2234
+  4: 2321
+  5: 2249
+  8: 2271
+  9: 2294
+  10: 2280
+  12: 2251
+ 114: psx_goldsrc::emit::soft_cell_mid:18255
+  1: 2234
+  3: 2324
+  4: 2280
+  5: 2279
+  8: 2294
+  9: 2211
+  10: 2324
+  12: 2309
+ 115: 2310
+ 117: 2287
+ 119: 2324
+ 123: 2305
+ 125: 2266
+ 131: 2322
+ 133: 2307
+ 139: 2286
+ 141: 2257
+ 150: 4767
+ 151.1: 18596
+compiler_builtins::mem::memmove:1137350:11945
+ 0: 11945
+ 2: 12254
+ 65152: <usize>::wrapping_sub:12076
+  1: 12076
+ 65153: 12328
+ 65156: compiler_builtins::mem::impls::copy_forward:817729
+  89: 12557
+  92: 2044
+  93: compiler_builtins::mem::impls::copy_forward::copy_forward_bytes:8511
+   1: <*mut u8>::wrapping_add @compiler_builtins:1979
+    4: <*mut u8>::wrapping_offset @compiler_builtins:1979
+     5: 1979
+   2.2: 2195
+   3: 2219
+   5: <*const u8>::wrapping_add @compiler_builtins:2118
+    4: <*const u8>::wrapping_offset @compiler_builtins:2118
+     5.1: 2118
+  95: <*const u8>::wrapping_add @compiler_builtins:2071
+   4.1: <*const u8>::wrapping_offset @compiler_builtins:2071
+    5: 2071
+  96: 2164
+  98: 2053
+  99: 2113
+  100: 2039
+  101: compiler_builtins::mem::impls::copy_forward::copy_forward_aligned_words:86600
+   5.1: 28854
+   6: 28927
+   7: <*mut usize>::wrapping_add @compiler_builtins:28819
+    4.4: <*mut usize>::wrapping_offset @compiler_builtins:28819
+     5.5: 28819
+  104: compiler_builtins::mem::impls::copy_forward::copy_forward_misaligned_words:522947
+   14: 1243
+   14: compiler_builtins::mem::impls::load_aligned_end_partial:8849
+    7: 1266
+    12: compiler_builtins::mem::impls::load_chunk_aligned::<u8> @compiler_builtins:2266
+     7: 1323
+     8: 943
+    13: compiler_builtins::mem::impls::load_chunk_aligned::<u16> @compiler_builtins:4027
+     7.3: 1366
+     8.1: 956
+     8.1: <*const usize>::wrapping_byte_add @compiler_builtins:807
+      1.2: <*const u8>::wrapping_add @compiler_builtins:807
+       4.2: <*const u8>::wrapping_offset @compiler_builtins:807
+        5.2: 807
+     8.1: <*mut usize>::wrapping_byte_add @compiler_builtins:898
+      1.2: <*mut u8>::wrapping_add @compiler_builtins:898
+       4.2: <*mut u8>::wrapping_offset @compiler_builtins:898
+        5.2: 898
+    16: 1290
+   16: <*mut usize>::wrapping_add @compiler_builtins:1295
+    4.1: <*mut usize>::wrapping_offset @compiler_builtins:1295
+     5.1: 1295
+   16.1: 100220
+   17: <*mut usize>::wrapping_add @compiler_builtins:100234
+    4.2: <*mut usize>::wrapping_offset @compiler_builtins:100234
+     5.3: 100234
+   18: 100277
+   20: 100379
+   26: 100180
+   33: compiler_builtins::mem::impls::load_aligned_partial:8956
+    7: 1297
+    10: compiler_builtins::mem::impls::load_chunk_aligned::<u16> @compiler_builtins:2300
+     7.3: 1386
+     8.1: 914
+    11: compiler_builtins::mem::impls::load_chunk_aligned::<u8> @compiler_builtins:3148
+     7.6: 1295
+     8.2: 911
+     8.2: <*const usize>::wrapping_byte_add @compiler_builtins:942
+      1.2: <*const u8>::wrapping_add @compiler_builtins:942
+       4.2: <*const u8>::wrapping_offset @compiler_builtins:942
+        5.2: 942
+    13: 897
+    14: 1314
+   35: 1314
+  108: 2046
+  110: compiler_builtins::mem::impls::copy_forward::copy_forward_bytes:172584
+   1.1: <*mut u8>::wrapping_add @compiler_builtins:10295
+    4.7: <*mut u8>::wrapping_offset @compiler_builtins:10295
+     5.1: 10295
+   2.4: 10267
+   3.1: 50024
+   4.1: <*mut u8>::wrapping_add @compiler_builtins:51155
+    4.8: <*mut u8>::wrapping_offset @compiler_builtins:51155
+     5.7: 51155
+   5.1: <*const u8>::wrapping_add @compiler_builtins:50843
+    4.3: <*const u8>::wrapping_offset @compiler_builtins:50843
+     5.3: 50843
+ 65158: compiler_builtins::mem::impls::copy_backward:271018
+  94: 2
+  97: 1
+  98: compiler_builtins::mem::impls::copy_backward::copy_backward_bytes:6
+   1: <*mut u8>::wrapping_sub @compiler_builtins:2
+    4: <*mut u8>::wrapping_offset @compiler_builtins:2
+     5.1: 2
+   2.2: 2
+   3: <*mut u8>::wrapping_sub @compiler_builtins:1
+    4.1: <*mut u8>::wrapping_offset @compiler_builtins:1
+     5.4: 1
+   5: 1
+  101: 1
+  104: 2
+  106: compiler_builtins::mem::impls::copy_backward::copy_backward_aligned_words:43751
+   5.1: 14585
+   6: <*mut usize>::wrapping_sub @compiler_builtins:14581
+    4.4: <*mut usize>::wrapping_offset @compiler_builtins:14581
+     5.6: 14581
+   8: 14585
+  109: compiler_builtins::mem::impls::copy_backward::copy_backward_misaligned_words:227242
+   13: <*const u8>::wrapping_byte_sub @compiler_builtins:1
+    1: <*const u8>::wrapping_sub @compiler_builtins:1
+     4: <*const u8>::wrapping_offset @compiler_builtins:1
+      5: 1
+   14: compiler_builtins::mem::impls::load_aligned_partial:6
+    7: 1
+    10: compiler_builtins::mem::impls::load_chunk_aligned::<u16> @compiler_builtins:2
+     8.1: 2
+    11: compiler_builtins::mem::impls::load_chunk_aligned::<u8> @compiler_builtins:3
+     7.6: 1
+     8.2: 1
+     8.2: <*const usize>::wrapping_byte_add @compiler_builtins:1
+      1.2: <*const u8>::wrapping_add @compiler_builtins:1
+       4.2: <*const u8>::wrapping_offset @compiler_builtins:1
+        5.2: 1
+   16.1: 56807
+   18: 56801
+   20: 56819
+   27: 56785
+   32: <*mut usize>::wrapping_sub @compiler_builtins:1
+    4.3: <*mut usize>::wrapping_offset @compiler_builtins:1
+     5.2: 1
+   33: 1
+   33: compiler_builtins::mem::impls::load_aligned_end_partial:19
+    9: <*const usize>::wrapping_byte_add @compiler_builtins:1
+     1: <*const u8>::wrapping_add @compiler_builtins:1
+      4: <*const u8>::wrapping_offset @compiler_builtins:1
+       5: 1
+    12: compiler_builtins::mem::impls::load_chunk_aligned::<u8> @compiler_builtins:13
+     7: 12
+     8: 1
+    13: compiler_builtins::mem::impls::load_chunk_aligned::<u16> @compiler_builtins:2
+     7.3: 1
+     8.1: <*const usize>::wrapping_byte_add @compiler_builtins:1
+      1.2: <*const u8>::wrapping_add @compiler_builtins:1
+       4.2: <*const u8>::wrapping_offset @compiler_builtins:1
+        5.2: 1
+    16: 3
+   35: 2
+  111: <*mut u8>::wrapping_sub @compiler_builtins:4
+   4.6: <*mut u8>::wrapping_offset @compiler_builtins:4
+    5.7: 4
+  113: 2
+  115: compiler_builtins::mem::impls::copy_backward::copy_backward_bytes:7
+   1.1: <*mut u8>::wrapping_sub @compiler_builtins:3
+    4.7: <*mut u8>::wrapping_offset @compiler_builtins:3
+     5.2: 3
+   2.4: 2
+   5.1: 2
+hl_psx::phys::recurse:713188:5432
+ 8: 46932
+ 11: 46902
+ 12: 4608
+ 12.1: 59
+ 12.2: 4409
+ 13: 54
+ 15: 4337
+ 19: 42325
+ 23: <hl_psx::map::Map>::clipnode:0
+ 24: hl_psx::phys::plane_delta:230445
+  1: 42179
+  2: hl_psx::phys::dot_q5:7978
+   1: 7978
+  6: 34086
+  6: <[i32]>::get_unchecked::<usize> @hl_psx:34688
+   7: <usize as core::slice::index::SliceIndex<[i32]>>::get_unchecked @hl_psx:34688
+    14: 34688
+  7: hl_psx::phys::axial_dot_q5:69482
+   1: 34594
+   1: <i32>::wrapping_shl:34888
+    4: <i32>::unchecked_shl:34888
+     11: 34888
+  9: <i32>::wrapping_sub:42032
+   1: 42032
+ 25: 34629
+ 25: hl_psx::phys::plane_delta:112028
+  2: hl_psx::phys::dot_q5:7740
+   1: 7740
+  6: 34734
+  6: <[i32]>::get_unchecked::<usize> @hl_psx:34822
+   7: <usize as core::slice::index::SliceIndex<[i32]>>::get_unchecked @hl_psx:34822
+    14: 34822
+  7: hl_psx::phys::axial_dot_q5:34732
+   1: <i32>::wrapping_shl:34732
+    4: <i32>::unchecked_shl:34732
+     11: 34732
+ 26: 42163
+ 27: 42619
+ 36: 42213
+ 36.2: 244
+ 53: 41949
+ 59: hl_psx::phys::crossing_frac:3960
+  5: 779
+  10: <i32 as core::cmp::Ord>::clamp:807
+   9: 807
+  10: <i32>::wrapping_div:1609
+   1: <i32>::overflowing_div:1609
+    2: core::intrinsics::unlikely:818
+     1: 818
+    5.3: 791
+  10: <i32>::wrapping_mul:765
+   1: 765
+ 60: 799
+ 61: hl_psx::phys::lerp_q12:3257
+  1: 840
+  2: 800
+  3: 814
+  4: 803
+ 106: 567
+ 110: hl_psx::phys::plane_normal:1326
+  1.1: 584
+  3.1: 367
+  5.1: hl_psx::phys::plane_normal_q12:375
+   10: hl_psx::phys::plane_normal_q12::component:375
+    1.1: 77
+    1.2: 73
+    2: 81
+    2.3: 77
+    2.6: 67
+ 111: 569
+ 111.3: 562
+ 112: 568
+ 115: 5664
+hl_psx::emit_world_loop_tri:960681:15792
+ 0: 15808
+ 10: 15653
+ 14: hl_psx::proj_vert:31714
+  1: 15839
+  1.1: 15875
+ 15: hl_psx::proj_vert:31600
+  1: 15809
+  1.1: 15791
+ 16: hl_psx::proj_vert:31575
+  1: 15685
+  1.1: 15890
+ 18: hl_psx::scratch_get:212182
+  1: psx_goldsrc::emit::words::projected_soa_get:77964
+   1: <*const u32>::add @hl_psx:15826
+    34: 15826
+   1: <*const u32>::read @hl_psx:15540
+    5: core::ptr::read::<u32> @hl_psx:15540
+     39: 15540
+   3: 7485
+   4: 7559
+   5: <*const u16>::add @hl_psx:15870
+    34: 15870
+   5: <*const u16>::read @hl_psx:15684
+    5.1: core::ptr::read::<u16> @hl_psx:15684
+     39: 15684
+  1.1: psx_goldsrc::emit::words::projected_soa_get:71322
+   1.1: <*const u32>::add @hl_psx:15588
+    34: 15588
+   1.1: <*const u32>::read @hl_psx:15573
+    5.2: core::ptr::read::<u32> @hl_psx:15573
+     39: 15573
+   3: 7613
+   4: 1054
+   5.1: <*const u16>::add @hl_psx:15762
+    34: 15762
+   5.1: <*const u16>::read @hl_psx:15732
+    5.3: core::ptr::read::<u16> @hl_psx:15732
+     39: 15732
+  1.2: psx_goldsrc::emit::words::projected_soa_get:62896
+   1.2: <*const u32>::add @hl_psx:15552
+    34: 15552
+   1.2: <*const u32>::read @hl_psx:15781
+    5.4: core::ptr::read::<u32> @hl_psx:15781
+     39: 15781
+   5.2: <*const u16>::add @hl_psx:15826
+    34: 15826
+   5.2: <*const u16>::read @hl_psx:15737
+    5.5: core::ptr::read::<u16> @hl_psx:15737
+     39: 15737
+ 19: 640
+ 19: <hl_psx::tri_core::TriCore as psx_rt::scratchpad::StackEntry>::enter:605617
+  10: 15740
+  11: 14530
+  13: 342
+  13: psx_goldsrc::render::tri_outside_band:88258
+   1: psx_engine::projection::triangle_outside_common_plane:73820
+    1: psx_engine::projection::screen_outcode:55459
+     3: 14120
+     4: 13970
+     5: 13674
+     6: 13695
+    2: 14025
+    5: 503
+    5: psx_engine::projection::screen_outcode:1851
+     3.1: 527
+     4.1: 511
+     5.1: 414
+     6.1: 399
+    6: 492
+    6: psx_engine::projection::screen_outcode:1156
+     3.2: 325
+     4.2: 346
+     5.2: 251
+     6.2: 234
+    6.2: 334
+   3: 13890
+   4: 548
+  18: 623
+  20: hl_psx::emit_proj_fast_tri::{closure#0} @hl_psx:27614
+   0: 13814
+   0.2: 13800
+  25: 13548
+  26: 13574
+  27: 13517
+  29: 13442
+  29: psx_goldsrc::emit::words::culled:13591
+   3: 13591
+  32: 8787
+  35: hl_psx::tex_slot_ptr:8627
+   1: <*const hl_psx::vram::TexSlot>::add @hl_psx:8627
+    34: 8627
+  36: 8703
+  41: 8763
+  41.1: 8689
+  41.1: hl_psx::off_display::<3> @hl_psx:43482
+   5: 8720
+   6: 8720
+   7: 8577
+   8: 8741
+   11: 8724
+  41.2: 1070
+  41.2: psx_goldsrc::emit::words::tri_fits_gpu:4020
+   2: <i16 as core::cmp::Ord>::min @hl_psx:769
+    4: 769
+   3: <i16 as core::cmp::Ord>::max @hl_psx:600
+    4.1: 600
+   6: <i16 as core::cmp::Ord>::min @hl_psx:1157
+    4.5: 1157
+   7: <i16 as core::cmp::Ord>::max @hl_psx:673
+    4.4: 673
+   9: 821
+  44: hl_psx::world_order_key:115462
+   1: 7589
+   2: psx_goldsrc::ordering::world_order_key::<640> @hl_psx:77133
+    4: 7706
+    5: 7608
+    5: <psx_goldsrc::ordering::PrimitiveDepths>::representative:23006
+     1: 7679
+     2: 7635
+     6.3: 7692
+    5: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:7772
+     1: <usize as core::cmp::Ord>::clamp:7772
+      9: 7772
+    7: 7604
+    11: 7720
+    16: 7732
+    16.1: 16
+    17: <usize>::saturating_sub:285
+     1: 285
+    21: psx_goldsrc::ordering::clamp_otz::<640> @hl_psx:7684
+     1.1: <usize as core::cmp::Ord>::clamp:7684
+      9.3: 7684
+   15: 7718
+   16: 7709
+   16: <i32 as core::cmp::Ord>::max @hl_psx:7649
+    4: 7649
+   17: <i32 as core::cmp::Ord>::clamp:7664
+    9: 7664
+  46: 7555
+  48: hl_psx::fog_world_rgb:82709
+   1: 7605
+   2: 17
+   4: 7717
+   5: hl_psx::fog_rgb_word_no_flash:27352
+    1: 7725
+    2: 7377
+    8: 2486
+    11: 2008
+    16: 1933
+    16: <u32>::wrapping_mul:1950
+     1: 1950
+    17: 1979
+    17: <u32>::wrapping_mul:1894
+     1: 1894
+   6: hl_psx::fog_rgb_word_no_flash:19633
+    2: 7761
+    8: 2450
+    11: 1932
+    16: 1897
+    16: <u32>::wrapping_mul:1890
+     1: 1890
+    17: 1890
+    17: <u32>::wrapping_mul:1813
+     1: 1813
+   7: hl_psx::fog_rgb_word_no_flash:20385
+    2: 7677
+    8: 2508
+    11: 2061
+    16: 2026
+    16: <u32>::wrapping_mul:2029
+     1: 2029
+    17: 2040
+    17: <u32>::wrapping_mul:2044
+     1: 2044
+  49: 7737
+  50: 7666
+  53: 7686
+  57: 7803
+  57: hl_psx::sway_uv3:15509
+   1: 7696
+   1: <hl_psx::EmitPolicy>::wave:7584
+    1: 7584
+   4: hl_psx::sway_uv:229
+    9: 229
+  71: 7749
+  71: psx_goldsrc::emit::words::tri_fits_gpu:29835
+   2: <i16 as core::cmp::Ord>::min @hl_psx:7676
+    4: 7676
+   3: <i16 as core::cmp::Ord>::max @hl_psx:4290
+    4.1: 4290
+   6: <i16 as core::cmp::Ord>::min @hl_psx:7657
+    4.5: 7657
+   7: <i16 as core::cmp::Ord>::max @hl_psx:4386
+    4.4: 4386
+   9: 5826
+  72: 67
+  75: 73
+  80: hl_psx::emit_packet_of:0
+  85: hl_psx::push_tri_uv_words_packed:0
+  90: 7626
+  91: hl_psx::emit_packet_of:0
+  96: 1220
+ 24.2: 15892
+hl_psx::emit_submodel_face:979066:8797
+ 0: 9035
+ 9: 8860
+ 14: 8984
+ 14: <hl_psx::map::Map>::face_is_loop:35847
+  2: 9045
+  4: 8928
+  4: <*const u8>::add @hl_psx:8881
+   34: 8881
+  5: <*const u8>::read @hl_psx:8993
+   5: core::ptr::read::<u8> @hl_psx:8993
+    39: 8993
+ 17: <hl_psx::map::Map>::face_tex:8092
+  5: <*const u8>::read @hl_psx:8092
+   5.1: core::ptr::read::<u8> @hl_psx:8092
+    39.1: 8092
+ 17: hl_psx::map::tex_anim_display:32526
+  2: 8143
+  3: 8131
+  3: <[[u8; 256]]>::get_unchecked::<usize> @hl_psx:8192
+   7: <usize as core::slice::index::SliceIndex<[[u8; 256]]>>::get_unchecked @hl_psx:8192
+    14: 8192
+  4: <[u8]>::get_unchecked::<usize> @hl_psx:8060
+   7.1: <usize as core::slice::index::SliceIndex<[u8]>>::get_unchecked @hl_psx:8060
+    14: 8060
+ 18: 8179
+ 23: <hl_psx::map::Map>::loop_corners4:157384
+  3: 4741
+  3: <hl_psx::map::Map>::dynamic_loop_active:4753
+   1: 4753
+  5: <hl_psx::map::Map>::loop_vert:327
+   1: <hl_psx::map::Map>::loop_vert_static:213
+    1: <hl_psx::map::Map>::loopvert_o:25
+     1: 25
+    3: <*const u32>::read @hl_psx:30
+     5: core::ptr::read::<u32> @hl_psx:30
+      39: 30
+    3: <*const u8>::add @hl_psx:32
+     34: 32
+    4: 30
+    4: <*const u8>::add @hl_psx:35
+     34: 35
+    5: 30
+    7: <*const u32>::add @hl_psx:31
+     34: 31
+   2: 22
+   2: <hl_psx::map::Map>::apply_dynamic_loop_light:92
+    4: 24
+    5: 35
+    6: 33
+  6: 33
+  6: <hl_psx::map::Map>::loop_vert:239
+   1.1: <hl_psx::map::Map>::loop_vert_static:212
+    1: <hl_psx::map::Map>::loopvert_o:36
+     1: 36
+    3: <*const u32>::read @hl_psx:32
+     5: core::ptr::read::<u32> @hl_psx:32
+      39: 32
+    3: <*const u8>::add @hl_psx:24
+     34: 24
+    4: 28
+    4: <*const u8>::add @hl_psx:31
+     34: 31
+    5: 27
+    7: <*const u32>::add @hl_psx:34
+     34: 34
+   2.1: <hl_psx::map::Map>::apply_dynamic_loop_light:27
+    6: 27
+  7: 38
+  7: <hl_psx::map::Map>::loop_vert:208
+   1.2: <hl_psx::map::Map>::loop_vert_static:175
+    1: <hl_psx::map::Map>::loopvert_o:21
+     1: 21
+    3: <*const u32>::read @hl_psx:36
+     5: core::ptr::read::<u32> @hl_psx:36
+      39: 36
+    3: <*const u8>::add @hl_psx:17
+     34: 17
+    4: 32
+    4: <*const u8>::add @hl_psx:16
+     34: 16
+    5: 23
+    7: <*const u32>::add @hl_psx:30
+     34: 30
+   2.2: <hl_psx::map::Map>::apply_dynamic_loop_light:33
+    6: 33
+  8: 33
+  8: <hl_psx::map::Map>::loop_vert:223
+   1.3: <hl_psx::map::Map>::loop_vert_static:193
+    1: <hl_psx::map::Map>::loopvert_o:32
+     1: 32
+    3: <*const u32>::read @hl_psx:32
+     5: core::ptr::read::<u32> @hl_psx:32
+      39: 32
+    3: <*const u8>::add @hl_psx:28
+     34: 28
+    4: 21
+    4: <*const u8>::add @hl_psx:33
+     34: 33
+    5: 17
+    7: <*const u32>::add @hl_psx:30
+     34: 30
+   2.3: <hl_psx::map::Map>::apply_dynamic_loop_light:30
+    6: 30
+  12: <hl_psx::map::Map>::loop_vert_static:33200
+   1: <hl_psx::map::Map>::loopvert_o:4713
+    1: 4713
+   3: <*const u32>::read @hl_psx:4729
+    5: core::ptr::read::<u32> @hl_psx:4729
+     39: 4729
+   3: <*const u8>::add @hl_psx:4806
+    34: 4806
+   4: 4696
+   4: <*const u8>::add @hl_psx:4818
+    34: 4818
+   5: 4679
+   7: <*const u32>::add @hl_psx:4759
+    34: 4759
+  13: 4735
+  13: <hl_psx::map::Map>::loop_vert_static:33053
+   1: <hl_psx::map::Map>::loopvert_o:4736
+    1: 4736
+   3: <*const u32>::read @hl_psx:4679
+    5: core::ptr::read::<u32> @hl_psx:4679
+     39: 4679
+   3: <*const u8>::add @hl_psx:4824
+    34: 4824
+   4: 4722
+   4: <*const u8>::add @hl_psx:4745
+    34: 4745
+   5: 4653
+   7: <*const u32>::add @hl_psx:4694
+    34: 4694
+  14: 4761
+  14: <hl_psx::map::Map>::loop_vert_static:33170
+   1: <hl_psx::map::Map>::loopvert_o:4709
+    1: 4709
+   3: <*const u32>::read @hl_psx:4646
+    5: core::ptr::read::<u32> @hl_psx:4646
+     39: 4646
+   3: <*const u8>::add @hl_psx:4785
+    34: 4785
+   4: 4845
+   4: <*const u8>::add @hl_psx:4735
+    34: 4735
+   5: 4697
+   7: <*const u32>::add @hl_psx:4753
+    34: 4753
+  15: 4854
+  15: <hl_psx::map::Map>::loop_vert_static:33016
+   1: <hl_psx::map::Map>::loopvert_o:4713
+    1: 4713
+   3: <*const u32>::read @hl_psx:4780
+    5: core::ptr::read::<u32> @hl_psx:4780
+     39: 4780
+   3: <*const u8>::add @hl_psx:4716
+    34: 4716
+   4: 4669
+   4: <*const u8>::add @hl_psx:4673
+    34: 4673
+   5: 4677
+   7: <*const u32>::add @hl_psx:4788
+    34: 4788
+ 25: hl_psx::proj_submodel_vert:23222
+  1: 4819
+  1.1: 4924
+  2: 1975
+  2: hl_psx::scratch_set:9561
+   1: psx_goldsrc::emit::words::projected_soa_set:7619
+    1: <*mut u32>::add @hl_psx:1953
+     34: 1953
+    2: <*mut u32>::write @hl_psx:1879
+     5: core::ptr::write::<u32> @hl_psx:1879
+      23: 1879
+    3: <*mut u16>::add @hl_psx:1883
+     34: 1883
+    3: <*mut u16>::write @hl_psx:1904
+     5.1: core::ptr::write::<u16> @hl_psx:1904
+      23: 1904
+   5: 1942
+  3: 1943
+ 27: 4747
+ 28: hl_psx::scratch_get:23893
+  1: psx_goldsrc::emit::words::projected_soa_get:23893
+   1: <*const u32>::add @hl_psx:4812
+    34.3: 4812
+   1: <*const u32>::read @hl_psx:4638
+    5.2: core::ptr::read::<u32> @hl_psx:4638
+     39.2: 4638
+   2: 4818
+   5: <*const u16>::add @hl_psx:4827
+    34.3: 4827
+   5: <*const u16>::read @hl_psx:4798
+    5.3: core::ptr::read::<u16> @hl_psx:4798
+     39.2: 4798
+ 29: hl_psx::scratch_get:23959
+  1.1: psx_goldsrc::emit::words::projected_soa_get:23959
+   1.1: <*const u32>::add @hl_psx:4828
+    34.3: 4828
+   1.1: <*const u32>::read @hl_psx:4862
+    5.4: core::ptr::read::<u32> @hl_psx:4862
+     39.2: 4862
+   2: 4759
+   5.1: <*const u16>::add @hl_psx:4683
+    34.3: 4683
+   5.1: <*const u16>::read @hl_psx:4827
+    5.5: core::ptr::read::<u16> @hl_psx:4827
+     39.2: 4827
+ 30: hl_psx::scratch_get:23722
+  1.2: psx_goldsrc::emit::words::projected_soa_get:23722
+   1.2: <*const u32>::add @hl_psx:4771
+    34.3: 4771
+   1.2: <*const u32>::read @hl_psx:4727
+    5.6: core::ptr::read::<u32> @hl_psx:4727
+     39.2: 4727
+   2: 4792
+   5.2: <*const u16>::add @hl_psx:4771
+    34.3: 4771
+   5.2: <*const u16>::read @hl_psx:4661
+    5.7: core::ptr::read::<u16> @hl_psx:4661
+     39.2: 4661
+ 31: hl_psx::scratch_get:10909
+  1.3: psx_goldsrc::emit::words::projected_soa_get:10909
+   1.3: <*const u32>::read @hl_psx:2992
+    5.8: core::ptr::read::<u32> @hl_psx:2992
+     39.2: 2992
+   2: 4866
+   5.3: <*const u16>::read @hl_psx:3051
+    5.9: core::ptr::read::<u16> @hl_psx:3051
+     39.2: 3051
+ 33: 4883
+ 39: 3626
+ 40: 3278
+ 40: <psx_engine::render::PrimitivePacketArena>::remaining:9778
+  1: 3174
+  1: <psx_engine::render::PrimitivePacketArena>::capacity:3366
+   1: 3366
+  1: <usize>::saturating_sub:3238
+   1: 3238
+ 41: <core::slice::iter::Iter<psx_gte::scene::Projected> as core::iter::traits::iterator::Iterator>::all::<hl_psx::emit_submodel_face::{closure#0}> @hl_psx:6428
+  6: 3324
+  6: hl_psx::emit_submodel_face::{closure#0} @hl_psx:3104
+   0: 3104
+ 42: <core::slice::iter::Iter<psx_gte::scene::Projected> as core::iter::traits::iterator::Iterator>::any::<hl_psx::emit_submodel_face::{closure#1}> @hl_psx:2963
+  6: 2963
+ 43.1: 628
+ 45: 1830
+ 45: hl_psx::emit_submodel_face::{closure#2} @hl_psx:2485
+  0: 1856
+  0.1: 629
+ 45: psx_goldsrc::emit::words::culled_soft:9839
+  1: 1849
+  1: <psx_math::wide::Wide>::mul:1765
+   1: <i64>::wrapping_mul:1765
+    1: 1765
+  1: <psx_math::wide::Wide>::mul_sub:1808
+   1: <i64>::wrapping_mul:1808
+    1: 1808
+  1.1: 698
+  1.1: <psx_math::wide::Wide>::mul:602
+   1.1: <i64>::wrapping_mul:602
+    1.1: 602
+  1.1: <psx_math::wide::Wide>::mul_sub:680
+   1.1: <i64>::wrapping_mul:680
+    1.1: 680
+  2: <psx_math::wide::Wide>::is_negative:1787
+   1: 1787
+  2.1: <psx_math::wide::Wide>::is_negative:650
+   1.1: 650
+ 47: 1156
+ 47: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::any::<hl_psx::emit_submodel_face::{closure#3}> @hl_psx:1221
+  12: 1221
+ 57: 143
+ 59: 140
+ 62: 3590
+ 68: 3561
+ 77: 3595
+ 83: 3458
+ 95.1: 11432
+ 96: 21
+ 96: <hl_psx::map::Map>::loop_render_tri:113495
+  4: <hl_psx::map::Map>::dynamic_loop_active:11396
+   1: 11396
+  5: <hl_psx::map::Map>::loop_vert:189
+   1.1: <hl_psx::map::Map>::loop_vert_static:54
+    3: <*const u32>::read @hl_psx:8
+     5: core::ptr::read::<u32> @hl_psx:8
+      39: 8
+    4: 20
+    5: 7
+    7: <*const u32>::add @hl_psx:19
+     34: 19
+   1.2: <hl_psx::map::Map>::loop_vert_static:45
+    3: <*const u32>::read @hl_psx:11
+     5: core::ptr::read::<u32> @hl_psx:11
+      39: 11
+    4: 8
+    5: 14
+    7: <*const u32>::add @hl_psx:12
+     34: 12
+   2: <hl_psx::map::Map>::apply_dynamic_loop_light:53
+    4: 21
+    5: 15
+    6: 17
+   2.1: <hl_psx::map::Map>::apply_dynamic_loop_light:14
+    6: 14
+   2.2: <hl_psx::map::Map>::apply_dynamic_loop_light:23
+    6: 23
+  9: <hl_psx::map::Map>::loop_vert_static:45330
+   3: <*const u32>::read @hl_psx:11381
+    5: core::ptr::read::<u32> @hl_psx:11381
+     39: 11381
+   4: 11312
+   5: 11230
+   7: <*const u32>::add @hl_psx:11407
+    34: 11407
+  10: <hl_psx::map::Map>::loop_vert_static:45160
+   3: <*const u32>::read @hl_psx:11318
+    5: core::ptr::read::<u32> @hl_psx:11318
+     39: 11318
+   4: 11299
+   5: 11189
+   7: <*const u32>::add @hl_psx:11354
+    34: 11354
+  13: 11420
+ 97: hl_psx::emit_submodel_loop_tri:269395
+  12: hl_psx::proj_submodel_vert:33156
+   1: 11391
+   1.1: 11509
+   2: 1429
+   2: hl_psx::scratch_set:7322
+    1: psx_goldsrc::emit::words::projected_soa_set:5856
+     1: <*mut u32>::add @hl_psx:1441
+      34: 1441
+     2: <*mut u32>::write @hl_psx:1445
+      5: core::ptr::write::<u32> @hl_psx:1445
+       23: 1445
+     3: <*mut u16>::add @hl_psx:1500
+      34: 1500
+     3: <*mut u16>::write @hl_psx:1470
+      5.1: core::ptr::write::<u16> @hl_psx:1470
+       23: 1470
+    5: 1466
+   3: 1505
+  13: hl_psx::proj_submodel_vert:58597
+   1: 11337
+   1.1: 11534
+   2: 5153
+   2: hl_psx::scratch_set:25431
+    1: psx_goldsrc::emit::words::projected_soa_set:20365
+     1: <*mut u32>::add @hl_psx:5092
+      34: 5092
+     2: <*mut u32>::write @hl_psx:5052
+      5: core::ptr::write::<u32> @hl_psx:5052
+       23: 5052
+     3: <*mut u16>::add @hl_psx:5022
+      34: 5022
+     3: <*mut u16>::write @hl_psx:5199
+      5.1: core::ptr::write::<u16> @hl_psx:5199
+       23: 5199
+    5: 5066
+   3: 5142
+  14: hl_psx::proj_submodel_vert:31682
+   1: 11506
+   1.1: 11485
+   2: 1266
+   2: hl_psx::scratch_set:6187
+    1: psx_goldsrc::emit::words::projected_soa_set:4941
+     1: <*mut u32>::add @hl_psx:1274
+      34: 1274
+     2: <*mut u32>::write @hl_psx:1142
+      5: core::ptr::write::<u32> @hl_psx:1142
+       23: 1142
+     3: <*mut u16>::add @hl_psx:1253
+      34: 1253
+     3: <*mut u16>::write @hl_psx:1272
+      5.1: core::ptr::write::<u16> @hl_psx:1272
+       23: 1272
+    5: 1246
+   3: 1238
+  15: hl_psx::scratch_get:134421
+   1: psx_goldsrc::emit::words::projected_soa_get:46260
+    1: <*const u32>::add @hl_psx:11375
+     34: 11375
+    1: <*const u32>::read @hl_psx:11094
+     5: core::ptr::read::<u32> @hl_psx:11094
+      39: 11094
+    2: 11293
+    5: <*const u16>::add @hl_psx:1274
+     34: 1274
+    5: <*const u16>::read @hl_psx:11224
+     5.1: core::ptr::read::<u16> @hl_psx:11224
+      39: 11224
+   1.1: psx_goldsrc::emit::words::projected_soa_get:56457
+    1.1: <*const u32>::add @hl_psx:11344
+     34: 11344
+    1.1: <*const u32>::read @hl_psx:11295
+     5.2: core::ptr::read::<u32> @hl_psx:11295
+      39: 11295
+    2: 11271
+    5.1: <*const u16>::add @hl_psx:11202
+     34: 11202
+    5.1: <*const u16>::read @hl_psx:11345
+     5.3: core::ptr::read::<u16> @hl_psx:11345
+      39: 11345
+   1.2: psx_goldsrc::emit::words::projected_soa_get:31704
+    1.2: <*const u32>::read @hl_psx:10133
+     5.4: core::ptr::read::<u32> @hl_psx:10133
+      39: 10133
+    2: 11455
+    5.2: <*const u16>::read @hl_psx:10116
+     5.5: core::ptr::read::<u16> @hl_psx:10116
+      39: 10116
+  16: 11539
+ 102: 822
+ 102: <hl_psx::map::Map>::face_bounds:0
+ 103: 816
+ 104: 291
+ 104: <[i32; 3] as core::cmp::PartialEq>::eq @hl_psx:11
+  1: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:11
+   4: 11
+ 105: <[i32; 3] as core::cmp::PartialEq>::eq @hl_psx:15
+  1.1: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:15
+   4.1: 15
+ 105.1: 9
+ 105.3: 11
+ 106: 835
+ 108.1: 4421
+ 108.2: 357
+ 116: 4442
+ 116.1: 106
+ 117: 105
+ 117: <hl_psx::map::Map>::tri_uv_words:382
+  1: <hl_psx::map::Map>::tri_word:183
+   2: <*const u8>::add @hl_psx:86
+    34.2: 86
+   3: 97
+  2: <hl_psx::map::Map>::tri_word:98
+   3: 98
+  3: 101
+ 118: 114
+ 118: <hl_psx::map::Map>::tri_uv_words:487
+  1.1: <hl_psx::map::Map>::tri_word:287
+   2: 112
+   2.2: <*const u8>::add @hl_psx:92
+    34.2: 92
+   3: 83
+  2.1: <hl_psx::map::Map>::tri_word:97
+   3: 97
+  3: 103
+ 119: 118
+ 119.1: 95
+ 120: 82
+ 120: hl_psx::is_intro_tram_floor_quad:993
+  4: <hl_psx::map::Map>::vert:338
+   1: 85
+   10: <*const u8>::add @hl_psx:73
+    34: 73
+   11: <*const i16>::read @hl_psx:180
+    5.2: core::ptr::read::<i16> @hl_psx:87
+     39: 87
+    5.3: core::ptr::read::<i16> @hl_psx:93
+     39: 93
+  8: <i32 as core::cmp::Ord>::min @hl_psx:85
+   4: 85
+  8.6: 74
+  9: <i32 as core::cmp::Ord>::max @hl_psx:86
+   4: 86
+  9.6: 81
+  13: 72
+  13: <[i32; 3] as core::cmp::PartialEq>::eq @hl_psx:187
+   1: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:87
+    4: 87
+   1.1: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:10
+    4.1: 10
+   1.2: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:65
+    4.2: 65
+   1.3: <i32 as core::array::equality::SpecArrayEq<i32, 3>>::spec_eq @hl_psx:25
+    4.3: 25
+  13.1: 11
+  13.2: 59
+ 121: 22
+ 122: <hl_psx::EmitPolicy>::with_tram_grid:12
+  1: 12
+ 123: 22
+ 126: 17
+ 134: 18
+ 141: hl_psx::emit_submodel_tri:114955
+  7: 4427
+  10: <hl_psx::map::Map>::tri_idx:12921
+   1: <hl_psx::map::Map>::tri_word:8580
+    2: <*const u8>::add @hl_psx:4299
+     34: 4299
+    3: 4281
+   4: 4341
+  12: hl_psx::proj_submodel_vert:12437
+   1: 4432
+   1.1: 4379
+   2: 543
+   2: hl_psx::scratch_set:2560
+    1: psx_goldsrc::emit::words::projected_soa_set:2027
+     1: <*mut u32>::add @hl_psx:504
+      34: 504
+     2: <*mut u32>::write @hl_psx:502
+      5: core::ptr::write::<u32> @hl_psx:502
+       23: 502
+     3: <*mut u16>::add @hl_psx:522
+      34: 522
+     3: <*mut u16>::write @hl_psx:499
+      5.1: core::ptr::write::<u16> @hl_psx:499
+       23: 499
+    5: 533
+   3: 523
+  13: hl_psx::proj_submodel_vert:15384
+   1: 4360
+   1.1: 4404
+   2: 1001
+   2: hl_psx::scratch_set:4676
+    1: psx_goldsrc::emit::words::projected_soa_set:3704
+     1: <*mut u32>::add @hl_psx:908
+      34: 908
+     2: <*mut u32>::write @hl_psx:941
+      5: core::ptr::write::<u32> @hl_psx:941
+       23: 941
+     3: <*mut u16>::add @hl_psx:941
+      34: 941
+     3: <*mut u16>::write @hl_psx:914
+      5.1: core::ptr::write::<u16> @hl_psx:914
+       23: 914
+    5: 972
+   3: 943
+  14: hl_psx::proj_submodel_vert:16342
+   1: 4335
+   1.1: 4384
+   2: 1107
+   2: hl_psx::scratch_set:5444
+    1: psx_goldsrc::emit::words::projected_soa_set:4335
+     1: <*mut u32>::add @hl_psx:1084
+      34: 1084
+     2: <*mut u32>::write @hl_psx:1071
+      5: core::ptr::write::<u32> @hl_psx:1071
+       23: 1071
+     3: <*mut u16>::add @hl_psx:1106
+      34: 1106
+     3: <*mut u16>::write @hl_psx:1074
+      5.1: core::ptr::write::<u16> @hl_psx:1074
+       23: 1074
+    5: 1109
+   3: 1072
+  15: hl_psx::scratch_get:42744
+   1: psx_goldsrc::emit::words::projected_soa_get:18101
+    1: <*const u32>::add @hl_psx:4397
+     34: 4397
+    1: <*const u32>::read @hl_psx:4372
+     5: core::ptr::read::<u32> @hl_psx:4372
+      39: 4372
+    4: 557
+    5: <*const u16>::add @hl_psx:4284
+     34: 4284
+    5: <*const u16>::read @hl_psx:4491
+     5.1: core::ptr::read::<u16> @hl_psx:4491
+      39: 4491
+   1.1: psx_goldsrc::emit::words::projected_soa_get:17923
+    1.1: <*const u32>::add @hl_psx:4288
+     34: 4288
+    1.1: <*const u32>::read @hl_psx:4327
+     5.2: core::ptr::read::<u32> @hl_psx:4327
+      39: 4327
+    4: 640
+    5.1: <*const u16>::add @hl_psx:4358
+     34: 4358
+    5.1: <*const u16>::read @hl_psx:4310
+     5.3: core::ptr::read::<u16> @hl_psx:4310
+      39: 4310
+   1.2: psx_goldsrc::emit::words::projected_soa_get:6720
+    1.2: <*const u32>::read @hl_psx:3279
+     5.4: core::ptr::read::<u32> @hl_psx:3279
+      39: 3279
+    3: 213
+    5.2: <*const u16>::read @hl_psx:3228
+     5.5: core::ptr::read::<u16> @hl_psx:3228
+      39: 3228
+  19: 4446
+  30: 4368
+  31: 48
+  31: hl_psx::cached_world_uv_words:103
+   1: <hl_psx::map::Map>::tri_uv_words:103
+    1: <hl_psx::map::Map>::tri_word:26
+     3.1: 26
+    2: <hl_psx::map::Map>::tri_word:34
+     3.1: 34
+    3: 43
+  32: 56
+  40: 444
+  40: hl_psx::cached_world_uv_words:1235
+   1.1: <hl_psx::map::Map>::tri_uv_words:1235
+    1.1: <hl_psx::map::Map>::tri_word:397
+     3.2: 397
+    2.1: <hl_psx::map::Map>::tri_word:436
+     3.2: 436
+    3.1: 402
+ 149: 4187
+ 158.1: 9017
+hl_psx::emit_world_face_patches:316681:23535
+ 0: 23744
+ 15: 23333
+ 16: 23730
+ 23: hl_psx::map::tex_anim_display:93452
+  2: 23080
+  3: 23420
+  3: <[[u8; 256]]>::get_unchecked::<usize> @hl_psx:23523
+   7: <usize as core::slice::index::SliceIndex<[[u8; 256]]>>::get_unchecked @hl_psx:23523
+    14: 23523
+  4: <[u8]>::get_unchecked::<usize> @hl_psx:23429
+   7.1: <usize as core::slice::index::SliceIndex<[u8]>>::get_unchecked @hl_psx:23429
+    14: 23429
+ 25: <hl_psx::EmitPolicy>::with_local_depth:23602
+  1: 23602
+ 29: <*mut hl_psx::QuadCtx>::write @hl_psx:23663
+  5: core::ptr::write::<hl_psx::QuadCtx> @hl_psx:23663
+   23: 23663
+ 42: 29173
+ 43: 28775
+ 52: 23545
+ 53: 23664
+hl_psx::project_hmd7_model_inner:814043:359
+ 0: 445
+ 12: 424
+ 13: 429
+ 14.2: 5
+ 18: 388
+ 28: <psx_asset::hmd8::Model>::vertex_words:4361
+  1: 383
+  6: 436
+  6: <usize>::saturating_sub:394
+   1: 394
+  7: 365
+  8: psx_asset::hmd8::fits:436
+   1: 436
+  9: 372
+  9: psx_asset::hmd8::fits:409
+   1.4: 409
+  10.1: 414
+  11: <usize>::wrapping_add:373
+   1.1: 373
+  12: <usize>::is_multiple_of:392
+   3.1: 392
+  20.3: 387
+ 29: <u8 as core::cmp::Ord>::min @hl_psx:395
+  4: 395
+ 33.1: 10646
+ 34: <psx_asset::hmd8::Model>::bone_range:75412
+  2: 10703
+  3: psx_asset::hmd8::fits:10977
+   1: 10977
+  24: 10864
+  24.1: 10900
+  25: 10814
+  25.1: 10498
+  27.2: 10656
+ 36: 10738
+ 39: 10040
+ 44: 10104
+ 45: psx_gte::scene::load_rotation:49316
+  12: 9913
+  12.1: 9956
+  12.2: 9727
+  12.3: 9803
+  12.4: 9917
+ 46: psx_gte::scene::load_translation:29647
+  65502: 9803
+  65502.1: 9821
+  65502.2: 10023
+ 52: <usize>::saturating_add:9640
+  1: 9640
+ 53: <usize as core::cmp::Ord>::min @hl_psx:10204
+  4.2: 10204
+ 54: <usize as core::cmp::Ord>::min @hl_psx:10153
+  4.4: 10153
+ 55: <usize as core::cmp::Ord>::min @hl_psx:10113
+  4.6: 10113
+ 56: <psx_asset::hmd8::VertexWords>::slice:40126
+  2: <[u32]>::get::<core::ops::range::Range<usize>> @hl_psx:30080
+   4: <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[u32]>>::get @hl_psx:30080
+    2: <usize>::checked_sub:10012
+     10: 10012
+    3: 10013
+    6: core::slice::index::get_offset_len_noubcheck::<u32> @hl_psx:10055
+     7: 10055
+  3: <[i16]>::get::<core::ops::range::Range<usize>> @hl_psx:10046
+   4.1: <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[i16]>>::get @hl_psx:10046
+    6.1: core::slice::index::get_offset_len_noubcheck::<i16> @hl_psx:10046
+     7.1: 10046
+ 57: <psx_asset::hmd8::VertexWords>::triples:30012
+  6: <[u32]>::as_chunks::<3> @hl_psx:20031
+   2: 10042
+   5: <[u32]>::split_at_unchecked @hl_psx:9989
+    15: <*const u32>::add @hl_psx:9989
+     34: 9989
+  7: <[i16]>::as_chunks::<3> @hl_psx:9981
+   5.1: <[i16]>::split_at_unchecked @hl_psx:9981
+    15.1: <*const i16>::add @hl_psx:9981
+     34: 9981
+ 58.1: <core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::slice::iter::Iter<[u32; 3]>, core::slice::iter::Iter<[i16; 3]>>, <psx_asset::hmd8::VertexWords>::triples::{closure#0}> as core::iter::traits::iterator::Iterator>::next @hl_psx:153499
+  1: <core::iter::adapters::zip::Zip<core::slice::iter::Iter<[u32; 3]>, core::slice::iter::Iter<[i16; 3]>> as core::iter::traits::iterator::Iterator>::next @hl_psx:38517
+   1: <core::iter::adapters::zip::Zip<core::slice::iter::Iter<[u32; 3]>, core::slice::iter::Iter<[i16; 3]>> as core::iter::adapters::zip::ZipImpl<core::slice::iter::Iter<[u32; 3]>, core::slice::iter::Iter<[i16; 3]>>>::next @hl_psx:38517
+    1: 38517
+  1: <core::option::Option<(&[u32; 3], &[i16; 3])>>::map::<[psx_asset::hmd8::GteVertexWords; 3], &mut <psx_asset::hmd8::VertexWords>::triples::{closure#0}> @hl_psx:114982
+   5: <&mut <psx_asset::hmd8::VertexWords>::triples::{closure#0} as core::ops::function::FnOnce<((&[u32; 3], &[i16; 3]),)>>::call_once @hl_psx:114982
+    1: <psx_asset::hmd8::VertexWords>::triples::{closure#0} @hl_psx:114982
+     2: 38310
+     3: 38163
+     4: 38509
+ 59: hl_psx::project_hmd7_triangle_words:38605
+  14: 38605
+ 60: psx_goldsrc::emit::words::projected_soa_set:75999
+  2: <*mut u32>::write @hl_psx:38084
+   5: core::ptr::write::<u32> @hl_psx:38084
+    23: 38084
+  3: <*mut u16>::write @hl_psx:37915
+   5.1: core::ptr::write::<u16> @hl_psx:37915
+    23: 37915
+ 61: psx_goldsrc::emit::words::projected_soa_set:76218
+  2.1: <*mut u32>::write @hl_psx:38111
+   5.2: core::ptr::write::<u32> @hl_psx:38111
+    23: 38111
+  3.1: <*mut u16>::write @hl_psx:38107
+   5.3: core::ptr::write::<u16> @hl_psx:38107
+    23: 38107
+ 62: psx_goldsrc::emit::words::projected_soa_set:76610
+  2.2: <*mut u32>::write @hl_psx:38277
+   5.4: core::ptr::write::<u32> @hl_psx:38277
+    23: 38277
+  3.2: <*mut u16>::write @hl_psx:38333
+   5.5: core::ptr::write::<u16> @hl_psx:38333
+    23: 38333
+ 65: <psx_asset::hmd8::VertexWords>::iter:30062
+  3: <core::slice::iter::Iter<u32> as core::iter::traits::iterator::Iterator>::zip::<&[i16]> @hl_psx:30062
+   5: <core::iter::adapters::zip::Zip<core::slice::iter::Iter<u32>, core::slice::iter::Iter<i16>>>::new @hl_psx:30062
+    1: <core::iter::adapters::zip::Zip<core::slice::iter::Iter<u32>, core::slice::iter::Iter<i16>> as core::iter::adapters::zip::ZipImpl<core::slice::iter::Iter<u32>, core::slice::iter::Iter<i16>>>::new @hl_psx:30062
+     1: <core::slice::iter::Iter<u32> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size @hl_psx:9999
+      4: <core::slice::iter::Iter<u32> as core::iter::traits::iterator::Iterator>::size_hint @hl_psx:9999
+       65375: <core::ptr::non_null::NonNull<u32>>::offset_from_unsigned @hl_psx:9999
+        5: <*mut u32>::offset_from_unsigned @hl_psx:9999
+         5: <*const u32>::offset_from_unsigned @hl_psx:9999
+          28: 9999
+     1: core::cmp::min::<usize> @hl_psx:10096
+      1: <usize as core::cmp::Ord>::min @hl_psx:10096
+       4: 10096
+     1.1: <core::slice::iter::Iter<i16> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size @hl_psx:9967
+      4: <core::slice::iter::Iter<i16> as core::iter::traits::iterator::Iterator>::size_hint @hl_psx:9967
+       65375: <core::ptr::non_null::NonNull<i16>>::offset_from_unsigned @hl_psx:9967
+        5: <*mut i16>::offset_from_unsigned @hl_psx:9967
+         5: <*const i16>::offset_from_unsigned @hl_psx:9967
+          28: 9967
+ 65.1: <core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::slice::iter::Iter<u32>, core::slice::iter::Iter<i16>>, <psx_asset::hmd8::VertexWords>::iter::{closure#0}> as core::iter::traits::iterator::Iterator>::next @hl_psx:19667
+  1.1: <core::iter::adapters::zip::Zip<core::slice::iter::Iter<u32>, core::slice::iter::Iter<i16>> as core::iter::traits::iterator::Iterator>::next @hl_psx:9848
+   1.1: <core::iter::adapters::zip::Zip<core::slice::iter::Iter<u32>, core::slice::iter::Iter<i16>> as core::iter::adapters::zip::ZipImpl<core::slice::iter::Iter<u32>, core::slice::iter::Iter<i16>>>::next @hl_psx:9848
+    1: 9848
+  1.1: <core::option::Option<(&u32, &i16)>>::map::<psx_asset::hmd8::GteVertexWords, &mut <psx_asset::hmd8::VertexWords>::iter::{closure#0}> @hl_psx:9819
+   5.1: <&mut <psx_asset::hmd8::VertexWords>::iter::{closure#0} as core::ops::function::FnOnce<((&u32, &i16),)>>::call_once @hl_psx:9819
+    1.1: <psx_asset::hmd8::VertexWords>::iter::{closure#0} @hl_psx:9819
+     0: 9819
+ 66: psx_goldsrc::emit::words::projected_soa_set:19608
+  2.3: <*mut u32>::write @hl_psx:9712
+   5.6: core::ptr::write::<u32> @hl_psx:9712
+    23.1: 9712
+  3.3: <*mut u16>::write @hl_psx:9896
+   5.7: core::ptr::write::<u16> @hl_psx:9896
+    23.1: 9896
+ 70: psx_gte::scene::project_vertex_scheduled:9929
+  3: psx_gte::scene::project_vertex_mips:9929
+   7: 9929
+ 79: <psx_asset::hmd8::Model>::vertex_gte_words:436
+  1: <psx_asset::hmd8::Model>::vert_in_blob:436
+   1: 436
+ 93: <psx_asset::hmd8::Model>::vertex:396
+  1: <psx_asset::hmd8::Model>::vert_in_blob:396
+   1: 396
+ 98: 416
+hl_psx::vram::upload_one:933475:97
+ 9: 98
+ 11: 3
+ 16: <psx_vram::TextureWindowAtlas<21>>::reserve_empty_page @hl_psx:9
+  1.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:2
+   1: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:2
+    1: 2
+  2.1: <core::slice::iter::Iter<u32> as core::iter::traits::iterator::Iterator>::all::<<psx_vram::TextureWindowAtlas<21>>::reserve_empty_page::{closure#0}> @hl_psx:5
+   6: 5
+  3: <[u32]>::fill @hl_psx:2
+   4: <[u32] as core::slice::specialize::SpecFill<u32>>::spec_fill:2
+    8: 2
+ 17: 1
+ 21: <psx_vram::TextureWindowAtlas<21>>::allocate @hl_psx:281433
+  1: <psx_vram::TextureWindowAtlas<21>>::allocate_with_usable_rows @hl_psx:281433
+   12: 92
+   12: <core::option::Option<usize> as core::ops::try_trait::Try>::branch @hl_psx:92
+    1: 92
+   13: 92
+   13: <core::option::Option<usize> as core::ops::try_trait::Try>::branch @hl_psx:99
+    1.1: 99
+   16: <usize>::checked_sub:224
+    6.1: 101
+    10.1: 123
+   18.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:940
+    1: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:940
+     1: 436
+     4: <usize as core::iter::range::Step>::forward_unchecked:504
+      2: <usize>::unchecked_add:504
+       12: 504
+   20.1: 4001
+   22.1: 38949
+   23.1: psx_vram::texture_region_free:196255
+    8: <[u32; 32] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @psx_vram:38873
+     1: <[u32] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @psx_vram:38873
+      1: <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[u32]>>::index @psx_vram:38873
+       2: <usize>::checked_sub:38873
+        6: 38873
+    8.1: <core::slice::iter::Iter<u32> as core::iter::traits::iterator::Iterator>::next @psx_vram:38677
+     23: 38677
+    9: 39666
+    9: <&u32 as core::ops::bit::BitAnd<u32>>::bitand:79039
+     1: 39482
+     1: <u32 as core::ops::bit::BitAnd>::bitand:39557
+      0: 39557
+   25: psx_vram::texture_region_mark:1571
+    8.1: <core::slice::iter::IterMut<u32> as core::iter::traits::iterator::Iterator>::next @psx_vram:1062
+     23: 530
+     23: <core::ptr::non_null::NonNull<u32> as core::cmp::PartialEq>::eq @psx_vram:532
+      1: 532
+    9: 509
+   34: <u8 as core::convert::TryFrom<usize>>::try_from:185
+    1.1: 91
+    4.1: 94
+   35: <u8 as core::convert::TryFrom<usize>>::try_from:93
+    1.2: 93
+   40: 38840
+ 24: 104
+ 25: 86
+ 25.3: 3
+ 37: hl_psx::vram::rect_fits_vram:191
+  1: 97
+  4: 94
+ 37.1: 93
+ 41: 101
+ 41.1: 101
+ 45: 1
+ 48: <psx_vram::ClutRowAllocator<32>>::alloc @hl_psx:637383
+  2: 288
+  3: <usize as core::cmp::Ord>::min @hl_psx:296
+   4: 296
+  3.3: 284
+  7.1: <core::iter::adapters::enumerate::Enumerate<core::slice::iter::IterMut<psx_math::wide::Mask64>> as core::iter::traits::iterator::Iterator>::next @hl_psx:5362
+   1: <core::slice::iter::IterMut<psx_math::wide::Mask64> as core::iter::traits::iterator::Iterator>::next @hl_psx:3477
+    23: 1513
+    28: <core::ptr::non_null::NonNull<psx_math::wide::Mask64>>::add @hl_psx:1964
+     8: 1964
+   3: 1885
+  9.2: 104514
+  10: <psx_math::wide::Mask64>::shl_by:105417
+   4: 105417
+  11: 105365
+  11: <psx_math::wide::Mask64>::and:104989
+   1: 104989
+  11: <psx_math::wide::Mask64>::is_empty:104817
+   1: 104817
+  12: 303
+  12: <psx_math::wide::Mask64>::or:300
+   1: 300
+  13: 317
+  13: <psx_vram::Clut>::new:595
+   2: 296
+   3: 299
+  15: 104536
+ 49: 296
+ 60: 101
+ 60.1: 91
+ 62: 98
+ 63: <psx_vram::Clut>::uv_word:1
+  3.1: 1
+ 65: <psx_vram::Clut>::uv_word:188
+  1: 88
+  3: 100
+ 67: 98
+ 71: <psx_gpu::material::TextureWindow>::power_of_two_tile:1177
+  2: 115
+  6: 108
+  10: 101
+  10: <u8>::is_multiple_of:95
+   3.1: 95
+  14: 80
+  14: <u8>::is_multiple_of:87
+   3.4: 87
+  20: 103
+  24: 94
+  27: 94
+  28: 94
+  29: 94
+  30: 112
+ 74: 93
+ 74.2: <core::slice::iter::Iter<u8> as core::iter::traits::iterator::Iterator>::all::<hl_psx::vram::upload_one::{closure#0}> @hl_psx:11524
+  5: <core::slice::iter::Iter<u8> as core::iter::traits::iterator::Iterator>::next @hl_psx:5762
+   23: 5762
+  6: 5762
+ 77: 101
+ 77.1: 100
+psx_goldsrc::fx::submit_list:914746:898
+ 0: 984
+ 1: psx_goldsrc::driver::with::<(), hl_psx::submit_list::{closure#0}> @hl_psx:912838
+  2: hl_psx::submit_list::{closure#0} @hl_psx:912838
+   0: psx_gpu::chain::submit_raw:912838
+    2: psx_gpu::chain::submit_async_raw:15611
+     3: psx_gpu::chain::start_walk:15611
+      5: psx_io::dma::wait_done:2782
+       4: psx_io::dma::is_busy:1892
+        1: 929
+        1: psx_io::dma::control:963
+         2: psx_io::read_u32:963
+          3: core::ptr::read_volatile::<u32> @hl_psx:963
+           11: 963
+       4.1: 890
+      11: psx_io::gpu::write_display_control:2710
+       1: 910
+       1: psx_io::gpu::handoff::is_slow:966
+        3: 966
+       8: psx_io::write_u32:834
+        3.2: core::ptr::write_volatile::<u32> @hl_psx:834
+         11.1: 834
+      12: psx_io::dma::enable_channel:6451
+       1: psx_io::irq::without_interrupts::<(), psx_io::dma::enable_channel::{closure#0}> @hl_psx:6451
+        3: psx_io::irq::disable_cpu_interrupts:1849
+         11: 936
+         25: 913
+        4: psx_io::dma::enable_channel::{closure#0} @hl_psx:2713
+         2: psx_io::read_u32:902
+          3.1: core::ptr::read_volatile::<u32> @hl_psx:902
+           11.2: 902
+         5: 906
+         5: psx_io::write_u32:905
+          3.3: core::ptr::write_volatile::<u32> @hl_psx:905
+           11.2: 905
+        6: psx_io::irq::restore_cpu_interrupts:1889
+         2: 921
+         6: 968
+      18: psx_io::dma::start:3668
+       11: psx_io::dma::raw::set_address:1890
+        1: 946
+        5: psx_io::write_u32:944
+         3: core::ptr::write_volatile::<u32> @hl_psx:944
+          11: 944
+       12: psx_io::dma::raw::set_size:918
+        2: psx_io::write_u32:918
+         3.1: core::ptr::write_volatile::<u32> @hl_psx:918
+          11: 918
+       16: psx_io::dma::raw::set_control:860
+        2: psx_io::write_u32:860
+         3.2: core::ptr::write_volatile::<u32> @hl_psx:860
+          11: 860
+    3: psx_gpu::chain::wait:897227
+     1: psx_gpu::chain::wait_walk:897227
+      1: psx_io::dma::wait_done:897227
+       4: psx_io::dma::is_busy:448561
+        1: 224286
+        1: psx_io::dma::control:224275
+         2: psx_io::read_u32:224275
+          3: core::ptr::read_volatile::<u32> @hl_psx:224275
+           11: 224275
+       4.1: 224345
+       5: 224321
+ 2: 924
+<psx_asset::hma1::Model>::decode_unpacked:879225:343
+ 0: 441
+ 1: <psx_asset::hma1::Model>::clip_off:787
+  1: 387
+  1: <usize as core::cmp::Ord>::min @psx_asset:400
+   4: 400
+ 9: 415
+ 10: 411
+ 13: 390
+ 14: 444
+ 16.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @psx_asset:25782
+  1: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @psx_asset:25782
+   1: 12923
+   1: <usize as core::cmp::PartialOrd>::lt:12859
+    0: 12859
+ 17: psx_asset::hma1::u8_at:12909
+  2: 12909
+ 18: 12827
+ 21: 12815
+ 22: 9509
+ 23: psx_asset::hma1::read12:3686
+  3: psx_asset::hma1::u16_at:635
+   3: 635
+  4: psx_asset::hma1::u16_at:590
+   3: 590
+  7: psx_asset::hma1::read12::{closure#0} @psx_asset:636
+   0: 636
+  8: psx_asset::hma1::read12::{closure#0} @psx_asset:598
+   0: 598
+  9: psx_asset::hma1::read12::{closure#0} @psx_asset:602
+   0: 602
+  10: psx_asset::hma1::read12::{closure#0} @psx_asset:625
+   0: 625
+ 24: 593
+ 27: psx_asset::hma1::read8:62207
+  4: psx_asset::hma1::i8_at:9199
+   2: 9199
+  5: 8737
+  5: psx_asset::hma1::i8_at:8914
+   2: 8914
+  6: 8866
+  6: psx_asset::hma1::i8_at:8894
+   2: 8894
+  7: 8750
+  7: psx_asset::hma1::i8_at:8847
+   2: 8847
+ 31: 3479
+ 32: 3034
+ 33: psx_asset::hma1::u8_at:6023
+  2.1: 2993
+  2.1: <*const u8>::add @psx_asset:3030
+   34.2: 3030
+ 37: 2941
+ 38: 3021
+ 40: psx_asset::hma1::i8_at:2971
+  2.1: 2971
+ 41: psx_asset::hma1::i8_at:3021
+  2.1: 3021
+ 42: psx_asset::hma1::i8_at:3001
+  2.1: 3001
+ 43: psx_asset::hma1::i8_at:2995
+  2.1: 2995
+ 45: 2943
+ 46: 2996
+ 46: psx_asset::hma1::u32_unaligned:6052
+  2: <*const u8>::add @psx_asset:3068
+   34.2: 3068
+  2: core::ptr::read_unaligned::<u32> @psx_asset:2984
+   9: core::ptr::copy_nonoverlapping::<u8> @psx_asset:2984
+    21: 2984
+ 47: 3042
+ 47: psx_asset::hma1::u32_unaligned:6041
+  2.1: <*const u8>::add @psx_asset:3018
+   34.2: 3018
+  2.1: core::ptr::read_unaligned::<u32> @psx_asset:3023
+   9.1: core::ptr::copy_nonoverlapping::<u8> @psx_asset:3023
+    21: 3023
+ 56: 2986
+ 57: <psx_asset::hma1::Model>::decode_unpacked::{closure#0} @psx_asset:12101
+  2: 3042
+  3: 2987
+  4: 3064
+  5: 3008
+ 57: psx_asset::hma1::lerp4:12139
+  2: 3041
+  3: 3099
+  4: 2969
+  5: 3030
+ 57.1: <psx_asset::hma1::Model>::decode_unpacked::{closure#0} @psx_asset:11968
+  2: 3003
+  3: 2964
+  4: 3031
+  5: 2970
+ 59: 430
+ 60: 400
+ 60: psx_asset::hma1::lerp4:1747
+  2.1: 448
+  3.1: 434
+  4.1: 430
+  5.1: 435
+ 60: psx_asset::hma1::read12:2956
+  3: psx_asset::hma1::u16_at:852
+   3: 440
+   3: <*const u8>::add @psx_asset:412
+    34: 412
+  4: psx_asset::hma1::u16_at:403
+   3: 403
+  7: psx_asset::hma1::read12::{closure#0} @psx_asset:420
+   0: 420
+  8: psx_asset::hma1::read12::{closure#0} @psx_asset:435
+   0: 435
+  9: psx_asset::hma1::read12::{closure#0} @psx_asset:417
+   0: 417
+  10: psx_asset::hma1::read12::{closure#0} @psx_asset:429
+   0: 429
+ 60.1: psx_asset::hma1::read12:2604
+  3: psx_asset::hma1::u16_at:451
+   3: 451
+  4: psx_asset::hma1::u16_at:419
+   3: 419
+  7: psx_asset::hma1::read12::{closure#0} @psx_asset:439
+   0: 439
+  8: psx_asset::hma1::read12::{closure#0} @psx_asset:448
+   0: 448
+  9: psx_asset::hma1::read12::{closure#0} @psx_asset:417
+   0: 417
+  10: psx_asset::hma1::read12::{closure#0} @psx_asset:430
+   0: 430
+ 61: 451
+ 64: 12441
+ 66: psx_asset::hma1::i16_at:12168
+  2: 12168
+ 68: psx_asset::hma1::i16_at:963
+  2.1: 492
+  2.3: <*const u8>::add @psx_asset:471
+   34.4: 471
+ 69: 469
+ 72: psx_asset::hma1::i16_at:717
+  2.2: 385
+  2.6: <*const u8>::add @psx_asset:332
+   34.5: 332
+ 73: psx_asset::hma1::u8_at:370
+  2.2: 370
+ 74: 400
+ 75: 374
+ 76: 353
+ 78: 8
+ 78: psx_asset::hma1::i16_at:13
+  2.3: 6
+  2.9: <*const u8>::add @psx_asset:7
+   34.6: 7
+ 79: psx_asset::hma1::i16_at:10
+  2.3: 10
+ 80: psx_asset::hma1::i16_at:8
+  2.3: 8
+ 83: psx_asset::hma1::i16_at:10
+  2.3: 10
+ 84: psx_asset::hma1::i16_at:10
+  2.3: 10
+ 85: psx_asset::hma1::i16_at:10
+  2.3: 10
+ 88: 6
+ 89: 6
+ 90: 2
+ 100: 339
+ 101: 350
+ 101: psx_asset::hma1::u32_unaligned:693
+  2.2: <*const u8>::add @psx_asset:320
+   34.7: 320
+  2.2: core::ptr::read_unaligned::<u32> @psx_asset:373
+   9.2: core::ptr::copy_nonoverlapping::<u8> @psx_asset:373
+    21.1: 373
+ 102: 373
+ 102: psx_asset::hma1::u32_unaligned:661
+  2.3: <*const u8>::add @psx_asset:345
+   34.7: 345
+  2.3: core::ptr::read_unaligned::<u32> @psx_asset:316
+   9.3: core::ptr::copy_nonoverlapping::<u8> @psx_asset:316
+    21.1: 316
+ 110: <psx_asset::hma1::Model>::decode_unpacked::{closure#1} @psx_asset:1087
+  2: 359
+  3: 378
+  4: 350
+ 112: 326
+ 113: 359
+ 114: 341
+ 117: 366
+ 120: 480
+ 121: 20
+ 124: psx_asset::hma1::quat_mul:153
+  5: 22
+  5: psx_asset::hma1::quat_mul::{closure#0} @psx_asset:18
+   0: 18
+  6: 19
+  6: psx_asset::hma1::quat_mul::{closure#0} @psx_asset:13
+   0: 13
+  7: 20
+  7: psx_asset::hma1::quat_mul::{closure#0} @psx_asset:19
+   0: 19
+  8: 20
+  8: psx_asset::hma1::quat_mul::{closure#0} @psx_asset:22
+   0: 22
+ 129: psx_asset::hma1::quat_to_mat:243954
+  2: 12942
+  6: <i32 as core::cmp::Ord>::clamp:12886
+   9: 12886
+  7: 13026
+  8: 12928
+  9: 12788
+  10: 12878
+  11: 12941
+  13: psx_asset::hma1::quat_to_mat::{closure#0} @psx_asset:12944
+   0: 12944
+  14: psx_asset::hma1::quat_to_mat::{closure#0} @psx_asset:12871
+   0: 12871
+  15: psx_asset::hma1::quat_to_mat::{closure#0} @psx_asset:13026
+   0: 13026
+  18: 12941
+  19: 12788
+  20: 12758
+  23: 12660
+  24: 12707
+  25: 12684
+  28: 12751
+  29: 12703
+  30: 12732
+ 130: psx_asset::hma1::u8_at:12814
+  2.3: 12814
+ 133: 12804
+ 134: 623
+ 136: 12277
+ 136: <[psx_asset::hma1::Affine]>::get_unchecked::<usize> @psx_asset:12188
+  7: <usize as core::slice::index::SliceIndex<[psx_asset::hma1::Affine]>>::get_unchecked @psx_asset:12188
+   14: 12188
+ 137: 12288
+ 138: psx_asset::hma1::load_rot:61248
+  2: psx_gte::scene::load_rotation:61248
+   12: 12131
+   12.1: 12317
+   12.2: 12311
+   12.3: 12240
+   12.4: 12249
+ 141: psx_asset::hma1::compose_loaded:234169
+  21: 12440
+  21: psx_asset::hma1::compose_loaded::{closure#1} @psx_asset:12422
+   3: psx_asset::hma1::mvmva_raw:12422
+    8: 12422
+  21: psx_asset::hma1::pack:12328
+   1: 12328
+  22: 12239
+  22: psx_asset::hma1::compose_loaded::{closure#1} @psx_asset:12381
+   3.1: psx_asset::hma1::mvmva_raw:12381
+    8.1: 12381
+  22: psx_asset::hma1::pack:12267
+   1: 12267
+  23: 12347
+  23: psx_asset::hma1::compose_loaded::{closure#1} @psx_asset:12440
+   3.2: psx_asset::hma1::mvmva_raw:12440
+    8.2: 12440
+  23: psx_asset::hma1::pack:12152
+   1: 12152
+  24: psx_asset::hma1::compose_loaded::{closure#1} @psx_asset:12267
+   3.3: psx_asset::hma1::mvmva_raw:12267
+    8.3: 12267
+  24: psx_asset::hma1::pack:12208
+   1: 12208
+  26: psx_asset::hma1::compose_loaded::{closure#0} @psx_asset:12283
+   0: 12283
+  26.1: 12381
+  27: 12303
+  27: psx_asset::hma1::compose_loaded::{closure#0} @psx_asset:12422
+   0: 12422
+  28: 12358
+  28: psx_asset::hma1::compose_loaded::{closure#0} @psx_asset:12328
+   0: 12328
+  29: 12261
+  29: psx_asset::hma1::compose_loaded::{closure#0} @psx_asset:12342
+   0: 12342
+ 145.2: 416
+hl_psx::camera_leaf:92637:3718
+ 1: 3766
+ 7: 54586
+ 13: 30592
+ 34: 3693
+psx_spu::dma_write:720485:109
+ 0: 130
+ 1: psx_spu::begin_dma_write:6233
+  5: 125
+  5: psx_spu::read_reg16:104
+   2: core::ptr::read_volatile::<u16> @psx_spu:104
+    11: 104
+  6: psx_spu::write_reg16:135
+   7: core::ptr::write_volatile::<u16> @psx_spu:135
+    11: 135
+  7: psx_spu::wait_spu_status:1000
+   3: 510
+   3: psx_spu::read_reg16:490
+    2.1: core::ptr::read_volatile::<u16> @psx_spu:490
+     11.1: 490
+  8: psx_spu::write_reg16:127
+   7.1: core::ptr::write_volatile::<u16> @psx_spu:127
+    11.1: 127
+  9: <psx_spu::SpuAddr>::register_value:108
+   1: 108
+  9: psx_spu::write_reg16:152
+   7.2: core::ptr::write_volatile::<u16> @psx_spu:152
+    11.1: 152
+  16: 96
+  16: psx_spu::write_reg16:140
+   7.3: core::ptr::write_volatile::<u16> @psx_spu:140
+    11.1: 140
+  17: psx_spu::wait_spu_status:4246
+   3.1: 2178
+   3.1: psx_spu::read_reg16:2068
+    2.2: core::ptr::read_volatile::<u16> @psx_spu:2068
+     11.2: 2068
+ 2: psx_spu::enable_dma_channel:810
+  1: psx_io::dma::enable_channel:810
+   1: psx_io::irq::without_interrupts::<(), psx_io::dma::enable_channel::{closure#0}> @psx_spu:810
+    3: psx_io::irq::disable_cpu_interrupts:244
+     11: 136
+     25: 108
+    4: psx_io::dma::enable_channel::{closure#0} @psx_spu:306
+     2: psx_io::read_u32:125
+      3: core::ptr::read_volatile::<u32> @psx_spu:125
+       11: 125
+     5: 101
+     5: psx_io::write_u32:80
+      3: core::ptr::write_volatile::<u32> @psx_spu:80
+       11: 80
+    6: psx_io::irq::restore_cpu_interrupts:260
+     2: 115
+     6: 145
+ 10.1: 147
+ 11: <u32 as core::cmp::Ord>::min @psx_spu:137
+  4: 137
+ 12: 160
+ 14: psx_spu::dma_block_size:412
+  1: 104
+  1: <u32>::is_multiple_of:93
+   3: 93
+  3: 97
+  5: 118
+ 15.1: 144
+ 17: psx_spu::send_dma_words:650900
+  1: <psx_io::periph::SpuDma>::write_counted:650900
+   6: psx_io::dma::start:352
+    11: psx_io::dma::raw::set_address:86
+     5: psx_io::write_u32:86
+      3: core::ptr::write_volatile::<u32> @psx_io:86
+       11: 86
+    12: psx_io::dma::raw::set_size:110
+     2: psx_io::write_u32:110
+      3.1: core::ptr::write_volatile::<u32> @psx_io:110
+       11: 110
+    16: psx_io::dma::raw::set_control:156
+     2: psx_io::write_u32:156
+      3.2: core::ptr::write_volatile::<u32> @psx_io:156
+       11: 156
+   10: psx_io::dma::size_blocks:145
+    1: 145
+   15: psx_io::dma::wait_or_abort:650403
+    1: psx_io::dma::wait_done:650403
+     4: psx_io::dma::is_busy:325298
+      1: 162589
+      1: psx_io::dma::control:162709
+       2: psx_io::read_u32:162709
+        3: core::ptr::read_volatile::<u32> @psx_io:162709
+         11: 162709
+     4.1: 162602
+     5: 162503
+ 18: 76
+ 20: psx_spu::end_dma_write:61181
+  1: psx_spu::wait_transfer_idle:61080
+   18.1: <core::ops::range::Range<u32> as core::iter::traits::iterator::Iterator>::next @psx_spu:3221
+    1: <core::ops::range::Range<u32> as core::iter::range::RangeIteratorImpl>::spec_next @psx_spu:3221
+     1: 1646
+     1: <u32 as core::cmp::PartialOrd>::lt:1575
+      0: 1575
+   19: 1698
+   19: psx_spu::read_reg16:1705
+    2: core::ptr::read_volatile::<u16> @psx_spu:1705
+     11: 1705
+   21: 1674
+   30.1: <core::ops::range::Range<u32> as core::iter::traits::iterator::Iterator>::next @psx_spu:26407
+    1.1: <core::ops::range::Range<u32> as core::iter::range::RangeIteratorImpl>::spec_next @psx_spu:26407
+     1.1: 26321
+     1.1: <u32 as core::cmp::PartialOrd>::lt:86
+      0.1: 86
+   31: psx_spu::read_reg16:26375
+    2.1: core::ptr::read_volatile::<u16> @psx_spu:26375
+     11.1: 26375
+  2: psx_spu::write_reg16:101
+   7: core::ptr::write_volatile::<u16> @psx_spu:101
+    11: 101
+ 21: 155
+hl_psx::emit_submodel_loop_tri_projected:61805:18483
+ 0: 18483
+ 9: 18561
+ 9.1: 4847
+ 16: 1404
+ 17.1: 18510
+hl_psx::emit_soft_quad_split:450436:5705
+ 0: 5795
+ 10: hl_psx::tex_slot_ptr:5792
+  1: <*const hl_psx::vram::TexSlot>::add @hl_psx:5792
+   34: 5792
+ 13: 5699
+ 13.1: 5634
+ 13.2: 5699
+ 18: 5318
+ 18: <psx_engine::render::PrimitivePacketArena>::remaining:15959
+  1: 5312
+  1: <psx_engine::render::PrimitivePacketArena>::capacity:5382
+   1: 5382
+  1: <usize>::saturating_sub:5265
+   1: 5265
+ 24: 5357
+ 25: 5421
+ 26: 5244
+ 27: 5416
+ 28: 5408
+ 29: 5244
+ 31: 5415
+ 31: hl_psx::proj_quad_verts:0
+ 32: 5413
+ 33: hl_psx::scratch_get:21154
+  1: psx_goldsrc::emit::words::projected_soa_get:21154
+   1: <*const u32>::add @hl_psx:5339
+    34.1: 5339
+   1: <*const u32>::read @hl_psx:5275
+    5: core::ptr::read::<u32> @hl_psx:5275
+     39: 5275
+   5: <*const u16>::add @hl_psx:5298
+    34.1: 5298
+   5: <*const u16>::read @hl_psx:5242
+    5.1: core::ptr::read::<u16> @hl_psx:5242
+     39: 5242
+ 34: hl_psx::scratch_get:21172
+  1.1: psx_goldsrc::emit::words::projected_soa_get:21172
+   1.1: <*const u32>::add @hl_psx:5343
+    34.1: 5343
+   1.1: <*const u32>::read @hl_psx:5337
+    5.2: core::ptr::read::<u32> @hl_psx:5337
+     39: 5337
+   5.1: <*const u16>::add @hl_psx:5250
+    34.1: 5250
+   5.1: <*const u16>::read @hl_psx:5242
+    5.3: core::ptr::read::<u16> @hl_psx:5242
+     39: 5242
+ 35: hl_psx::scratch_get:21128
+  1.2: psx_goldsrc::emit::words::projected_soa_get:21128
+   1.2: <*const u32>::add @hl_psx:5282
+    34.1: 5282
+   1.2: <*const u32>::read @hl_psx:5237
+    5.4: core::ptr::read::<u32> @hl_psx:5237
+     39: 5237
+   5.2: <*const u16>::add @hl_psx:5376
+    34.1: 5376
+   5.2: <*const u16>::read @hl_psx:5233
+    5.5: core::ptr::read::<u16> @hl_psx:5233
+     39: 5233
+ 36: hl_psx::scratch_get:21145
+  1.3: psx_goldsrc::emit::words::projected_soa_get:21145
+   1.3: <*const u32>::add @hl_psx:5314
+    34.1: 5314
+   1.3: <*const u32>::read @hl_psx:5276
+    5.6: core::ptr::read::<u32> @hl_psx:5276
+     39: 5276
+   5.3: <*const u16>::add @hl_psx:5314
+    34.1: 5314
+   5.3: <*const u16>::read @hl_psx:5241
+    5.7: core::ptr::read::<u16> @hl_psx:5241
+     39: 5241
+ 38: 5369
+ 39: 5395
+ 39: hl_psx::fog_rgb_word_no_flash:10808
+  1: 5417
+  2: 5385
+  11: 1
+  16: <u32>::wrapping_mul:1
+   1: 1
+  17: 2
+  17: <u32>::wrapping_mul:2
+   1: 2
+ 40: 5325
+ 40: hl_psx::fog_rgb_word_no_flash:5298
+  2: 5292
+  8: 2
+  11: 1
+  17: 2
+  17: <u32>::wrapping_mul:1
+   1: 1
+ 41: 5082
+ 41: hl_psx::fog_rgb_word_no_flash:5247
+  2: 5243
+  8: 1
+  11: 1
+  16: 1
+  17: 1
+ 42: 5329
+ 42: hl_psx::fog_rgb_word_no_flash:5333
+  2: 5327
+  8: 2
+  16: 1
+  16: <u32>::wrapping_mul:1
+   1: 1
+  17: 2
+ 44: 5344
+ 47: 5260
+ 48: 27
+ 54: 20
+ 54.1: 21
+ 54.2: 19
+ 54.3: 20
+ 55: hl_psx::emit_packet_of:0
+ 55.1: 20
+ 71: 5316
+ 73: 5282
+ 73.2: 21222
+ 75: 21243
+ 75.3: 19232
+ 76.1: 18679
+ 77.1: 7424
+ 77.3: 7516
+ 78: 7383
+ 101: 5382
+ 103: 5348
+ 114: 5353
+ 115: 5251
+ 115: <hl_psx::EmitPolicy>::with_far_key:5324
+  1: 5324
+ 115: <hl_psx::EmitPolicy>::with_local_depth:5137
+  4: 5137
+ 118: 5309
+ 118: <i32 as core::cmp::Ord>::max @hl_psx:16065
+  4: 5402
+  4.2: 5293
+  4.4: 5370
+ 118.1: 5201
+ 118.2: 5205
+ 123: 5350
+ 124: 5333
+ 125: 5236
+ 128: 5378
+ 129: 5193
+ 131.1: 5744
+hl_psx::phys::trace_all:24511:1547
+ 0: 1613
+ 1: 1611
+ 5: 1596
+ 5: <i32 as core::cmp::Ord>::min @hl_psx:1554
+  5: 1554
+ 5.1: 1530
+ 6: <i32 as core::cmp::Ord>::max @hl_psx:1589
+  4: 1589
+ 38: <hl_psx::phys::Mover>::pick:4665
+  1: 2277
+  2: 2388
+ 39: 2406
+ 40: 2367
+ 46: 2369
+ 48: 111
+ 49: 1489
+ 53: 1611
+<hl_psx::map::Map>::logic:370938:16897
+ 0: 16995
+ 1: 16812
+ 2: 17052
+ 5: 17052
+ 6: 16642
+ 7: 16835
+ 8: hl_psx::map::rd_u16:0
+ 9: hl_psx::map::rd_u16:0
+ 10: hl_psx::map::rd_u16:0
+ 11: hl_psx::map::rd_u16:0
+ 12: hl_psx::map::rd_u16:0
+ 13: hl_psx::map::rd_u16:0
+ 14: 16803
+ 15: 16609
+ 16: hl_psx::map::rd_i16:0
+ 17: hl_psx::map::rd_u16:0
+ 18: hl_psx::map::rd_u16:0
+ 19: hl_psx::map::rd_u16:0
+ 20: hl_psx::map::rd_u16:0
+ 21: 16990
+ 21.1: 16960
+ 22: 16934
+ 22.1: 16803
+ 23: hl_psx::map::rd_i32:50565
+  1: hl_psx::map::rd_u32:16873
+   9: 16873
+  1.1: hl_psx::map::rd_u32:16994
+   9: 16994
+  1.2: hl_psx::map::rd_u32:16698
+   9: 16698
+ 24: hl_psx::map::rd_i32:50449
+  1.3: hl_psx::map::rd_u32:16826
+   9: 16826
+  1.4: hl_psx::map::rd_u32:16995
+   9: 16995
+  1.5: hl_psx::map::rd_u32:16628
+   9: 16628
+ 25: hl_psx::map::rd_i32:50442
+  1.6: hl_psx::map::rd_u32:16812
+   9: 16812
+  1.7: hl_psx::map::rd_u32:16640
+   9: 16640
+  1.8: hl_psx::map::rd_u32:16990
+   9: 16990
+ 27: 16995

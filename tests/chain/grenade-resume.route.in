@@ -1,0 +1,11 @@
+@journey name=hl-grenade-resume title="Lower Canal · restore the thrown grenade without firing again" prologue=load card_fixture=CARD_SOURCE card_sha256=CARD_DIGEST sync=poll max_ticks=12000
+map c1a1c next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  17
+  @checkpoint flying
+  # A live bullsquid shot can occupy slot zero when the grenade is released.
+  @assert expr="(u8(PROJECTILES[38])==1 && u8(PROJECTILES[30])==2 && u8(PROJECTILES[32])<=39) || (u8(PROJECTILES[78])==1 && u8(PROJECTILES[70])==2 && u8(PROJECTILES[72])<=39)"
+  37
+  @checkpoint restored
+  @assert expr="u8(PUFF_CURSOR)==1 && u8(PUFFS[10])==3"
+  @stop

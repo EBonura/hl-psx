@@ -1,0 +1,1159 @@
+# Entity contract: what the shipped Half-Life maps ask of the engine, and what
+# hl-psx answers. Format and statuses are documented in
+# host/hl-census/src/contract.rs. `hl-census check` verifies every row against
+# the 103 shipped maps and the source tree; `hl-census report` prints the gaps.
+#
+# class|item|status|evidence|tested|note
+
+# --- families owned by someone else's contract ---------------------------
+
+
+
+monster_*|*|scope|ai|-|monster stats, senses and attacks (see the AI/weapon parity contract)
+weapon_*|*|scope|pickups|-|weapon pickups
+ammo_*|*|scope|pickups|-|ammo pickups
+item_*|*|scope|pickups|-|item pickups
+light*|*|scope|lighting|-|lightmap compiler input
+info_node*|*|scope|navigation|-|AI node graph
+xen_*|*|scope|props|-|Xen ambient props
+cycler*|*|scope|props|-|studio and sprite props
+
+aiscripted_sequence|@class|yes|cook:"aiscripted_sequence"|-|cooked scripted actor control
+aiscripted_sequence|@use|yes|game:LOGIC_SCRIPTED|-
+aiscripted_sequence|delay|yes|cook:"m_iszPlay"|-
+aiscripted_sequence|flag:4|yes|game:SF_SCRIPT_REPEATABLE|-
+aiscripted_sequence|flag:64|yes|game:SF_SCRIPT_OVERRIDESTATE|-|game: SF_SCRIPT_OVERRIDESTATE in script_may_take (game/src/main.rs)
+aiscripted_sequence|m_flradius|yes|cook:"m_iszPlay"|-
+aiscripted_sequence|m_flrepeat|na|-|-|every shipped value is 0
+aiscripted_sequence|m_fmoveto|yes|cook:"m_iszPlay"|-
+aiscripted_sequence|m_ifinishschedule|na|-|-|every shipped value is 0
+aiscripted_sequence|m_iszentity|yes|cook:"m_iszPlay"|-
+aiscripted_sequence|m_iszplay|yes|cook:"m_iszPlay"|-
+ambient_generic|@class|yes|cook:"ambient_generic"|-|speech and map sounds use compact audio records
+ambient_generic|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets then logic_remove_entity (stops the map loop)
+ambient_generic|@use|yes|game:LOGIC_MAP_SOUND|run:roots-diff
+ambient_generic|cspinup|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|fadein|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|fadeout|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|flag:1|yes|cook:fn acoustic_attenuation|-|audible range
+ambient_generic|flag:16|yes|game:SF_AMBIENT_START_SILENT|-
+ambient_generic|flag:2|yes|cook:fn acoustic_attenuation|-|audible range
+ambient_generic|flag:256|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|flag:32|yes|game:SF_AMBIENT_NOT_LOOPING|-
+ambient_generic|flag:4|yes|cook:fn acoustic_attenuation|-|audible range
+ambient_generic|flag:8|yes|cook:fn acoustic_attenuation|-|audible range
+ambient_generic|health|yes|cook:fn acoustic_volume|-|volume
+ambient_generic|lfomodpitch|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|lfomodvol|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|lforate|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|lfotype|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|pitch|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|pitchstart|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|preset|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|radius|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|spindown|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|spinup|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+ambient_generic|volstart|cosmetic|-|-|pitch, fade and LFO shaping of the sound
+env_beam|@class|yes|cook:"env_beam"|-|compact beam logic
+env_beam|@kill|yes|game:fn logic_kill_targets|-
+env_beam|@use|yes|game:fn beam_use|run:roots-diff|ToggleUse for drawn beams; a strike beam (life above 0) without SF_BEAM_TOGGLE takes its first Use only (StrikeUse), unit:a_strike_beam_without_the_toggle_flag_takes_one_use. SF_BEAM_RING strike-at-life-0 not modelled (no shipped ring beam is targeted)
+env_beam|boltwidth|yes|cook:BoltWidth|-|cook: "BoltWidth" in the env_beam collector (width_hl, half-width)
+env_beam|damage|yes|cook:BeamDamage|-|cook: "damage" into the extended beam record; game: tick_beams BEAM_EXT damage (strike or dt scaled)
+env_beam|flag:1|yes|cook:START_ON beams draw from load|-|cook: start_on = spawnflags & 1 in the env_beam collector; game: LOGIC_BEAM state
+env_beam|flag:128|cosmetic|-|-|not read anywhere (no shade-in beam fade)
+env_beam|flag:16|yes|game:BEAM_EXT_SPARK_START|-|cook: sf & 0x10 -> BEAM_EXT_SPARK_START; game: beam_sparks at start
+env_beam|flag:2|yes|game:fn tick_beams|-|SF_BEAM_TOGGLE keeps Use toggling (CLightning::StrikeUse), which is what the port always does; the gap is the beams without it, see @use
+env_beam|flag:256|cosmetic|-|-|not read anywhere (no shade-out beam fade)
+env_beam|flag:32|yes|game:BEAM_EXT_SPARK_END|-|cook: sf & 0x20 -> BEAM_EXT_SPARK_END; game: beam_sparks at end
+env_beam|flag:4|cosmetic|-|-|not read anywhere (strike period is fixed life+StrikeTime; SF_BEAM_RANDOM only randomises the restrike delay)
+env_beam|flag:64|cosmetic|-|-|not read anywhere (no strike decals on the world hit)
+env_beam|flag:8|cosmetic|-|-|not read anywhere (SF_BEAM_RING draws as a normal beam)
+env_beam|framerate|cosmetic|-|-|not read anywhere
+env_beam|framestart|cosmetic|-|-|not read anywhere (beam sprite start frame)
+env_beam|life|yes|cook:life_ticks|-|cook: "life" -> life_ticks and strike period; game: tick_beams strike timers
+env_beam|lightningend|yes|cook:LightningEnd|-|cook: "LightningEnd" resolved to an endpoint or live entity ref
+env_beam|lightningstart|yes|cook:LightningStart|-|cook: "LightningStart" resolved to an endpoint or live entity ref
+env_beam|noiseamplitude|yes|cook:NoiseAmplitude|-|cook: "NoiseAmplitude" into arg0 noise bits; game: draw_beam_textured sway
+env_beam|radius|yes|cook:random_area|-|cook: "Radius" -> random_area beam; game: tick_beams random strike endpoint
+env_beam|renderamt|yes|cook:Half-weighted renderamt|-|cook: "renderamt" scaled into the beam colour word (speed field)
+env_beam|rendercolor|yes|cook:amt_q|-|cook: "rendercolor" into the beam colour word
+env_beam|renderfx|cosmetic|-|-|not read by the beam collector
+env_beam|striketime|yes|cook:StrikeTime|-|cook: "StrikeTime" sets the restrike period (life + StrikeTime) and the random-area period
+env_beam|texture|yes|cook:sprite_slot|-|cook: "texture" -> sprite_slot in the beam record (sprite already in the map HSPR pack)
+env_beam|texturescroll|yes|cook:TextureScroll|-|cook: "TextureScroll" -> scroll byte; game: draw_beam_textured v0 scroll
+env_beverage|@class|yes|cook:"env_beverage"|-|owner stock, delayed soda pickup, six skins and can sound
+env_beverage|@kill|na|-|-
+env_beverage|@use|yes|game:LOGIC_ENV_BEVERAGE|-
+env_beverage|health|yes|cook:Spawn replaces exactly zero with ten|-|cook: LOGIC_ENV_BEVERAGE arg0 stock (zero becomes 10)
+env_beverage|skin|yes|cook:LOGIC_ENV_BEVERAGE|-|cook: LOGIC_ENV_BEVERAGE arg1 = "skin" (6 = random)
+env_blood|@class|cosmetic|-|-|blood emitter is absent
+env_blood|@use|cosmetic|-|-|blood emitter is absent
+env_blood|amount|cosmetic|-|-|blood emitter is absent
+env_blood|color|cosmetic|-|-|blood emitter is absent
+env_blood|flag:1|cosmetic|-|-|blood emitter is absent
+env_blood|flag:4|cosmetic|-|-|blood emitter is absent
+env_blood|flag:8|cosmetic|-|-|blood emitter is absent
+env_bubbles|@class|yes|cook:"env_bubbles"|-|brush volume and original sprite emitter
+env_bubbles|@use|yes|game:fn logic_use_entity|-|retail state toggle and scheduler
+env_bubbles|current|yes|cook:"current"|-|authored horizontal current
+env_bubbles|density|yes|cook:"density"|-|retail wire density and inclusive burst count
+env_bubbles|flag:1|yes|game:fn init_logic_state|-|start off until used
+env_bubbles|frequency|yes|cook:"frequency"|-|retail recurrence interval
+env_bubbles|master|na|-|-|not read anywhere; retail CBubbling has no master check
+env_explosion|@class|partial|cook:"env_explosion"|-|compact explosion effect and damage
+env_explosion|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_ENV_EXPLOSION record
+env_explosion|@use|yes|game:LOGIC_ENV_EXPLOSION|run:roots-diff
+env_explosion|flag:1|yes|game:flags & 1 == 0 && magnitude != 0|-|Disables blast damage independently of the visible effects.
+env_explosion|flag:16|yes|game:fn env_explode|-|Suppresses the scorch mark.
+env_explosion|flag:2|yes|game:fn explosion_after_use|unit:explosion_can_be_used_again_before_its_smoke_think|Repeatable blast survives its smoke deadline.
+env_explosion|flag:32|yes|game:fn env_explode|-|Suppresses the spark shower.
+env_explosion|flag:4|yes|game:fn env_explode|-|Skips the fireball. The flash and sound still play.
+env_explosion|flag:8|yes|game:fn env_explode|-|Suppresses the delayed smoke.
+env_explosion|imagnitude|yes|cook:"iMagnitude"|-
+env_fade|@class|yes|cook:"env_fade"|-|screen fade logic
+env_fade|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_ENV_FADE record
+env_fade|@use|yes|game:LOGIC_ENV_FADE|run:roots-diff
+env_fade|duration|yes|cook:"holdtime"|-
+env_fade|flag:1|yes|cook:"holdtime"|-
+env_fade|holdtime|yes|cook:"holdtime"|-
+env_fade|renderamt|partial|cook:"rendercolor"|-|only whether the colour is light
+env_fade|rendercolor|partial|cook:"rendercolor"|-|only whether the colour is light
+env_funnel|@class|yes|game:LOGIC_ENV_FUNNEL|-|one-shot authored funnel
+env_funnel|@use|yes|game:LOGIC_ENV_FUNNEL|-
+env_funnel|flag:1|yes|game:LOGIC_ENV_FUNNEL|-
+env_global|@class|yes|cook:"env_global"|-|persistent global state logic
+env_global|@use|yes|game:LOGIC_ENV_GLOBAL|run:roots-diff
+env_global|flag:1|na|-|-
+env_global|globalstate|yes|cook:"triggermode"|-
+env_global|initialstate|na|-|-|every shipped value is 0
+env_global|triggermode|yes|cook:"triggermode"|-
+env_glow|@class|yes|cook:"env_glow"|-|compact sprite prop
+env_glow|@use|yes|game:fn sprite_set_visible|-
+env_glow|renderamt|yes|cook:fn sprite_render_word|-|cook: sprite_render_word scales rendercolor by renderamt; game: fn sprite_tint
+env_glow|rendercolor|yes|cook:fn sprite_render_word|-|cook: sprite_render_word; game: fn sprite_tint
+env_glow|renderfx|partial|cook:fn sprite_render_word|-|cook: sprite_render_word keeps the value; game: fn sprite_tint only distinguishes 14 (NoDissipation)
+env_glow|rendermode|yes|cook:fn sprite_render_word|-|cook: sprite_render_word mode bits; game: fn sprite_tint (mode 3 glow distance dimming)
+env_laser|@class|yes|cook:"env_laser"|-|compact beam logic
+env_laser|@kill|yes|game:fn logic_kill_targets|-
+env_laser|@use|yes|game:LOGIC_BEAM|run:roots-diff
+env_laser|boltwidth|na|-|-|not read; CLaser has no BoltWidth key (it uses width)
+env_laser|damage|yes|cook:BeamDamage|-|cook: "damage" in the beam collector; game: tick_beams laser branch applies it per tick
+env_laser|endsprite|cosmetic|-|-|not read anywhere (end-point glow sprite not drawn)
+env_laser|flag:1|yes|cook:START_ON beams draw from load|-|cook: start_on = spawnflags & 1 in the env_beam/env_laser collector
+env_laser|flag:16|yes|game:BEAM_EXT_SPARK_START|-|cook: sf & 0x10 -> BEAM_EXT_SPARK_START; game: beam_sparks
+env_laser|flag:32|yes|game:BEAM_EXT_SPARK_END|-|cook: sf & 0x20 -> BEAM_EXT_SPARK_END; game: beam_sparks at the traced end
+env_laser|flag:64|na|-|-|not read; SF_BEAM_DECALS is only tested in CLightning::StrikeThink
+env_laser|framerate|na|-|-|not read; CLaser has no framerate key use
+env_laser|framestart|cosmetic|-|-|not read anywhere (sprite start frame)
+env_laser|lasertarget|yes|cook:LaserTarget|-|cook: "LaserTarget" resolved as the laser end entity
+env_laser|life|na|-|-|port reads "life" for every beam but CLaser has no life key
+env_laser|lightningend|na|-|-|not a CLaser key (cook reads LightningEnd only for env_beam)
+env_laser|lightningstart|na|-|-|not a CLaser key (cook reads LightningStart only for env_beam)
+env_laser|noiseamplitude|yes|cook:NoiseAmplitude|-|cook: "NoiseAmplitude" into arg0 noise bits
+env_laser|renderamt|yes|cook:Half-weighted renderamt|-|cook: "renderamt" into the beam colour word
+env_laser|rendercolor|yes|cook:amt_q|-|cook: "rendercolor" into the beam colour word
+env_laser|renderfx|cosmetic|-|-|not read by the beam collector
+env_laser|striketime|na|-|-|cook reads StrikeTime for every beam but CLaser has no such key
+env_laser|texture|yes|cook:sprite_slot|-|cook: "texture" -> sprite_slot in the beam record
+env_laser|texturescroll|yes|cook:TextureScroll|-|cook: "TextureScroll" -> scroll byte; game: draw_beam_textured
+env_laser|width|yes|cook:CLaser takes its width from|-|cook: "width" in the env_laser branch of the collector (half-width)
+env_message|@class|yes|cook:"env_message"|-|titles overlay logic
+env_message|@use|yes|game:LOGIC_ENV_MESSAGE|run:roots-diff
+env_message|flag:1|yes|game:SF_MESSAGE_ONCE|-|CMessage::Use retires the individual message after its first display
+env_message|messageattenuation|cosmetic|-|-
+env_message|messagevolume|cosmetic|-|-
+env_render|@class|yes|cook:"env_render"|-|actor render-state controller
+env_render|@use|yes|game:LOGIC_ENV_RENDER|run:roots-diff
+env_render|flag:2|partial|cook:fn brush_render_class|-|brush alpha class only
+env_render|flag:4|partial|cook:fn brush_render_class|-|brush alpha class only
+env_render|flag:8|partial|cook:fn brush_render_class|-|brush alpha class only
+env_render|renderamt|yes|cook:fn brush_render_class|-
+env_render|rendercolor|cosmetic|-|-|brush alpha class only
+env_render|renderfx|cosmetic|-|-|brush alpha class only
+env_render|rendermode|yes|cook:fn brush_render_class|-
+env_shake|@class|partial|cook:"env_shake"|-|compact camera shake
+env_shake|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_ENV_SHAKE record
+env_shake|@use|yes|game:LOGIC_ENV_SHAKE|run:roots-diff
+env_shake|amplitude|yes|cook:"amplitude"|-
+env_shake|duration|yes|cook:"duration"|-
+env_shake|flag:1|yes|game:shake_reaches|-|SF_SHAKE_EVERYONE: radius zero shakes anywhere
+env_shake|flag:16|na|-|-|retail defines only bits 1, 2 and 4
+env_shake|flag:32|na|-|-|retail defines only bits 1, 2 and 4
+env_shake|flag:8|na|-|-|retail defines only bits 1, 2 and 4
+env_shake|frequency|partial|game:shake_sample|-|unsigned 8.8 Hz noise sampled at camera VBlank phase, exact client waveform unverified
+env_shake|radius|yes|game:shake_reaches|-|radius is cooked into the record and tested against the player distance
+env_shooter|@class|partial|cook:"env_shooter"|-|shoots material-coloured debris, not its model
+env_shooter|@kill|yes|game:fn logic_kill_targets|-
+env_shooter|@use|yes|game:LOGIC_SHOOTER|-
+env_shooter|delay|yes|cook:CGibShooter::Spawn: a zero delay|-|cook: LOGIC_SHOOTER wait_ticks from "delay" (zero is 0.1 s)
+env_shooter|flag:1|yes|game:fn logic_shoot|-|game: logic_shoot keeps the record when spawnflags & 1 (repeatable)
+env_shooter|m_flgiblife|cosmetic|-|-|debris is a material-coloured shard
+env_shooter|m_flvariance|yes|cook:m_flVariance|-|cook: record flags = m_flVariance * m_flVelocity; game: logic_shoot var
+env_shooter|m_flvelocity|yes|cook:m_flVelocity|-|cook: LOGIC_SHOOTER mins from m_flVelocity * direction; game: logic_shoot
+env_shooter|m_igibs|yes|cook:m_iGibs|-|cook: LOGIC_SHOOTER arg0 = "m_iGibs"; game: LOGIC_COUNTER
+env_shooter|pitch|na|-|-|not read; not a CGibShooter key
+env_shooter|renderamt|cosmetic|-|-|not read (debris is a material-coloured shard)
+env_shooter|rendercolor|cosmetic|-|-|not read (debris is a material-coloured shard)
+env_shooter|renderfx|cosmetic|-|-|not read (debris is a material-coloured shard)
+env_shooter|rendermode|cosmetic|-|-|not read (debris is a material-coloured shard)
+env_shooter|scale|cosmetic|-|-|not read (sprite shootmodels are not drawn)
+env_shooter|shootmodel|cosmetic|-|-|debris is a material-coloured shard
+env_shooter|shootsounds|partial|cook:shootsounds|-|cook: LOGIC_SHOOTER maps shootsounds to the debris material only; no impact sound
+env_shooter|skin|cosmetic|-|-|not read (debris model skin)
+env_sound|@class|partial|cook:"env_sound"|-|authored room selection and bounded SPU delay/reflection effects; original DSP topology parity remains open
+env_sound|flag:16|cosmetic|-|-|class flag semantics remain unreviewed
+env_sound|flag:32|cosmetic|-|-|class flag semantics remain unreviewed
+env_sound|flag:4|cosmetic|-|-|class flag semantics remain unreviewed
+env_sound|flag:8|cosmetic|-|-|class flag semantics remain unreviewed
+env_sound|radius|yes|cook:sound_number|-|scaled radius and original numeric-prefix parsing
+env_sound|roomtype|partial|cook:sound_number|-|original numerical controls; device filter/modulation/stereo parity open
+env_spark|@class|partial|game:fn tick_env_sparks|unit:spark_sample_draws_only_from_present_map_slots|Map banks carry up to three of six sound variations. Particle shapes and audible range are approximate.
+env_spark|@kill|yes|game:fn logic_kill_targets|-
+env_spark|@use|yes|game:LOGIC_ENV_SPARK|-
+env_spark|flag:16|cosmetic|-|-
+env_spark|flag:32|yes|game:fn spark_after_use|unit:sparks_start_and_toggle_by_their_flags|Enables toggling with Use.
+env_spark|flag:4|cosmetic|-|-
+env_spark|flag:64|yes|game:fn spark_starts_running|unit:sparks_start_and_toggle_by_their_flags|Start on for a toggled spark.
+env_spark|flag:8|cosmetic|-|-
+env_spark|maxdelay|yes|cook:MaxDelay|-|cook: "MaxDelay" -> LOGIC_ENV_SPARK ticks (zero or less becomes 1.5 s); game: trigger_rules spark interval (0.1 s + uniform 0..MaxDelay) and logic_spark_use
+env_sprite|@class|yes|cook:"env_sprite"|-|compact sprite prop
+env_sprite|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets calls sprite_remove for a named sprite
+env_sprite|@use|yes|game:fn sprite_set_visible|run:roots-diff
+env_sprite|flag:1|yes|game:fn sprite_set_visible|-|start on, play once
+env_sprite|flag:2|yes|game:fn sprite_set_visible|-|start on, play once
+env_sprite|framerate|cosmetic|-|-|not read; sprites animate at a fixed 10 fps in the draw loop
+env_sprite|renderamt|yes|cook:fn sprite_render_word|-|cook: sprite_render_word; game: fn sprite_tint
+env_sprite|rendercolor|yes|cook:fn sprite_render_word|-|cook: sprite_render_word; game: fn sprite_tint
+env_sprite|renderfx|partial|cook:fn sprite_render_word|-|cook: sprite_render_word keeps the value; game: fn sprite_tint only distinguishes 14
+env_sprite|rendermode|yes|cook:fn sprite_render_word|-|cook: sprite_render_word; game: fn sprite_tint
+env_sprite|scale|yes|cook:fn sprite_render_word|-|cook: collect_sprite_props "scale" sets the billboard half-width
+func_breakable|@class|yes|cook:"func_breakable"|-|breakable brush and compact debris
+func_breakable|@kill|yes|game:fn logic_kill_targets|-
+func_breakable|@use|yes|game:fn shatter_breakable|run:roots-diff
+func_breakable|buoyancy|na|-|-|keys of other classes carried by the editor template
+func_breakable|delay|yes|cook:"explodemagnitude"|run:roots-diff
+func_breakable|dmg|na|-|-|keys of other classes carried by the editor template
+func_breakable|explodemagnitude|yes|cook:"explodemagnitude"|-
+func_breakable|explosion|na|-|-|CBreakable::KeyValue takes only the words "directed" and "random" (stricmp) and makes anything else expRandom; every shipped value is 0 or 1, so retail breaks are all random too (func_break.cpp)
+func_breakable|flag:1|yes|game:SF_BREAK_TRIGGER_ONLY|-
+func_breakable|flag:128|na|-|-
+func_breakable|flag:2|yes|game:SF_BREAK_TOUCH|-
+func_breakable|flag:256|yes|game:SF_BREAK_CROWBAR|-
+func_breakable|flag:32|na|-|-
+func_breakable|flag:4|yes|game:SF_BREAK_PRESSURE|-
+func_breakable|friction|na|-|-|keys of other classes carried by the editor template
+func_breakable|gibmodel|cosmetic|cook:fn breakable_gib_color|-|gibs are a material colour, not the authored model
+func_breakable|globalname|partial|game:fn saved_breakable_id|unit:global_glass_obeys_fresh_start_save_and_rollback|Breakage and killtarget persist across maps. Saves retain the latest 16 IDs. Live play and entry rollback also retain the first 32.
+func_breakable|health|yes|cook:"explodemagnitude"|-
+func_breakable|lip|na|-|-|keys of other classes carried by the editor template
+func_breakable|m_flgiblife|na|-|-|keys of other classes carried by the editor template
+func_breakable|m_flvariance|na|-|-|keys of other classes carried by the editor template
+func_breakable|m_flvelocity|na|-|-|keys of other classes carried by the editor template
+func_breakable|m_igibs|na|-|-|keys of other classes carried by the editor template
+func_breakable|material|yes|cook:"explodemagnitude"|-
+func_breakable|movesnd|na|-|-|keys of other classes carried by the editor template
+func_breakable|renderamt|partial|cook:fn brush_render_class|-
+func_breakable|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_breakable|renderfx|cosmetic|-|-|not read by brush_render_class
+func_breakable|rendermode|partial|cook:fn brush_render_class|-
+func_breakable|shootmodel|na|-|-|keys of other classes carried by the editor template
+func_breakable|shootsounds|na|-|-|keys of other classes carried by the editor template
+func_breakable|size|na|-|-|keys of other classes carried by the editor template
+func_breakable|skin|na|-|-|keys of other classes carried by the editor template
+func_breakable|sounds|na|-|-|keys of other classes carried by the editor template
+func_breakable|spawnobject|yes|cook:"explodemagnitude"|-
+func_breakable|speed|na|-|-|keys of other classes carried by the editor template
+func_breakable|stopsnd|na|-|-|keys of other classes carried by the editor template
+func_breakable|wait|na|-|-|keys of other classes carried by the editor template
+func_button|@class|yes|cook:"func_button"|-|button logic and moving brush
+func_button|@kill|yes|game:fn logic_kill_targets|-
+func_button|@use|yes|game:fn logic_activate_button|run:roots-diff
+func_button|delay|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
+func_button|dmg|na|-|-
+func_button|flag:1|yes|game:SF_BUTTON_DONTMOVE|-
+func_button|flag:32|yes|game:fn button_action|unit:stationary_toggles_fire_on_press_and_release_without_a_timer|Stationary toggles fire on both uses. Moving toggles fire at each endpoint. Wait -1 stays pushed.
+func_button|flag:64|partial|game:fn button_spark_delay|unit:button_sparks_wait_for_spawn_or_the_first_rotating_return|First spark 10 ticks after spawn or return, then 2 to 32 ticks. Sound variants and range differ.
+func_button|flag:8|cosmetic|-|-|sparks / no documented effect
+func_button|health|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
+func_button|killtarget|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
+func_button|lip|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
+func_button|locked_sentence|cosmetic|-|-
+func_button|locked_sound|cosmetic|cook:BUTTON_SOUNDS|-
+func_button|master|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
+func_button|renderamt|partial|cook:fn brush_render_class|-
+func_button|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_button|renderfx|cosmetic|-|-|not read by brush_render_class
+func_button|rendermode|partial|cook:fn brush_render_class|-
+func_button|skin|na|-|-
+func_button|sounds|cosmetic|cook:BUTTON_SOUNDS|-
+func_button|speed|yes|cook:SF_BUTTON_SHOOTABLE|-|health makes it shootable
+func_button|style|na|-|-
+func_button|unlocked_sentence|cosmetic|-|-
+func_button|unlocked_sound|cosmetic|cook:BUTTON_SOUNDS|-
+func_button|wait|yes|game:fn button_action|unit:stay_pushed_prevents_a_second_airlock_or_platform_command|A stationary wait -1 button stays pressed even when flagged TOGGLE.
+func_conveyor|@class|partial|cook:"func_conveyor"|-|implemented through trigger-push semantics
+func_conveyor|@use|partial|game:LOGIC_TRIGGER_PUSH|-|use reverses the belt
+func_conveyor|flag:1|cosmetic|-|-|visual-only belt
+func_conveyor|flag:2|yes|cook:SF_CONVEYOR_NOTSOLID|-
+func_conveyor|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_conveyor|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_conveyor|renderfx|cosmetic|-|-|not read by brush_render_class
+func_conveyor|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_conveyor|speed|yes|cook:SF_CONVEYOR_NOTSOLID|-
+func_door|@class|yes|cook:"func_door"|-|linear door logic and collision
+func_door|@kill|yes|game:fn logic_kill_targets|-|killtarget removes the record
+func_door|@use|yes|game:fn logic_activate_door|run:roots-diff|toggle/open/close by name
+func_door|_minlight#1|na|-|-|editor leftovers retail ignores for func_door
+func_door|delay|yes|cook:"lip"|-|travel, return delay, mastered lock, close-only output, blocked damage
+func_door|dmg|yes|cook:"lip"|-|travel, return delay, mastered lock, close-only output, blocked damage
+func_door|flag:1|yes|game:SF_DOOR_START_OPEN|-|starts open
+func_door|flag:256|yes|game:SF_DOOR_USE_ONLY|-|touch does not open it
+func_door|flag:32|yes|game:SF_DOOR_TOGGLE|-|toggle
+func_door|flag:4|na|-|-|DONT_LINK is a Quake leftover: Half-Life doors never link
+func_door|flag:512|na|-|-|monsters opening doors is the AI contract
+func_door|flag:8|yes|cook:passable_door|unit:passable_doors_and_trains_cook_without_collision|SOLID_NOT; was solid before the passable fix
+func_door|globalname|na|-|-|editor leftovers retail ignores for func_door
+func_door|health|na|-|-|not read; CBaseDoor has no TakeDamage so a door with health is not shootable in retail (the contract note saying it opens when shot is wrong)
+func_door|healthvalue|na|-|-|editor leftovers retail ignores for func_door
+func_door|killtarget|yes|cook:"lip"|-|travel, return delay, mastered lock, close-only output, blocked damage
+func_door|lip|yes|cook:"lip"|-|travel, return delay, mastered lock, close-only output, blocked damage
+func_door|locked_sentence|cosmetic|-|-|HEV voice lines on a locked door
+func_door|locked_sound|cosmetic|cook:ordinal_sound|-|door audio ordinals
+func_door|master|yes|cook:"lip"|-|travel, return delay, mastered lock, close-only output, blocked damage
+func_door|movesnd|cosmetic|cook:ordinal_sound|-|door audio ordinals
+func_door|netname|yes|cook:"lip"|run:roots-diff|travel, return delay, mastered lock, close-only output, blocked damage
+func_door|renderamt|partial|cook:fn brush_render_class|-|brush alpha class only
+func_door|rendercolor|cosmetic|-|-|brush alpha class only
+func_door|renderfx|cosmetic|-|-|brush alpha class only
+func_door|rendermode|partial|cook:fn brush_render_class|-|brush alpha class only
+func_door|sounds|cosmetic|cook:ordinal_sound|-|door audio ordinals
+func_door|speed|yes|cook:"lip"|-|travel, return delay, mastered lock, close-only output, blocked damage
+func_door|stopsnd|cosmetic|cook:ordinal_sound|-|door audio ordinals
+func_door|unlocked_sentence|cosmetic|-|-|HEV voice lines on a locked door
+func_door|unlocked_sound|cosmetic|cook:ordinal_sound|-|door audio ordinals
+func_door|value1|na|-|-|editor leftovers retail ignores for func_door
+func_door|value2|na|-|-|editor leftovers retail ignores for func_door
+func_door|value3|na|-|-|editor leftovers retail ignores for func_door
+func_door|wait|yes|cook:"lip"|run:roots-diff|travel, return delay, mastered lock, close-only output, blocked damage
+func_door_rotating|@class|yes|cook:"func_door_rotating"|-|rotating door logic and collision
+func_door_rotating|@kill|yes|game:fn logic_kill_targets|-
+func_door_rotating|@use|yes|game:fn logic_activate_door|run:roots-diff
+func_door_rotating|_minlight#1|na|-|-
+func_door_rotating|delay|yes|cook:"distance"|-
+func_door_rotating|distance|yes|cook:"distance"|-
+func_door_rotating|dmg|yes|cook:"distance"|-
+func_door_rotating|flag:1|yes|game:SF_DOOR_START_OPEN|-|start open, toggle, use only
+func_door_rotating|flag:128|yes|cook:fn rotating_door_world_axis|-|rotate about Z or X
+func_door_rotating|flag:16|yes|game:SF_DOOR_ONEWAY|-|one way
+func_door_rotating|flag:2|yes|cook:let a = if sf & 2 != 0|-|reverse direction
+func_door_rotating|flag:256|yes|game:SF_DOOR_START_OPEN|-|start open, toggle, use only
+func_door_rotating|flag:32|yes|game:SF_DOOR_START_OPEN|-|start open, toggle, use only
+func_door_rotating|flag:4|na|-|-|don't link / monsters can't open
+func_door_rotating|flag:512|na|-|-|don't link / monsters can't open
+func_door_rotating|flag:64|yes|cook:fn rotating_door_world_axis|-|rotate about Z or X
+func_door_rotating|flag:8|yes|cook:head: if sf & 8 != 0|run:solidity|passable
+func_door_rotating|globalname|na|-|-
+func_door_rotating|health|na|-|-
+func_door_rotating|healthvalue|na|-|-
+func_door_rotating|killtarget|yes|cook:"distance"|-
+func_door_rotating|lip|yes|cook:"distance"|-
+func_door_rotating|locked_sentence|cosmetic|-|-
+func_door_rotating|locked_sound|cosmetic|cook:ordinal_sound|-
+func_door_rotating|master|yes|cook:"distance"|-
+func_door_rotating|movesnd|cosmetic|cook:ordinal_sound|-
+func_door_rotating|netname|yes|cook:"distance"|-
+func_door_rotating|renderamt|partial|cook:fn brush_render_class|-
+func_door_rotating|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_door_rotating|renderfx|cosmetic|-|-|not read by brush_render_class
+func_door_rotating|rendermode|partial|cook:fn brush_render_class|-
+func_door_rotating|sounds|cosmetic|cook:ordinal_sound|-
+func_door_rotating|speed|yes|cook:"distance"|-
+func_door_rotating|stopsnd|cosmetic|cook:ordinal_sound|-
+func_door_rotating|unlocked_sentence|cosmetic|-|-
+func_door_rotating|unlocked_sound|cosmetic|cook:ordinal_sound|-
+func_door_rotating|wait|yes|cook:"distance"|-
+func_friction|@class|yes|cook:LOGIC_GRAVITY_FRICTION|-|cooked as a trigger_gravity style record carrying the modifier, and drawn as a non-solid brush (no EF_NODRAW)
+func_friction|modifier|yes|cook:"modifier"|-
+func_friction|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_friction|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_friction|renderfx|cosmetic|-|-|not read by brush_render_class
+func_friction|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_guntarget|@class|yes|cook:"func_guntarget"|-|moving damageable target
+func_guntarget|@use|yes|game:LOGIC_FUNC_GUNTARGET|-
+func_guntarget|health|yes|cook:LOGIC_FUNC_GUNTARGET|-|cook: LOGIC_FUNC_GUNTARGET health ("health", default 5)
+func_guntarget|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_guntarget|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_guntarget|renderfx|cosmetic|-|-|not read by brush_render_class
+func_guntarget|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_guntarget|speed|yes|cook:LOGIC_FUNC_GUNTARGET|-|cook: LOGIC_FUNC_GUNTARGET speed (default 100)
+func_healthcharger|@class|yes|cook:"func_healthcharger"|-|health charger logic
+func_healthcharger|dmdelay|no|-|-|recharge delay is fixed
+func_illusionary|@class|yes|cook:"func_illusionary"|-|rendered brush and optional frame control
+func_illusionary|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets (a named func_illusionary has a LOGIC_WALL_FRAME record and brush)
+func_illusionary|@use|yes|game:LOGIC_WALL_FRAME|-
+func_illusionary|dmg|na|-|-|not read; CFuncIllusionary reads no door keys
+func_illusionary|flag:1|na|-|-|not read; CFuncIllusionary has no spawnflags
+func_illusionary|flag:256|na|-|-|not read; CFuncIllusionary has no spawnflags
+func_illusionary|flag:8|na|-|-|not read; CFuncIllusionary has no spawnflags
+func_illusionary|health|na|-|-|not read; CFuncIllusionary reads no door keys
+func_illusionary|lip|na|-|-|not read; CFuncIllusionary reads no door keys
+func_illusionary|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only); rendermode 2 and 4 are common in UC
+func_illusionary|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_illusionary|renderfx|cosmetic|-|-|not read by brush_render_class
+func_illusionary|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_illusionary|skin|na|-|-|not read; every shipped value but one is -1 (the default contents)
+func_illusionary|sounds|na|-|-|not read; CFuncIllusionary reads no door keys
+func_illusionary|speed|na|-|-|not read; CFuncIllusionary reads no door keys
+func_illusionary|wait|na|-|-|not read; CFuncIllusionary reads no door keys
+func_ladder|@class|yes|cook:"func_ladder"|-|ladder volume participates in player movement
+func_ladder|dmg|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|health|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|lip|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|pitch|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|renderamt|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|rendercolor|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|rendermode|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|skin|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|sounds|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|speed|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|wait|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_ladder|yaw_speed|na|-|-|not read; CLadder is an invisible trigger volume with no keys of its own
+func_monsterclip|@class|yes|cook:"func_monsterclip"|-|NPC-only collision volume
+func_monsterclip|@kill|na|-|-
+func_monsterclip|flag:8|na|-|-
+func_mortar_field|@class|yes|cook:"func_mortar_field"|-|random, activator and momentary-table targeting; delayed shells, blast column and shake
+func_mortar_field|@use|yes|game:LOGIC_MORTAR_FIELD|-
+func_mortar_field|m_fcontrol|yes|cook:m_fControl|-|cook: LOGIC_MORTAR_FIELD arg0 high byte from "m_fControl"
+func_mortar_field|m_fldelay|no|-|-
+func_mortar_field|m_flspread|yes|cook:m_flSpread|-|cook: "m_flSpread" into the mortar aux record
+func_mortar_field|m_icount|yes|cook:m_iCount|-|cook: LOGIC_MORTAR_FIELD "m_iCount"
+func_mortar_field|m_iszxcontroller|yes|cook:m_iszXController|-|cook: names.id of "m_iszXController"
+func_mortar_field|m_iszycontroller|yes|cook:m_iszYController|-|cook: names.id of "m_iszYController"
+func_pendulum|@class|yes|cook:"func_pendulum"|-|pendulum pose and collision
+func_pendulum|@use|yes|game:fn logic_use_pendulum|run:roots-diff
+func_pendulum|damp|na|-|-|not read; every shipped value is 0
+func_pendulum|distance|yes|game:SF_PENDULUM_INSTANT|-
+func_pendulum|dmg|yes|game:SF_PENDULUM_INSTANT|-
+func_pendulum|flag:1|yes|game:SF_PENDULUM_INSTANT|-
+func_pendulum|flag:128|yes|game:SF_PENDULUM_INSTANT|-
+func_pendulum|flag:32|na|-|-|not read; CPendulum::Spawn tests SF_DOOR_PASSABLE (8), which the cook honours, not SF_PENDULUM_PASSABLE
+func_pendulum|flag:64|yes|game:SF_PENDULUM_INSTANT|-
+func_pendulum|flag:8|yes|game:SF_PENDULUM_INSTANT|-
+func_pendulum|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_pendulum|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_pendulum|renderfx|cosmetic|-|-|not read by brush_render_class
+func_pendulum|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_pendulum|speed|yes|game:SF_PENDULUM_INSTANT|-
+func_platrot|@class|yes|cook:"func_platrot"|-|rotating platform pose and collision
+func_platrot|@use|yes|game:fn logic_activate_door|-|game: fn logic_activate_door (func_platrot is cooked as LOGIC_FUNC_DOOR)
+func_platrot|flag:1|yes|cook:Plat bit 0 is TOGGLE|-|cook: func_platrot spawnflags remap (SF 1 toggle) in the logic collector
+func_platrot|height|yes|cook:authored_height|-|cook: authored_height in the func_platrot EntRec
+func_platrot|movesnd|cosmetic|-|-|cook: PLAT_MOVE_SOUNDS / PLAT_STOP_SOUNDS ordinals
+func_platrot|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_platrot|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_platrot|renderfx|cosmetic|-|-|not read by brush_render_class
+func_platrot|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_platrot|rotation|yes|cook:full_rotation|-|cook: "rotation" -> full_rotation in the func_platrot EntRec
+func_platrot|speed|yes|cook:LOGIC_FUNC_DOOR|-|cook: generic speed word of the LOGIC_FUNC_DOOR record
+func_platrot|stopsnd|cosmetic|-|-|cook: PLAT_MOVE_SOUNDS / PLAT_STOP_SOUNDS ordinals
+func_platrot|volume|cosmetic|-|-|not read; plat sound volume
+func_pushable|@class|yes|cook:"func_pushable"|-|pushable brush and collision
+func_pushable|@kill|yes|game:fn logic_kill_targets|-
+func_pushable|buoyancy|yes|cook:buoyancy|unit:pushable_lift_uses_padded_model_area_without_inflating_half_height|Integer skin times SET_MODEL padded width and depth times 0.0005 into the pushable EntRec
+func_pushable|delay|yes|cook:LOGIC_FUNC_BREAKABLE|-|cook: generic delay of the LOGIC_FUNC_BREAKABLE record (only a SF_PUSH_BREAKABLE pushable fires outputs)
+func_pushable|explodemagnitude|yes|cook:"friction"|-|friction is the horizontal speed cap
+func_pushable|explosion|na|-|-|as func_breakable: shipped values are 0 or 1, which CBreakable::KeyValue reads as expRandom
+func_pushable|flag:128|yes|cook:SF_PUSH_BREAKABLE|-
+func_pushable|friction|yes|cook:"friction"|-|friction is the horizontal speed cap
+func_pushable|gibmodel|cosmetic|-|-|not read; breakable gibs use the material chunk
+func_pushable|globalname|yes|cook:globalname|-|cook: wait_ticks hash of "globalname" for a breakable; an inert identity record otherwise
+func_pushable|health|yes|cook:"friction"|-|friction is the horizontal speed cap
+func_pushable|material|yes|cook:"friction"|-|friction is the horizontal speed cap
+func_pushable|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_pushable|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_pushable|renderfx|cosmetic|-|-|not read by brush_render_class
+func_pushable|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_pushable|size|na|-|-|CPushable::KeyValue sets a box, but Spawn then calls SET_MODEL, which sets the brush model bounds over it (func_break.cpp); the port uses the brush bounds too
+func_pushable|spawnobject|yes|cook:"friction"|-|friction is the horizontal speed cap
+func_recharge|@class|yes|cook:"func_recharge"|-|HEV charger logic
+func_rot_button|@class|yes|cook:"func_rot_button"|-|rotating button logic
+func_rot_button|delay|yes|cook:"distance"|-
+func_rot_button|distance|yes|cook:"distance"|-
+func_rot_button|flag:128|partial|cook:fn rotating_door_world_axis|-|axis bits shared with rotating doors
+func_rot_button|flag:2|yes|cook:let reverse = sf & 2 != 0|-|reverse
+func_rot_button|flag:256|yes|game:SF_BUTTON_TOUCH_ONLY|-
+func_rot_button|flag:32|yes|game:fn button_home|unit:moving_buttons_fire_at_home_or_release_only_their_multisource|Toggle returns fire at home. Timed returns release only their registered multisource inputs.
+func_rot_button|flag:64|partial|game:fn button_spark_delay|unit:button_sparks_wait_for_spawn_or_the_first_rotating_return|CRotButton skips the spawn think. ButtonBackHome arms sparks after a return. Sound variants and range differ.
+func_rot_button|health|yes|cook:"distance"|-
+func_rot_button|master|yes|cook:"distance"|-
+func_rot_button|renderamt|na|-|-
+func_rot_button|rendercolor|na|-|-
+func_rot_button|renderfx|na|-|-
+func_rot_button|rendermode|na|-|-
+func_rot_button|returnspeed|na|-|-
+func_rot_button|sounds|cosmetic|cook:BUTTON_SOUNDS|-
+func_rot_button|speed|yes|cook:"distance"|-
+func_rot_button|wait|yes|game:fn button_action|unit:stay_pushed_prevents_a_second_airlock_or_platform_command|A rotating wait -1 button cannot be returned by a second press.
+func_rotating|@class|yes|cook:"func_rotating"|-|fan pose and collision
+func_rotating|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets then logic_remove_entity (stops the loop sound)
+func_rotating|@use|yes|game:fn logic_use_rotating|run:roots-diff
+func_rotating|_minlight#1|na|-|-|not read; editor leftover
+func_rotating|dmg|yes|game:SF_ROTATING_INSTANT|-
+func_rotating|fanfriction|yes|game:SF_ROTATING_INSTANT|-
+func_rotating|flag:1|yes|game:SF_ROTATING_INSTANT|-
+func_rotating|flag:128|cosmetic|-|-|cook: not read for gameplay; only the fan sound radius
+func_rotating|flag:16|yes|game:SF_ROTATING_INSTANT|-
+func_rotating|flag:2|yes|game:SF_ROTATING_INSTANT|-
+func_rotating|flag:256|cosmetic|-|-|cook: not read for gameplay; only the fan sound radius
+func_rotating|flag:32|yes|game:SF_ROTATING_HURT|-|SF_BRUSH_HURT: touch damage
+func_rotating|flag:4|yes|cook:rotating_sweep_bounds|-|rotation axis
+func_rotating|flag:512|cosmetic|-|-|cook: not read for gameplay; only the fan sound radius
+func_rotating|flag:64|yes|game:SF_ROTATING_NOT_SOLID|-
+func_rotating|flag:8|yes|cook:rotating_sweep_bounds|-|rotation axis
+func_rotating|friction|na|-|-|not read; CFuncRotating reads fanfriction, not friction
+func_rotating|health|na|-|-|not read; CFuncRotating takes no damage
+func_rotating|lip|na|-|-|not read
+func_rotating|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_rotating|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_rotating|renderfx|partial|cook:fn brush_render_class|unit:brush_pulse_uses_the_existing_byte_and_keeps_the_visibility_class|Slow additive pulse (mode 5, effect 1). Phase follows the brush submodel. Other effects use static rendering.
+func_rotating|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only); rendermode 5 is common in UC
+func_rotating|sounds|cosmetic|-|-|cook: FAN_SOUNDS ordinal via ordinal_sound (fan loop)
+func_rotating|spawnorigin|na|-|-|not read; editor leftover (CFuncRotating stores it but never uses it)
+func_rotating|speed|yes|game:SF_ROTATING_INSTANT|-
+func_rotating|volume|cosmetic|-|-|not read; fan sound level
+func_rotating|wait|na|-|-|not read
+func_tank|@class|yes|cook:"func_tank"|-|AI aim/fire (sight, cone, rate, persistence) and player control via Use or tankcontrols
+func_tank|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the LOGIC_TANK record and its brush
+func_tank|@use|yes|game:fn tank_use|-|game: LOGIC_TANK use path in fn tank_use (game/src/tank.rs)
+func_tank|_minlight#1|na|-|-|not read; editor leftover
+func_tank|barrel|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tank|barrely|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tank|barrelz|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tank|bullet|yes|cook:key("bullet")|-|cook: LOGIC_TANK flags from "bullet" (bullet type)
+func_tank|bullet_damage|yes|cook:bullet_damage|-|cook: LOGIC_TANK damage word from "bullet_damage"
+func_tank|firerate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|firespread|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|flag:1|yes|game:SF_TANK_CANCONTROL|-|game: SF_TANK_ACTIVE, SF_TANK_LINEOFSIGHT, SF_TANK_CANCONTROL in game/src/tank.rs
+func_tank|flag:16|yes|game:SF_TANK_CANCONTROL|-|game: SF_TANK_ACTIVE, SF_TANK_LINEOFSIGHT, SF_TANK_CANCONTROL in game/src/tank.rs
+func_tank|flag:2|na|-|-|not read; SF_TANK_PLAYER, HUMANS and ALIENS are defined in the SDK but never tested
+func_tank|flag:32|yes|game:SF_TANK_CANCONTROL|-|game: SF_TANK_ACTIVE, SF_TANK_LINEOFSIGHT, SF_TANK_CANCONTROL in game/src/tank.rs
+func_tank|maxrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|minrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|persistence|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|pitchrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|pitchrate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|pitchtolerance|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_tank|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_tank|renderfx|cosmetic|-|-|not read by brush_render_class
+func_tank|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_tank|rotatesound|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tank|spriteflash|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tank|spritescale|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tank|targetwait|na|-|-|not read; not a CFuncTank key
+func_tank|yawrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|yawrate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tank|yawtolerance|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankcontrols|@class|yes|cook:"func_tankcontrols"|-|cooked controls box mounts its tank; dismount beyond 30 units
+func_tankcontrols|barrel|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|barrely|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|barrelz|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|bullet|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|bullet_damage|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|firerate|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|firespread|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|maxrange|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|minrange|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|persistence|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|pitchrange|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|pitchrate|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|pitchtolerance|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|renderamt|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|rendercolor|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|renderfx|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|rendermode|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|spritescale|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|yawrange|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|yawrate|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tankcontrols|yawtolerance|na|-|-|not read; CFuncTankControls is an EF_NODRAW trigger with no tank keys of its own (the tank carries them)
+func_tanklaser|@class|partial|cook:"func_tanklaser"|-|tank AI and control; fires the compact hitscan instead of env_laser
+func_tanklaser|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the LOGIC_TANK record and its brush
+func_tanklaser|@use|yes|game:fn tank_use|-|game: LOGIC_TANK use path in fn tank_use (game/src/tank.rs)
+func_tanklaser|barrel|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tanklaser|barrely|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tanklaser|barrelz|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tanklaser|bullet_damage|na|-|-|cook reads "bullet_damage" for the rocket class only as a damage word; retail CFuncTankRocket/Mortar/Laser::Fire do not use m_iBulletDamage
+func_tanklaser|firerate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|firespread|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|flag:1|yes|game:SF_TANK_CANCONTROL|-|game: SF_TANK_ACTIVE, SF_TANK_LINEOFSIGHT, SF_TANK_CANCONTROL in game/src/tank.rs
+func_tanklaser|flag:2|na|-|-|not read; SF_TANK_PLAYER, HUMANS and ALIENS are defined in the SDK but never tested
+func_tanklaser|flag:4|na|-|-|not read; SF_TANK_PLAYER, HUMANS and ALIENS are defined in the SDK but never tested
+func_tanklaser|laserentity|yes|cook:laserentity|-|cook: names.id of "laserentity" and the env_laser damage lookup
+func_tanklaser|maxrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|minrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|persistence|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|pitchrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|pitchrate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|pitchtolerance|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_tanklaser|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_tanklaser|renderfx|cosmetic|-|-|not read by brush_render_class
+func_tanklaser|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_tanklaser|spriteflash|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tanklaser|spritescale|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tanklaser|yawrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|yawrate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tanklaser|yawtolerance|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|@class|yes|cook:"func_tankmortar"|-|tank AI and control; one iMagnitude explosion per shot
+func_tankmortar|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the LOGIC_TANK record and its brush
+func_tankmortar|@use|yes|game:fn tank_use|-|game: LOGIC_TANK use path in fn tank_use (game/src/tank.rs)
+func_tankmortar|barrel|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tankmortar|barrely|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tankmortar|barrelz|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tankmortar|bullet_damage|na|-|-|cook reads "bullet_damage" for the rocket class only as a damage word; retail CFuncTankRocket/Mortar/Laser::Fire do not use m_iBulletDamage
+func_tankmortar|firerate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|firespread|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|flag:1|yes|game:SF_TANK_CANCONTROL|-|game: SF_TANK_ACTIVE, SF_TANK_LINEOFSIGHT, SF_TANK_CANCONTROL in game/src/tank.rs
+func_tankmortar|flag:2|na|-|-|not read; SF_TANK_PLAYER, HUMANS and ALIENS are defined in the SDK but never tested
+func_tankmortar|flag:32|yes|game:SF_TANK_CANCONTROL|-|game: SF_TANK_ACTIVE, SF_TANK_LINEOFSIGHT, SF_TANK_CANCONTROL in game/src/tank.rs
+func_tankmortar|imagnitude|yes|cook:iMagnitude|-|cook: LOGIC_TANK damage word from "iMagnitude" (mortar class)
+func_tankmortar|maxrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|minrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|persistence|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|pitchrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|pitchrate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|pitchtolerance|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_tankmortar|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_tankmortar|renderfx|cosmetic|-|-|not read by brush_render_class
+func_tankmortar|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_tankmortar|spriteflash|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tankmortar|spritescale|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tankmortar|spritesmoke|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tankmortar|yawrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|yawrate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankmortar|yawtolerance|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankrocket|@class|yes|cook:"func_tankrocket"|-|tank AI and control; fires rockets
+func_tankrocket|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the LOGIC_TANK record and its brush
+func_tankrocket|@use|yes|game:fn tank_use|-|game: LOGIC_TANK use path in fn tank_use (game/src/tank.rs)
+func_tankrocket|barrel|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tankrocket|barrely|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tankrocket|barrelz|yes|cook:key("barrelz")|-|cook: LOGIC_TANK aux words from "barrel", "barrely", "barrelz"
+func_tankrocket|bullet_damage|na|-|-|cook reads "bullet_damage" for the rocket class only as a damage word; retail CFuncTankRocket/Mortar/Laser::Fire do not use m_iBulletDamage
+func_tankrocket|firerate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankrocket|firespread|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankrocket|flag:1|yes|game:SF_TANK_CANCONTROL|-|game: SF_TANK_ACTIVE, SF_TANK_LINEOFSIGHT, SF_TANK_CANCONTROL in game/src/tank.rs
+func_tankrocket|flag:2|na|-|-|not read; SF_TANK_PLAYER, HUMANS and ALIENS are defined in the SDK but never tested
+func_tankrocket|persistence|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankrocket|pitchrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankrocket|pitchrate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankrocket|pitchtolerance|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankrocket|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_tankrocket|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_tankrocket|renderfx|cosmetic|-|-|not read by brush_render_class
+func_tankrocket|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_tankrocket|rotatesound|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tankrocket|spritescale|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tankrocket|spritesmoke|cosmetic|-|-|not read anywhere (muzzle flash, smoke and turn sound are not modelled)
+func_tankrocket|yawrange|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankrocket|yawrate|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_tankrocket|yawtolerance|yes|cook:CFuncTank::KeyValue|-|cook: LOGIC_TANK aux words (rate, turn, tol, persistence, firespread, minRange, maxRange)
+func_trackautochange|@class|yes|cook:"func_trackautochange"|unit:tram_lift_rides_down_and_turns_with_the_car|cooked as a func_platrot that goes down with the car
+func_trackautochange|bottomtrack|yes|cook:trackchanges|-|the cooked tram path crosses from toptrack to bottomtrack
+func_trackautochange|height|yes|cook:authored_height|unit:tram_lift_rides_down_and_turns_with_the_car|as func_platrot
+func_trackautochange|movesnd|cosmetic|-|-|cook: PLAT_MOVE_SOUNDS / PLAT_STOP_SOUNDS ordinals
+func_trackautochange|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_trackautochange|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_trackautochange|rotation|yes|cook:full_rotation|unit:tram_lift_rides_down_and_turns_with_the_car|as func_platrot
+func_trackautochange|sounds|cosmetic|-|-|not read; platform move sounds are not played for the junction button
+func_trackautochange|speed|yes|cook:LOGIC_FUNC_DOOR|unit:tram_lift_rides_down_and_turns_with_the_car|as func_platrot
+func_trackautochange|stopsnd|cosmetic|-|-|cook: PLAT_MOVE_SOUNDS / PLAT_STOP_SOUNDS ordinals
+func_trackautochange|toptrack|yes|cook:trackchanges|-|the cooked tram path crosses from toptrack to bottomtrack
+func_trackautochange|train|partial|game:fn tram_path_track_use|-|as func_trackchange
+func_trackchange|@class|partial|cook:"func_trackchange"|-|minimal junction button routing
+func_trackchange|@use|partial|game:fn tram_path_track_use|-|junction button only
+func_trackchange|bottomtrack|partial|game:fn tram_path_track_use|-|the path chain is stitched at cook time, the platform does not rotate
+func_trackchange|flag:1|no|-|-
+func_trackchange|flag:16|no|-|-
+func_trackchange|flag:2|no|-|-
+func_trackchange|flag:8|no|-|-
+func_trackchange|height|partial|game:fn tram_path_track_use|-|the path chain is stitched at cook time, the platform does not rotate
+func_trackchange|movesnd|cosmetic|-|-|not read; platform move sounds are not played for the junction button
+func_trackchange|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_trackchange|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_trackchange|renderfx|cosmetic|-|-|not read by brush_render_class
+func_trackchange|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_trackchange|rotation|partial|game:fn tram_path_track_use|-|the path chain is stitched at cook time, the platform does not rotate
+func_trackchange|sounds|cosmetic|-|-|not read; platform move sounds are not played for the junction button
+func_trackchange|speed|partial|game:fn tram_path_track_use|-|the path chain is stitched at cook time, the platform does not rotate
+func_trackchange|stopsnd|cosmetic|-|-|not read; platform move sounds are not played for the junction button
+func_trackchange|toptrack|partial|game:fn tram_path_track_use|-|the path chain is stitched at cook time, the platform does not rotate
+func_trackchange|train|partial|game:fn tram_path_track_use|-|the path chain is stitched at cook time, the platform does not rotate
+func_trackchange|volume|cosmetic|-|-|not read; platform move sounds are not played for the junction button
+func_tracktrain|@class|yes|cook:"func_tracktrain"|-|path-track moving brush
+func_tracktrain|@use|yes|game:fn logic_queue_tracktrain_command|run:roots-diff
+func_tracktrain|bank|cosmetic|-|-|banking angle is not modelled
+func_tracktrain|dmg|yes|cook:"startspeed"|-
+func_tracktrain|flag:1|cosmetic|-|-|no pitch
+func_tracktrain|flag:2|yes|game:SF_TRACKTRAIN_NOCONTROL|-
+func_tracktrain|flag:8|yes|cook:passable_train|unit:passable_doors_and_trains_cook_without_collision|SOLID_NOT; was solid before the passable fix
+func_tracktrain|globalname|yes|cook:"startspeed"|-
+func_tracktrain|height|yes|cook:"startspeed"|-
+func_tracktrain|renderamt|partial|cook:fn brush_render_class|-
+func_tracktrain|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_tracktrain|renderfx|cosmetic|-|-|not read by brush_render_class
+func_tracktrain|rendermode|partial|cook:fn brush_render_class|-
+func_tracktrain|sounds|cosmetic|cook:TRACKTRAIN_SOUNDS|-
+func_tracktrain|speed|yes|cook:"startspeed"|-
+func_tracktrain|startspeed|yes|cook:"startspeed"|-
+func_tracktrain|volume|cosmetic|cook:TRACKTRAIN_SOUNDS|-
+func_tracktrain|wheels|yes|cook:"startspeed"|-
+func_train|@class|yes|cook:"func_train"|-|path-corner moving brush
+func_train|@use|yes|game:fn logic_apply_brush_train_command|run:roots-diff
+func_train|dmg|yes|cook:"globalname"|-
+func_train|flag:1|yes|game:LOGIC_FUNC_TRAIN|-|wait for trigger
+func_train|flag:2|na|-|-|not read; CFuncTrain defines only 1, 4 and 8
+func_train|flag:8|yes|cook:passable_train|unit:passable_doors_and_trains_cook_without_collision|SOLID_NOT; was solid before the passable fix
+func_train|globalname|yes|cook:"globalname"|-
+func_train|health|na|-|-
+func_train|lip|na|-|-
+func_train|locked_sentence|cosmetic|-|-
+func_train|locked_sound|cosmetic|cook:PLAT_MOVE_SOUNDS|-
+func_train|movesnd|cosmetic|cook:PLAT_MOVE_SOUNDS|-
+func_train|renderamt|partial|cook:fn brush_render_class|-
+func_train|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_train|renderfx|cosmetic|-|-|not read by brush_render_class
+func_train|rendermode|partial|cook:fn brush_render_class|-
+func_train|skin|partial|cook:"skin"|-|only the moving-water value -3
+func_train|sounds|cosmetic|cook:PLAT_MOVE_SOUNDS|-
+func_train|speed|yes|cook:"globalname"|-
+func_train|stopsnd|cosmetic|cook:PLAT_MOVE_SOUNDS|-
+func_train|unlocked_sentence|cosmetic|-|-
+func_train|unlocked_sound|cosmetic|cook:PLAT_MOVE_SOUNDS|-
+func_train|volume|cosmetic|cook:PLAT_MOVE_SOUNDS|-
+func_train|wait|na|-|-
+func_traincontrols|@class|no|-|-|CFuncTrainControls::Find assigns a local control box to crashtrain in c2a2g and c2a3. The port checks rider proximity instead of OnControls.
+func_wall|@class|yes|cook:"func_wall"|-|rendered brush and optional frame control
+func_wall|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets (a named func_wall has a LOGIC_WALL_FRAME record and brush)
+func_wall|@use|yes|game:LOGIC_WALL_FRAME|-|swaps the texture frame
+func_wall|delay|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|dmg|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|explosion|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|flag:1|na|-|-|not read; CFuncWall has no spawnflags
+func_wall|flag:2|na|-|-|not read; CFuncWall has no spawnflags
+func_wall|flag:32|na|-|-|not read; CFuncWall has no spawnflags
+func_wall|flag:4|na|-|-|not read; CFuncWall has no spawnflags
+func_wall|flag:8|na|-|-|not read; CFuncWall has no spawnflags
+func_wall|health|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|lip|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|locked_sentence|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|locked_sound|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|material|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|movesnd|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_wall|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_wall|renderfx|partial|cook:fn brush_render_class|unit:brush_pulse_uses_the_existing_byte_and_keeps_the_visibility_class|Slow wide texture pulse (mode 2, effect 3). Phase follows the brush submodel. Other effects use static rendering.
+func_wall|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only); rendermode 4 and 2 are common in UC
+func_wall|skin|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|sounds|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|speed|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|stopsnd|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|unlocked_sentence|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|unlocked_sound|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall|wait|na|-|-|not read; CFuncWall reads no keys beyond the entvars (it only toggles frame on Use)
+func_wall_toggle|@class|yes|cook:"func_wall_toggle"|-|toggleable render and collision brush
+func_wall_toggle|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the LOGIC_WALL_TOGGLE record and brush
+func_wall_toggle|@use|yes|game:LOGIC_WALL_TOGGLE|-
+func_wall_toggle|flag:1|yes|game:LOGIC_WALL_TOGGLE|-|starts hidden, hull gated by the active flag
+func_wall_toggle|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_wall_toggle|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_wall_toggle|renderfx|cosmetic|-|-|not read by brush_render_class
+func_wall_toggle|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class (alpha class only)
+func_water|@class|partial|cook:"func_water"|-|The surface and swim volume are present. CBaseDoor movement and start-open offsets remain missing.
+func_water|@use|no|-|-|not read anywhere; func_water is cooked as a static swim volume, with no LOGIC_FUNC_DOOR record, so it never moves
+func_water|delay|no|-|-|not read anywhere (movement keys of the door the volume should be); only matters for the 10 targeted func_water in c1a4d, c2a1a, c2a5
+func_water|dmg|na|-|-|All supplied values are zero. CBaseDoor::Blocked only applies crush damage for nonzero dmg.
+func_water|flag:1|no|-|-|CBaseDoor::Spawn swaps endpoints before play. c2a5 rise_1 brushes *31, *32 and *33 start at the wrong end and cannot rise.
+func_water|flag:8|na|-|-|The only flagged brush has skin -3. CBaseDoor::Spawn forces special contents non-solid regardless of PASSABLE.
+func_water|health|na|-|-|not read; CBaseDoor takes no damage
+func_water|healthvalue|na|-|-|not read; CBaseDoor takes no damage
+func_water|lip|no|-|-|not read anywhere (movement keys of the door the volume should be); only matters for the 10 targeted func_water in c1a4d, c2a1a, c2a5
+func_water|locked_sentence|cosmetic|-|-|not read anywhere (door sounds and sentences, wave amplitude)
+func_water|locked_sound|cosmetic|-|-|not read anywhere (door sounds and sentences, wave amplitude)
+func_water|movesnd|cosmetic|-|-|not read anywhere (door sounds and sentences, wave amplitude)
+func_water|renderamt|partial|cook:fn brush_render_class|-|cook: fn brush_render_class on the kind 6 swim volume (alpha class only)
+func_water|rendercolor|cosmetic|-|-|not read by brush_render_class
+func_water|renderfx|cosmetic|-|-|not read by brush_render_class
+func_water|rendermode|partial|cook:fn brush_render_class|-|cook: fn brush_render_class on the kind 6 swim volume (alpha class only)
+func_water|skin|partial|cook:func_water|-|not read; every func_water is a water volume and 93 of 94 shipped values are -3 (one is -1)
+func_water|speed|no|-|-|not read anywhere (movement keys of the door the volume should be); only matters for the 10 targeted func_water in c1a4d, c2a1a, c2a5
+func_water|stopsnd|cosmetic|-|-|not read anywhere (door sounds and sentences, wave amplitude)
+func_water|unlocked_sentence|cosmetic|-|-|not read anywhere (door sounds and sentences, wave amplitude)
+func_water|unlocked_sound|cosmetic|-|-|not read anywhere (door sounds and sentences, wave amplitude)
+func_water|wait|no|-|-|not read anywhere (movement keys of the door the volume should be); only matters for the 10 targeted func_water in c1a4d, c2a1a, c2a5
+func_water|waveheight|cosmetic|-|-|not read anywhere (door sounds and sentences, wave amplitude)
+gibshooter|@class|partial|cook:"gibshooter"|-|shoots flesh-coloured debris, not hgibs
+gibshooter|@use|yes|game:LOGIC_SHOOTER|-
+gibshooter|delay|yes|cook:CGibShooter::Spawn: a zero delay|-|cook: LOGIC_SHOOTER wait_ticks from "delay" (zero is 0.1 s)
+gibshooter|flag:1|yes|game:fn logic_shoot|-|game: logic_shoot keeps the record when spawnflags & 1 (repeatable)
+gibshooter|flag:8|na|-|-|not read; CGibShooter defines only the repeatable bit
+gibshooter|m_flgiblife|cosmetic|-|-
+gibshooter|m_flvariance|yes|cook:m_flVariance|-|cook: record flags = m_flVariance * m_flVelocity; game: logic_shoot var
+gibshooter|m_flvelocity|yes|cook:m_flVelocity|-|cook: LOGIC_SHOOTER mins from m_flVelocity; game: logic_shoot
+gibshooter|m_igibs|yes|cook:m_iGibs|-|cook: LOGIC_SHOOTER arg0 = "m_iGibs"; game: LOGIC_COUNTER
+info_bigmomma|@class|partial|cook:"info_bigmomma"|-|Gonarch node walk: reachdelay, radius, health gates and reachtargets; no node sequences
+info_bigmomma|flag:1|no|-|-|node animations
+info_bigmomma|flag:2|no|-|-|node animations
+info_bigmomma|health|yes|cook:fn bigmomma_entry_node|-
+info_bigmomma|presequence|no|-|-|node animations
+info_bigmomma|radius|yes|cook:fn bigmomma_entry_node|-
+info_bigmomma|reachdelay|yes|cook:fn bigmomma_entry_node|-
+info_bigmomma|reachsequence|no|-|-|node animations
+info_bigmomma|reachtarget|yes|cook:fn bigmomma_entry_node|-
+info_landmark|@class|yes|cook:"info_landmark"|-|transition transform marker
+info_landmark|flag:4|na|-|-
+info_player_start|@class|yes|cook:"info_player_start"|-|spawn selection input
+info_player_start|flag:16|na|-|-
+info_player_start|flag:256|na|-|-
+info_player_start|flag:4|na|-|-
+info_target|@class|yes|cook:"info_target"|-|target and teleport resolution input
+info_target|@kill|na|-|-
+info_target|flag:16|na|-|-
+info_target|flag:32|na|-|-
+info_target|flag:64|na|-|-
+info_teleport_destination|@class|yes|cook:"info_teleport_destination"|-|teleport destination input
+info_teleport_destination|@use|na|-|-
+info_teleport_destination|flag:8|na|-|-
+infodecal|@class|partial|cook:"infodecal"|-|targeted decals stamp a resident atlas splat; static decals are drawn as one flat quad on a fixed surface (not on moving brushes, LIMITS-L5.md)
+infodecal|@use|yes|game:LOGIC_INFODECAL|-
+infodecal|flag:2048|na|-|-
+infodecal|texture|yes|cook:fn infodecal_pick|-
+momentary_door|@class|yes|cook:"momentary_door"|-|door logic
+momentary_door|@use|yes|game:fn logic_tick_momentary|-
+momentary_door|delay|yes|cook:"lip"|-
+momentary_door|dmg|yes|cook:"lip"|-
+momentary_door|flag:32|na|-|-
+momentary_door|health|na|-|-
+momentary_door|healthvalue|na|-|-
+momentary_door|lip|yes|cook:"lip"|-
+momentary_door|locked_sentence|na|-|-
+momentary_door|locked_sound|cosmetic|cook:ordinal_sound|-
+momentary_door|movesnd|cosmetic|cook:ordinal_sound|-
+momentary_door|renderamt|partial|cook:fn brush_render_class|-
+momentary_door|rendercolor|cosmetic|-|-|not read by brush_render_class
+momentary_door|renderfx|cosmetic|-|-|not read by brush_render_class
+momentary_door|rendermode|partial|cook:fn brush_render_class|-
+momentary_door|speed|yes|cook:"lip"|-
+momentary_door|stopsnd|cosmetic|cook:ordinal_sound|-
+momentary_door|unlocked_sentence|na|-|-
+momentary_door|unlocked_sound|cosmetic|cook:ordinal_sound|-
+momentary_door|wait|yes|cook:"lip"|-
+momentary_rot_button|@class|yes|cook:"momentary_rot_button"|-|continuous-use rotating control
+momentary_rot_button|distance|yes|cook:"returnspeed"|-
+momentary_rot_button|flag:1|yes|cook:SF_MOMENTARY_DOOR|-
+momentary_rot_button|flag:128|partial|cook:fn rotating_door_world_axis|-
+momentary_rot_button|flag:16|yes|game:SF_MOMENTARY_AUTO_RETURN|-
+momentary_rot_button|flag:64|partial|cook:fn rotating_door_world_axis|-
+momentary_rot_button|renderamt|na|-|-
+momentary_rot_button|rendercolor|na|-|-
+momentary_rot_button|renderfx|na|-|-
+momentary_rot_button|rendermode|na|-|-
+momentary_rot_button|returnspeed|yes|cook:"returnspeed"|-
+momentary_rot_button|skin|na|-|-
+momentary_rot_button|sounds|cosmetic|cook:BUTTON_SOUNDS|-
+momentary_rot_button|speed|yes|cook:"returnspeed"|-
+monstermaker|@class|partial|cook:"monstermaker"|-|bounded dormant actor pool
+monstermaker|@kill|yes|game:fn logic_kill_targets|-
+monstermaker|@use|yes|game:fn maker_make|run:roots-diff
+monstermaker|delay|yes|cook:"m_imaxlivechildren"|-
+monstermaker|flag:1|yes|game:LOGIC_MONSTERMAKER|-|start on
+monstermaker|flag:2|na|-|-
+monstermaker|flag:4|yes|game:SF_MONSTERMAKER_CYCLIC|-
+monstermaker|flag:8|na|-|-
+monstermaker|hck1|na|-|-
+monstermaker|m_imaxlivechildren|yes|cook:"m_imaxlivechildren"|-
+monstermaker|monstercount|yes|cook:"m_imaxlivechildren"|-
+monstermaker|monstertype|yes|cook:"m_imaxlivechildren"|-
+multi_manager|@class|yes|cook:"multi_manager"|-|timed target fan-out logic
+multi_manager|<output>|yes|cook:goldsrc_entvars_key|run:roots-diff|first 16 outputs, delays in ticks
+multi_manager|@kill|yes|game:fn logic_kill_targets|-
+multi_manager|@use|yes|game:SF_MULTIMAN_THREAD|run:roots-diff
+multi_manager|flag:1|yes|game:SF_MULTIMAN_THREAD|run:roots-diff|multithreaded
+multi_manager|flag:16|na|-|-
+multi_manager|flag:2|na|-|-
+multi_manager|flag:32|na|-|-
+multi_manager|flag:8|na|-|-
+multisource|@class|yes|cook:"multisource"|-|multi-input gate logic
+multisource|@kill|na|-|-
+multisource|@use|yes|game:fn logic_multisource_refresh|run:roots-diff|only a registered caller counts
+multisource|flag:1|na|-|-
+multisource|flag:16|na|-|-
+multisource|flag:32|na|-|-
+multisource|flag:4|na|-|-
+multisource|flag:8|na|-|-
+multisource|globalstate|yes|game:fn logic_multisource_refresh|-
+path_corner|@class|yes|cook:"path_corner"|-|func_train route input
+path_corner|@use|na|-|-
+path_corner|cspinup|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|fadein|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|fadeout|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|flag:1|yes|game:TRAIN_CORNER_TELEPORT|-|retrigger and teleport
+path_corner|flag:2|yes|game:TRAIN_CORNER_TELEPORT|-|retrigger and teleport
+path_corner|flag:4|na|-|-
+path_corner|health|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|lfomodpitch|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|lfomodvol|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|lforate|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|lfotype|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|pitch|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|pitchstart|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|preset|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|speed|yes|game:TRAIN_CORNER_TELEPORT|-|retrigger and teleport
+path_corner|spindown|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|spinup|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|volstart|na|-|-|ambient_generic keys pasted on by the editor
+path_corner|wait|yes|game:TRAIN_CORNER_TELEPORT|-|retrigger and teleport
+path_corner|yaw_speed|no|-|-|trains turn at their own rate
+path_track|@class|yes|cook:"path_track"|-|func_tracktrain route with altpath switching, DISABLED stops and Use
+path_track|@use|yes|game:fn tram_path_track_use|run:roots-diff
+path_track|altpath|yes|game:PATH_TRACK_DISABLED|-|disabled, fire once, alternate, branch reverse
+path_track|flag:1|yes|game:PATH_TRACK_DISABLED|-|disabled, fire once, alternate, branch reverse
+path_track|flag:2|yes|game:PATH_TRACK_DISABLED|-|disabled, fire once, alternate, branch reverse
+path_track|flag:4|yes|game:PATH_TRACK_DISABLED|-|disabled, fire once, alternate, branch reverse
+path_track|flag:8|yes|game:PATH_TRACK_DISABLED|-|disabled, fire once, alternate, branch reverse
+path_track|netname|yes|game:PATH_TRACK_DISABLED|-|disabled, fire once, alternate, branch reverse
+path_track|speed|yes|game:PATH_TRACK_DISABLED|-|disabled, fire once, alternate, branch reverse
+path_track|wait|yes|game:PATH_TRACK_DISABLED|-|disabled, fire once, alternate, branch reverse
+path_track|yawspeed|na|-|-
+player_loadsaved|@class|partial|cook:"player_loadsaved"|-|fade, message and reload through the death restart (map entry, not the last save)
+player_loadsaved|@kill|na|-|-
+player_loadsaved|@use|yes|game:LOGIC_ENV_FADE_REVERT|-
+player_loadsaved|duration|yes|cook:"loadtime"|-
+player_loadsaved|flag:1|na|-|-
+player_loadsaved|flag:2|na|-|-
+player_loadsaved|holdtime|yes|cook:"loadtime"|-
+player_loadsaved|loadtime|yes|cook:"loadtime"|-
+player_loadsaved|messagetime|yes|cook:"loadtime"|-
+player_loadsaved|renderamt|yes|cook:"rendercolor"|-
+player_loadsaved|rendercolor|yes|cook:"rendercolor"|-
+player_weaponstrip|@class|yes|cook:"player_weaponstrip"|-|inventory logic
+player_weaponstrip|@use|yes|game:LOGIC_WEAPONSTRIP|-|game: LOGIC_WEAPONSTRIP sets WEAPONSTRIP_REQUEST
+scripted_sentence|@class|yes|cook:"scripted_sentence"|-|compact authored dialogue
+scripted_sentence|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_SENTENCE record
+scripted_sentence|@use|yes|game:LOGIC_SENTENCE|run:roots-diff
+scripted_sentence|attenuation|yes|cook:"refire"|-
+scripted_sentence|delay|yes|cook:"refire"|-
+scripted_sentence|duration|yes|cook:"refire"|-
+scripted_sentence|entity|yes|cook:"refire"|-
+scripted_sentence|flag:1|yes|game:fn sentence_rearm|-|fire once
+scripted_sentence|flag:4|partial|game:fn scripted_talk_ready|unit:office_darkroom_waits_for_a_barnacle_release_but_interrupts_override|Forced lines on live talkers bypass the speech gate. Ordinary lines wait for release from a barnacle. Speaker visibility uses the port’s leaf test.
+scripted_sentence|flag:8|partial|game:fn shut_up_friends|-|Uses the original inverted concurrent flag and checks visible friends in the two active speech slots.
+scripted_sentence|listener|partial|game:fn sentence_listener|unit:c1a0_argument_looks_at_the_scientist_before_the_player|Supports named actors and range-checked players. G-Man looks at a live listener between gestures. Generic class fallback is absent.
+scripted_sentence|radius|yes|cook:"refire"|-
+scripted_sentence|refire|yes|cook:"refire"|-
+scripted_sentence|sentence|yes|cook:"refire"|-
+scripted_sentence|volume|yes|cook:"refire"|-
+scripted_sequence|@class|yes|cook:"scripted_sequence"|-|compact actor sequence control
+scripted_sequence|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_SCRIPTED record
+scripted_sequence|@use|yes|game:LOGIC_SCRIPTED|run:roots-diff
+scripted_sequence|cspinup|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|delay|yes|cook:"m_iszPlay"|-
+scripted_sequence|entity|na|-|-|not read; legacy key names. The cook reads m_iszEntity, m_iszIdle, m_iszPlay, m_fMoveTo, m_flRadius, as the SDK does, so both ignore these
+scripted_sequence|fadein|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|fadeout|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|flag:1|na|-|-|not read; the SDK never tests these bits (16 is commented out as an old bug, 256 is undefined)
+scripted_sequence|flag:128|yes|cook:SF_SCRIPT_NOSCRIPTMOVEMENT|-|The cook suppresses the final root offset consumed by script_root_motion at CineCleanup.
+scripted_sequence|flag:16|na|-|-|not read; the SDK never tests these bits (16 is commented out as an old bug, 256 is undefined)
+scripted_sequence|flag:2|na|-|-|not read; the SDK never tests these bits (16 is commented out as an old bug, 256 is undefined)
+scripted_sequence|flag:256|na|-|-|not read; the SDK never tests these bits (16 is commented out as an old bug, 256 is undefined)
+scripted_sequence|flag:32|yes|game:SF_SCRIPT_NOINTERRUPT|-
+scripted_sequence|flag:4|yes|game:SF_SCRIPT_REPEATABLE|-
+scripted_sequence|flag:64|yes|game:SF_SCRIPT_OVERRIDESTATE|-|game: SF_SCRIPT_OVERRIDESTATE in script_may_take
+scripted_sequence|flag:8|yes|game:SF_SCRIPT_LEAVECORPSE|-|game: SF_SCRIPT_LEAVECORPSE (game/src/main.rs)
+scripted_sequence|health|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|idle|na|-|-|not read; legacy key names. The cook reads m_iszEntity, m_iszIdle, m_iszPlay, m_fMoveTo, m_flRadius, as the SDK does, so both ignore these
+scripted_sequence|killtarget|yes|cook:"m_iszPlay"|-
+scripted_sequence|lfomodpitch|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|lfomodvol|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|lforate|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|lfotype|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|m_flradius|yes|cook:"m_iszPlay"|-
+scripted_sequence|m_flrepeat|na|-|-|every shipped value is 0
+scripted_sequence|m_fmoveto|yes|cook:"m_iszPlay"|-
+scripted_sequence|m_iszentity|yes|cook:"m_iszPlay"|-
+scripted_sequence|m_iszidle|yes|cook:"m_iszPlay"|-
+scripted_sequence|m_iszplay|yes|cook:"m_iszPlay"|-
+scripted_sequence|moveto|na|-|-|not read; legacy key names. The cook reads m_iszEntity, m_iszIdle, m_iszPlay, m_fMoveTo, m_flRadius, as the SDK does, so both ignore these
+scripted_sequence|pitch|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|pitchstart|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|play|na|-|-|not read; legacy key names. The cook reads m_iszEntity, m_iszIdle, m_iszPlay, m_fMoveTo, m_flRadius, as the SDK does, so both ignore these
+scripted_sequence|preset|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|radius|na|-|-|not read; legacy key names. The cook reads m_iszEntity, m_iszIdle, m_iszPlay, m_fMoveTo, m_flRadius, as the SDK does, so both ignore these
+scripted_sequence|range|na|-|-|not read; legacy key names. The cook reads m_iszEntity, m_iszIdle, m_iszPlay, m_fMoveTo, m_flRadius, as the SDK does, so both ignore these
+scripted_sequence|repeat|na|-|-|not read; legacy key names. The cook reads m_iszEntity, m_iszIdle, m_iszPlay, m_fMoveTo, m_flRadius, as the SDK does, so both ignore these
+scripted_sequence|scriptedentity|na|-|-|not read; legacy key names. The cook reads m_iszEntity, m_iszIdle, m_iszPlay, m_fMoveTo, m_flRadius, as the SDK does, so both ignore these
+scripted_sequence|sounds|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|spindown|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|spinup|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|style|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|volstart|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+scripted_sequence|wait|na|-|-|not read; ambient_generic or door keys left on a scripted_sequence (c4a1, c2a5f, c3a2d)
+speaker|@class|partial|game:fn use_speaker|-|Group speakers schedule a random sentence after the talk lock. The selection depends on clips available in the room.
+speaker|@kill|partial|game:fn logic_kill_targets|-|Removal marks the logic record. A pending group announcement in the separate schedule can still play.
+speaker|health|yes|cook:fn ambient_volume|-|cook: fn ambient_volume reads "health" as the volume
+speaker|preset|yes|cook:fn speaker_group|-|Chooses the chapter sentence group.
+target_cdaudio|@class|yes|cook:"target_cdaudio"|-|music trigger logic
+target_cdaudio|@use|yes|game:CD_TRACK_WANT|-
+target_cdaudio|flag:1|na|-|-|CTargetCDAudio Spawn schedules Think from positive radius alone. Use always plays.
+target_cdaudio|health|yes|cook:LOGIC_CDTRACK|-
+target_cdaudio|radius|yes|game:logic_cd_radius_poll|unit:a_cd_target_starts_inside_its_radius_only|cooked in world units. First poll after one second then every half second.
+trigger_auto|@class|yes|cook:"trigger_auto"|-|map-start target logic
+trigger_auto|delay|yes|cook:fn triggerstate_use_type|run:roots-diff
+trigger_auto|flag:1|yes|game:fn logic_fire_global_autos|-|remove on fire
+trigger_auto|globalstate|yes|cook:fn triggerstate_use_type|run:roots-diff
+trigger_auto|renderamt|na|-|-
+trigger_auto|rendercolor|na|-|-
+trigger_auto|renderfx|na|-|-
+trigger_auto|rendermode|na|-|-
+trigger_auto|skin|na|-|-
+trigger_auto|triggerstate|yes|cook:fn triggerstate_use_type|run:roots-diff
+trigger_autosave|@class|yes|cook:"trigger_autosave"|-|first player touch keeps a RAM save point; death reloads it
+trigger_autosave|@use|na|-|-
+trigger_autosave|flag:2|na|-|-
+trigger_autosave|flag:256|na|-|-
+trigger_autosave|flag:32|na|-|-
+trigger_autosave|master|yes|cook:"master"|-
+trigger_camera|@class|partial|cook:"trigger_camera"|-|static camera: holds the view on its target for its wait, takes control; no path moves
+trigger_camera|@use|yes|game:fn camera_use|-
+trigger_camera|acceleration|no|-|-|the camera turns at a fixed rate
+trigger_camera|deceleration|no|-|-|the camera turns at a fixed rate
+trigger_camera|delay|yes|game:CAMERA_UNTIL|-
+trigger_camera|flag:4|yes|game:CAMERA_LOCK|-|player takes no control
+trigger_camera|speed|yes|game:CAMERA_UNTIL|-
+trigger_camera|wait|yes|game:CAMERA_UNTIL|-
+trigger_cdaudio|@class|yes|cook:"trigger_cdaudio"|-|music trigger logic
+trigger_cdaudio|@use|yes|game:CD_TRACK_WANT|-
+trigger_cdaudio|flag:256|na|-|-
+trigger_cdaudio|health|yes|cook:LOGIC_CDTRACK|-|CD track
+trigger_cdaudio|tartgetname|na|-|-
+trigger_changelevel|@class|yes|cook:"trigger_changelevel"|-|transition logic and carry snapshot
+trigger_changelevel|@use|yes|game:fn logic_request_changelevel|-
+trigger_changelevel|changedelay|yes|cook:"landmark"|-
+trigger_changelevel|changetarget|yes|cook:"landmark"|-
+trigger_changelevel|flag:1|na|-|-
+trigger_changelevel|flag:2|yes|game:SF_CHANGELEVEL_USE_ONLY|-
+trigger_changelevel|landmark|yes|cook:"landmark"|run:levels
+trigger_changelevel|map|yes|cook:"landmark"|run:levels
+trigger_endsection|@class|yes|cook:"trigger_endsection"|-|Hazard Course completion logic
+trigger_endsection|@use|yes|game:LOGIC_TRIGGER_ENDSECTION|-
+trigger_endsection|section|na|-|-
+trigger_gravity|@class|yes|cook:"trigger_gravity"|-|player gravity volume
+trigger_gravity|delay|na|-|-
+trigger_gravity|flag:256|na|-|-
+trigger_gravity|gravity|yes|cook:"gravity"|-
+trigger_gravity|killtarget|na|-|-
+trigger_gravity|sounds|na|-|-
+trigger_gravity|style|na|-|-
+trigger_hurt|@class|yes|cook:"trigger_hurt"|-|damage volume
+trigger_hurt|@kill|yes|game:fn logic_kill_targets|-
+trigger_hurt|@use|yes|game:SF_HURT_START_OFF|run:roots-diff|toggles the damage volume
+trigger_hurt|damagetype|partial|cook:hl_format::hev::hurt_kind_bits|-|radiation, armour bypass, poison and HEV damage categories are cooked. Full damage-type behavior remains unverified.
+trigger_hurt|delay|yes|cook:"dmg"|-
+trigger_hurt|dmg|yes|cook:"dmg"|-
+trigger_hurt|flag:2|yes|game:SF_HURT_START_OFF|-
+trigger_hurt|flag:32|yes|game:SF_HURT_CLIENT_ONLY_TOUCH|unit:client_only_touch_spares_monsters|HurtTouch rejects non-player touchers before damage.
+trigger_hurt|flag:8|yes|game:SF_HURT_NO_CLIENTS|unit:no_clients_spares_only_the_player|HurtTouch rejects the player and retains eligible monsters.
+trigger_hurt|master|yes|cook:"dmg"|-
+trigger_hurt|renderamt|na|-|-
+trigger_hurt|rendercolor|na|-|-
+trigger_hurt|renderfx|na|-|-
+trigger_hurt|rendermode|na|-|-
+trigger_monsterjump|@class|no|-|-|monster jump volume is absent
+trigger_monsterjump|delay|no|-|-|monster jump volumes are absent
+trigger_monsterjump|height|no|-|-|monster jump volumes are absent
+trigger_monsterjump|sounds|no|-|-|monster jump volumes are absent
+trigger_monsterjump|speed|no|-|-|monster jump volumes are absent
+trigger_monsterjump|style|no|-|-|monster jump volumes are absent
+trigger_multiple|@class|yes|cook:"trigger_multiple"|-|repeatable touch trigger
+trigger_multiple|@kill|na|-|-|CBaseTrigger has no Use
+trigger_multiple|@use|na|-|-|CBaseTrigger has no Use
+trigger_multiple|delay|yes|cook:"master"|-
+trigger_multiple|flag:1|yes|game:SF_TRIGGER_ALLOWMONSTERS|-
+trigger_multiple|flag:2|yes|game:SF_TRIGGER_NOCLIENTS|-
+trigger_multiple|flag:4|yes|game:SF_TRIGGER_PUSHABLES|-
+trigger_multiple|killtarget|yes|cook:"master"|-
+trigger_multiple|master|yes|cook:"master"|-
+trigger_multiple|sounds|na|-|-
+trigger_multiple|style|na|-|-
+trigger_multiple|wait|yes|cook:"master"|-
+trigger_once|@class|yes|cook:"trigger_once"|-|single-use touch trigger
+trigger_once|@kill|na|-|-|CBaseTrigger has no Use: firing one by name does nothing in retail either
+trigger_once|delay|yes|cook:"master"|-
+trigger_once|flag:1|yes|game:SF_TRIGGER_ALLOWMONSTERS|-|monsters touch it
+trigger_once|flag:2|yes|game:SF_TRIGGER_NOCLIENTS|-|the player does not
+trigger_once|flag:4|yes|game:SF_TRIGGER_PUSHABLES|-|pushables touch it
+trigger_once|killtarget|yes|cook:"master"|-
+trigger_once|master|yes|cook:"master"|-
+trigger_once|netname|na|-|-
+trigger_once|sounds|na|-|-
+trigger_once|style|na|-|-
+trigger_push|@class|yes|cook:"trigger_push"|-|push volume
+trigger_push|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_TRIGGER_PUSH record
+trigger_push|@use|yes|game:SF_TRIGGER_PUSH_START_OFF|-
+trigger_push|delay|yes|cook:LOGIC_TRIGGER_PUSH|-
+trigger_push|flag:1|partial|game:trigger_rules::push_once|unit:push_once_adds_velocity_and_retires_only_instant_fields|Adds to player velocity and retires the field. Non-player touchers are still missing.
+trigger_push|flag:2|yes|game:SF_TRIGGER_PUSH_START_OFF|-
+trigger_push|flag:4|na|-|-
+trigger_push|sounds|na|-|-
+trigger_push|speed|yes|cook:LOGIC_TRIGGER_PUSH|-
+trigger_push|style|na|-|-
+trigger_relay|@class|yes|cook:"trigger_relay"|-|target relay logic
+trigger_relay|@kill|yes|game:fn logic_kill_targets|-
+trigger_relay|@use|yes|game:SF_RELAY_FIREONCE|run:roots-diff
+trigger_relay|delay|yes|cook:fn triggerstate_use_type|run:roots-diff
+trigger_relay|flag:1|yes|game:SF_RELAY_FIREONCE|run:roots-diff
+trigger_relay|flag:16|na|-|-|retail only reads bit 1
+trigger_relay|flag:2|na|-|-|retail only reads bit 1
+trigger_relay|flag:32|na|-|-|retail only reads bit 1
+trigger_relay|flag:4|na|-|-|retail only reads bit 1
+trigger_relay|flag:64|na|-|-|retail only reads bit 1
+trigger_relay|killtarget|yes|cook:fn triggerstate_use_type|run:roots-diff
+trigger_relay|triggerstate|yes|cook:fn triggerstate_use_type|run:roots-diff
+trigger_teleport|@class|yes|cook:"trigger_teleport"|-|teleport volume and destination
+trigger_teleport|@kill|yes|game:fn logic_kill_targets|-|game: fn logic_kill_targets removes the named LOGIC_TRIGGER_TELEPORT record
+trigger_teleport|delay|yes|cook:"master"|-
+trigger_teleport|flag:1|partial|game:SF_TRIGGER_ALLOWMONSTERS|-|monsters on a pad are placed at their destination at cook time
+trigger_teleport|flag:2|yes|game:SF_TRIGGER_NOCLIENTS|-
+trigger_teleport|killtarget|yes|cook:"master"|-
+trigger_teleport|master|yes|cook:"master"|-
+trigger_teleport|sounds|na|-|-
+trigger_teleport|style|na|-|-
+trigger_transition|@class|yes|cook:"trigger_transition"|-|transition carry filter volume
+weaponbox|@class|no|-|-|dropped inventory container is absent
+weaponbox|357|no|-|-|the dropped-inventory container is absent
+weaponbox|9mm|no|-|-|the dropped-inventory container is absent
+weaponbox|argrenades|no|-|-|the dropped-inventory container is absent
+weaponbox|bolts|no|-|-|the dropped-inventory container is absent
+weaponbox|buckshot|no|-|-|the dropped-inventory container is absent
+weaponbox|hand grenade|no|-|-|the dropped-inventory container is absent
+weaponbox|rockets|no|-|-|the dropped-inventory container is absent
+weaponbox|satchel charge|no|-|-|the dropped-inventory container is absent
+weaponbox|trip mine|no|-|-|the dropped-inventory container is absent
+weaponbox|uranium|no|-|-|the dropped-inventory container is absent
+world_items|@class|yes|cook:"world_items"|-|legacy suit and battery pickup aliases
+world_items|delay|yes|cook:"type"|-
+world_items|type|yes|cook:"type"|-
+worldspawn|@class|yes|cook:"worldspawn"|-|map flags and world data
+worldspawn|chaptertitle|yes|cook:"chaptertitle"|-
+worldspawn|gametitle|yes|cook:"chaptertitle"|-
+worldspawn|light|yes|cook:"chaptertitle"|-
+worldspawn|maxrange|yes|cook:"chaptertitle"|-
+worldspawn|newunit|no|-|-|13 maps request sv_newunit through CWorld::KeyValue. No equivalent boundary for temporary map saves is cooked. Preserve explicit player saves.
+worldspawn|skyname|yes|cook:"chaptertitle"|-
+worldspawn|sounds|yes|cook:"chaptertitle"|-
+worldspawn|startdark|yes|cook:"chaptertitle"|-
+worldspawn|waveheight|cosmetic|-|-
+worldspawn|worldtype|cosmetic|-|-
+
+# Monster outputs belong to the map contract even though the monsters do not.
+monster_*|triggertarget,triggercondition|yes|cook:fn monster_trigger_condition|run:kills|conditions 2, 3 and 4 fire the target; 1, 9 and 10 (sight) are the AI contract

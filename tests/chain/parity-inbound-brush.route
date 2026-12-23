@@ -1,0 +1,25 @@
+@journey name=hl-tram-gman title="Inbound visitor" prologue=segment segment_row=4 boot_wait=102 sync=poll max_ticks=5800
+map c0a0d next x
+  @wait expr="u16(SIM_NOW) >= 380" timeout=1440
+  10 t-127
+  @checkpoint before
+  @assert expr="u8(PROP_KIND[0]) == 15"
+  @assert expr="u8(PROP_SEEN_CLIP[0]) == 0"
+  @assert expr="u16(sched::HEAD_YAW[0]) != 0"
+  20
+  @checkpoint first
+  15
+  @checkpoint mid
+  # G-Man, c0a0d script idlebrush. Both the requested clip and renderer must leave idle01.
+  @assert expr="u8(PROP_SCRIPT_PLAY_CLIP[0]) == 5 && u8(PROP_SEEN_CLIP[0]) == 5"
+  # His jacket gesture owns the head pose until idle resumes.
+  @assert expr="u16(sched::HEAD_YAW[0]) == 0"
+  15
+  @checkpoint last
+  20
+  @checkpoint end
+  30
+  @checkpoint after
+  @assert expr="u8(PROP_SEEN_CLIP[0]) == 0"
+  @assert expr="u16(sched::HEAD_YAW[0]) != 0"
+  @stop

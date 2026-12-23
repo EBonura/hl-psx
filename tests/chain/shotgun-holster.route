@@ -1,0 +1,97 @@
+@journey name=hl-pump-holster title="Lower Canal · Holster before the pump, then save during a shell insert" prologue=load card_fixture=tests/cards/c1a1c-canal.mcd card_sha256=ec095d93dd874b0b0a4be549880a348f4cdc408ef621f3750e6f01227836200f sync=poll max_ticks=120000
+map c1a1c next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @checkpoint resumed
+  @probe
+  # pause, Debug (sixth row), All Weapons (second row), back out
+  @raw [[step]]
+  @raw label = "pause"
+  @raw press = ["start"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw label = "down to Debug (row 5)"
+  @raw press = ["down"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw repeat = 5
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "PAUSE_STATE", size = 4, op = "eq", value = 5 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "open Debug, down to All Weapons, toggle it"
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["down"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw [[step]]
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "DEBUG_FLAGS", size = 1, op = "eq", value = 2 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "back to the root page, then resume"
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 10
+  @raw [[step]]
+  @raw press = ["r1"]
+  @raw hold = 2
+  @raw sync = "poll"
+  @raw wait = 18
+  @raw repeat = 4
+  20
+  @checkpoint loaded
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO)==8"
+  @raw [[step]]
+  @raw press = ["l2"]
+  @raw hold = 2
+  @raw sync = "poll"
+  @raw wait = 6
+  @raw [[step]]
+  @raw label = "Put away the shotgun before the pump"
+  @raw press = ["l1"]
+  @raw hold = 2
+  @raw sync = "poll"
+  @raw wait = 40
+  @checkpoint holstered
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO)==50 && u8(PUMP_IN)==1"
+  @raw [[step]]
+  @raw press = ["r1"]
+  @raw hold = 2
+  @raw sync = "poll"
+  @raw wait = 36
+  @checkpoint redeployed
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO)==6 && u8(PUMP_IN)==0 && u8(LAST_CORE)==63"
+  @hold reload until sym=LAST_CORE size=1 op=eq value=27 timeout=55
+  @checkpoint inserting
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO)==6"
+  @raw [[step]]
+  @raw label = "Put away the shotgun during the insert"
+  @raw press = ["l1"]
+  @raw hold = 2
+  @raw sync = "poll"
+  @raw wait = 40
+  @checkpoint held-insert
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO)==50"
+  @save
+  @stop

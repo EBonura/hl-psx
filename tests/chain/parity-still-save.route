@@ -1,0 +1,29 @@
+@journey name=hl-still title="Office manual save from a stationary camera" prologue=segment segment_row=18 boot_wait=102 sync=poll max_ticks=10000
+# Check the projection key while the save menu is still open. The memory
+# card payload borrows SCRATCH_XY. If the key survives, a stationary camera
+# reuses card bytes as coordinates and tears the floor across the doorway.
+# A long idle can hide the defect by wrapping the projection counter first.
+map c1a2 next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  60
+  @wait expr="i32(ENT_PHASE[30]) >= 4000" timeout=400
+  @face 4000 right
+  15
+  @checkpoint before-save
+  @assert sym=WORLD_PROJECTION_TOKEN size=2 op=ge value=1
+  @assert expr="i16(LOGIC_PLAYER_HEALTH)>0"
+  @save
+  @checkpoint staged-card
+  @assert sym=WORLD_PROJECTION_TOKEN size=2 op=eq value=0
+  @raw [[step]]
+  @raw label = "Circle back to the same pose"
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  6
+  @checkpoint after-save
+  @assert sym=WORLD_PROJECTION_TOKEN size=2 op=ge value=1
+  @assert expr="i16(LOGIC_PLAYER_HEALTH)>0"
+  @probe
+  @stop

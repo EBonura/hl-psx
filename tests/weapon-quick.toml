@@ -1,0 +1,650 @@
+# Quick weapon presses, the four weapons of the first chapters: 14 bursts of two to six R1/L1 presses, 18 to 72
+# vblanks apart, so that they land in every part of a switch (the song's pause, the seek, the
+# read, the copy). Each press steps one weapon, so the presses alone say which one the hands must
+# hold when a burst has settled. A switch that stops the game for longer than a press is held loses
+# that press: discs before this test ended 10 of the 28 bursts of the two files on a wrong weapon.
+# The weapons in R1 order, by viewmodel: 0, 12, 7, 4.
+name = "hl-weapon-quick"
+title = "Half-Life: every one of a run of quick R1/L1 presses counts, the four weapons of the first chapters"
+disc = "build/ship/hl-psx.cue"
+symbols = ["build/ship/hl-psx.map", "build/ship/symbols.txt"]
+pad = "dualshock"
+max_ticks = 30000
+
+[[step]]
+label = "skip the studio splash, then the startup movie, if the disc has them (a disc without the movie ignores the second press)"
+wait = 100
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 62
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 200
+
+[[step]]
+label = "boot through the splash to the main menu"
+wait = 620
+
+[[step]]
+label = "open chapter select (fifth entry), the eleventh chapter, its first map"
+press = ["down"]
+hold = 8
+wait = 12
+repeat = 4
+
+[[step]]
+press = ["cross"]
+hold = 8
+wait = 25
+
+[[step]]
+press = ["down"]
+hold = 8
+wait = 12
+repeat = 4
+
+[[step]]
+press = ["cross"]
+hold = 8
+wait = 25
+
+[[step]]
+label = "enter the map and wait for the glock to be the live viewmodel"
+press = ["cross"]
+hold = 8
+wait = 60
+
+[[step]]
+label = "the map is loaded when the glock's viewmodel entry is published (VM_ENTRY.valid)"
+wait_until = { kind = "ram", sym = "VM_ENTRY", offset = 8, size = 1, op = "ne", value = 0 }
+timeout = 9000
+
+[[step]]
+label = "settle: the first ticks of a map run the arrival"
+wait = 400
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 14
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 14
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 62
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 45
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst1"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 12
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 62
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 45
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst2"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 12
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 62
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 20
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst3"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 12
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 45
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst4"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 4
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst5"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 7
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 30
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst6"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 4
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 14
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst7"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 12
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 45
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 45
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 20
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst8"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 20
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst9"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 4
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 14
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 30
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst10"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 7
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 45
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 14
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 20
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 14
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst11"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 7
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 45
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst12"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 8
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 62
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 14
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst13"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255
+
+[[step]]
+press = ["r1"]
+hold = 10
+wait = 20
+
+[[step]]
+press = ["l1"]
+hold = 10
+wait = 260
+
+[[step]]
+checkpoint = "burst14"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "VM_LIVE_WM"
+size = 1
+op = "eq"
+value = 0
+[[step.assert]]
+kind = "ram"
+sym = "VM_ENTRY"
+offset = 8
+size = 1
+op = "eq"
+value = 1
+[[step.assert]]
+kind = "ram"
+sym = "VM_STREAM_WM"
+size = 1
+op = "eq"
+value = 255

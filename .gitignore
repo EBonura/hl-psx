@@ -1,0 +1,60 @@
+# ---- Build output ----
+/target/
+**/target/
+shared/hl-format/Cargo.lock
+# Hydrated by psoxide-link from the pin in Cargo.toml. Never committed:
+# the pin is the source of truth, this is a cache.
+.psoxide/
+.hlpsx/
+build/
+dist/
+captures/
+graphify-out/
+*.bin
+*.cue
+*.exe
+*.elf
+*.map
+
+# ---- BRING YOUR OWN ASSETS ----
+# Never commit Half-Life assets or anything derived from them. Point the
+# extractor at your own Half-Life install (Steam/retail). Source assets and
+# everything cooked from them stay local only.
+# launcher-art/ (a few screenshots for the demo disc launcher) is the owner's stated exception, 2026-11-19.
+data/
+assets/
+*.wad
+*.bsp
+*.mdl
+*.spr
+*.pak
+*.gcf
+# Cooked PS1-native maps (derived from your BSPs).
+*.hlm
+
+# Local machine config (e.g. HL_DIR override pointing at your install).
+config.mk
+
+# ---- Local-only material (kept on disk, never committed) ----
+docs/*
+!docs/parity/
+!docs/engine/
+reference/
+/tools/*
+!/tools/census/
+!/tools/cdcheck/
+
+# ---- OS / editor cruft ----
+.DS_Store
+
+# Scratch/junk at the repo root (never committed)
+/tmp/
+__pycache__/
+
+# Gate frames are rendered from Half-Life data, so they stay local. tests/golden-manifest.tsv
+# records their size and sha256; scripts/golden.sh checks and regenerates them.
+/tests/golden/
+/golden-report/
+
+# Personal capture for the private launcher.
+/launcher-art/halflife.png

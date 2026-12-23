@@ -1,0 +1,26 @@
+@journey name=hl-lift title="Office Complex elevator, both impacts" prologue=segment segment_row=18 boot_wait=102 sync=poll max_ticks=5000
+map c1a2 next x
+  @wait expr="u16(SIM_NOW) >= 36" timeout=240
+  @checkpoint before
+  @wait expr="u16(SHAKE_TICKS) > 0" timeout=60
+  3
+  @checkpoint first
+  @assert expr="u16(SHAKE_DUR) == 20 && u16(SHAKE_HZ_Q8) == 256"
+  6
+  @checkpoint peak
+  8
+  @checkpoint tail
+  12
+  @checkpoint stable
+  @assert expr="u16(SHAKE_TICKS) == 0"
+  @wait expr="u16(SHAKE_TICKS) > 0" timeout=300
+  2
+  @checkpoint second
+  @assert expr="u16(SHAKE_DUR) == 20 && u16(SHAKE_HZ_Q8) == 256"
+  8
+  @checkpoint second-mid
+  20
+  @checkpoint after
+  @assert expr="u16(SHAKE_TICKS) == 0"
+  @assert expr="u16(LOGIC_PLAYER_HEALTH) == 100"
+  @stop

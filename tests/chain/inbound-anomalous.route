@@ -1,0 +1,3292 @@
+@journey name=hl-chain-new-game title="Half-Life New Game through Black Mesa Inbound, Anomalous Materials and Unforeseen Consequences to Office Complex (c1a2)" prologue=new_game boot_wait=99 sync=poll max_ticks=260000
+
+
+map c0a0 next c0a0a
+  200
+  @checkpoint arrive-c0a0
+  700
+
+map c0a0a next c0a0b
+  @checkpoint arrive-c0a0a
+  1000
+
+map c0a0b next c0a0c
+  @checkpoint arrive-c0a0b
+  1900
+
+map c0a0c next c0a0d
+  @checkpoint arrive-c0a0c
+  1500
+
+map c0a0d next c0a0e
+  @checkpoint arrive-c0a0d
+  1250
+
+map c0a0e next c1a0
+  @checkpoint arrive-c0a0e
+  560
+  15 t127
+  4 f127
+  8 t-127
+  60 f127
+  200
+  72 f127
+  8 t127
+  3 f127
+  8 t-127
+  45 f127
+  520
+  8 t127
+  7 f127
+  8 t-127
+  100 f127
+  200
+
+map c1a0 next c1a0d
+  @checkpoint arrive-c1a0
+  # The tram ride hands the player over 44 yaw units (3.9 degrees) south of the
+  # heading the oracle route assumes; one turn tick restores it.
+  20
+  1 t43
+  179
+  35 f127
+  1 s127
+  3 use
+  180
+  9 s127
+  2 f127 s-30
+  7 f127
+  20 s127
+  4 f127 s-60
+  70 f127
+  28 s-127
+  17 f-127 s-80
+  40 f127
+  # The fixed-point port stops about 16 units short of the volume the oracle reaches.
+  8 f127
+  20
+
+map c1a0d next c1a0a
+  @checkpoint arrive-c1a0d
+  @assert sym=LOGIC_PLAYER_SUIT size=1 op=eq value=0
+  # one neutral tick fewer than before: the first one fed the room-entry poll that the game no longer makes
+  19
+  30 f127
+  21 f-40
+  10
+  50 s127
+  60 f127
+  16 f-40
+  10
+  44 s40
+  10
+  80 f127
+  30 s-127
+  30 f127
+  25 s127
+  4 f-127
+  4 f80 s127
+  20
+  3 s-127
+  2 s127
+  6
+  5 t-127 l-127
+  3 use
+  5 t127 l127
+  50
+  8 s-127
+  8 f127
+  20 s-127 jump
+  25 f127
+  18 f-40
+  10
+  5 s127
+  4 f127 s-127
+  5 f127
+  20 f127 s127 jump
+  80
+  20 f-127 s-127 jump
+  12 s-127
+  15 f-127
+  3 f40
+  5
+  8 s127
+  8 s-40
+  30
+  5 f127
+  8 f-40
+  5
+  19 s127
+  8 s-40
+  5
+  2 s-127
+  60 f-127
+  16 f40
+  5
+  16 s-127
+  8 s40
+  30
+  65 f-127
+  5
+  65 s-127
+  5
+  5 s127
+  10
+  90 f127
+  5
+  55 s-127
+  5
+  2 s127
+  230
+  70 f-127
+
+map c1a0a next c1a0b
+  @checkpoint arrive-c1a0a
+  @assert sym=LOGIC_PLAYER_SUIT size=1 op=eq value=1
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=ge value=100
+  # one neutral tick fewer: the first one fed the room-entry poll the game no longer makes
+  39
+  20 f-127
+  5 f127
+  5
+  20 s-127
+  28 f-127
+  20 s127
+  12 f-127
+  8
+  10 s127
+  8
+  4 f127
+  6
+  5 s-127
+  5
+  7 l-127
+  3 use
+  4 l127
+  100
+  6 s127
+  2 s-127
+  15 f127
+  2 f-127
+  10
+  4 s127
+  2 s-127
+  1 f-127
+  1 f127
+  10
+  8 t127
+  4 t127 l-127
+  3 use
+  4 t-127 l127
+  8 t-127
+  400
+  2 s-127
+  1 s127
+  100 f-127
+  40
+  20 s127
+  50 f-127
+  30
+  100 s-127
+  30
+  6 f127
+  2 f-127
+  100 s-127
+  30
+  2 s127
+  1 s-127
+  100 f127
+  30
+  1 s127
+  100 f127
+  20
+  100 f127
+  10 f-127
+  2 f127
+  8
+  50 s-127
+  20
+  4 s127
+  2 s-127
+  100 f-127
+  20
+  50 f-127 s127
+  20
+  100 s-127
+  20
+  30 f-127
+
+map c1a0b next c1a0e
+  @checkpoint arrive-c1a0b
+  @assert sym=LOGIC_PLAYER_SUIT size=1 op=eq value=1
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=ge value=100
+  # one neutral tick fewer: the first one fed the room-entry poll the game no longer makes
+  39
+  50 f-127
+  2 f127
+  20 s-127
+  30
+  10 f-127
+  2 f127
+  50 s-127
+  2 s127
+  620
+  # The scanner doorway edge sits between x=903 and x=904 in the fixed-point hull;
+  # the oracle line at 904 clears it, the PS1 line at 903 does not. Step 5 units east.
+  1 f-40
+  5
+  100 s-127
+  40
+  44 f127
+  2 f-127
+  14 s127
+  2 s-127
+  10
+  8 t127
+  3 use
+  8 t-127
+  130
+  18 f40
+  3 f-40
+  5
+  20 s127
+  2 s-127
+  20
+  8 f-40
+  2 f40
+  5
+  16 t127
+  3 use
+  16 t-127
+  200
+  7 f40
+  2 f-40
+  3
+  8 t-127
+  3
+  10 f127
+  25
+  20 f127
+  2 f-127
+  20
+  50 f127
+  2 f-127
+  5
+  100 s127
+  2 s-127
+  20
+  30 f127
+
+map c1a0e next c1a0c
+  @checkpoint arrive-c1a0e
+  @assert sym=LOGIC_PLAYER_SUIT size=1 op=eq value=1
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=ge value=100
+  # one neutral tick fewer: the first one fed the room-entry poll the game no longer makes
+  39
+  8 s-127
+  2 s127
+  20
+  3 f127
+  3 f-127
+  20
+  1 f127 s32
+  1 f127 s-32
+  48 f127
+  14 f-127
+  2 f127
+  971
+  45 s-127
+  2 s127
+  801
+  40 f127
+  3 f-127
+  10
+  4 s-127
+  1 f-127
+  30 s-127
+  25 f-127
+  1 f127
+  8
+  2 f127 s127
+  1 f-127 s-127
+  6
+  2 f32 s32
+  5
+  8 s-127
+  30 f127 s-40
+  2 f-127 s40
+  20
+  # Closed loop to the ladder. The catwalk above it has a hole 45 units wide (x 2142..2187)
+  # and 72 long (y 687..759); the player hull is 32 wide, so the climb only clears the
+  # catwalk when the player mounts near the middle of the ladder (y 703..743). The oracle
+  # route lands there by luck of its approach; the PS1 approach arrives 30 units off.
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=le value=790 timeout=900
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=ge value=2100 timeout=900
+  @hold s40 until sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=le value=722 timeout=900
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=ge value=2158 timeout=900
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed offset=4 op=ge value=150 timeout=900
+  2 f-127
+  20
+  30 s127
+  2 s-127
+  8
+  20 f-127 s127
+  2 f127 s-127
+  8
+  16 t127
+  5
+  # PlayerUse only accepts a target inside a 45 degree cone (normalised dot > 0.7, the
+  # oracle rejects the same press at 0.4). The PS1 stands 5 units east and 7 south of the
+  # oracle here and the button is 30 below the eye, so look down about 17 degrees first.
+  2 l-127
+  3 use
+  2 l127
+  16 t-127
+  1776
+  20 f127
+  22 s-127
+  1 f-127
+  1 f127
+  3
+  2 s-127
+  11 l-127
+  55 f127
+  11 l127
+  10
+  # The oracle route walks open loop to the sample cart, which the PS1 reaches 46 units off
+  # the oracle line. Walk the same world path as waypoints (yaw stays east, so forward is +x
+  # and strafe right is -y), then push the cart east from its west face. The cart's box is
+  # x 1181..1315, y 588..652 and the beam trigger it must enter starts at x 1522.
+  @hold f-127 s-127 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=le value=1985 timeout=900
+  @checkpoint w1
+  @hold f-127 s-100 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=le value=1912 timeout=900
+  @hold f-127 s-13 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=le value=1740 timeout=900
+  @checkpoint w3
+  # The next leg squeezes past the lift's rail: the x where the leg starts differs by about 30 units between a
+  # build with and without the intro stage, and with it the y at the end of the leg (766 or 1034). Centre y first.
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed offset=8 lo=1056 hi=1072 timeout=60
+  @hold f-127 s78 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=le value=1540 timeout=900
+  @checkpoint w4
+  @hold f-127 s20 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=le value=1285 timeout=900
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=le value=1225 timeout=900
+  @checkpoint w5
+  # The cart push is closed loop. The cart is a 64 unit box on a rail centred at y 620, its beam trigger starts at
+  # x 1522 (cart origin 1510), and the player hull only reaches the cart's west face from the lift's west margin
+  # (x 1152..1163, between the wall and the lift lip). Every hold below ends at once when its condition already
+  # holds, so each pair is a dead band, not a fixed nudge, and a hold times out only when the player is blocked:
+  #   ENT_CACHE+1512 and +1520 are the origin x and y of entity 27, the sample cart (56 byte Ent, origin at +0)
+  #   yaw 1010..1038  east is 1024 and the smallest turn the stick can make is 29 per tick (2.5 degrees)
+  #   walk west along y >= 700 (north of the lift and of the cart's hull) to the margin, then strafe south along it
+  #   settle 8 ticks after each strafe so no lateral speed is left, then fine bands on the player's y
+  #   push in legs terminated by the cart's own x (ENT_CACHE origin x), first leg at forward 60: a full-speed
+  #   start flush against the lift lip can stall 3 units short of the cart on builds before the slide_move fix
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=ge value=700 timeout=300
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=le value=1162 timeout=400
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=le value=650 timeout=600
+  8
+  @hold s40 until sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=le value=628 timeout=300
+  @hold s-40 until sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=ge value=612 timeout=300
+  8
+  @hold s40 until sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=le value=626 timeout=300
+  @hold s-40 until sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=ge value=614 timeout=300
+  8
+  @checkpoint cart-aligned
+  @assert sym=ENT_CACHE size=4 signed offset=1520 op=between value=610 value_hi=630
+  @assert sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=between value=590 value_hi=650
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold f60 until sym=ENT_CACHE size=4 signed offset=1512 op=ge value=1312 timeout=200
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold f127 until sym=ENT_CACHE size=4 signed offset=1512 op=ge value=1342 timeout=200
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold f127 until sym=ENT_CACHE size=4 signed offset=1512 op=ge value=1372 timeout=200
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold f127 until sym=ENT_CACHE size=4 signed offset=1512 op=ge value=1402 timeout=200
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold f127 until sym=ENT_CACHE size=4 signed offset=1512 op=ge value=1432 timeout=200
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold f127 until sym=ENT_CACHE size=4 signed offset=1512 op=ge value=1462 timeout=200
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold f127 until sym=ENT_CACHE size=4 signed offset=1512 op=ge value=1492 timeout=200
+  @hold t-29 until sym=LOGIC_PLAYER_YAW size=2 op=le value=1038 timeout=300
+  @hold t29 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=1010 timeout=300
+  @hold f127 until sym=ENT_CACHE size=4 signed offset=1512 op=ge value=1516 timeout=200
+  @checkpoint cart-delivered
+  @assert sym=ENT_CACHE size=4 signed offset=1512 op=between value=1516 value_hi=1700
+  @assert sym=ENT_CACHE size=4 signed offset=1520 op=between value=590 value_hi=650
+  @checkpoint cart-pushed
+  @assert sym=LOGIC_PLAYER_SUIT size=1 op=eq value=1
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  # The cart enters the beam trigger (probe_arm_mm), the arms lower and the cascade runs
+  # on its own; the changelevel to c1a0c follows about 1300 simulation ticks later.
+  # Xen shows a surface with CONTENTS_EMPTY. Landing here must leave Gordon dry.
+  @wait sym=LOGIC_PLAYER_POS size=4 signed=true offset=4 op=between value=2868 value_hi=2873 timeout=6000
+  22
+  @checkpoint xen-platform
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=4 op=between value=2867 value_hi=2869
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=eq value=0
+  @wait sym=WORLD_ARENA offset=4 size=4 op=eq value=5816 timeout=30000
+
+map c1a0c next c1a1
+  # The cascade's fade-in covers the first moments after the load.
+  100
+  @checkpoint arrive-c1a0c
+  @assert sym=LOGIC_PLAYER_SUIT size=1 op=eq value=1
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  50
+  10 s127
+  3
+  60 s127 jump
+  5
+  # The oracle line stalls at a hop near x 1340 and stops at x 1631 when its run ends; the
+  # PS1 does not stall, so the open-loop x run overshoots. Same world path, closed loop.
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=ge value=1300 timeout=900
+  3
+  @hold f127 jump until sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=ge value=1600 timeout=900
+  2 f-127
+  8
+  @checkpoint c-p1
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=le value=85 timeout=900
+  5
+  # The barrier at y 40..64 is 23 units high: the oracle jumps it from a standstill at y 80
+  # and walks across its top; the same input does it here.
+  25 s127 jump
+  @checkpoint c-p2
+  5
+  7 s-127
+  1 s127
+  5
+  9 f-127
+  1 f127
+  5
+  @checkpoint c-p3
+  16 t127
+  3 use
+  @checkpoint c-u1
+  220
+  @face 1024 left
+  5
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-176 timeout=92
+  1 s-127
+  5
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=994 timeout=200
+  2 f127
+  5
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=432 timeout=240
+  5
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=878 timeout=80
+  1 f-127
+  5
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=629 timeout=112
+  1 s127
+  5
+  @hold f-127 jump until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=579 timeout=240
+  5
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=573 timeout=60
+  1 f-127 jump
+  1 f-127
+  6 f-127 duck
+  4 f-127 duck
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=292 timeout=240
+  @checkpoint pipes-crossed
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=270 value_hi=300
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=between value=605 value_hi=650
+  # The door ahead (edoor_2) is only 30 units wider than the player and the jump lands anywhere in a 30 unit y range
+  # depending on the build's timing: centre on the doorway before pushing into it.
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=630 hi=648 timeout=60
+  2 f127
+  80
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=228 timeout=120
+  1 f127
+  5
+  3 s-127
+  1 s127
+  5
+  @face 3925 left
+  100
+  @face 1024 right
+  @hold s40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=626 timeout=60
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=96 timeout=180
+  @checkpoint lobby-west
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=60 value_hi=110
+  @hold s-40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=622 timeout=100
+  @hold f40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=140 timeout=100
+  @face 508 left
+  @checkpoint elevator-lobby
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=148 value_hi=168
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=between value=618 value_hi=656
+  3 use
+  @checkpoint lift-called
+  120
+  @checkpoint lift-top
+  @probe
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=4 op=between value=-110 value_hi=-90
+  @face 1018 left
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=480 timeout=92
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=152 timeout=60
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=162 timeout=60
+  20
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=204 timeout=132
+  2 s-127
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=80 timeout=100
+  # A full-stick hold leaves the player sliding for about 50 units after the stick is released, so the
+  # position read at the end of the hold is not where he stops (and the scientist's use cone is only
+  # 45 degrees). Settle, then close the last stretch with a slow approach and settle again.
+  # The strafe leg slid 20 to 30 units past y 80 on this build and the scientist's spot is not free at y 52: settle in the
+  # scanner's lane first (facing +x, strafe right lowers y).
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=68 hi=78 timeout=100
+  @align f40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=152 hi=168 timeout=120
+  @checkpoint console-room
+  @probe
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=150 value_hi=170
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=between value=66 value_hi=96
+  650
+  @face 2050 right
+  3 use
+  10
+  @face 1018 left
+  5
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=276 timeout=116
+  1 s127
+  5
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=560 timeout=220
+  1 f-127
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=252 timeout=60
+  1 s-127
+  5
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=800 timeout=220
+  2 f-127
+  # The scientist follows the player to the scanner and takes the sequence there; its door (entity 64) swings open.
+  @wait sym=ENT_PHASE offset=256 size=4 op=ge value=4096 timeout=1500
+  @checkpoint retinal-door-open
+  @probe
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=194 timeout=100
+  1 s-127
+  5
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=838 timeout=100
+  1 f-127
+  5
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=276 timeout=100
+  1 s127
+  5
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=950 timeout=100
+  1 f-127
+  5
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=926 timeout=80
+  1 f127
+  5
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=918 timeout=40
+  1 f-127
+  5
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=802 timeout=240
+  2 s127
+  @checkpoint control-room-beams
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  # The beams end with an explosion of 70 at the control-room door (`control_door_shatter`, radius 175, and a harmless one of 150) that
+  # costs 48 health to a player standing in front of it and throws him back. Wait it out more than 175 units from it (y 836 - 175),
+  # then come back to a door that has gone.
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=650 timeout=120
+  @checkpoint control-room-south
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  300
+  @checkpoint control-room-waited
+  @probe
+  # c1a0c, entities 308..310. The beam managers fire each shared name
+  # twice, one second apart. Only the trigger_hurt can toggle again.
+  # All three NODAMAGE explosions should already have retired.
+  @assert expr="u8(LOGIC_KIND[104]) == 37 && u8(LOGIC_KIND[105]) == 37 && u8(LOGIC_KIND[106]) == 37"
+  @assert sym=LOGIC_STATE offset=104 size=1 op=eq value=255
+  @assert sym=LOGIC_STATE offset=105 size=1 op=eq value=255
+  @assert sym=LOGIC_STATE offset=106 size=1 op=eq value=255
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=806 timeout=120
+  # Centre on the doorway of the control-room door (opening x 908..936 once its breakables are gone) before leaning on it.
+  # Keep the hull out of the beam hurt volumes (`1_control_beam_hurt` reaches y 784, the hull is 16 either side) and square up in
+  # front of the door (its plane is at y 836): y 808 to 818, then x 916 to 930 (the opening is 28 wide), then y again.
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=808 hi=818 timeout=100
+  @align f40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=916 hi=930 timeout=100
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=808 hi=818 timeout=100
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=938 timeout=6000
+  1 s127
+  5
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=590 timeout=200
+
+
+map c1a1 next c1a1a
+  @checkpoint arrive-c1a1
+  @assert sym=LOGIC_PLAYER_SUIT size=1 op=eq value=1
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  20
+  @hold f-51 s-116 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=682 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=939 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=995 timeout=40
+  @hold f-51 s-116 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=721 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=922 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=978 timeout=40
+  @hold f-51 s-116 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=760 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=905 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=961 timeout=40
+  @hold f-51 s-116 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=800 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=887 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=943 timeout=40
+  @hold f-51 s-116 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=839 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=870 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=926 timeout=40
+  @hold f-51 s-116 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=878 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=867 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=895 timeout=40
+  @hold f-51 s-116 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=917 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=836 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=892 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=831 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=916 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=944 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=786 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=917 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=945 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=742 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=919 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=947 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=697 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=906 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=962 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=652 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=908 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=964 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=607 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=910 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=966 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=562 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=925 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=953 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=518 timeout=45
+  # the last pipe channel leg: a band ending on y 955 stopped the hull at x 481 on a build that arrived 28 units high (the channel narrows there); end it mid-band
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=930 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=944 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=473 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=928 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=956 timeout=40
+  @hold f-127 s-5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=428 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=916 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=972 timeout=40
+  @hold f-125 s23 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=190 timeout=77
+  # The floor from x 76 to 720 and y 900 to 1096 is a func_friction volume: the full-stick leg above slides 15 to 60 units
+  # depending on the build's tick alignment, and past x 72 the notch wall at y 908 pins the player, so it stops 60 short of the
+  # channel and a slow dead-band pair brings x into it. No settling here: the headcrab dropped by the broken pipe walks after
+  # the player at about 30 units a second and bites for 10, so every second spent in the channel costs health.
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=100 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=130 timeout=40
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=874 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=902 timeout=40
+  @hold f-61 s-111 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=907 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=74 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=130 timeout=40
+  @hold f-61 s-111 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=936 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=72 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=100 timeout=40
+  @hold f-61 s-111 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=965 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=56 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=84 timeout=40
+  @hold f60 s-112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1013 timeout=46
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=68 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=124 timeout=40
+  @hold f111 s-62 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=150 timeout=49
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1032 timeout=40
+  # The low-friction floor keeps the lateral slide going during the strafe. On i7co,
+  # aim just east of the labs1 trigger. Starting at x=224 reaches x=190 at y=1088
+  # without waiting on the pursuing headcrab or drifting left of the door.
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1062 timeout=40
+  @align f30 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=222 hi=235 timeout=100 settle=3
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1250 timeout=100
+  @checkpoint c1a1-north-corridor
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f107 s-69 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=326 timeout=61
+  @hold f107 s-69 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=326 timeout=61
+  @hold f105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=500 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1575 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=640 timeout=40
+  @hold f127 jump until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=760 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=900 timeout=40
+  @checkpoint c1a1-laser1-passed
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1040 timeout=60
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1425 timeout=60
+  @wait sym=BEAM_RAND_END offset=64 size=2 signed=true op=ge value=1535 timeout=1500
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1660 timeout=80
+  @checkpoint c1a1-laser2-passed
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f14 s-126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1784 timeout=93
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1700 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1724 timeout=40
+  @face 60 left
+  3
+  # the opening of pane *67 spans x 1648..1700 and the player is 32 wide: x 1684 touches the post and the crouched player cannot pass (retail walks through at 1675 and 1742)
+  @hold s38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1666 timeout=60
+  20
+  @hold s-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1680 timeout=60
+  20
+  @hold s38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1666 timeout=60
+  20
+  @align f40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=1870 hi=1882 timeout=100
+  @checkpoint c1a1-window
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  # swing the crowbar into the pane until it gives way: the player's y passes the pane (1882) only then
+  @hold f60 attack duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1890 timeout=200
+  @hold f127 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1960 timeout=80
+  @checkpoint c1a1-window-crossed
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f127 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1990 timeout=40
+  10
+  @face 1018 right
+  10
+  @hold f-87 s-93 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2093 timeout=58
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1572 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1628 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1565 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2089 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2117 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1517 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2076 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2132 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1470 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2076 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2132 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1422 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2077 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2133 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1375 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2078 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2134 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1328 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2079 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2135 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1280 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2079 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2135 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1233 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2080 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2136 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1186 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2081 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2137 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1138 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2082 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2138 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1091 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2082 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2138 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1043 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2083 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2139 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1008 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2100 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2124 timeout=40
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=2070 hi=2086 timeout=100
+  @align f40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=948 hi=970 timeout=100
+  @face 3072 left
+  5
+  @checkpoint c1a1-shaft-window
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  4 attack duck
+  12 duck
+  4 attack duck
+  12 duck
+  4 attack duck
+  12 duck
+  4 attack duck
+  12 duck
+  4 attack duck
+  12 duck
+  # Breaking the shaft window fires dethvmm: the cab plunges and the trigger_hurt `kill_pain` stays on for 3.5 s (70 polls).
+  # Wait it out (a timing-dependent 55 damage otherwise).
+  120
+  # Centre on the broken pane and face west before the crouched walk in: the pane opening is y 2052..2104 and the hull
+  # is 16 either side, so 2072 with a 4 degree slant still drags along the pillar. Facing west, strafe right raises y.
+  @align s40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=2075 hi=2083 timeout=60
+  @face 3080 left
+  @hold f127 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=900 timeout=40
+  200
+  @checkpoint c1a1-in-shaft
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @face 2048 left
+  10
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1990 timeout=60
+  20
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=860 hi=882 timeout=100
+  6 l127 f127
+  10 f127 l60
+  10 f127 l60
+  10 f127 l60
+  10 f127 l60
+  10 f127 l60
+  10 f127 l60
+  @checkpoint c1a1-ladder-mid
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f127 l60 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=4 op=ge value=775 timeout=60
+  3 f-127 jump
+  6 f-127
+  20
+  @checkpoint c1a1-upper-level
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @face 1018 left
+  5
+  12 l-127
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=2096 hi=2112 timeout=60
+  @checkpoint c1a1-upper-hall
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1000 timeout=30
+  @hold f70 s106 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2026 timeout=52
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1040 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1096 timeout=40
+  @hold f-31 s123 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1948 timeout=50
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1020 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1076 timeout=40
+  @hold f-100 s79 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1023 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1895 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1923 timeout=40
+  @hold f-100 s79 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=988 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1867 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1895 timeout=40
+  @hold f-100 s79 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=953 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1826 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1882 timeout=40
+  @hold f-127 s2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=572 timeout=88
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1820 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1876 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=533 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1859 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1887 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=496 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1884 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1912 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=460 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1894 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1950 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=423 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1919 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1975 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=386 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1944 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2000 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=349 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1969 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2025 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=312 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2008 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2036 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=276 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2032 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2060 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=239 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2043 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2099 timeout=40
+  @hold f-105 s-71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=202 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2068 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2124 timeout=40
+  @hold f-108 s-67 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=176 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=2104 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=2128 timeout=40
+  # Walk into the changelevel plane. The hold ends when the player position jumps to the next map's
+  # landmark (a tape of 60 polls would keep pushing west inside c1a1a and walk him 500 units from the arrival).
+  # The plane sits behind a ledge at y 2110 (the player stops at x 42 there); the walk drifts to y 2136, where it is clear.
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=60 timeout=60
+  5
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1000 timeout=60
+
+
+map c1a1a next c1a1f
+  @checkpoint arrive-c1a1a
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=-2540 value_hi=-2480
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=between value=-800 value_hi=-680
+  @face 1018 left
+  # one neutral tick fewer: the first one fed the room-entry poll the game no longer makes
+  9
+  @hold f-126 s-11 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2546 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-727 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-699 timeout=40
+  @hold f-126 s-11 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2592 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-737 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-681 timeout=40
+  @hold f-126 s-11 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2638 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-732 timeout=40
+  @checkpoint zd00
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-676 timeout=40
+  @hold f-126 s-11 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2684 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-714 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-686 timeout=40
+  @hold f-126 s-11 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2730 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-710 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-682 timeout=40
+  @hold f-126 s-11 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2776 timeout=45
+  @checkpoint zd01
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-720 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-664 timeout=40
+  @hold f-90 s-90 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2848 timeout=52
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-652 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-596 timeout=40
+  @hold f-41 s-120 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-571 timeout=48
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2906 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2850 timeout=40
+  @checkpoint zd02
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f1 s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-172 timeout=90
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2902 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2846 timeout=40
+  @hold f60 s-112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-139 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2871 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2843 timeout=40
+  @hold f60 s-112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-107 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2868 timeout=40
+  @checkpoint zd03
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-2812 timeout=40
+  @hold f107 s-68 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2816 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-88 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-60 timeout=40
+  @hold f107 s-68 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2782 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-67 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-39 timeout=40
+  @hold f107 s-68 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2748 timeout=45
+  @checkpoint zd04
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-60 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-4 timeout=40
+  @hold f107 s-68 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2714 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-38 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=18 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2446 timeout=73
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-38 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=18 timeout=40
+  @checkpoint zd05
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f107 s-68 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2378 timeout=49
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=4 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=60 timeout=40
+  @hold f90 s-90 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2360 timeout=42
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=20 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=76 timeout=40
+  @hold f126 s-13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-2316 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=25 timeout=40
+  @checkpoint zd06
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  # The two zombies of the corridor wake at once and walk down it to the player, body-blocking a 128 wide corridor if he waits
+  # in the middle (they claw from 64 units and a bout does not turn). Get onto the north wall, wait until the nearest zombie
+  # (PROP_POS slots 3 and 4, positions x,up,y) is within 150 units, then run past along the south wall: the dash starts on the
+  # gap to the zombies, not on a position of the lead one or a tick count, so a build whose zombies arrive earlier or later
+  # (the headcrab speed fix shifted c1a1 timing) still starts it with the same margin.
+  @face 1070 right
+  # north wall band y 52..72, in three slowing holds (a full strafe slides on to y 95 on some builds, which lengthens the dash by a third)
+  @hold s-127 until expr="i32(LOGIC_PLAYER_POS[2]) >= 36 || min(i in 3..5: (let dx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in dx * dx + dy * dy)) <= 22500" timeout=30
+  @hold s-50 until expr="i32(LOGIC_PLAYER_POS[2]) >= 54 || min(i in 3..5: (let dx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in dx * dx + dy * dy)) <= 22500" timeout=40
+  @hold s50 until expr="i32(LOGIC_PLAYER_POS[2]) <= 72 || min(i in 3..5: (let dx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in dx * dx + dy * dy)) <= 22500" timeout=40
+  @wait expr="min(i in 3..5: (let dx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in dx * dx + dy * dy)) <= 22500" timeout=900
+  @checkpoint dd-wait
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PROP_POS offset=36 size=4 signed=true op=between value=-100000 value_hi=100000
+  @assert sym=PROP_POS offset=44 size=4 signed=true op=between value=-100000 value_hi=100000
+  @assert sym=PROP_POS offset=48 size=4 signed=true op=between value=-100000 value_hi=100000
+  @assert sym=PROP_POS offset=56 size=4 signed=true op=between value=-100000 value_hi=100000
+  @hold f127 s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-12 timeout=20
+  # the south wall juts out at x -1977 for a hull below y about -60 and the strafe of the dash carries the player on south while he runs east
+  # (y -45 on one build, -64 and stopped on others): run east in legs that end on x or on y <= -54, and bring y back to -48 after each
+  @face 990 right
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) >= -1860 || i32(LOGIC_PLAYER_POS[2]) <= -54" timeout=40
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-48 timeout=20
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) >= -1860 || i32(LOGIC_PLAYER_POS[2]) <= -54" timeout=40
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-48 timeout=20
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) >= -1860 || i32(LOGIC_PLAYER_POS[2]) <= -54" timeout=40
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-48 timeout=20
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) >= -1860 || i32(LOGIC_PLAYER_POS[2]) <= -54" timeout=40
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-48 timeout=20
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) >= -1860 || i32(LOGIC_PLAYER_POS[2]) <= -54" timeout=40
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-48 timeout=20
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) >= -1860 || i32(LOGIC_PLAYER_POS[2]) <= -54" timeout=40
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-48 timeout=20
+  @checkpoint zombies-passed
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f49 s-117 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-12 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1872 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1816 timeout=40
+  @hold f49 s-117 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=27 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1856 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1800 timeout=40
+  @hold f49 s-117 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=66 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1839 timeout=40
+  @checkpoint zf00
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1783 timeout=40
+  @hold f49 s-117 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=105 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1823 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1767 timeout=40
+  @hold f49 s-117 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=144 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1807 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1751 timeout=40
+  @hold f49 s-117 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=183 timeout=45
+  @checkpoint zf01
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1790 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1734 timeout=40
+  @hold f49 s-117 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=222 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1760 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1732 timeout=40
+  @hold f49 s-117 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=261 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1758 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1702 timeout=40
+  @checkpoint zf02
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f21 s-125 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=284 timeout=43
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1740 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1712 timeout=40
+  @hold f21 s-125 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=308 timeout=43
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1750 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1694 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1626 timeout=53
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=292 timeout=40
+  @checkpoint zf03
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=348 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1528 timeout=52
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=292 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=348 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1482 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=306 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=334 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1436 timeout=45
+  @checkpoint zf04
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=292 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=348 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1408 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=308 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=332 timeout=40
+  @checkpoint c1a1a-exit-ramp
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  # Into the changelevel plane (x -1356, y 208 to 428). c1a1f's arrival keeps c1a1a's landmark coordinates, so the position cannot
+  # tell the arrival: the hold ends when c1a1f's header word is resident.
+  @hold f127 until sym=WORLD_ARENA offset=4 size=4 op=eq value=7362 timeout=1500
+
+
+map c1a1f next c1a1b
+  # c1a1f, the way found from the BSP hulls and the retail oracle (static world, no scripted help): the arrival hall's outer ring to the
+  # east room, a crouch crawl through the vent hole in the inner room's east wall (x -304..-272, y 498..530), the wall charger on the
+  # inner room's north wall, a crouch jump onto the 49 high ramp base at (-868,176), a crouched walk over the walkway (x -910..-850,
+  # ceiling 46 above the floor), a drop into the crab room, the long south corridor past the diagonal slab and a second crouch crawl
+  # through the hole at y -1084..-1072 into the exit alcove.
+  @checkpoint arrive-c1a1f
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=-1385 value_hi=-1340
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=between value=300 value_hi=340
+  10
+  @face 1018 left
+  10
+  @hold f123 s-33 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1347 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=292 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=348 timeout=40
+  @hold f123 s-33 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1302 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=304 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=360 timeout=40
+  @hold f123 s-33 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1257 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=330 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=358 timeout=40
+  @hold f123 s-33 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1212 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=342 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=370 timeout=40
+  @hold f123 s-33 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1168 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=340 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=396 timeout=40
+  @hold f43 s-120 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=677 timeout=82
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1070 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-1014 timeout=40
+  @hold f87 s-92 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=751 timeout=52
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-1002 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-946 timeout=40
+  @hold f123 s-32 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-908 timeout=50
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=752 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=808 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-364 timeout=108
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=748 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=804 timeout=40
+  @hold f118 s48 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-309 timeout=47
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=726 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=782 timeout=40
+  @hold f81 s98 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=736 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-303 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-247 timeout=40
+  @hold f81 s98 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=709 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-267 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-239 timeout=40
+  @hold f81 s98 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=681 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-258 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-202 timeout=40
+  @hold f11 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=640 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-240 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-212 timeout=40
+  @hold f11 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=596 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-250 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-194 timeout=40
+  @hold f11 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=552 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-246 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-190 timeout=40
+  @hold f11 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=518 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-226 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-202 timeout=40
+  @checkpoint c1a1f-east-room
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=508 hi=520 timeout=100
+  @hold f-127 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-350 timeout=90
+  @checkpoint c1a1f-vent-crawled
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  20
+  @hold f-109 s-65 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-402 timeout=48
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=536 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=560 timeout=40
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-444 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-432 timeout=60
+  20
+  @hold s38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=584 timeout=60
+  20
+  @hold s-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=572 timeout=60
+  20
+  @checkpoint c1a1f-at-charger
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @face 70 left
+  10
+  # Charge until full or the charger is spent (func_healthcharger *48, logic 90: 40 at medium), as a player would; 90 polls
+  # of use stopped at 85.
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[90]) == 0" timeout=400
+  @checkpoint c1a1f-charged
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @face 958 right
+  10
+  @hold f-51 s116 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=558 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-478 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-450 timeout=40
+  @hold f-51 s116 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=523 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-508 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-452 timeout=40
+  @hold f-101 s77 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-728 timeout=79
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=308 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=332 timeout=40
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=218 timeout=40
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=190 hi=202 timeout=100
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-850 timeout=60
+  # the nudges swing the crowbar: a headcrab (prop 7) hunting the player stands on the east side of the ledge on some builds and body-blocks f38
+  # continuous holds, not one-tick align nudges (a one-tick f40 or s40 nudge moves the player by zero or a few units depending on the build's tick phase)
+  @hold s-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=182 timeout=60
+  @hold s38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=196 timeout=60
+  @hold s-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=182 timeout=60
+  @hold f38 attack until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-888 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-878 timeout=60
+  # a headcrab can be standing on the east side by now: sweep the crowbar +-20 degrees with the view tipped down (the crab is below the trace of a level swing; a fixed pattern, harmless when nothing is there), then face east again
+  4 l-127
+  4 attack t-60
+  8 attack t60
+  8 attack t-60
+  8 attack t60
+  4 attack t-60
+  @hold l127 until sym=LOGIC_PLAYER_PITCH size=2 signed=true op=ge value=-8 timeout=20
+  @hold l-127 until sym=LOGIC_PLAYER_PITCH size=2 signed=true op=le value=8 timeout=20
+  @face 1018 right
+  10
+  @hold f38 attack until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-888 timeout=60
+  20
+  @checkpoint c1a1f-pre-jump
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  20
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=178 timeout=30
+  10
+  # closed loop: jump until the feet leave the ground, strafe until the origin has risen 36 over the
+  # 49.5 high ledge (about the apex), then duck; no tick count decides the apex
+  @hold s127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=4 op=ge value=-168 timeout=20
+  @hold s127 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-8 timeout=40
+  @hold s127 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-40 timeout=60
+  @hold s127 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-75 timeout=60
+  @checkpoint c1a1f-walkway
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  30
+  @hold f105 s71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-847 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-160 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-132 timeout=40
+  @hold f105 s71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-821 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-178 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-150 timeout=40
+  @hold f105 s71 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-794 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-210 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-154 timeout=40
+  @hold f126 s14 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-753 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-215 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-159 timeout=40
+  @hold f126 s14 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-711 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-205 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-177 timeout=40
+  @hold f126 s14 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-668 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-224 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-168 timeout=40
+  @hold f88 s91 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-295 timeout=58
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-580 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-524 timeout=40
+  @hold f26 s124 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-336 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-571 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-515 timeout=40
+  @hold f26 s124 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-379 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-562 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-506 timeout=40
+  @hold f26 s124 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-423 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-553 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-497 timeout=40
+  @hold f26 s124 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-466 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-543 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-487 timeout=40
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-492 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-486 timeout=60
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-492 timeout=60
+  20
+  20
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-690 timeout=50
+  20
+  @hold f-72 s105 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-782 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-519 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-491 timeout=40
+  @hold f-72 s105 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-817 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-556 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-500 timeout=40
+  @hold f-72 s105 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-851 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-580 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-524 timeout=40
+  @hold f-72 s105 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-886 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-604 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-548 timeout=40
+  @hold f-23 s125 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-924 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-598 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-570 timeout=40
+  @hold f-23 s125 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-964 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-605 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-577 timeout=40
+  @hold f-23 s125 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1004 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-612 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-584 timeout=40
+  @hold f-23 s125 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1044 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-634 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-578 timeout=40
+  @hold f113 s58 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-578 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1090 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1062 timeout=40
+  @hold f113 s58 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-539 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1124 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1068 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-497 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1122 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1066 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-454 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1119 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1063 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-410 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1117 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1061 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-367 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1100 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1072 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-324 timeout=45
+  # the exit room holds the dead guard's pistol (weapon_glock -256,-984): walk over it (autopickup), then back to the corridor line
+  @checkpoint c1a1f-pre-glock
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-262 timeout=40
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-250 timeout=40
+  10
+  @hold s-90 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-996 timeout=60
+  @checkpoint c1a1f-glock
+  @probe
+  @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=ge value=1
+  @hold s90 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1070 timeout=60
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1112 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1056 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-281 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1110 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1054 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-238 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1107 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1051 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-194 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1105 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1049 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-151 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1102 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1046 timeout=40
+  @hold f127 s-7 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-118 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1084 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1060 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-90 timeout=40
+  10
+  # the hole is y -1084..-1072 for the hull origin and the PS1 clip edge sits a unit or two inside it: aim for the middle. Approach it from the north only:
+  # a south-going hold slides about 6 units after it ends, a north-going one tens, so a dead-band pair cannot hit a 12 wide band
+  # north standing (a slide there is harmless), then south crouched: a crouched player is a third as fast, so the slide after the hold is a few units, and the hull is already low at the hole
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1060 timeout=60
+  6
+  @hold s45 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1073 timeout=80
+  8 duck
+  @checkpoint c1a1f-pre-crawl
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  # crouch first and settle, then crawl: a hull still standing when it reaches the hole stops at the wall (m1i)
+  12 duck
+  # the hole is y -1084..-1072. The slide zombie used to claw the player here and its knock settled the alignment; now that it dies in its sequence (as in the reference) nothing moves him, and the crouched s45 hold above can end on y -1086: settle on the middle of the hole before crawling.
+  @align s-30 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=-1081 hi=-1075 timeout=80 settle=10
+  @hold f127 duck until sym=WORLD_ARENA offset=4 size=4 op=eq value=8133 timeout=240
+
+
+map c1a1b next c1a1c
+  @checkpoint arrive-c1a1b
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=90 value_hi=100
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=-440 value_hi=-330
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=between value=-180 value_hi=-80
+  # arrival (-400,-136) with the speed of the crawl still on him (the player coasts east some 70 units): let it die away first.
+  # and he stops on (-374,-123) by himself (both builds), 30 units from the button (-352,-97): the spot to press from. The button fires on touch too and locks the view, so do not walk to it
+  60
+  @checkpoint arrived-still
+  @probe
+  @checkpoint atbtn-in
+  @probe
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=between value=-405 value_hi=-350
+  @assert sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=between value=-150 value_hi=-114
+  @checkpoint atbtn
+  @probe
+  @face 300 right
+  10
+  @checkpoint faced
+  @probe
+  # press until the aira door manager has started (ENT_PHASE[38] leaves 0): a missed press stops here, not at the door
+  @hold use until sym=ENT_PHASE offset=152 size=4 signed=true op=ge value=1 timeout=40
+  10
+  @face 1018 right
+  10
+  @hold f110 s63 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-323 timeout=51
+  @hold f-60 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-298 timeout=40
+  20
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-180 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-156 timeout=40
+  # the doorway is y -198..-176 for the hull origin: one south hold from the north side, crouched (a standing s38 hold slides 18 units, a crouched one a few)
+  # dead band on y -194..-180 with the slide settled before each read (a single crouched hold ended on y -200 on the crab builds)
+  25 duck
+  @hold s38 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-182 timeout=80
+  25 duck
+  @hold s-38 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-191 timeout=80
+  25 duck
+  @hold s38 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-184 timeout=80
+  25 duck
+  @hold s-38 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-191 timeout=80
+  25 duck
+  # the aira doors cycle: start through the slot only when the door is nearly open (the slab shoves a player in it, and stops a standing one)
+  @wait expr="i32(ENT_PHASE[38]) < 400" timeout=200
+  4
+  @checkpoint door
+  @probe
+  @hold f127 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-215 timeout=400
+  @checkpoint passed
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-217 timeout=45
+  @checkpoint f0
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-192 timeout=40
+  @checkpoint f1
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-164 timeout=40
+  @checkpoint f2
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-259 timeout=45
+  @checkpoint f3
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-185 timeout=40
+  @checkpoint f4
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-129 timeout=40
+  @checkpoint f5
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-300 timeout=45
+  @checkpoint f6
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-163 timeout=40
+  @checkpoint f7
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-107 timeout=40
+  @checkpoint f8
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-341 timeout=45
+  @checkpoint f9
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-142 timeout=40
+  @checkpoint f10
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-86 timeout=40
+  @checkpoint f11
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-382 timeout=45
+  @checkpoint f12
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-120 timeout=40
+  @checkpoint f13
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-64 timeout=40
+  @checkpoint f14
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-423 timeout=45
+  @checkpoint f15
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-98 timeout=40
+  @checkpoint f16
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-42 timeout=40
+  @checkpoint f17
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-464 timeout=45
+  @checkpoint f18
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-77 timeout=40
+  @checkpoint f19
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-21 timeout=40
+  @checkpoint f20
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-505 timeout=45
+  @checkpoint f21
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-55 timeout=40
+  @checkpoint f22
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1 timeout=40
+  @checkpoint f23
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-546 timeout=45
+  @checkpoint f24
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-20 timeout=40
+  @checkpoint f25
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=8 timeout=40
+  @checkpoint f26
+  @probe
+  @hold f59 s112 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-587 timeout=45
+  @checkpoint f27
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-12 timeout=40
+  @checkpoint f28
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=44 timeout=40
+  @checkpoint f29
+  @probe
+  @hold f124 s-27 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=48 timeout=45
+  @checkpoint f30
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-602 timeout=40
+  @checkpoint f31
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-574 timeout=40
+  @checkpoint f32
+  @probe
+  @hold f124 s-27 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=92 timeout=45
+  @checkpoint f33
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-593 timeout=40
+  @checkpoint f34
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-565 timeout=40
+  @checkpoint f35
+  @probe
+  @hold f124 s-27 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=136 timeout=45
+  @checkpoint f36
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-598 timeout=40
+  @checkpoint f37
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-542 timeout=40
+  @checkpoint f38
+  @probe
+  @hold f124 s-27 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=180 timeout=45
+  @checkpoint f39
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-588 timeout=40
+  @checkpoint f40
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-532 timeout=40
+  @checkpoint f41
+  @probe
+  @hold f85 s-95 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-513 timeout=49
+  @checkpoint f42
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=214 timeout=40
+  @checkpoint f43
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=270 timeout=40
+  @checkpoint f44
+  @probe
+  @hold f92 s-88 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=255 timeout=43
+  @checkpoint f45
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-497 timeout=40
+  @checkpoint f46
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-469 timeout=40
+  @checkpoint f47
+  @probe
+  @hold f92 s-88 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=277 timeout=43
+  @checkpoint f48
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-476 timeout=40
+  @checkpoint f49
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-448 timeout=40
+  @checkpoint f50
+  @probe
+  @hold f114 s-57 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=307 timeout=44
+  @checkpoint f51
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-474 timeout=40
+  @checkpoint f52
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-418 timeout=40
+  @checkpoint f53
+  @probe
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=378 timeout=49
+  @checkpoint f54
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-474 timeout=40
+  @checkpoint f55
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-418 timeout=40
+  @checkpoint f56
+  @probe
+  @hold f73 s104 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-470 timeout=45
+  @checkpoint f57
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=386 timeout=40
+  @checkpoint f58
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=442 timeout=40
+  @checkpoint f59
+  @probe
+  @hold f37 s121 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-503 timeout=44
+  @checkpoint f60
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=410 timeout=40
+  @checkpoint f61
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=438 timeout=40
+  @checkpoint f62
+  @probe
+  @hold f37 s121 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-538 timeout=44
+  @checkpoint f63
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=421 timeout=40
+  @checkpoint f64
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=449 timeout=40
+  @checkpoint f65
+  @probe
+  @hold f37 s121 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-572 timeout=44
+  @checkpoint f66
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=432 timeout=40
+  @checkpoint f67
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=460 timeout=40
+  @checkpoint f68
+  @probe
+  @hold f37 s121 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-607 timeout=44
+  @checkpoint f69
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=428 timeout=40
+  @checkpoint f70
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=484 timeout=40
+  @checkpoint f71
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=490 timeout=45
+  @checkpoint f72
+  @probe
+  # both houndeyes from the corridor, before the one behind the window wakes: 1 walks at the player, 6 sleeps until he is past x 634; aim from the positions
+  @kill prop=1 aimup=12 rounds=10
+  @kill prop=6 aimup=12 rounds=8
+  @level
+  @checkpoint houndeyes-dead
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
+  @assert sym=PROP_HEALTH offset=1 size=1 op=eq value=0
+  @assert sym=PROP_HEALTH offset=6 size=1 op=eq value=0
+  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-629 timeout=40
+  @checkpoint f73
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-601 timeout=40
+  @checkpoint f74
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=536 timeout=45
+  @checkpoint f75
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-625 timeout=40
+  @checkpoint f76
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-597 timeout=40
+  @checkpoint f77
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=582 timeout=45
+  @checkpoint f78
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-622 timeout=40
+  @checkpoint f79
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-594 timeout=40
+  @checkpoint f80
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=628 timeout=45
+  @checkpoint f81
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-618 timeout=40
+  @checkpoint f82
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-590 timeout=40
+  @checkpoint f83
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=674 timeout=45
+  @checkpoint f84
+  @probe
+  @face 1018 right
+  10
+  @checkpoint killed-1
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
+  @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
+  # first aid unit (func_healthcharger *44 at 664..672,-440..-408) in the room behind the window the houndeye broke
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=722 timeout=60
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @checkpoint pre-window
+  @probe
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-592 timeout=40
+  @hold s-127 jump until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-500 timeout=30
+  10
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-418 timeout=40
+  20
+  @hold s-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-432 timeout=60
+  20
+  @hold s38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-416 timeout=60
+  20
+  @hold f-60 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=706 timeout=40
+  @hold f30 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=700 timeout=40
+  10
+  @checkpoint at-charger
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
+  @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
+  @face 3072 right
+  10
+  # the unit holds 40 (LOGIC_COUNTER[41], the first aid unit *44): full health or an empty unit ends the charge
+  @hold use until expr="u16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[41]) == 0" timeout=400
+  @checkpoint charged
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
+  @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
+  @face 1018 left
+  10
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=722 timeout=60
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-510 timeout=40
+  @hold s127 jump until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-610 timeout=40
+  10
+  @checkpoint out-of-room
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
+  @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-615 timeout=40
+  @checkpoint f85
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-587 timeout=40
+  @checkpoint f86
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=720 timeout=45
+  @checkpoint f87
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-612 timeout=40
+  @checkpoint f88
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-584 timeout=40
+  @checkpoint f89
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=766 timeout=45
+  @checkpoint f90
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-608 timeout=40
+  @checkpoint f91
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-580 timeout=40
+  @checkpoint f92
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=812 timeout=45
+  @checkpoint f93
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-605 timeout=40
+  @checkpoint f94
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-577 timeout=40
+  @checkpoint f95
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=858 timeout=45
+  @checkpoint f96
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-601 timeout=40
+  @checkpoint f97
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-573 timeout=40
+  @checkpoint f98
+  @probe
+  @hold f127 s-9 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=904 timeout=45
+  @checkpoint f99
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-612 timeout=40
+  @checkpoint f100
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-556 timeout=40
+  @checkpoint f101
+  @probe
+  @hold f72 s-105 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-472 timeout=58
+  @checkpoint f102
+  @probe
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=972 timeout=40
+  @checkpoint f103
+  @probe
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1028 timeout=40
+  @checkpoint f104
+  @probe
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1034 timeout=45
+  @checkpoint f105
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-481 timeout=40
+  @checkpoint f106
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-453 timeout=40
+  @checkpoint f107
+  @probe
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1079 timeout=45
+  @checkpoint f108
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-486 timeout=40
+  @checkpoint f109
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-458 timeout=40
+  @checkpoint f110
+  @probe
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1125 timeout=45
+  @checkpoint f111
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-491 timeout=40
+  @checkpoint f112
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-463 timeout=40
+  @checkpoint f113
+  @probe
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1171 timeout=45
+  @checkpoint f114
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-495 timeout=40
+  @checkpoint f115
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-467 timeout=40
+  @checkpoint f116
+  @probe
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1217 timeout=45
+  @checkpoint f117
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-500 timeout=40
+  @checkpoint f118
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-472 timeout=40
+  @checkpoint f119
+  @probe
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1262 timeout=45
+  @checkpoint f120
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-505 timeout=40
+  @checkpoint f121
+  @probe
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-477 timeout=40
+  @checkpoint f122
+  @probe
+  @hold f126 s13 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1308 timeout=45
+  @checkpoint f123
+  @probe
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-440 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1390 timeout=40
+  @checkpoint door-corridor
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
+  @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=0 value_hi=255
+  @wait sym=PROP_POS offset=144 size=4 signed=true op=le value=1520 timeout=300
+  @checkpoint slave-out
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
+  @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=12 size=1 op=between value=1 value_hi=255
+  @kill prop=12 aimup=36 rounds=12
+  @level
+  @face 1018 left
+  10
+  @checkpoint slave-dead
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=LOGIC_PLAYER_CLIP_AMMO size=2 op=between value=0 value_hi=100
+  @assert sym=PROP_HEALTH offset=1 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=6 size=1 op=between value=0 value_hi=255
+  @assert sym=PROP_HEALTH offset=12 size=1 op=eq value=0
+  60
+  # Two pistol clips (ammo_glockclip at 1534,-502 and 1574,-503) lie in the corner east of here; a player takes them.
+  # Legs from tests/chain/hlnav.rs (c1a1b walk 1443 -410 -212 -> 1552 -468).
+  @hold f122 s35 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1470 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-435 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-407 timeout=40
+  @hold f122 s35 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1508 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-460 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-404 timeout=40
+  @hold f118 s46 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1538 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-458 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-434 timeout=40
+  @hold s60 until y<=-478 timeout=40
+  @hold f50 until expr="u8(PROP_ACTIVE[21]) == 0 || i32(LOGIC_PLAYER_POS[0]) >= 1580" timeout=60
+  @hold f-50 until expr="u8(PROP_ACTIVE[13]) == 0 || i32(LOGIC_PLAYER_POS[0]) <= 1528" timeout=80
+  @checkpoint c1a1b-clips
+  @assert expr="u8(PROP_ACTIVE[13]) == 0 && u8(PROP_ACTIVE[21]) == 0"
+  @hold f50 until x>=1548 timeout=40
+  @hold s-50 until y>=-468 timeout=40
+  @hold f-81 s-98 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-441 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1492 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1548 timeout=40
+  @hold f-125 s-25 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1492 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-438 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-410 timeout=40
+  @hold f-125 s-25 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1460 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-428 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-404 timeout=40
+  # Back to the first aid unit *44 (logic 41), which still holds what the first charge left: the vortigaunt's zap took 20
+  # since. Waypoints are the way the route came out of that room (sup2-d16d), reversed; each leg also ends once the
+  # player is past its waypoint along the leg's main axis, so an aim a few degrees off cannot walk on forever.
+  @aim at=1395,-212,-410 timeout=60
+  @level
+  @hold f60 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1395), dy = i32(LOGIC_PLAYER_POS[2]) - (-410) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 1387" timeout=150
+  @aim at=1332,-212,-427 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1332), dy = i32(LOGIC_PLAYER_POS[2]) - (-427) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 1324" timeout=150
+  @aim at=1331,-212,-452 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1331), dy = i32(LOGIC_PLAYER_POS[2]) - (-452) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) <= -460" timeout=150
+  @aim at=1300,-212,-495 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1300), dy = i32(LOGIC_PLAYER_POS[2]) - (-495) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) <= -503" timeout=150
+  @aim at=1210,-212,-481 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1210), dy = i32(LOGIC_PLAYER_POS[2]) - (-481) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) <= 1202" timeout=150
+  @aim at=1106,-212,-468 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1106), dy = i32(LOGIC_PLAYER_POS[2]) - (-468) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) <= 1098" timeout=150
+  @aim at=1062,-212,-431 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1062), dy = i32(LOGIC_PLAYER_POS[2]) - (-431) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 1054" timeout=150
+  @aim at=998,-212,-475 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (998), dy = i32(LOGIC_PLAYER_POS[2]) - (-475) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 990" timeout=150
+  @aim at=980,-212,-536 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (980), dy = i32(LOGIC_PLAYER_POS[2]) - (-536) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) <= -544" timeout=150
+  @aim at=925,-212,-576 timeout=60
+  @level
+  @hold f60 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (925), dy = i32(LOGIC_PLAYER_POS[2]) - (-576) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) <= 917" timeout=150
+  @aim at=781,-212,-585 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (781), dy = i32(LOGIC_PLAYER_POS[2]) - (-585) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) <= 773" timeout=150
+  @aim at=720,-212,-602 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (720), dy = i32(LOGIC_PLAYER_POS[2]) - (-602) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) <= 712" timeout=150
+  @aim at=714,-212,-660 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (714), dy = i32(LOGIC_PLAYER_POS[2]) - (-660) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) <= -668" timeout=150
+  @face 1018 left
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=722 timeout=60
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-592 timeout=40
+  @hold s-127 jump until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-500 timeout=30
+  10
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-418 timeout=40
+  20
+  @hold s-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-432 timeout=60
+  20
+  @hold s38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-416 timeout=60
+  20
+  @hold f-60 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=706 timeout=40
+  @hold f30 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=700 timeout=40
+  10
+  @face 3072 right
+  10
+  @hold use until expr="u16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[41]) == 0" timeout=400
+  @checkpoint recharged
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @face 1018 left
+  10
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold f-38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=722 timeout=60
+  20
+  @hold f38 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=706 timeout=60
+  20
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-510 timeout=40
+  @hold s127 jump until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-610 timeout=40
+  10
+  @aim at=720,-212,-602 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (720), dy = i32(LOGIC_PLAYER_POS[2]) - (-602) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) >= -594" timeout=150
+  @aim at=781,-212,-585 timeout=60
+  @level
+  @hold f60 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (781), dy = i32(LOGIC_PLAYER_POS[2]) - (-585) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) >= 789" timeout=150
+  @aim at=925,-212,-576 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (925), dy = i32(LOGIC_PLAYER_POS[2]) - (-576) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) >= 933" timeout=150
+  @aim at=980,-212,-536 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (980), dy = i32(LOGIC_PLAYER_POS[2]) - (-536) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 988" timeout=150
+  @aim at=998,-212,-475 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (998), dy = i32(LOGIC_PLAYER_POS[2]) - (-475) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) >= -467" timeout=150
+  @aim at=1062,-212,-431 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1062), dy = i32(LOGIC_PLAYER_POS[2]) - (-431) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 1070" timeout=150
+  @aim at=1106,-212,-468 timeout=60
+  @level
+  @hold f50 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1106), dy = i32(LOGIC_PLAYER_POS[2]) - (-468) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 1114" timeout=150
+  @aim at=1210,-212,-481 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1210), dy = i32(LOGIC_PLAYER_POS[2]) - (-481) in dx * dx + dy * dy) <= 900 || i32(LOGIC_PLAYER_POS[0]) >= 1218" timeout=150
+  @aim at=1300,-212,-495 timeout=60
+  @level
+  @hold f70 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1300), dy = i32(LOGIC_PLAYER_POS[2]) - (-495) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 1308" timeout=150
+  @aim at=1331,-212,-452 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1331), dy = i32(LOGIC_PLAYER_POS[2]) - (-452) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) >= -444" timeout=150
+  @aim at=1332,-212,-427 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1332), dy = i32(LOGIC_PLAYER_POS[2]) - (-427) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[2]) >= -419" timeout=150
+  @aim at=1395,-212,-410 timeout=60
+  @level
+  @hold f60 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1395), dy = i32(LOGIC_PLAYER_POS[2]) - (-410) in dx * dx + dy * dy) <= 400 || i32(LOGIC_PLAYER_POS[0]) >= 1403" timeout=150
+  @aim at=1447,-212,-410 timeout=60
+  @level
+  @hold f40 until expr="(let dx = i32(LOGIC_PLAYER_POS[0]) - (1447), dy = i32(LOGIC_PLAYER_POS[2]) - (-410) in dx * dx + dy * dy) <= 225 || i32(LOGIC_PLAYER_POS[0]) >= 1455" timeout=150
+  @face 1018 left
+  # Center on the hall before the strafe. Approaching at x1447 can stop at y=-404.
+  @hold f-35 until x<=1441 timeout=24
+  3
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-425 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1433 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1461 timeout=40
+  @checkpoint h2
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-465 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1429 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1457 timeout=40
+  @checkpoint h5
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-506 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1424 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1452 timeout=40
+  @checkpoint h8
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-547 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1420 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1448 timeout=40
+  @checkpoint h11
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-587 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1402 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1458 timeout=40
+  @checkpoint h14
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-628 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1398 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1454 timeout=40
+  @checkpoint h17
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f117 s49 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1448 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-682 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-626 timeout=40
+  @checkpoint h20
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f117 s49 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1482 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-682 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-654 timeout=40
+  @checkpoint h23
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f117 s49 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1515 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-710 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-654 timeout=40
+  @checkpoint h26
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f117 s49 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1543 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-708 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-684 timeout=40
+  @checkpoint h29
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @checkpoint hend
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  # A headcrab waits in the canal under the hole and leaps up through it at the player on the rim (it is within 256 of him,
+  # and the retail CheckRangeAttack1 counts the full 3D distance): four bites on d16d and i2o while the route stood still.
+  # Step back to the north wall so a leap in flight misses, shoot it once it is up on the floor, then face +x again.
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-658 timeout=10
+  @fight near=150 kind=2 below=60 above=60 aimup=6 for=300 sleep=1 until="count(i in 0..113: u8(PROP_KIND[i]) == 2 && u8(PROP_ACTIVE[i]) != 0 && u8(PROP_HEALTH[i]) != 0 && (let dx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), dy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in dx * dx + dy * dy) <= 90000) == 0"
+  @level
+  @face 1018 left
+  # the rim: at y -691 the hull already overhangs the 44x48 hole (x 1536..1580, y -736..-688) and slides in off centre. Align x from the north, then go south into it
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-672 timeout=40
+  10
+  25
+  @hold f-29 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1556 timeout=60
+  25
+  @hold f29 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1551 timeout=60
+  25
+  @hold f-29 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1556 timeout=60
+  25
+  @hold f29 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1551 timeout=60
+  25
+
+  10
+  @checkpoint aligned
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold s45 duck until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-708 timeout=60
+  30
+  @hold f1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=4 op=le value=-380 timeout=30
+  30
+  @checkpoint in-canal
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-756 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1574 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1602 timeout=40
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-802 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1570 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1598 timeout=40
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-848 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1565 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1593 timeout=40
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-894 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1561 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1589 timeout=40
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-940 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1542 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1598 timeout=40
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-986 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1538 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1594 timeout=40
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1032 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1533 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1589 timeout=40
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1078 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1529 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1585 timeout=40
+  @hold f-13 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1124 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1524 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1580 timeout=40
+  @hold f96 s84 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1591 timeout=47
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1206 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1150 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1635 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1206 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1150 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1682 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1207 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1151 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1729 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1207 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1151 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1776 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1194 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1166 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1823 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1194 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1166 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1870 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1194 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1166 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1917 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1195 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1167 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1963 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1195 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1167 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=2010 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1196 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1168 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=2057 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1196 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1168 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=2104 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1196 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1168 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=2151 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1197 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1169 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=2198 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1197 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1169 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=2245 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1198 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1170 timeout=40
+  @hold f127 s1 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=2292 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1198 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1170 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=2332 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1212 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-1156 timeout=40
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-1130 timeout=80
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=2352 timeout=60
+  @checkpoint cend
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+
+  @face 1018 right
+  10
+  @checkpoint v0
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
+  @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
+  # x 2392 is inside the window but the hull then catches an edge at y -1134 going south (i6e-i6o); i6a passed from 2388
+  @align f40+duck sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=2382 hi=2388 timeout=120
+  10
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=-1166 hi=-1156 timeout=120
+  10
+  @checkpoint v1
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
+  @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
+  3 use
+  20
+  @checkpoint v2
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
+  @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
+  60
+  @checkpoint s0
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
+  @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
+  @assert sym=LOGIC_PLAYER_PITCH size=2 signed=true op=between value=-4096 value_hi=4095
+  @face 3072 right
+  4
+  @checkpoint s1
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
+  @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
+  @assert sym=LOGIC_PLAYER_PITCH size=2 signed=true op=between value=-4096 value_hi=4095
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1930 timeout=100
+  @hold f40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1900 timeout=60
+  10
+  @checkpoint s2
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
+  @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
+  @assert sym=LOGIC_PLAYER_PITCH size=2 signed=true op=between value=-4096 value_hi=4095
+  @face 3990 right
+  4
+  @checkpoint s3
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
+  @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
+  @assert sym=LOGIC_PLAYER_PITCH size=2 signed=true op=between value=-4096 value_hi=4095
+  @hold f127 s30 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-945 timeout=100
+  @checkpoint s4
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
+  @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
+  @assert sym=LOGIC_PLAYER_PITCH size=2 signed=true op=between value=-4096 value_hi=4095
+  # the climb through the grate hole (x 1872..1920, y -900..-852, hull 32): hull centre x 1890..1902, y -884..-874 (water is quick to stop, every poll here is air: the player drowns from about s4 on). Level first (f is forward only with the view level), then tip the view all the way up so the climb does not drift north
+  6
+  @hold s-40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1903 timeout=40
+  8
+  @hold s40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1894 timeout=40
+  8
+  @hold f40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-888 timeout=40
+  8
+  @hold f-40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-878 timeout=40
+  10
+  @checkpoint s4b
+  @probe
+  @hold l127 until sym=LOGIC_PLAYER_PITCH size=2 signed=true op=ge value=1000 timeout=40
+  @checkpoint s5
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @assert sym=PLAYER_WATER_LEVEL size=1 op=between value=0 value_hi=3
+  @assert sym=LOGIC_PLAYER_YAW size=2 op=between value=0 value_hi=4095
+  @assert sym=LOGIC_PLAYER_PITCH size=2 signed=true op=between value=-4096 value_hi=4095
+  # the exit grate is a func_train with dmg 500 (floor_grate2, TRAIN_OFF slot 2: words 6..8 = x, up, y). Touching its trigger starts it (up 7, then 57 north to y -819); a player rising into it meanwhile is blocked and dies. Rise only until it starts, hold off until it has slid clear of the hole (y -900..-852), then climb out
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=4 op=ge value=-365 timeout=60
+  @hold f30 until expr="i16(TRAIN_OFF[7]) >= -253 || i32(LOGIC_PLAYER_POS[1]) >= -299" timeout=60
+  @checkpoint g0
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @wait expr="i16(TRAIN_OFF[8]) >= -835" timeout=300
+  @checkpoint g1
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[1]) >= -208 || u8(PLAYER_WATER_LEVEL) == 0" timeout=60
+  @level
+  # out of the grate in the exit room (floor -250): walk backwards south to the changelevel plane (y -1124, x 1816..1984); the map word is the state read (do not linger: the vent zombie wakes)
+  # the player stands on the hole's north lip (y -866): going straight south drops him back into the shaft, so step round it to the east first (the hole is x 1880..1912)
+  @hold s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1930 timeout=40
+  @hold f-127 until sym=WORLD_ARENA offset=4 size=4 op=eq value=7305 timeout=300
+
+map c1a1c next c1a1d
+  @checkpoint arrive-c1a1c
+  @probe
+  @face 1018 left
+  10
+  @hold f-12 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-3274 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-56 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-28 timeout=40
+  @hold f-12 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-3313 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-59 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-31 timeout=40
+  @hold f-12 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-3351 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-77 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-21 timeout=40
+  @hold f-12 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-3390 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-80 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-24 timeout=40
+  @hold f-12 s126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-3428 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-84 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=-28 timeout=40
+  @hold f83 s96 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-3477 timeout=47
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=-44 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=12 timeout=40
+  @hold f127 s5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=260 timeout=76
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3526 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-3470 timeout=40
+  @hold f102 s-76 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=290 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3491 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-3463 timeout=40
+  @hold f102 s-76 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=318 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3484 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-3428 timeout=40
+  @hold f6 s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3428 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=316 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=344 timeout=40
+  @hold f6 s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3388 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=318 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=346 timeout=40
+  @hold f6 s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3348 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=320 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=348 timeout=40
+  @hold f6 s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3308 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=322 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=350 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3283 timeout=43
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=322 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=350 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3258 timeout=43
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=322 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=350 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3234 timeout=43
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=322 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=350 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3210 timeout=43
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=322 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=350 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3180 timeout=43
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=322 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=350 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3156 timeout=43
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=322 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=350 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3132 timeout=43
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=322 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=350 timeout=40
+  @hold f-2 s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3096 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=322 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=350 timeout=40
+  @hold f-2 s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3060 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=321 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=349 timeout=40
+  @hold f-2 s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3024 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=320 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=348 timeout=40
+  @hold f-2 s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-2988 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=320 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=348 timeout=40
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=356 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-3004 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-2948 timeout=40
+  15 f127
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-2946 timeout=40
+  15
+  @hold f127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=775 timeout=60
+  @hold f-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=565 timeout=60
+  10
+  @hold f60 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=538 timeout=60
+  20
+  @hold f-50 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=548 timeout=60
+  20
+  @face 90 left
+  10
+  @checkpoint p2
+  @probe
+  @hold use until expr="i16(TRAIN_OFF[0]) != 0 || i16(TRAIN_OFF[1]) != 4 || i16(TRAIN_OFF[2]) != -4" timeout=40
+  @hold s127 until expr="i32(LOGIC_PLAYER_POS[0]) >= 610" timeout=40
+  @hold s-60 until expr="i32(LOGIC_PLAYER_POS[0]) <= 620" timeout=40
+  @face 2048 right
+  @wait expr="i16(TRAIN_OFF[1]) <= -120" timeout=120
+  @checkpoint qf2
+  @probe
+  @hold f127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[2]) <= -3030 || i32(LOGIC_PLAYER_POS[1]) <= -300" timeout=40
+  4
+  4
+  4
+  4
+  4
+  8
+  8
+  8
+  8
+  @hold s-38 until expr="i32(LOGIC_PLAYER_POS[0]) >= 642" timeout=80
+  @hold s38 until expr="i32(LOGIC_PLAYER_POS[0]) <= 668" timeout=60
+  @hold s-38 until expr="i32(LOGIC_PLAYER_POS[0]) >= 642" timeout=60
+  @hold f-127 until expr="i32(LOGIC_PLAYER_POS[2]) >= i16(TRAIN_OFF[2]) - 3172" timeout=50
+  @hold reload until expr="i16(LOGIC_PLAYER_CLIP_AMMO) >= 17 || i16(LOGIC_PLAYER_RESERVE_AMMO) == 0" timeout=80
+  @checkpoint qy1
+  @probe
+  @aim rel=0,-20,-300 lat=20 vlat=40 timeout=60
+  # The lift deck is model *16 (x 400..688, 240 deep) and the player stands 48 from its front east corner. On b092eb5 the
+  # 20 crabs cost 50 of the 70 health from a card start and all of it in the chain, every bite from a crab 33..45 units
+  # away at the end of its leap; 38b4f83 bites only on a touch in the air (CHeadCrab::LeapTouch). Tried and dropped: the
+  # crowbar for the whole ride (died, a swing took 5 of a crab's 10), rounds=1, strafing across leaps (5 to 7 bites, two
+  # walks off the deck).
+  # The 20 crabs can take every glock round (the chain on rt4 ran dry at iteration 85 and held attack on an empty gun):
+  # stop shooting at 20 rounds, which the canal bullsquid needs (5 hits at about 540 units, with misses to spare). snap=true:
+  # every round turns at the coarse rate, so a crab that lands at the player's feet (about 600 pitch units down) is shot in
+  # a few polls instead of 60..100 ticks at the fine rate (d80b-i6o against d80s1-i6o). The crowbar stage that followed is
+  # gone: its two weapon switches came at the top with crabs biting, and 14 lift runs on i6o kept 40 or more rounds.
+  @fight near=480 kind=2 below=70 aimup=6 snap=true stance=0,-20,-300 for=1500 sleep=3 reload=11 reloadquiet=330 stopif="i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20 || i16(TRAIN_OFF[2]) >= 1890" until="i16(TRAIN_OFF[2]) >= 1890"
+  # At the top the makers on the landing keep up to ten crabs alive, so standing still to fight them all is a loss
+  # (d80s2-i6o: four crabs at the player's feet at once). Off the deck, then back away toward the charger facing the
+  # landing and shoot: a crab leaps at where the player was, so it lands short and in front, and is shot between leaps.
+  @level
+  @face 2048 left
+  @hold s-90 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742" timeout=40
+  @fight near=300 kind=2 below=60 aimup=6 snap=true walk=-127,0 for=300 sleep=2 rounds=2 stopif="i32(LOGIC_PLAYER_POS[2]) >= -980 || i32(LOGIC_PLAYER_POS[0]) <= 728 || i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20" until="i32(LOGIC_PLAYER_POS[2]) >= -980"
+  # The view turns to the crabs, so each walk leg drifts: it ends past y -980 or west of x 728 (the floor drops away there)
+  # and is put back east of x 742 unless a crab is within 100 (the next leg fights it first). The east wall is harmless.
+  @face 2048 left
+  @hold s-60 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 10000) ? 1 : 2000000000) < 2000000000)" timeout=40
+  @fight near=300 kind=2 below=60 aimup=6 snap=true walk=-127,0 for=300 sleep=2 rounds=2 stopif="i32(LOGIC_PLAYER_POS[2]) >= -980 || i32(LOGIC_PLAYER_POS[0]) <= 728 || i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20" until="i32(LOGIC_PLAYER_POS[2]) >= -980"
+  @face 2048 left
+  @hold s-60 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 10000) ? 1 : 2000000000) < 2000000000)" timeout=40
+  @fight near=300 kind=2 below=60 aimup=6 snap=true walk=-127,0 for=300 sleep=2 rounds=2 stopif="i32(LOGIC_PLAYER_POS[2]) >= -980 || i32(LOGIC_PLAYER_POS[0]) <= 728 || i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20" until="i32(LOGIC_PLAYER_POS[2]) >= -980"
+  @face 2048 left
+  @hold s-60 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 10000) ? 1 : 2000000000) < 2000000000)" timeout=40
+  # Off the east wall onto the 742..756 strip before going north: the charger corner blocks a westward strafe at x 780
+  # (b-w12-d0, stuck at y -793).
+  @face 2048 left
+  @hold s60 until expr="i32(LOGIC_PLAYER_POS[0]) <= 756 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 10000) ? 1 : 2000000000) < 2000000000)" timeout=40
+  # Kill what followed before charging (b-w5-d17: one crab bit through the walk and the charge; b-w15h60r-d9: one
+  # 200 away leapt while the player turned to the charger).
+  @fight near=250 kind=2 below=60 aimup=6 snap=true stance=0,-20,-300 for=600 sleep=2 rounds=2 stopif="i16(LOGIC_PLAYER_CLIP_AMMO) + i16(LOGIC_PLAYER_RESERVE_AMMO) <= 20" until="1 == 1"
+  @checkpoint qz1
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=1 value_hi=100
+  @level
+  @hold s-127 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742" timeout=40
+  @face 60 left
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[2]) >= -850" timeout=100
+  @hold s-38 until expr="i32(LOGIC_PLAYER_POS[0]) <= 756" timeout=60
+  @hold s38 until expr="i32(LOGIC_PLAYER_POS[0]) >= 742" timeout=40
+  @hold s-38 until expr="i32(LOGIC_PLAYER_POS[0]) <= 756" timeout=40
+  @hold f60 until expr="i32(LOGIC_PLAYER_POS[2]) >= -798" timeout=100
+  # Charge, and turn to any crab that comes within 120 (it would bite a player who keeps holding use); back to the
+  # charger by the short way (a fixed @face turned the long way with a crab biting, b-w14h60-d9).
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 14400) ? 1 : 2000000000) < 2000000000)" timeout=200
+  @fight near=120 kind=2 below=60 aimup=6 snap=true for=300 sleep=2 rounds=2 until="1 == 1"
+  @aim at=756,-2672,-693 lat=2 vlat=8 snap=true timeout=60
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 14400) ? 1 : 2000000000) < 2000000000)" timeout=200
+  @fight near=120 kind=2 below=60 aimup=6 snap=true for=300 sleep=2 rounds=2 until="1 == 1"
+  @aim at=756,-2672,-693 lat=2 vlat=8 snap=true timeout=60
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 14400) ? 1 : 2000000000) < 2000000000)" timeout=200
+  @fight near=120 kind=2 below=60 aimup=6 snap=true for=300 sleep=2 rounds=2 until="1 == 1"
+  @aim at=756,-2672,-693 lat=2 vlat=8 snap=true timeout=60
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[76]) == 0 || (min(i in 0..128: (u8(PROP_HEALTH[i]) > 0 && u8(PROP_KIND[i]) == 2 && i32(PROP_POS[3 * i + 1]) - i32(LOGIC_PLAYER_POS[1]) >= 0 - 60 && (let qx = i32(PROP_POS[3 * i]) - i32(LOGIC_PLAYER_POS[0]), qy = i32(PROP_POS[3 * i + 2]) - i32(LOGIC_PLAYER_POS[2]) in qx * qx + qy * qy) < 14400) ? 1 : 2000000000) < 2000000000)" timeout=200
+  4
+  @checkpoint r4
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=30 value_hi=100
+  @face 1985 right
+  # With the crab bite's push on (CHeadCrab::LeapTouch names the crab as the inflictor) the fight at the top goes
+  # another way and the crabs the makers keep alive come at the player on this leg: on h8o and j8o he stood 54 ticks
+  # in the corner at 794,-1264 turning west, two of them landed hull to hull west of him (28 away) and the walk west
+  # held forward against them until he died. Crabs block in the original too, and shooting them at his feet does not
+  # work (j8o-chain-k1: a guard here never got a round off in 130 ticks), so he does not stand: the turn west is made
+  # at the charger, where nothing is near, the way south is a strafe and the run-up to the jump is walked backwards.
+  @hold t60 until expr="i16(LOGIC_PLAYER_YAW) >= 3040 && i16(LOGIC_PLAYER_YAW) < 3400" timeout=60
+  @hold s-127 until expr="i32(LOGIC_PLAYER_POS[2]) <= -1220" timeout=120
+  @hold f-127 until expr="i32(LOGIC_PLAYER_POS[0]) >= 788" timeout=40
+  8
+  @hold t60 until expr="i16(LOGIC_PLAYER_YAW) >= 3040 && i16(LOGIC_PLAYER_YAW) < 3400" timeout=60
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) <= 752" timeout=40
+  @hold f127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) <= 660" timeout=40
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) <= 390" timeout=80
+  # Straighten along the duct: a yaw 27 units off due west drifts into the corner at (-48, -1330).
+  @aim at=-600,-2700,-1280 lat=12 vlat=200
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) <= 100" timeout=80
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) <= -470" timeout=80
+  @face 3940 right
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[2]) >= -830" timeout=100
+  @checkpoint yv5
+  @probe
+  @assert sym=LOGIC_PLAYER_HEALTH size=2 op=between value=30 value_hi=100
+  @assert sym=LOGIC_PLAYER_POS size=4 signed offset=0 op=between value=-620 value_hi=-540
+  @assert sym=LOGIC_PLAYER_POS size=4 signed offset=8 op=between value=-850 value_hi=-790
+  # From here the chain continues without a card (the bridge card is where stage-c1a1c-vent and stage-c1a1c-mid resume): the vent, the floor bars, the floor cover, the Lower Canal door, the shaft, the lower canal (stage-c1a1c-canal), c1a1d (stage-c1a1d), the return and the elevator (stage-c1a1c-return)
+  @face 3940 right
+  @hold f127 until y>=-708 timeout=40
+  8
+  @checkpoint m-bridge-stop
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) >= -720 && i32(LOGIC_PLAYER_POS[2]) <= -600"
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 30"
+
+  @face 970 right
+  @hold f127 until x>=-420 timeout=40
+  @hold f127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold f127 until x>=-240 timeout=40
+  4
+  @checkpoint m-pipe-ledge
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -260 && i32(LOGIC_PLAYER_POS[2]) >= -2690 && i32(LOGIC_PLAYER_POS[2]) <= -2660 || i32(LOGIC_PLAYER_POS[1]) >= -2690"
+
+  @face 60 left
+  @hold f127 until y>=-500 timeout=60
+  8
+  @hold s127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold s127 until x>=-190 timeout=30
+  @hold f127 until y>=-345 timeout=60
+  @hold f127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold f127 until y>=-270 timeout=40
+  6
+  @hold f127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold f127 until y>=-228 timeout=40
+  @face 3100 left
+  @hold f127 until x<=-285 timeout=50
+  @hold s127 until y>=-186 timeout=20
+  @hold s-60 until y<=-176 timeout=20
+  @hold f127 until x<=-450 timeout=40
+  @hold s60 until y>=-186 timeout=20
+  @hold s-60 until y<=-176 timeout=20
+  @hold f127 until x<=-600 timeout=40
+  @hold s60 until y>=-186 timeout=20
+  @hold s-60 until y<=-176 timeout=20
+  @hold f127 until x<=-686 timeout=40
+  @hold s60 until y>=-186 timeout=20
+  @hold s-60 until y<=-176 timeout=20
+  @hold f127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold f127 until x<=-830 timeout=40
+  @checkpoint m-vent-box-top
+  @assert expr="i32(LOGIC_PLAYER_POS[1]) >= -2560"
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) <= -800"
+
+  @face 4030 right
+  @hold f127 until y>=-150 timeout=20
+  @weapon crowbar
+  @checkpoint m-crowbar-drawn
+  @assert expr="u8(VM_LIVE_WM) == 4"
+
+  @hold s40 duck until x>=-818 timeout=60
+  10 duck
+  @hold s-30 duck until x<=-796 timeout=40
+  10 duck
+  # Brush entity 65 is BSP model *86, the vent cover (the cooked entity index is not the model number).
+  # The fights before leave the view pitch anywhere in +-48 and a swing that looks up misses the cover:
+  # tip the view down past it, then come back up in single steps into 34..45 (the cover is hit at 38).
+  @hold l-127 duck until expr="i16(LOGIC_PLAYER_PITCH) <= 20" timeout=60
+  @hold l20 duck until expr="i16(LOGIC_PLAYER_PITCH) >= 34" timeout=60
+  @swing ent=65 duck=true timeout=60
+  @hold f127 duck until y>=-76 timeout=40
+  @checkpoint m-in-vent
+  @assert expr="u8(ENT_ACTIVE[65]) == 0"
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) >= -80"
+  @face 3072 left duck=true
+  @hold f127 duck until x<=-940 timeout=100
+  @checkpoint m-bars
+  @probe
+  @hold f127 duck until x<=-1004 timeout=100
+  @checkpoint m-vent-w
+  @probe
+  @face 2048 left duck=true
+  @checkpoint m-faceS2
+  @probe
+  @hold f127 duck until y<=-330 timeout=100
+  10 duck
+  # Step over the cover before swinging: with the original swing (line, then head hull) a player at y -341 strikes the
+  # floor beside it, while from y <= -350 every downward swing breaks it (host test melee_trace_tests).
+  @hold f127 duck until y<=-350 timeout=60
+  10 duck
+  @checkpoint m-p0
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) <= -350"
+  @probe
+  # Aim past the cover, not at a point beside the feet: a stop at y -365 (hl-side cand2b2) is 7 units from -372 and
+  # the aim turned to yaw 2369, where every swing strikes the world (host test melee_trace_tests).
+  @aim at=-1000,-2578,-395 timeout=60
+  @checkpoint m-a0
+  @probe
+  # The aim lands anywhere within its tolerance (about 7 degrees here) and the crowbar no longer kicks the view between
+  # swings, so a pitch at the band's edge misses every swing: settle the pitch to -450..-440 (the cover is hit at -443).
+  @hold l-127 duck until expr="i16(LOGIC_PLAYER_PITCH) <= -500" timeout=40
+  @hold l20 duck until expr="i16(LOGIC_PLAYER_PITCH) >= -450" timeout=60
+  # Swing until the cover is gone (ENT_ACTIVE[66]): 20 polls of open-loop swings broke it from the bridge card and
+  # left it whole in the chain on rt5 (same position and aim).
+  @swing ent=66 duck=true timeout=100
+  @checkpoint m-r0
+  @assert expr="u8(ENT_ACTIVE[66]) == 0"
+  @hold f60 duck until y<=-385 timeout=60
+  40 duck
+  @checkpoint m-dropped
+  @probe
+  @level
+  @checkpoint m-landed
+  @probe
+  @face 100 left
+  @hold t-30 until expr="i16(LOGIC_PLAYER_YAW) <= 29" timeout=20
+  @checkpoint m-facen
+  @probe
+  3 flash
+  @hold f127 until y>=-340 timeout=60
+  @align s40 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=-998 hi=-986 timeout=60
+  @checkpoint m-centred
+  @probe
+  @hold f127 until y>=-330 timeout=60
+  @checkpoint m-near
+  @probe
+  @hold f127 until y>=-250 timeout=60
+  @checkpoint m-through
+  @probe
+  @hold f127 until y>=-90 timeout=80
+  8
+  @checkpoint m-n90
+  @probe
+  @hold s-127 until up<=-2760 timeout=60
+  # Keep a light west strafe through the fall. Releasing high in the
+  # shaft lets the wall deflect the player east of the landing box.
+  @hold s-40 until up<=-2990 timeout=60
+  60
+  @checkpoint m-down
+  @probe
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 30"
+  @assert expr="i32(LOGIC_PLAYER_POS[1]) <= -2990 && i32(LOGIC_PLAYER_POS[0]) >= -1060 && i32(LOGIC_PLAYER_POS[0]) <= -1000 && i32(LOGIC_PLAYER_POS[2]) >= -130 && i32(LOGIC_PLAYER_POS[2]) <= -60"
+  # The fall can glance off the shaft and put us at x -1007,
+  # facing the lip at y -120. Move west of that lip before turning south.
+  @hold s-70 until x<=-1028 timeout=30
+  @face 2048 right
+  @hold f127 until y<=-190 timeout=60
+  8
+  @checkpoint k-s190
+  @probe
+  @face 3072 right
+  @hold f127 until x<=-1140 timeout=80
+  8
+  @checkpoint k-w1140
+  @probe
+  @face 4000 right
+  @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 4080 || i16(LOGIC_PLAYER_YAW) <= 20" timeout=20
+  @align s40 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=-1158 hi=-1142 timeout=80
+  @hold f127 until y>=-100 timeout=80
+  8
+  @checkpoint k-n100
+  @probe
+  @hold f127 until y>=80 timeout=80
+  8
+  @checkpoint k-n80
+  @probe
+  # The bullsquid spits the squid_fodder headcrabs on its platform dead (CSquidSpit::Touch hurts any creature), takes the player when it
+  # sees him here, walks to its bank and spits across the canal: no walkable line or node route crosses the water to this platform, so
+  # its chase fails into slSquidRangeAttack1. It is shot from this platform (about 460 units) before the swim; a swimmer it follows
+  # down its sloped bank into the canal and spits to death.
+  @hold f127 until y>=170 timeout=40
+  8
+  @weapon glock
+  @checkpoint k-squid-edge
+  @probe
+  @fight near=800 kind=7 below=200 above=200 aimup=30 for=900 sleep=2 stance=400,0,700 reload=3 dry=true until="u8(PROP_HEALTH[3]) == 0"
+  @checkpoint k-squid-north
+  @probe
+  @face 60 left
+  # No crates: walk off the platform's south edge (y 250) into the canal at x -1156, as the walkthrough says ("jump into the canal"), and swim south-west to the lane
+  # (the barnacle over (-1150,474) hooks a hull within 24 units, so the dive angles away from it: it is passed 100 units to the west).
+  @hold f127 until y>=262 timeout=40
+  @checkpoint k-edge
+  @probe
+  @face 3805 left
+  @hold f127 jump until y>=522 timeout=100
+  @checkpoint k-lane
+  @probe
+  @face 3072 left
+  @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 3052" timeout=10
+  @checkpoint k-facew
+  @probe
+  # The dive slides on past y 522 by a varying amount (594 on b092eb5), and a lane at y ~600 meets the barnacle at
+  # (-1808, ~608), which hooked and killed the player: settle onto y 548..572 (facing west, strafe right is +y) first.
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=548 hi=572 timeout=60 settle=8
+  @checkpoint k-lane2
+  @probe
+  @hold f127 jump until x<=-1000 timeout=100
+  @checkpoint k-w1000
+  @probe
+  @hold f127 jump until x<=-1500 timeout=200
+  @checkpoint k-w1500
+  @probe
+  @hold f127 jump until x<=-2000 timeout=200
+  @checkpoint k-w2000
+  @probe
+  # Past the barnacles, settle onto y 568..580 before x -2600 (again at x -2500): the way west past x -2600 is the floor
+  # under the water at y 564..588 (hlnav floors and walk), and a hull off it stops at x -2608 (y 557 on rt4, 593 and 595
+  # on rt5); 584..588 got through.
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=568 hi=580 timeout=60 settle=8
+  @checkpoint k-lane3
+  @probe
+  @hold f127 jump until x<=-2500 timeout=200
+  @checkpoint k-w2500
+  @probe
+  @align s40 sym=LOGIC_PLAYER_POS offset=8 size=4 signed=true lo=568 hi=580 timeout=60 settle=8
+  @hold f127 jump until x<=-2700 timeout=200
+  @checkpoint k-w2700
+  @probe
+  @face 4000 right
+  @checkpoint k-facen
+  @probe
+  @hold f127 jump until y>=650 timeout=100
+  @checkpoint k-n650
+  @probe
+  @hold f127 jump until y>=830 timeout=100
+  @checkpoint k-n830
+  @probe
+  @face 1010 right
+  @checkpoint k-faceE
+  @probe
+  @hold f127 jump until x>=-2600 timeout=100
+  @checkpoint k-e2600
+  @probe
+  @hold f127 jump until x>=-2560 timeout=100
+  @checkpoint k-e2560
+  @probe
+  @hold f127 l60 until up>=-3030 timeout=80
+  @checkpoint k-climb
+  @probe
+  @hold f127 until x>=-2480 timeout=40
+  @checkpoint k-top
+  @probe
+  @level
+  @hold f127 until x>=-2400 timeout=60
+  8
+  @checkpoint k-chg
+  @probe
+  @aim at=-2340,-2975,856 timeout=60
+  @checkpoint k-aimedc
+  @probe
+  # the charger holds 36 (LOGIC_COUNTER[110]): full health or an empty charger ends the charge
+  @hold use until expr="i16(LOGIC_PLAYER_HEALTH) >= 100 || i16(LOGIC_COUNTER[110]) == 0" timeout=300
+  @checkpoint k-healed
+  @probe
+  @face 3072 left
+  @hold f127 until x<=-2440 timeout=40
+  @hold f40 until x<=-2494 timeout=40
+  8
+  @checkpoint k-doorx
+  @probe
+  @face 2048 left
+  @hold f127 until y<=840 timeout=40
+  @checkpoint k-d1
+  @probe
+  @hold f127 until y<=770 timeout=60
+  @checkpoint k-d2
+  @probe
+  @weapon glock
+  @hold reload until expr="i16(LOGIC_PLAYER_CLIP_AMMO) >= 17 || i16(LOGIC_PLAYER_RESERVE_AMMO) == 0" timeout=100
+  @checkpoint k-reloaded
+  @probe
+  @hold f50 until y<=712 timeout=60
+  12
+  @checkpoint k-stopped
+  @probe
+  @hold s-127 until x>=-2430 timeout=30
+  @face 1024 left
+  @checkpoint k-door-clear
+  @probe
+  @fight near=250 kind=2 below=100 above=40 aimup=6 for=100 sleep=3 reload=3 reloadquiet=150 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @checkpoint k-crabs
+  @probe
+  @fight near=330 kind=7 below=150 above=100 aimup=6 for=250 sleep=2 stance=300,0,0 reload=3 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @checkpoint k-squid
+  @probe
+  @hold reload until expr="i16(LOGIC_PLAYER_CLIP_AMMO) >= 15 || i16(LOGIC_PLAYER_RESERVE_AMMO) == 0" timeout=100
+  @checkpoint k-reloaded2
+  @probe
+  @weapon crowbar
+  @face 940 right
+  @hold f127 until x>=-2300 timeout=60
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  # The ledge is 68 wide: the crabs of the south platform (monstermaker squid_fodder, which only exist when the run came down the shaft) wake at about
+  # 250 units and come along it one behind the other. Walk in 150 unit legs with the crowbar and swing at whatever reaches the player, crouched (a standing swing
+  # passes over a headcrab on the floor); the rounds are unrolled so a crab that does not come costs only its polls.
+  # A swing holds up to 120 ticks: a crab that flinched can arrive with the next one and take the first swings.
+  @hold f127 until x>=-2000 timeout=100
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  @checkpoint k-cr1
+  @probe
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
+  @hold f127 until x>=-1850 timeout=100
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  @checkpoint k-cr2
+  @probe
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
+  @hold f127 until x>=-1700 timeout=100
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  @checkpoint k-cr3
+  @probe
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
+  @hold f127 until x>=-1550 timeout=100
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  @checkpoint k-cr4
+  @probe
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
+  @hold f127 until x>=-1400 timeout=100
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  @checkpoint k-cr5
+  @probe
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
+  @hold f127 until x>=-1250 timeout=100
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  @checkpoint k-cr6
+  @probe
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
+  @hold f127 until x>=-1100 timeout=100
+  @fight near=320 props=28,33,34,35 melee=56 meleeduck=true meleeonly=true meleefor=20 for=9 sleep=2 lat=16
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  @checkpoint k-cr7
+  @probe
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 20"
+  @weapon glock
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  @fight near=330 kind=7 below=150 above=100 aimup=6 for=250 sleep=2 stance=300,0,0 reload=3 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @aim rel=1000,0,0 lat=30 vlat=60 timeout=60
+  @checkpoint k-x1100
+  @probe
+  @hold f50 until x>=-1010 timeout=40
+  @face 60 left
+  @align s40 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=-958 hi=-946 timeout=60 settle=6
+  @checkpoint k-aligned
+  @probe
+  @hold f127 until y>=840 timeout=60
+  @align s40 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=-958 hi=-946 timeout=60 settle=6
+  @checkpoint k-aligned2
+  @probe
+  @hold f60 until y>=895 timeout=60
+  @checkpoint k-door1
+  @probe
+  @hold f127 until y>=950 timeout=60
+  @checkpoint k-door2
+  @probe
+  @face 3072 left
+  @hold f127 until x<=-1090 timeout=60
+  8
+  @checkpoint k-room-w
+  @probe
+  @face 60 left
+  @hold f127 until y>=1100 timeout=100
+  @checkpoint k-cor1
+  @probe
+  @hold f127 until y>=1250 timeout=100
+  @checkpoint k-cor2
+  @probe
+  @hold f127 until sym=WORLD_ARENA offset=4 size=4 op=eq value=2337 timeout=300
+  @hold f127 until sym=WORLD_ARENA offset=4 size=4 op=eq value=2337 timeout=300
+
+map c1a1d next c1a1c
+  30
+  @face 3948 right
+  @hold f127 until y>=-272 timeout=60
+  @face 1000 right
+  @hold f127 until x>=884 timeout=60
+  @face 100 left
+  @hold f127 until y>=-20 timeout=80
+  @checkpoint d-b1
+  @probe
+  @face 1000 right
+  @hold f127 until x>=1000 timeout=60
+  @checkpoint d-b2
+  @probe
+  @hold f127 until x>=1148 timeout=60
+  @face 2048 right
+  # @face leaves the yaw anywhere in 2048..2107, and the strafe onto the ladder band below runs along a
+  # wall: bring it into 2048..2066 in single steps so the walk and the strafe go where they were written.
+  @hold t-20 until sym=LOGIC_PLAYER_YAW size=2 op=le value=2066 timeout=40
+  @hold t20 until sym=LOGIC_PLAYER_YAW size=2 op=ge value=2048 timeout=40
+  @hold f127 until y<=-300 timeout=80
+  @hold f-60 until y>=-304 timeout=30
+  # Both holds release a sliding player: settle y into -296..-278 on RAM, where the strafe below reaches
+  # the ladder band (at y -320 a wall stops it at x 1184).
+  @align f-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=-296 hi=-278 timeout=100 settle=20
+  # the strafe leaves the player sliding ~50 units: settle onto the ladder band x 1146..1160 on RAM, never on a count
+  @align s-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 lo=1146 hi=1160 timeout=100 settle=30
+  @hold f30 until y<=-312 timeout=20
+  8
+  @checkpoint d-c1
+  @probe
+  @hold f127 l60 until up>=-100 timeout=60
+  @checkpoint d-c2
+  @probe
+  @hold f127 l60 until up>=20 timeout=80
+  @checkpoint d-c3
+  @probe
+  @hold f127 l60 until y<=-345 timeout=30
+  @checkpoint d-c4
+  @probe
+  @level
+  10
+  @checkpoint d-c5
+  @probe
+  @face 1018 left
+  @hold f127 s5 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1464 timeout=82
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=-404 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=-380 timeout=40
+  @checkpoint d-c6
+  @probe
+  @face 2048 right
+  @hold s127 until x<=1500 timeout=30
+  8
+  @hold s-30 until x>=1493 timeout=40
+  8
+  @hold s30 until x<=1499 timeout=40
+  8
+  @hold f60 until y<=-424 timeout=30
+  8
+  @checkpoint d-c7
+  @probe
+  @hold f127 l60 until up>=150 timeout=80
+  @checkpoint d-c8
+  @probe
+  @hold f127 l60 until up>=250 timeout=80
+  @checkpoint d-c9
+  @probe
+  @hold f127 l60 until up>=340 timeout=80
+  @checkpoint d-c10
+  @probe
+  @level
+  @checkpoint d-c11
+  @probe
+  # Jump away from the ladder only if the player is still attached.
+  @hold jump until y>=-410 timeout=20
+  12
+  @face 100 left
+  @hold t-30 until expr="i16(LOGIC_PLAYER_YAW) <= 29" timeout=40
+  # the turn can end on yaw 2 after a long run (a jump from there stops 3 units short of the ledge at y -250): nudge back into 12..29
+  @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 12" timeout=10
+  @checkpoint d-c11b
+  @probe
+  @hold f127 until y>=-372 timeout=30
+  @hold f127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold f127 until y>=-250 timeout=40
+  @checkpoint d-c14
+  @probe
+  @hold f127 until y>=-205 timeout=30
+  @hold f127 s-40 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  @hold f127 s-40 until y>=-30 timeout=40
+  @checkpoint d-c16
+  @probe
+  10
+  # Edge friction (PM_Friction) can stop the landing on the hanging crate's top (up 250): walk on to the platform below (up 174)
+  @hold f60 until up<=180 timeout=40
+  10
+  @checkpoint d-c17
+  @probe
+  # The walk off can carry on to y 170, where the strafe west meets the crate's corner at x 1474: back up to y 140..160 first.
+  @align f40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=140 hi=160 timeout=60 settle=20
+  @align s70 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=1384 hi=1412 timeout=60
+  @checkpoint d-c18
+  @probe
+  @hold f-60 until y<=200 timeout=40
+  10
+  # a short stop on the crate leaves the player further back: the run to the ledge starts from y 178..200
+  @hold f40 until y>=178 timeout=20
+  10
+  @face 512 right
+  @hold f127 until x>=1425 timeout=40
+  @hold f127 jump until sym=PLAYER_ON_GROUND size=1 op=eq value=0 timeout=20
+  # The ledge ends at y 460. The run-up is diagonal, so the flight's y varies by 17 between builds (446 to 463):
+  # brake in the air from y 424, then on the ground, by position and never for a count.
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[1]) <= 44 || i32(LOGIC_PLAYER_POS[2]) >= 424" timeout=40
+  @hold f-127 until sym=PLAYER_ON_GROUND size=1 op=eq value=1 timeout=40
+  @hold f-127 until y<=436 timeout=20
+  12
+  @checkpoint d-d1
+  @probe
+  @face 100 left
+  @align s70 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=1625 hi=1665 timeout=60
+  @hold f-60 until y<=346 timeout=40
+  10
+  @checkpoint d-d2
+  @probe
+  @face 4030 right
+  @hold f127 until up<=-70 timeout=60
+  @align s70 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=1500 hi=1530 timeout=60
+  @checkpoint d-d3
+  @probe
+  @hold f127 until y>=660 timeout=40
+  @hold f127 until up<=-150 timeout=40
+  10
+  @checkpoint d-d4
+  @probe
+  @face 1018 left
+  @hold f-120 s-40 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1419 timeout=51
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=740 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=796 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1380 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=755 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=783 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1340 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=755 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=783 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1300 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=756 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=784 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1260 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=757 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=785 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1220 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=757 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=785 timeout=40
+  @hold f-127 s-2 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1180 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=758 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=786 timeout=40
+  @hold f-32 s-123 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=796 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1145 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1173 timeout=40
+  @hold f-32 s-123 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=832 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1135 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1163 timeout=40
+  @hold f-32 s-123 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=862 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1128 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1152 timeout=40
+  @checkpoint d-d5
+  @probe
+  @face 100 left
+  @hold s-40 until x<=1148 timeout=40
+  8
+  @hold f40 until y>=896 timeout=40
+  8
+  @checkpoint d-d6
+  @probe
+  10 use
+  40
+  @checkpoint d-d7
+  @probe
+  @hold f127 until y>=990 timeout=60
+  @face 1018 left
+  @hold f-17 s-126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1034 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1134 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1162 timeout=40
+  @hold f-17 s-126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1079 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1128 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1156 timeout=40
+  @hold f-17 s-126 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1124 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1122 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1150 timeout=40
+  @hold f-87 s-92 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1161 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=1090 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1118 timeout=40
+  @hold f-125 s20 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1079 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1150 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1178 timeout=40
+  @hold f-125 s20 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1041 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1144 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1172 timeout=40
+  @hold f-125 s20 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1004 timeout=44
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1124 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1180 timeout=40
+  @hold f-6 s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1123 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=976 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1004 timeout=40
+  @hold f-6 s127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1090 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=976 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1000 timeout=40
+  @checkpoint d-d8
+  @probe
+  @face 2048 right
+  @hold f127 until y<=1030 timeout=40
+  8
+  @checkpoint d-d9
+  @probe
+  @hold f127 l60 until up>=-100 timeout=80
+  @checkpoint d-d10
+  @probe
+  @hold f127 l60 until up>=60 timeout=80
+  @checkpoint d-d11
+  @probe
+  @hold f127 l60 until up>=100 timeout=60
+  @level
+  @checkpoint d-d12
+  @probe
+  @hold f127 until y<=985 timeout=40
+  8
+  @checkpoint d-d13
+  @probe
+  @face 1018 left
+  @hold f-64 s-109 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1014 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=932 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=988 timeout=40
+  @hold f-90 s-90 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=952 timeout=42
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1012 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1068 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1106 timeout=49
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=916 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=972 timeout=40
+  @hold f84 s-95 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1159 timeout=48
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=974 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1002 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1196 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=974 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1002 timeout=40
+  @hold s-127 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1228 timeout=45
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=976 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=1000 timeout=40
+  @checkpoint d-d14
+  @probe
+  @face 100 left
+  @hold f40 until y>=1262 timeout=40
+  8
+  @checkpoint d-d15
+  @probe
+  10 use
+  40
+  @hold f127 until y>=1300 timeout=60
+  @checkpoint d-d16
+  @probe
+  @face 1018 left
+  @hold f-36 s-122 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1324 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=967 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=995 timeout=40
+  @hold f-36 s-122 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1360 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=957 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=985 timeout=40
+  @hold f-36 s-122 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1396 timeout=44
+  @hold f70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=ge value=932 timeout=40
+  @hold f-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=988 timeout=40
+  @hold f-126 s-19 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=932 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1400 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1428 timeout=40
+  @hold f-126 s-19 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=892 timeout=45
+  @hold s-70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=ge value=1406 timeout=40
+  @hold s70 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 op=le value=1434 timeout=40
+  @hold f-126 s-19 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=852 timeout=45
+  # The run back can slide on past x 820, the changelevel plane, while y is being trimmed: the load
+  # then stops the polls, so the trims also end there (a poll after the load reads x in c1a1c).
+  @hold s-70 until expr="i32(LOGIC_PLAYER_POS[2]) >= 1412 || i32(LOGIC_PLAYER_POS[0]) <= 820" timeout=250
+  @hold s70 until expr="i32(LOGIC_PLAYER_POS[2]) <= 1440 || i32(LOGIC_PLAYER_POS[0]) <= 820" timeout=250
+  @hold f-126 s-19 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=0 op=le value=820 timeout=250
+  @checkpoint d-d17
+  @probe
+  # alive, not a score: the four ledge crabs of c1a1c bite for different amounts on different builds (a faster build ended here with 10, the library disc with 80), so the floor is 10
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 10"
+  @hold f-126 until sym=WORLD_ARENA offset=4 size=4 op=eq value=7305 timeout=300
+
+# c1a1c entered again from c1a1d: the simulation counter keeps counting from the first visit, so no wait for SIM_NOW < 64
+map c1a1c next c1a2 simwait=false
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @checkpoint r-back-in-c1a1c
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1070 && i32(LOGIC_PLAYER_POS[0]) <= -960 && i32(LOGIC_PLAYER_POS[2]) >= 1370 && i32(LOGIC_PLAYER_POS[2]) <= 1470"
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 10"
+  3 flash
+  @face 3072 left
+  @hold f127 until x<=-1085 timeout=60
+  8
+  @face 2048 right
+  @hold f127 until y<=1140 timeout=100
+  @align f-40 sym=LOGIC_PLAYER_POS size=4 signed=true offset=8 lo=1080 hi=1096 timeout=40
+  @checkpoint r-south-passage
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1110 && i32(LOGIC_PLAYER_POS[0]) <= -1056 && i32(LOGIC_PLAYER_POS[2]) >= 1068 && i32(LOGIC_PLAYER_POS[2]) <= 1100"
+  @face 3072 left
+  @hold f60 until x<=-1180 timeout=80
+  @checkpoint r-through-door
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1300 && i32(LOGIC_PLAYER_POS[0]) <= -1160"
+  @face 4005 right
+  @hold f127 until y>=1540 timeout=100
+  10
+  @checkpoint r-cross-corridor
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1300 && i32(LOGIC_PLAYER_POS[0]) <= -1160 && i32(LOGIC_PLAYER_POS[2]) >= 1508"
+  @face 3072 left
+  @hold f127 until x<=-1400 timeout=100
+  12
+  @face 2048 right
+  @hold f127 until y<=1500 timeout=60
+  @hold f60 until y<=1478 timeout=60
+  15
+  @aim at=-1424,-2688,1453
+  @checkpoint r-call-button
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1500 && i32(LOGIC_PLAYER_POS[0]) <= -1400 && i32(LOGIC_PLAYER_POS[2]) >= 1455 && i32(LOGIC_PLAYER_POS[2]) <= 1500"
+  10 use
+  10
+  @face 2048 right
+  @hold f127 until y<=1390 timeout=100
+  10
+  @checkpoint r-in-elevator
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1560 && i32(LOGIC_PLAYER_POS[0]) <= -1470 && i32(LOGIC_PLAYER_POS[2]) <= 1400"
+  @face 3072 left
+  @hold f127 until x<=-1585 timeout=60
+  10
+  @face 4005 right
+  @hold f60 until y>=1408 timeout=60
+  10
+  @aim at=-1597,-2688,1431
+  @checkpoint r-inner-button
+  @assert expr="i32(LOGIC_PLAYER_POS[0]) >= -1640 && i32(LOGIC_PLAYER_POS[0]) <= -1580 && i32(LOGIC_PLAYER_POS[2]) >= 1400"
+  10 use
+  @wait sym=WORLD_ARENA offset=4 size=4 op=eq value=10037 timeout=300
+
+map c1a2 next x
+  60
+  @checkpoint arrive-c1a2
+  @probe
+  @assert sym=WORLD_ARENA offset=4 size=4 op=eq value=10037
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 10"
+  # A room identifier alone cannot distinguish a live player from a stuck
+  # transition. Require the pad to turn the player and walk out of the lift.
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) < -844"
+  @face 3000 right
+  @face 1000 left
+  10
+  @checkpoint c1a2-control
+  @probe
+  @face 2000 right
+  100
+  @face 3000 right
+  100
+  @face 600 right
+  200
+  # startele1 opens 8.5 s after elestartmm. Approach its centre, then
+  # strafe through the north doorway (y = -844..-840).
+  @face 1024 right
+  @hold f127 until expr="i32(LOGIC_PLAYER_POS[0]) >= 2300" timeout=60
+  @hold s-127 until expr="i32(LOGIC_PLAYER_POS[2]) >= -790" timeout=200
+  @checkpoint c1a2-out
+  @probe
+  @assert sym=WORLD_ARENA offset=4 size=4 op=eq value=10037
+  @assert expr="i32(LOGIC_PLAYER_POS[2]) >= -790 && i16(LOGIC_PLAYER_HEALTH) > 0"
+  @stop

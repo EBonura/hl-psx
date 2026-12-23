@@ -1,0 +1,10 @@
+@journey name=hl-office-pause title="Office Complex, scripted zombie waiting at the door" prologue=segment segment_row=18 boot_wait=102 sync=poll max_ticks=5300
+map c1a2 next x
+  @wait expr="u16(SIM_NOW) >= 80" timeout=1200
+  @checkpoint waiting
+  # ripzombie, the scripted door scene behind the Office Complex arrival.
+  @assert expr="u8(PROP_KIND[24]) == 5"
+  @assert expr="u8(PROP_SCRIPT_IDLE_CLIP[24]) == 14"
+  60
+  @checkpoint waiting2
+  @stop

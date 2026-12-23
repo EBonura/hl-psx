@@ -1,0 +1,24 @@
+# Free-RAM floor, in bytes, for a shipping link (`cargo hl-build compile|pack|ram`).
+# The first number is the floor; a shipping link that leaves less fails the build.
+# Free RAM is the SDK's check: bytes between .bss end and the stack reserve
+# (`psoxide-pgo ram`). `cargo hl-build ram` prints it and where the rest went.
+#
+# 2026-10-15: the link leaves 32,184 B; the floor keeps the 4 KB the game has
+# always shipped with, so the feature work (decals, lightstyles, grenades,
+# monster senses and squads, boss attacks, audio) has about 28 KB to share,
+# roughly 4.5 KB a lane. A change that needs more frees bytes elsewhere first
+# or lowers this number in the same commit and says why.
+# HLPSX_RAM_FLOOR=N overrides it for one local run.
+# 2026-10-16: 2048, the coordinator's floor for the monster work (L2): with the
+# 4096 floor the pack falls to PGO rung 60 (4,332 B free) and loses 3 to 6% fps;
+# at rung 125 it links with 2,316 B free.
+# 2026-12-11: 1024. The floor was headroom against an unproven stack depth. The
+# stack is now bounded by construction: the map-logic steps check a guard the
+# build derives from the stack reserve and the ELF's frame costs, the build
+# prices every map's deepest logic chain and fails if one would pass the guard,
+# and nothing allocates from the free gap at run time.
+# 2026-12-13: allow an exact fit. The chapter-three link leaves 936 B
+# unused at threshold 600. The 19,456 B stack reserve and per-link logic
+# checks still apply. The SDK rejects a heap start beyond the reserve.
+# Revisit this if the game starts allocating from the gap.
+0

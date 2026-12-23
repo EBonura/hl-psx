@@ -1,0 +1,24 @@
+@journey name=hl-olfactory title="Lab survivors near freshly fallen enemies" prologue=segment segment_row=12 debug=fly sync=poll max_ticks=12000
+map c1a1 next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  25
+  @checkpoint arrival
+  @probe
+  @aim at=747,651,2100 lat=4 vlat=4
+  @hold f127 until y>=1970 timeout=160
+  @aim at=728,644,2110 lat=3 vlat=3
+  @hold f65 until sym=LOGIC_PLAYER_POS size=4 signed=true offset=4 op=ge value=587 timeout=100
+  10
+  @checkpoint cabin
+  @weapon crowbar
+  18
+  @aim at=704,609,2068 lat=4 vlat=4
+  @hold f40 until y>=2025 timeout=40
+  @aim at=704,609,2068 lat=4 vlat=4
+  @checkpoint aim
+  24 attack
+  @checkpoint impact
+  35
+  @checkpoint survivors
+  @assert expr="u8(PROP_HEALTH[6]) == 0"
+  @stop

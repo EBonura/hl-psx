@@ -1,0 +1,37 @@
+@journey name=hl-weapon-windows title="Alternating Glock and crowbar texture placement" prologue=load card_fixture=tests/cards/c1a1b-charged.mcd card_sha256=f9e0604151f3da6eb96d13df1c4664c4afbcd88e9586988a9670d12f7f738a0b sync=poll max_ticks=40000
+map c1a1b next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @checkpoint resumed
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 50"
+  @weapon glock
+  55
+  @checkpoint glock-1
+  @assert expr="u8(VM_LIVE_WM) == 0 && u8(VM_CACHED_WM) == 255 && u8(VM_TAIL_READY) == 1 && u8(VM_STREAM_WM) == 255"
+  @assert expr="u32(VM_FILL_SLOT) == 11 && u32(VM_FILL_BASE_SLOT) == 11 && u32(VM_LIVE_CHUNK_BYTES) == 33912"
+  @probe
+  @weapon crowbar
+  55
+  @checkpoint crowbar-2
+  @assert expr="u8(VM_LIVE_WM) == 4 && u8(VM_CACHED_WM) == 0 && u8(VM_TAIL_READY) == 1 && u8(VM_STREAM_WM) == 255"
+  @assert expr="u32(VM_FILL_SLOT) == 17 && u32(VM_FILL_BASE_SLOT) == 11 && u32(VM_LIVE_CHUNK_BYTES) == 13184"
+  @probe
+  @weapon glock
+  55
+  @checkpoint glock-3
+  @assert expr="u8(VM_LIVE_WM) == 0 && u8(VM_CACHED_WM) == 4 && u8(VM_TAIL_READY) == 1 && u8(VM_STREAM_WM) == 255"
+  @assert expr="u32(VM_FILL_SLOT) == 22 && u32(VM_FILL_BASE_SLOT) == 11 && u32(VM_LIVE_CHUNK_BYTES) == 33912"
+  @probe
+  @weapon crowbar
+  55
+  @checkpoint crowbar-4
+  @assert expr="u8(VM_LIVE_WM) == 4 && u8(VM_CACHED_WM) == 0 && u8(VM_TAIL_READY) == 1 && u8(VM_STREAM_WM) == 255"
+  @assert expr="u32(VM_FILL_SLOT) == 17 && u32(VM_FILL_BASE_SLOT) == 11 && u32(VM_LIVE_CHUNK_BYTES) == 13184"
+  @probe
+  @weapon glock
+  55
+  @checkpoint glock-5
+  @assert expr="u8(VM_LIVE_WM) == 0 && u8(VM_CACHED_WM) == 4 && u8(VM_TAIL_READY) == 1 && u8(VM_STREAM_WM) == 255"
+  @assert expr="u32(VM_FILL_SLOT) == 22 && u32(VM_FILL_BASE_SLOT) == 11 && u32(VM_LIVE_CHUNK_BYTES) == 33912"
+  @probe
+  @stop

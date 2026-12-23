@@ -1,0 +1,151 @@
+[package]
+name    = "hl-psx"
+version = "0.2.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+
+# A member of the repository-root workspace (see ../Cargo.toml, which also
+# holds the release profile). The device `.cargo/config.toml` stays under
+# game/, so the PSX target config never reaches the host tools.
+
+[[bin]]
+name = "hl-psx"
+path = "src/main.rs"
+
+[features]
+# Presentation is always decoupled from the 20 Hz simulation (the former decoupled-present
+# feature is gone with its dead off path).
+default = []
+# Diagnostic build: every visible-face rebuild also runs the reference walk (pvs_compile.rs) and
+# panics on the first difference from the fast one. Needs HLPSX_RAM_FLOOR=0 (about 40 KB more RAM).
+pvs-check = []
+# Diagnostic build: every triangle and quad of the packed drawing cores is also drawn by the path
+# it replaced, and packets, table and counts are compared (tri_core.rs). Read HLPSX_DRAW_DIFFERS.
+draw-check = []
+# Diagnostic build: every water answer given without a walk and every brush a ray skips is also
+# worked out from the map, and contradictions are counted. Read HLPSX_SKIP_DIFFERS.
+skip-check = []
+# Console diagnostic pressings only: name the load stage the program has reached for the
+# stop panel (psx_io::diag, present only in the SDK diag branch). Never in a shipping build.
+console-diag = []
+# Emits PSoXide-only MMIO telemetry so `frontend launch` can stop on guest
+# frames and write profile/counter CSVs. Keep it off for burn/shipping builds.
+emulator-telemetry = ["psx-goldsrc/emulator-telemetry"]
+# Measurement builds: report CPU-projected vertices to PSoXide's warp probe.
+warp-probe = ["psx-goldsrc/warp-probe"]
+# Records the affine error histogram for every frame so tessellation changes
+# can be measured in texels. Binning every visible edge is slower than the
+# correction it measures, so this is deliberately separate from
+# `performance-telemetry`: builds with it measure quality and will not meet the
+# 20 fps scenario gates.
+affine-heatmap = ["performance-telemetry"]
+# Diagnostic build: record every world packet's ordering key, vertex words,
+# key depths and source face in a RAM ring (game/src/order_trace.rs) for the
+# host-side `hlt wokv` join. Not for shipping discs.
+order-trace = []
+# Measurement builds: stamp each level-load phase with its CD, decompression and CPU time
+# (game/src/loadmark.rs) for a tick log to read. Not for shipping discs.
+load-marks = []
+# Measurement builds: per-map worst packet room of the studio actor pass and the suit's
+# word copy time (game/src/packet_probe.rs) for a tick log to read. Not for shipping discs.
+packet-probe = []
+# Diagnostic build: tint every world primitive by the emit mechanism that
+# produced it (patch quad / refined child / triangle record / loop face /
+# raw tri). Tints replace the lightmap colour only, so packets, ordering,
+# and rasterized coverage are identical to a normal build and an uncovered
+# seam pixel can be attributed to the mechanisms bordering it.
+seam-census = []
+# Event/counter-only profile build. This leaves the large guest debug-log
+# diagnostics out so the profiler fits beside the shipping campaign pools.
+performance-telemetry = ["psx-goldsrc/performance-telemetry"]
+# Diagnostic only: stall the renderer by an uneven amount each frame so a
+# simulation trace can be compared against an unstalled run. Never ship.
+debug-render-stall = []
+# Headless-only test hook: hold L1 plus a low-byte map index at boot to skip the
+# menu and load that map directly. Off for normal discs.
+debug-map-boot = []
+# Headless-only camera placement for the regression matrix. Selector 15 frames
+# a map's fan, beam, liquid surface, or boss from cooked runtime data.
+debug-regression-viewpoints = []
+# Gives every weapon/ammo at spawn for deterministic viewmodel gallery captures.
+# Diagnostic only; normal campaign ownership and pickups remain unchanged.
+debug-weapon-gallery = []
+# Deterministic state/event stream consumed by the local reference harness. This is an
+# emulator-only diagnostic build: it includes telemetry and direct map boot,
+# while shipping builds retain zero trace code/data.
+reference-trace = ["emulator-telemetry", "debug-map-boot"]
+# Extra per-attempt NPC navigation diagnostics. Keep these out of ordinary
+# semantic replays so the trace build itself still fits PS1 RAM.
+deep-reference-trace = ["reference-trace"]
+# Replay a build-time HLINPUT1 route instead of reading the controller. This is
+# diagnostic-only and implies the trace stream; route bytes must never enter a
+# shipping build or its RAM budget.
+semantic-input = ["reference-trace"]
+# Closed-loop replay of a demo-derived waypoint route (HLWPTS1): the follower
+# steers the live player toward recorded positions with normal physics. Same
+# diagnostic-only rules as semantic-input; do not combine the two.
+route-follow = ["reference-trace"]
+# Test only: set off c2a2e's exploding crates at a fixed tick and record the stack's depth
+# (tests/logic-chain-c2a2e.toml). The shipping code otherwise, unlike the probe's trace build.
+chain-probe = ["debug-map-boot"]
+# Test only: act on every button, charger, door and breakable of the opening's maps in turn
+# (game/src/sweep.rs). The shipping code otherwise; pack with HLPSX_BENCH_MAPS=0,...,17.
+logic-sweep = ["debug-map-boot"]
+# Scratch-only interaction probe: scripted teleports, target fires, inputs.
+interaction-probe = ["reference-trace"]
+# More probe ops (hp, follow, explode, weapon, club) and the leech and heal trace
+# lines, for checking those fixes; the plain probe build has no RAM left for them.
+probe-fixes = ["interaction-probe"]
+# A probe disc for review frames: the shipping packet arena (MAX_RENDER_PACKETS) instead of
+# the trimmed probe one, so a heavy view draws the actors the shipping disc draws. It links only
+# when the packed maps leave the RAM (a probe of one or two rooms does; the gate's probe does not).
+probe-full-arena = ["interaction-probe"]
+# Development-board RAM (8 MiB): the world arena moves above the retail 2 MiB so feature work
+# links and runs before it fits a console. Emulators built with emulator-core's devkit-ram only;
+# never a shipping or console disc.
+devkit-ram = []
+# SDK crates from the PSoXide source tree hydrated by the root Rust build
+# driver. Keeping one pinned source snapshot makes the linker, runtime decoder,
+# audio encoder, and disc writer a reproducible set. `--psoxide` can seed this
+# local cache from a development checkout without changing the manifest.
+[dependencies]
+psx-goldsrc = { path = "../.psoxide/engine/crates/psx-goldsrc" }
+psx-sfx = { path = "../.psoxide/sdk/crates/psx-sfx" }
+hl-format = { path = "../shared/hl-format" }
+psx-rt   = { path = "../.psoxide/sdk/crates/psx-rt" }
+psx-gpu  = { path = "../.psoxide/sdk/crates/psx-gpu" }
+psx-gte  = { path = "../.psoxide/sdk/crates/psx-gte" }
+psx-pad  = { path = "../.psoxide/sdk/crates/psx-pad" }
+psx-tick = { path = "../.psoxide/sdk/crates/psx-tick" }
+psx-math = { path = "../.psoxide/sdk/crates/psx-math" }
+psx-vram = { path = "../.psoxide/sdk/crates/psx-vram" }
+# `core-cd`: the XA player sends its waited commands through the scene core's CD slot.
+psx-io   = { path = "../.psoxide/sdk/crates/psx-io", features = ["core-cd"] }
+psx-hw   = { path = "../.psoxide/crates/psx-hw" }
+psx-pack = { path = "../.psoxide/sdk/crates/psx-pack" }
+psx-cdstream = { path = "../.psoxide/sdk/crates/psx-cdstream" }
+# The resident scene core's program side (feature `link`: the embedded core image, `__core_boot`
+# and the jump-table slot symbols, linked with psoxide-core.ld). Every build runs on the core.
+psx-core = { path = "../.psoxide/sdk/crates/psx-core", features = ["link"] }
+psx-spu  = { path = "../.psoxide/sdk/crates/psx-spu" }
+psx-asset = { path = "../.psoxide/sdk/crates/psx-asset" }
+psx-fmv  = { path = "../.psoxide/sdk/crates/psx-fmv" }
+psx-mc   = { path = "../.psoxide/sdk/crates/psx-mc" }
+psx-settings = { path = "../.psoxide/sdk/crates/psx-settings" }
+psx-display = { path = "../.psoxide/sdk/crates/psx-display" }
+psx-font = { path = "../.psoxide/sdk/crates/psx-font" }
+psx-loading = { path = "../.psoxide/sdk/crates/psx-loading" }
+psx-fx   = { path = "../.psoxide/sdk/crates/psx-fx" }
+psx-telemetry = { path = "../.psoxide/sdk/crates/psx-telemetry" }
+psx-segments = { path = "../.psoxide/sdk/crates/psx-segments" }
+psx-engine = { path = "../.psoxide/engine/crates/psx-engine" }
+psx-render-contract = { path = "../.psoxide/engine/crates/psx-render-contract" }
+
+
+[build-dependencies]
+hl-format = { path = "../shared/hl-format" }
+# Use the exact disc compressor and guest decoder pair when sizing MAP_BUF for
+# tail-staged in-place HLZC streams. This replaces a fixed 4 KiB RAM guess with
+# a content-derived capacity that is rechecked after every asset recook.
+lz4_flex = { version = "0.11", default-features = false }
+psx-pack = { path = "../.psoxide/sdk/crates/psx-pack" }

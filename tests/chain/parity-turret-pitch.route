@@ -1,0 +1,39 @@
+@journey name=hl-turret-pitch title="Office ceiling turret tracks a player below the duct" prologue=load card_fixture=tests/cards/c1a2-part2.mcd card_sha256=75bf280eae5e23ea7cd04952d8c4955568c770b4984aaee9d0bd606764f66458 sync=poll max_ticks=40000
+map c1a2 next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  @face 1018 left
+  @checkpoint faceE
+  @probe
+  @fight near=400 kind=2 below=100 above=40 aimup=6 for=80 sleep=3 reload=8 until="i32(LOGIC_PLAYER_POS[2]) != 0"
+  @checkpoint crab-dead
+  @probe
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) >= 45"
+  # Face a little north of west: the card leaves the player at y ~ -713, and a heading south of west runs into the duct wall at the mouth.
+  @face 3120 right
+  @checkpoint facew
+  @probe
+  @weapon crowbar
+  20 duck
+  @hold f127 duck until x<=-77 timeout=60
+  @swing ent=73 duck=true timeout=60
+  20 duck
+  @checkpoint opened
+  @hold f127 duck until x<=-109 timeout=40
+  @checkpoint mouth
+  @hold f127 until x<=-185 timeout=40
+  @checkpoint exposed
+  @assert expr="u8(PROP_KIND[4]) == 22 && u8(PROP_AI_TARGET[4]) == 255"
+  @assert expr="(u16(sched::FEAR_TIME[4]) & 4095) == 0"
+  @probe
+  42
+  @checkpoint first-fire
+  # Packed low 12 bits are signed Q12 turns. The target below the gun
+  # takes a negative angle, sampled within the player hull by ActiveThink.
+  @assert expr="(u16(sched::FEAR_TIME[4]) & 4095) >= 3780 && (u16(sched::FEAR_TIME[4]) & 4095) <= 3990"
+  @probe
+  18
+  @checkpoint under-fire
+  @assert expr="(u16(sched::FEAR_TIME[4]) & 4095) >= 3780 && (u16(sched::FEAR_TIME[4]) & 4095) <= 3990"
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) > 0 && i16(LOGIC_PLAYER_HEALTH) < 90"
+  @probe
+  @stop

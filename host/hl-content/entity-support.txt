@@ -1,0 +1,171 @@
+# GoldSrc classname | status | concise contract
+# Status is one of: runtime, approximated, cook_only, intentional,
+# missing_gameplay, missing_visual.
+aiscripted_sequence|runtime|cooked scripted actor control
+ambient_generic|runtime|speech and map sounds use compact audio records
+ammo_357|runtime|pickup prop
+ammo_9mmAR|runtime|pickup prop
+ammo_9mmARclip|runtime|MP5 clip pickup alias
+ammo_9mmclip|runtime|pickup prop
+ammo_ARgrenades|runtime|pickup prop
+ammo_buckshot|runtime|pickup prop
+ammo_crossbow|runtime|pickup prop
+ammo_gaussclip|runtime|pickup prop
+ammo_glockclip|runtime|pickup prop
+ammo_mp5clip|runtime|pickup prop
+ammo_mp5grenades|runtime|pickup prop
+ammo_rpgclip|runtime|pickup prop
+cycler|approximated|studio prop renders; no display/animation cycling
+cycler_sprite|runtime|compact sprite prop
+env_beam|runtime|compact beam logic
+env_beverage|runtime|owner stock, delayed soda pickup, six skins and can sound
+env_blood|missing_visual|blood emitter is absent
+env_bubbles|runtime|authored brush bubble emitter; bounded world particle pool
+env_explosion|approximated|compact explosion effect and damage
+env_fade|runtime|screen fade logic
+env_funnel|runtime|one-shot 81-particle inward/reverse funnel; original flare6 frame zero and fade
+env_global|runtime|persistent global state logic
+env_glow|runtime|compact sprite prop
+env_laser|runtime|compact beam logic
+env_message|runtime|titles overlay logic
+env_render|runtime|actor render-state controller
+env_shake|approximated|compact camera shake
+env_shooter|approximated|shoots material-coloured debris, not its model
+env_sound|approximated|authored acoustic ownership and numerical SPU room effects; original filter/modulation/stereo topology parity remains open
+env_spark|approximated|compact spark emitter
+env_sprite|runtime|compact sprite prop
+func_breakable|runtime|breakable brush and compact debris
+func_button|runtime|button logic and moving brush
+func_conveyor|approximated|implemented through trigger-push semantics
+func_door|runtime|linear door logic and collision
+func_door_rotating|runtime|rotating door logic and collision
+func_friction|runtime|friction volume (LOGIC_GRAVITY_FRICTION) and a drawn non-solid brush
+func_guntarget|runtime|moving damageable target
+func_healthcharger|runtime|health charger logic
+func_illusionary|runtime|rendered brush and optional frame control; a render mode without renderamt is invisible, as in GoldSrc
+func_ladder|runtime|ladder volume participates in player movement
+func_monsterclip|runtime|NPC-only collision volume
+func_mortar_field|runtime|random, activator and momentary-table targeting; delayed shells, blast column and shake
+func_pendulum|runtime|pendulum pose and collision
+func_platrot|runtime|rotating platform pose and collision
+func_pushable|runtime|pushable brush and collision
+func_recharge|runtime|HEV charger logic
+func_rot_button|runtime|rotating button logic
+func_rotating|runtime|fan pose and collision
+func_tank|runtime|AI aim/fire (sight, cone, rate, persistence) and player control via Use or tankcontrols
+func_tankcontrols|runtime|cooked controls box mounts its tank; dismount beyond 30 units
+func_tanklaser|approximated|tank AI and control; fires the compact hitscan instead of env_laser
+func_tankmortar|runtime|tank AI and control; one iMagnitude explosion per shot
+func_tankrocket|runtime|tank AI and control; fires rockets
+func_trackautochange|runtime|func_platrot motion, the cooked tram path carries the car
+func_trackchange|approximated|minimal junction button routing
+func_tracktrain|runtime|path-track moving brush
+func_train|runtime|path-corner moving brush
+func_traincontrols|approximated|controls are folded into direct train use
+func_wall|runtime|rendered brush and optional frame control
+func_wall_toggle|runtime|toggleable render and collision brush
+func_water|runtime|liquid brush volume and surface
+gibshooter|approximated|shoots flesh-coloured debris, not hgibs
+info_bigmomma|approximated|Gonarch node walk: reachdelay, radius, health gates and reachtargets; no node sequences
+info_landmark|cook_only|transition transform marker
+info_node|cook_only|navigation graph input
+info_node_air|missing_gameplay|air navigation graph is absent
+info_player_start|cook_only|spawn selection input
+info_target|cook_only|target and teleport resolution input
+info_teleport_destination|cook_only|teleport destination input
+infodecal|approximated|targeted decals stamp a resident atlas splat; static decals are drawn as one flat quad on a fixed surface (not on moving brushes)
+item_battery|runtime|pickup prop and logic
+item_healthkit|runtime|pickup prop
+item_longjump|runtime|pickup prop
+item_suit|runtime|pickup prop and logic
+light|cook_only|baked light input; a targeted light switches its style (CLight::Use) and animated styles step at 10 Hz, on the faces they light
+light_environment|cook_only|baked world-light input
+light_spot|cook_only|baked light input; a targeted light switches its style (CLight::Use) and animated styles step at 10 Hz, on the faces they light
+momentary_door|runtime|door logic
+momentary_rot_button|runtime|continuous-use rotating control
+monster_alien_controller|approximated|shared ranged actor behavior
+monster_alien_grunt|approximated|shared melee actor behavior
+monster_alien_slave|approximated|shared ranged actor behavior
+monster_apache|approximated|CApache flight, path, gun, HVR rockets and crash; no rotor sound or hitgroups
+monster_barnacle|approximated|drawn ceiling actor (leaf from its hull), tongue, haul and club kill; prey and chew differ (docs/parity BN02-BN05)
+monster_barney|approximated|compact ally behavior
+monster_barney_dead|runtime|static authored corpse
+monster_bigmomma|approximated|walks its info_bigmomma path and fires its node targets; no attacks or crab laying
+monster_bullchicken|approximated|shared melee actor behavior
+monster_cockroach|approximated|compact ambient actor behavior
+monster_flyer_flock|approximated|passive rendered flock
+monster_furniture|runtime|static studio prop
+monster_gargantua|approximated|chase, swipe, stomp, flame, heavy-damage-only and death; no sounds, flame hurts only the player
+monster_generic|approximated|allowlisted scripted model puppet
+monster_gman|approximated|scripted passive actor
+monster_headcrab|approximated|compact melee actor behavior
+monster_hevsuit_dead|runtime|static authored corpse
+monster_hgrunt_dead|runtime|static authored corpse
+monster_houndeye|approximated|compact blast actor behavior
+monster_human_assassin|approximated|shared ranged actor behavior
+monster_human_grunt|approximated|shared ranged actor behavior
+monster_ichthyosaur|approximated|rendered actor without complete swim AI
+monster_leech|approximated|swims, hunts and bites; no cries, lean or bank, eight swimmers at a time
+monster_miniturret|approximated|shared turret behavior
+monster_nihilanth|approximated|spheres, n_recharger crystals, zap and teleport balls, head-open phase, flight and n_dead; brain hit is a sphere test, no summons
+monster_osprey|approximated|path_corner flight, grunt resupply by rope and crash; no sounds, no hitgroups
+monster_rat|missing_gameplay|renders; no scurry AI
+monster_scientist|approximated|compact ally and scripted behavior
+monster_scientist_dead|runtime|static authored corpse
+monster_sentry|approximated|shared turret behavior
+monster_sitting_scientist|approximated|compact seated ally behavior
+monster_tentacle|approximated|hears, rises or sinks to four levels, strikes, taps and bangs by its sound keyvalue, sings, thrashes at the engine when toggled (c1a4i), turns within its sweeparc; no rear turn, fidgets, flies or squirm loops
+monster_tripmine|missing_gameplay|renders; no laser beam or detonation
+monster_turret|approximated|shared turret behavior
+monster_zombie|approximated|shared melee actor behavior
+monstermaker|approximated|bounded dormant actor pool
+multi_manager|runtime|timed target fan-out logic
+multisource|runtime|multi-input gate logic
+path_corner|cook_only|func_train route input
+path_track|runtime|func_tracktrain route with altpath switching, DISABLED stops and Use
+player_loadsaved|approximated|fade, message and reload through the death restart (map entry, not the last save)
+player_weaponstrip|runtime|inventory logic
+scripted_sentence|runtime|compact authored dialogue
+scripted_sequence|runtime|compact actor sequence control
+speaker|approximated|sentence group is folded into compact ambience
+target_cdaudio|runtime|music trigger logic
+trigger_auto|runtime|map-start target logic
+trigger_autosave|runtime|keeps a RAM save point on first touch; a death reloads it (never writes the card)
+trigger_camera|approximated|static camera: holds the view on its target for its wait, takes control; no path moves
+trigger_cdaudio|runtime|music trigger logic
+trigger_changelevel|runtime|transition logic and carry snapshot
+trigger_endsection|runtime|Hazard Course completion logic
+trigger_gravity|runtime|player gravity volume
+trigger_hurt|runtime|damage volume
+trigger_monsterjump|runtime|brush touch launches live walking monsters with fractional horizontal speed and grounded vertical impulse
+trigger_multiple|runtime|repeatable touch trigger
+trigger_once|runtime|single-use touch trigger
+trigger_push|runtime|push volume
+trigger_relay|runtime|target relay logic
+trigger_teleport|runtime|teleport volume and destination
+trigger_transition|cook_only|transition carry filter volume
+weapon_357|runtime|weapon pickup prop
+weapon_9mmAR|runtime|weapon pickup prop
+weapon_9mmhandgun|runtime|weapon pickup prop
+weapon_crossbow|runtime|weapon pickup prop
+weapon_crowbar|runtime|weapon pickup prop
+weapon_egon|runtime|weapon pickup prop
+weapon_gauss|runtime|weapon pickup prop
+weapon_glock|runtime|weapon pickup prop
+weapon_handgrenade|runtime|weapon pickup prop
+weapon_hornetgun|runtime|weapon pickup prop
+weapon_mp5|runtime|weapon pickup prop
+weapon_rpg|runtime|weapon pickup prop
+weapon_satchel|runtime|weapon pickup prop
+weapon_shotgun|runtime|weapon pickup prop
+weapon_snark|runtime|weapon pickup prop
+weapon_tripmine|runtime|weapon pickup prop
+weaponbox|missing_gameplay|dropped inventory container is absent
+world_items|runtime|legacy suit and battery pickup aliases
+worldspawn|runtime|map flags and world data
+xen_hair|runtime|Xen ambient prop
+xen_plantlight|approximated|renders; no light pulse
+xen_spore_large|runtime|Xen ambient prop
+xen_spore_medium|runtime|Xen ambient prop
+xen_spore_small|runtime|Xen ambient prop
+xen_tree|approximated|renders; no tentacle strike

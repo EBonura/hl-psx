@@ -1,0 +1,59 @@
+@journey name=hl-fall title="Office major fracture" prologue=segment segment_row=18 debug=fly sync=poll max_ticks=9000
+# Developer flight positions Gordon in the open shaft. Disable flight
+# before the drop. Also inspect SPU voice 16 for DMG5, MED1 then HEAL7.
+map c1a2 next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @aim at=1814,-282,-517 lat=3 vlat=3
+  51 f96
+  13 s90
+  10 jump
+  5
+  @raw [[step]]
+  @raw label = "pause"
+  @raw press = ["start"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw label = "down to Debug (row 5)"
+  @raw press = ["down"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw repeat = 5
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "PAUSE_STATE", size = 4, op = "eq", value = 5 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "turn off Fly Mode"
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "DEBUG_FLAGS", size = 1, op = "eq", value = 0 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "back to the root page, then resume"
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 10
+  250
+  @checkpoint landed
+  @assert expr="i16(LOGIC_PLAYER_HEALTH) == 60"
+  @probe
+  @stop

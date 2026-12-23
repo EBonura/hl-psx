@@ -1,0 +1,14 @@
+@journey name=hl-script-runner title="Black Mesa Inbound script travel" prologue=new_game boot_wait=99 sync=poll max_ticks=20000
+map c0a0 next x
+  200
+  @checkpoint arrive
+  @probe
+  # Room 2 sends two scientists and a guard running to their marks.
+  # Check on approach before the hand wave or either actor reaches a mark.
+  @wait expr="u16(SIM_NOW) >= 475" timeout=640
+  @checkpoint runners
+  @probe
+  @assert expr="u8(PROP_KIND[0]) == 0 && u8(PROP_KIND[10]) == 0 && u8(PROP_KIND[11]) == 1"
+  @assert expr="u8(PROP_STATE[0]) == 1 && u8(PROP_STATE[10]) == 1 && u8(PROP_STATE[11]) == 1"
+  @assert expr="u8(PROP_ANIM_CLIP[0]) == 9 && u8(PROP_ANIM_CLIP[10]) == 9 && u8(PROP_ANIM_CLIP[11]) == 6"
+  @stop

@@ -1,0 +1,109 @@
+@journey name=hl-canal-deny title="Lower Canal · A denied underwater double shot preserves the shell insertion" prologue=load card_fixture=tests/cards/c1a1c-canal.mcd card_sha256=ec095d93dd874b0b0a4be549880a348f4cdc408ef621f3750e6f01227836200f sync=poll max_ticks=120000
+map c1a1c next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  30
+  @checkpoint resumed
+  @probe
+  # pause, Debug (sixth row), All Weapons (second row), back out
+  @raw [[step]]
+  @raw label = "pause"
+  @raw press = ["start"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw label = "down to Debug (row 5)"
+  @raw press = ["down"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw repeat = 5
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "PAUSE_STATE", size = 4, op = "eq", value = 5 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "open Debug, down to All Weapons, toggle it"
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["down"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw [[step]]
+  @raw press = ["cross"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 4
+  @raw [[step]]
+  @raw sync = "poll"
+  @raw wait_until = { kind = "ram", sym = "DEBUG_FLAGS", size = 1, op = "eq", value = 2 }
+  @raw timeout = 300
+  @raw [[step]]
+  @raw label = "back to the root page, then resume"
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 6
+  @raw [[step]]
+  @raw press = ["circle"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 10
+  @face 2048 right
+  @hold f127 until y<=-190 timeout=60
+  8
+  @checkpoint s190
+  @probe
+  @face 3072 right
+  @hold f127 until x<=-1140 timeout=80
+  8
+  @checkpoint w1140
+  @probe
+  @face 4000 right
+  @hold t29 until expr="i16(LOGIC_PLAYER_YAW) >= 4080 || i16(LOGIC_PLAYER_YAW) <= 20" timeout=20
+  @align s40 sym=LOGIC_PLAYER_POS offset=0 size=4 signed=true lo=-1158 hi=-1142 timeout=80
+  @hold f127 until y>=-100 timeout=80
+  8
+  @checkpoint n100
+  @probe
+  @hold f127 until y>=80 timeout=80
+  8
+  @hold f127 until y>=200 timeout=40
+  @raw [[step]]
+  @raw press = ["r1"]
+  @raw hold = 2
+  @raw sync = "poll"
+  @raw wait = 18
+  @raw repeat = 4
+  20
+  @checkpoint loaded
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO)==8"
+  @raw [[step]]
+  @raw press = ["l2"]
+  @raw hold = 2
+  @raw sync = "poll"
+  @raw wait = 6
+  20
+  @checkpoint shot
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO)==6"
+  @hold l-127 until sym=LOGIC_PLAYER_PITCH size=2 signed=true op=le value=-755 timeout=45
+  @hold f127 until sym=PLAYER_WATER_LEVEL size=1 op=eq value=3 timeout=80
+  24 f127
+  @hold reload until sym=LAST_CORE size=1 op=eq value=62 timeout=55
+  @checkpoint insert
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO)==7 && u8(PLAYER_WATER_LEVEL)==3"
+  @raw [[step]]
+  @raw label = "Deny the underwater double shot"
+  @raw press = ["l2"]
+  @raw sync = "poll"
+  @raw hold = 2
+  @raw wait = 30
+  @checkpoint after
+  @assert expr="u16(LOGIC_PLAYER_RESERVE_AMMO)==248"
+  @probe
+  @assert expr="u16(LOGIC_PLAYER_CLIP_AMMO)==8 && u8(PLAYER_WATER_LEVEL)==3"
+  @stop

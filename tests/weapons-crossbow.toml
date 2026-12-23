@@ -1,0 +1,163 @@
+# Crossbow: R1 four times (weapon 5, 5 bolts loaded, 15 in reserve).
+name = "hl-weapons-crossbow"
+title = "Half-Life: the crossbow fires one bolt that sticks in the wall"
+disc = "build/ship/hl-psx.cue"
+symbols = ["build/ship/hl-psx.map", "build/ship/symbols.txt"]
+pad = "dualshock"
+max_ticks = 30000
+
+[[step]]
+label = "skip the studio splash, then the startup movie, if the disc has them (a disc without the movie ignores the second press)"
+wait = 100
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 62
+
+[[step]]
+press = ["start"]
+hold = 8
+wait = 200
+
+[[step]]
+label = "boot through the splash to the main menu"
+wait = 620
+
+[[step]]
+label = "open chapter select (fifth entry), then the chapter row"
+press = ["down"]
+hold = 8
+wait = 12
+repeat = 4
+
+[[step]]
+press = ["cross"]
+hold = 8
+wait = 25
+
+[[step]]
+press = ["down"]
+hold = 8
+wait = 12
+repeat = 13
+
+[[step]]
+press = ["cross"]
+hold = 8
+wait = 25
+
+[[step]]
+label = "enter the chapter's first map and wait for the live viewmodel"
+press = ["cross"]
+hold = 8
+wait = 60
+
+[[step]]
+wait_until = { kind = "ram", sym = "VM_ENTRY", offset = 8, size = 1, op = "ne", value = 0 }
+timeout = 9000
+
+[[step]]
+label = "settle: the first ticks of a map run the arrival"
+wait = 400
+
+[[step]]
+label = "R1 steps to the next owned weapon"
+press = ["r1"]
+hold = 8
+wait = 100
+repeat = 4
+
+[[step]]
+label = "no turn: the arrival view looks down the room, so the bolt is in flight for many ticks and its own sound stays the last one asked for"
+rstick = [128, 128]
+press = []
+wait = 20
+
+[[step]]
+label = "crossbow up"
+checkpoint = "crossbow-ready"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "PREV_WEAPON"
+size = 2
+op = "eq"
+value = 5
+[[step.assert]]
+kind = "ram"
+sym = "PREV_CLIP"
+size = 2
+op = "eq"
+value = 5
+[[step.assert]]
+kind = "ram"
+sym = "PREV_RESERVE"
+size = 2
+op = "eq"
+value = 15
+[[step.assert]]
+kind = "not_flat"
+[[step]]
+label = "let the draw finish"
+wait = 42
+
+[[step]]
+label = "fire"
+# Two controller polls: the game polls once per simulation tick and a render frame can put seven video frames between two polls, so a press counted in video frames can fall between them and the shot never happens.
+press = ["r2"]
+sync = "poll"
+hold = 2
+wait = 0
+
+# The bolt hits the wall a few ticks after it leaves and its hit sound (core id 84) replaces
+# LAST_CORE, so the shot's own sound is waited for first.
+[[step]]
+label = "the sound asked for is core id 4"
+sync = "poll"
+wait_until = { kind = "ram", sym = "LAST_CORE", size = 1, op = "eq", value = 4 }
+timeout = 300
+
+[[step]]
+label = "wait until PREV_CLIP eq 4"
+wait_until = { kind = "ram", sym = "PREV_CLIP", size = 2, op = "eq", value = 4 }
+timeout = 300
+
+[[step]]
+label = "bolt away"
+checkpoint = "crossbow-fired"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "PREV_CLIP"
+size = 2
+op = "eq"
+value = 4
+[[step.assert]]
+kind = "not_flat"
+[[step.assert]]
+kind = "audio"
+window = 60
+min_peak = 500
+[[step]]
+label = "the bolt hits and sticks"
+wait = 40
+
+[[step]]
+label = "the sound asked for is core id 84"
+sync = "poll"
+wait_until = { kind = "ram", sym = "LAST_CORE", size = 1, op = "eq", value = 84 }
+timeout = 300
+
+[[step]]
+label = "bolt in the wall"
+checkpoint = "crossbow-stuck"
+golden = false
+[[step.assert]]
+kind = "ram"
+sym = "PREV_CLIP"
+size = 2
+op = "eq"
+value = 4
+[[step.assert]]
+kind = "not_flat"

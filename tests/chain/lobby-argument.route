@@ -1,0 +1,32 @@
+@journey name=hl-listen title="G-Man's sentence listener in the lobby" prologue=segment segment_row=6 debug=fly sync=poll max_ticks=9000
+# Fly only to reach the lobby trigger and the window. No memory writes.
+# G-Man (8) talks to the scientist (7) for 60 ticks from 160. The first
+# pause between listen and bigno is when he used to turn toward Gordon.
+map c1a0 next x
+  @wait expr="i32(LOGIC_PLAYER_POS[2]) != 0" timeout=120
+  12
+  @checkpoint arrival
+  @probe
+  @aim at=-970,-177,-144
+  @hold f127 until x<=-966 timeout=160
+  8
+  @aim at=-482,-177,-282
+  @hold f127 until x>=-490 timeout=100
+  @aim near=450 kind=15 aimup=56
+  @checkpoint wait
+  @probe
+  20
+  @checkpoint listener
+  @probe
+  @assert expr="u8(PROP_KIND[8]) == 15 && u8(sched::TALK_TARGET[8]) == 7"
+  @assert expr="u16(PROP_SCRIPT_LI[8]) == 65535 && u16(sched::TALK_UNTIL[8]) > 180"
+  @assert expr="i16(sched::HEAD_YAW[8]) >= -128 && i16(sched::HEAD_YAW[8]) <= 128"
+  22
+  @checkpoint script
+  @probe
+  @assert expr="u16(PROP_SCRIPT_LI[8]) != 65535 && u16(sched::HEAD_YAW[8]) == 0"
+  66
+  @checkpoint player
+  @probe
+  @assert expr="u16(PROP_SCRIPT_LI[8]) == 65535 && i16(sched::HEAD_YAW[8]) < -512"
+  @stop
