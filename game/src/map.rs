@@ -1937,35 +1937,44 @@ impl Map {
         }
     }
 
-    #[inline(always)]
-    fn dynamic_light_word(&self, idx: u8) -> u32 {
-        // Pre-expanded with the brightness curve applied, exactly like the base
-        // palette; the cooked indices never exceed the 64-colour table.
-        let packed = unsafe {
-            *(*core::ptr::addr_of!(DYNAMIC_PAL_555))
-                .get_unchecked((idx as usize) & (DYNAMIC_PALETTE_COLORS - 1))
-        };
-        let (r, g, b) = unpack_rgb555(packed);
-        (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
-    }
-
     /// One corner's colour `rgb` moved by each lit plane of the selected face:
     /// plane `p`'s palette magnitude is the byte at `at + p * stride`, scaled by
     /// that plane's gain / 256 per channel and clamped to the channel range.
+    /// `decal_light::shift_light` per lit plane, with the channels kept apart across the
+    /// planes and taken straight from the rgb555 palette entry (the same sums and clamps).
     #[inline(never)]
     #[optimize(size)]
-    fn dynamic_corner(&self, at: usize, stride: usize, mut rgb: u32) -> u32 {
+    fn dynamic_corner(&self, at: usize, stride: usize, rgb: u32) -> u32 {
+        let gains = unsafe { DYNAMIC_GAIN };
+        let (mut r, mut g, mut b) = (
+            (rgb & 0xff) as i32,
+            ((rgb >> 8) & 0xff) as i32,
+            ((rgb >> 16) & 0xff) as i32,
+        );
+        let mut lit = false;
+        let mut p = self.data.as_ptr().wrapping_add(at);
         let mut plane = 0;
         while plane < 3 {
-            let gain = unsafe { DYNAMIC_GAIN[plane] } as i32;
+            let gain = gains[plane] as i32;
             if gain != 0 {
-                let delta = self
-                    .dynamic_light_word(unsafe { *self.data.get_unchecked(at + plane * stride) });
-                rgb = crate::decal_light::shift_light(rgb, delta, gain);
+                let packed = unsafe {
+                    *(*core::ptr::addr_of!(DYNAMIC_PAL_555))
+                        .get_unchecked((*p as usize) & (DYNAMIC_PALETTE_COLORS - 1))
+                };
+                let (dr, dg, db) = unpack_rgb555(packed);
+                r = (r + ((dr as i32 * gain) >> 8)).clamp(0, 255);
+                g = (g + ((dg as i32 * gain) >> 8)).clamp(0, 255);
+                b = (b + ((db as i32 * gain) >> 8)).clamp(0, 255);
+                lit = true;
             }
+            p = p.wrapping_add(stride);
             plane += 1;
         }
-        rgb
+        if lit {
+            r as u32 | (g as u32) << 8 | (b as u32) << 16
+        } else {
+            rgb
+        }
     }
 
     /// The faces with a dynamic record are few: every other one stops at the count.
@@ -3097,7 +3106,7 @@ impl Map {
     // Only the light varies on switchable faces. Keep the uncommon light
     // walk out of the fast decoder and preserve partially covered patches.
     #[inline(never)]
-    fn light_patch_vertices(&self, first: usize, vertices: &mut [PackedLoopVert; 4]) {
+    pub(crate) fn light_patch_vertices(&self, first: usize, vertices: &mut [PackedLoopVert; 4]) {
         for (i, v) in vertices.iter_mut().enumerate() {
             v.rgb = self.apply_dynamic_loop_light(first + i, v.rgb);
         }

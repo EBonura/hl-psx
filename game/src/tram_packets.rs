@@ -34,7 +34,7 @@ impl<const N: usize> Depth<N> {
 
     /// The map must allow capture, and i must be below QUADS.
     #[inline(always)]
-    pub unsafe fn quad(depth: *mut Self, i: usize) -> *mut Quad {
+    pub const unsafe fn quad(depth: *mut Self, i: usize) -> *mut Quad {
         depth
             .cast::<u16>()
             .add(N & !1)

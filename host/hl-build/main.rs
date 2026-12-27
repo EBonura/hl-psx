@@ -1243,6 +1243,13 @@ fn root() -> PathBuf {
 
 const WORLD_PACK_SECTOR_BYTES: usize = 2048;
 
+/// Bytes the guest's LZ4 decoder writes in the time the drive reads one sector
+/// at double speed (150 sectors a second): about 3.4 MB/s of decode, measured
+/// for psx_pack's decoder on the emulator's calibrated R3000 timing, over 150.
+/// A chunk is read, then decoded, so a frame that saves fewer sectors than its
+/// raw bytes take to decode makes the load slower, not faster.
+const DECODED_BYTES_PER_SECTOR_READ: usize = 3_416 * 1024 / 150;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CompressionOutcome {
     Compressed,
@@ -1261,47 +1268,81 @@ struct PackFamilyStats {
     stored_sectors: usize,
 }
 
-/// LZ4-wrap a chunk only when it removes at least one physical WORLD.PAK
-/// sector. Saving bytes inside the same 2 KiB allocation cannot reduce a CD
-/// read and would only spend PS1 CPU on decompression.
+/// LZ4-wrap a chunk only when it removes physical WORLD.PAK sectors, and
+/// enough of them to pay for the decode (`DECODED_BYTES_PER_SECTOR_READ`).
+/// Saving bytes inside the same 2 KiB allocation cannot reduce a CD read and
+/// would only spend PS1 CPU on decompression.
+///
+/// The block comes from the shortest-path encoder (`hl_lz4hc`), which writes
+/// standard LZ4 blocks, so the guest decoder is unchanged. game/build.rs sizes
+/// MAP_BUF from that same encoder, so with no `target_capacity` its block is
+/// the only one written.
 ///
 /// `target_capacity` is supplied for model chunks. Unlike MAP_BUF (whose exact
 /// decoder margin is content-sized by game/build.rs), models share tightly
 /// packed arenas. Requiring the real SDK decoder to succeed within an existing
-/// raw-fit capacity makes compression incapable of consuming new RAM.
+/// raw-fit capacity makes compression incapable of consuming new RAM. When the
+/// shortest-path block does not decode in place within that capacity, the
+/// fast encoder's block is tried too, so no chunk packs worse than before.
 fn encode_world_pack_chunk(
     raw: &[u8],
     target_capacity: Option<usize>,
 ) -> (Vec<u8>, CompressionOutcome) {
-    let compressed = lz4_flex::block::compress(raw);
+    let blocks: &[fn(&[u8]) -> Vec<u8>] = if target_capacity.is_some() {
+        &[hl_lz4hc::compress_hc, lz4_flex::block::compress]
+    } else {
+        &[hl_lz4hc::compress_hc]
+    };
+    let mut outcome = CompressionOutcome::NoSectorGain;
+    for block in blocks {
+        match frame_world_pack_chunk(raw, &block(raw), target_capacity) {
+            Ok(framed) => return (framed, CompressionOutcome::Compressed),
+            Err(CompressionOutcome::UnsafeInPlace) => outcome = CompressionOutcome::UnsafeInPlace,
+            Err(_) => {}
+        }
+    }
+    (raw.to_vec(), outcome)
+}
+
+/// `raw`'s HLZC frame around the LZ4 `compressed` block, when it saves a sector
+/// and the pinned guest decoder restores `raw` from it within the capacity.
+fn frame_world_pack_chunk(
+    raw: &[u8],
+    compressed: &[u8],
+    target_capacity: Option<usize>,
+) -> std::result::Result<Vec<u8>, CompressionOutcome> {
     let stored_len = compressed.len().saturating_add(8);
     let raw_sectors = raw.len().div_ceil(WORLD_PACK_SECTOR_BYTES);
     let stored_sectors = stored_len.div_ceil(WORLD_PACK_SECTOR_BYTES);
-    if stored_len >= raw.len() || stored_sectors >= raw_sectors {
-        return (raw.to_vec(), CompressionOutcome::NoSectorGain);
+    let saved_sectors = raw_sectors.saturating_sub(stored_sectors);
+    if stored_len >= raw.len()
+        || saved_sectors == 0
+        || saved_sectors * DECODED_BYTES_PER_SECTOR_READ < raw.len()
+    {
+        return Err(CompressionOutcome::NoSectorGain);
     }
     let Ok(raw_len) = u32::try_from(raw.len()) else {
-        return (raw.to_vec(), CompressionOutcome::NoSectorGain);
+        return Err(CompressionOutcome::NoSectorGain);
     };
     let mut framed = Vec::with_capacity(stored_len);
     framed.extend_from_slice(b"HLZC");
     framed.extend_from_slice(&raw_len.to_le_bytes());
-    framed.extend_from_slice(&compressed);
+    framed.extend_from_slice(compressed);
 
     // With no runtime arena constraint, use disjoint source/output staging to
     // verify that the compressor and the exact pinned guest decoder agree.
     let capacity = target_capacity.unwrap_or(raw.len().saturating_add(compressed.len()));
     if capacity < raw.len() || capacity < framed.len() {
-        return (raw.to_vec(), CompressionOutcome::UnsafeInPlace);
+        return Err(CompressionOutcome::UnsafeInPlace);
     }
     let mut verification = vec![0u8; capacity];
     verification[..framed.len()].copy_from_slice(&framed);
     if psx_pack::decompress_hlzc_in_place(&mut verification, framed.len()) != Some(raw.len())
         || verification[..raw.len()] != *raw
     {
-        return (raw.to_vec(), CompressionOutcome::UnsafeInPlace);
+        return Err(CompressionOutcome::UnsafeInPlace);
     }
-    (framed, CompressionOutcome::Compressed)
+    Ok(framed)
 }
 
 fn pack_chunk_id(path: &Path, rooms: bool) -> Result<Option<u32>> {
@@ -5425,6 +5466,28 @@ mod tests {
             Some(raw.len())
         );
         assert_eq!(&decoded[..raw.len()], raw.as_slice());
+    }
+
+    #[test]
+    fn pack_compression_requires_sectors_that_pay_for_the_decode() {
+        // 64 KiB of noise then 4 KiB of zeros: the frame saves a sector, but
+        // decoding 68 KiB takes longer than reading one sector.
+        let mut seed = 1u32;
+        let mut raw = (0..65536)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 24) as u8
+            })
+            .collect::<Vec<_>>();
+        raw.extend(std::iter::repeat_n(0u8, 4096));
+        let block = hl_lz4hc::compress_hc(&raw);
+        assert!(
+            (block.len() + 8).div_ceil(WORLD_PACK_SECTOR_BYTES)
+                < raw.len().div_ceil(WORLD_PACK_SECTOR_BYTES)
+        );
+        let (stored, outcome) = encode_world_pack_chunk(&raw, None);
+        assert_eq!(outcome, CompressionOutcome::NoSectorGain);
+        assert_eq!(stored, raw);
     }
 
     #[test]

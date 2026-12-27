@@ -29,6 +29,7 @@ use psx_font::{
 use psx_gpu::display::DoubleBuffer;
 use psx_gpu::material::TextureMaterial;
 use psx_math::fmt::{i32_dec, I32_DEC_MAX};
+const _: () = assert!(I32_DEC_MAX <= psx_display::Label::CAPACITY);
 use psx_pad::{button, PadTracker, Port};
 use psx_vram::{upload_bytes, upload_bytes_aligned, Clut, TextureDepth, TexturePage, VramRect};
 
@@ -41,19 +42,48 @@ const WHITE: (u8, u8, u8) = (238, 238, 230);
 // pre-rendered strip whose art is white, with a yellow frame for the armed row
 // and the mnemonic letter underlined. A Steam install ships no such file, so
 // Xash3D's CMenuPicButton falls back to drawing the label, which is what we do.
-// Both item colours are Xash3D's: uiPromptTextColor for a normal row and
-// uiPromptFocusColor for the armed one. The unarmed row is amber, not white --
-// white is what the button art looks like at a glance, but the fallback the
-// engine actually draws is this.
+// The item colours start from Xash3D's: uiPromptTextColor for a normal row and
+// uiPromptFocusColor for the armed one. At 320x240 on a TV those two (240 180 24
+// and 255 255 0) are the same bright yellow, and a tester could not tell which
+// row was armed. The original separates the states by more than hue: only the
+// armed button lights up (the art's armed frame, Xash's focus pulse) and only it
+// shows its help text. So an unarmed row is a quieter amber, the armed row is
+// the art's near-white with the full halo pulsing under it, and the hint column
+// shows the armed row's line alone.
 const ITEM: (u8, u8, u8) = (240, 180, 24);
-const ITEM_ARMED: (u8, u8, u8) = (255, 255, 0);
+const ROW_IDLE: (u8, u8, u8) = (196, 138, 20);
+const ITEM_ARMED: (u8, u8, u8) = (255, 248, 196);
 const HINT: (u8, u8, u8) = (160, 160, 160);
 const SHADOW: (u8, u8, u8) = (0, 0, 0);
 const ITEM_SEL: (u8, u8, u8) = (255, 255, 255); // other screens' armed colour
-const ARMED: (u8, u8, u8) = (75, 53, 10); // BgColorArmed 255 170 0 @67 over the dark bg
 const DIM: (u8, u8, u8) = (110, 110, 104);
 
 pub use crate::map_catalog::*;
+
+/// A string only the title menu reads, kept in MENU.OVL with the menu's code.
+///
+/// A literal is resident `.rodata` even when only overlay code uses it, so every hint, credit
+/// line and screen title the front end draws used to cost main RAM for the whole game. Copied
+/// into a `.rodata.overlay.1.*` static it travels with the overlay instead and costs nothing
+/// while a map is loaded. Use it only where the menu overlay is in memory: in `run`, `ending`
+/// and the statics they read.
+macro_rules! ovl {
+    ($text:expr) => {{
+        const TEXT: &str = $text;
+        #[link_section = ".rodata.overlay.1.menu_text"]
+        static BYTES: [u8; TEXT.len()] = {
+            let mut out = [0u8; TEXT.len()];
+            let mut i = 0;
+            while i < TEXT.len() {
+                out[i] = TEXT.as_bytes()[i];
+                i += 1;
+            }
+            out
+        };
+        // SAFETY: the bytes are a copy of a `str`.
+        unsafe { core::str::from_utf8_unchecked(&BYTES) }
+    }};
+}
 
 // The title film owns y=35..85, so every sub-screen starts below it. It used to
 // start at 84 with the screen title at 58, which put the title across the
@@ -77,45 +107,97 @@ const MAIN_Y: i16 = 88;
 const HELP_X: i16 = 136;
 /// Centres the 8-pixel hint line on the 16-pixel item.
 const HELP_BASELINE: i16 = 4;
-const UNDERLINE_Y: i16 = 14;
-/// Retail sets these in Arial, which is narrower than an 8-pixel cell: at the
-/// same point size "Configuration" runs 135 of 640 pixels there and 104 of 320
-/// here, so the row reads as twice the weight it should. One pixel of negative
-/// tracking brings it to 92 without letting any pair touch; two makes "Hazard
-/// course" read as one word.
-const MAIN_TRACKING: i8 = -1;
+
+// ---------------------------------------------------------------------------
+// Proportional spacing for the 8x16 face
+//
+// Retail sets its menus in Arial; the 8x16 face is a fixed cell, so narrow
+// letters stand in wide gaps ("Conf iguration": the f's ink ends at column 5 of
+// 8 and the i's starts at 2). Each glyph is placed by its own ink instead: the
+// columns any of its rows light, then one clear column before the next glyph,
+// so no pair can touch. The menu atlas and the gameplay atlas both hold the
+// glyphs at a fixed cell, so this only moves where each one is drawn. Resident,
+// because the pause menu sets its rows the same way.
+
+/// Clear columns between two glyphs' ink.
+const PROP_GAP: i16 = 1;
+/// Advance of a space.
+const PROP_SPACE: i16 = 4;
+
+/// One step of proportional layout: with the pen at `pen`, glyph `ch` is drawn
+/// with its cell at the first value (so its first inked column lands on the
+/// pen), and the pen moves to the second. A space or a blank glyph only moves
+/// the pen, by PROP_SPACE.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) fn prop_step(pen: i16, ch: u8) -> (i16, i16) {
+    let rows = BASIC_8X16.bitmap;
+    let mut ink = 0u8;
+    let mut i = (ch as usize & 0x7f) * 16;
+    let end = i + 16;
+    while i < end {
+        ink |= rows[i];
+        i += 1;
+    }
+    if ink == 0 {
+        return (pen, pen + PROP_SPACE);
+    }
+    let left = ink.leading_zeros() as i16;
+    (pen - left, pen + 8 - ink.trailing_zeros() as i16 - left + PROP_GAP)
+}
+const _: () = assert!(BASIC_8X16.glyph_h == 16 && BASIC_8X16.glyph_count == 128);
+
+/// The one-byte glyph at `i` of ASCII `text`, as the font calls take it.
+#[inline(always)]
+pub(crate) fn glyph_at(text: &str, i: usize) -> &str {
+    // SAFETY: menu text is ASCII, so every byte is a whole character.
+    unsafe { text.get_unchecked(i..i + 1) }
+}
+
+/// Width of `text` laid out by `prop_step`.
+#[optimize(size)]
+pub(crate) fn prop_width(text: &str) -> i16 {
+    let mut pen = 0;
+    for &ch in text.as_bytes() {
+        pen = prop_step(pen, ch).1;
+    }
+    pen - PROP_GAP
+}
 
 // Sentence case and retail's ordering: New game, Hazard course, Configuration,
 // Load game, then ours. Retail's Multiplayer / Custom game / View readme /
 // Previews / Quit have nothing to point at on a console.
-const MAIN_ITEMS: [&str; 7] = [
-    "New game",
-    "Hazard course",
-    "Configuration",
-    "Load game",
-    "Chapters",
-    "Controls",
-    "Credits",
+#[link_section = ".rodata.overlay.1.menu_items"]
+static MAIN_ITEMS: [&str; 7] = [
+    ovl!("New game"),
+    ovl!("Hazard course"),
+    ovl!("Configuration"),
+    ovl!("Load game"),
+    ovl!("Chapters"),
+    ovl!("Controls"),
+    ovl!("Credits"),
 ];
 /// The HelpText column, in the manner of resource/GameMenu.res.
-const MAIN_HINTS: [&str; 7] = [
-    "Start a new game.",
-    "Learn how to play Half-Life.",
-    "Change game settings.",
-    "Load a previously saved game.",
-    "Jump straight to any chapter.",
-    "View the controller layout.",
-    "About this port.",
+#[link_section = ".rodata.overlay.1.menu_hints"]
+static MAIN_HINTS: [&str; 7] = [
+    ovl!("Start a new game."),
+    ovl!("Learn how to play Half-Life."),
+    ovl!("Change game settings."),
+    ovl!("Load a previously saved game."),
+    ovl!("Jump straight to any chapter."),
+    ovl!("View the controller layout."),
+    ovl!("About this port."),
 ];
-const CREDIT_LINES: [(&str, (u8, u8, u8)); 8] = [
-    ("Half-Life   Valve 1998", WHITE),
-    ("PS1 Port   hl-psx", ITEM),
-    ("Built with PSoXide GPL-2.0", (96, 170, 170)),
-    ("PSoXide engine/runtime", (80, 130, 210)),
-    ("Public Half-Life SDK source", DIM),
-    ("Assets from your HL install", DIM),
-    ("Unofficial fan port", DIM),
-    ("All rights to original creators", DIM),
+#[link_section = ".rodata.overlay.1.menu_credits"]
+static CREDIT_LINES: [(&str, (u8, u8, u8)); 8] = [
+    (ovl!("Half-Life   Valve 1998"), WHITE),
+    (ovl!("PS1 Port   hl-psx"), ITEM),
+    (ovl!("Built with PSoXide GPL-2.0"), (96, 170, 170)),
+    (ovl!("PSoXide engine/runtime"), (80, 130, 210)),
+    (ovl!("Public Half-Life SDK source"), DIM),
+    (ovl!("Assets from your HL install"), DIM),
+    (ovl!("Unofficial fan port"), DIM),
+    (ovl!("All rights to original creators"), DIM),
 ];
 
 /// The menu as shown, published for tests that wait on game state (gate journeys and the
@@ -435,8 +517,21 @@ const GLOW_RGB: (u8, u8, u8) = (255, 178, 67);
 /// separates the two states by colour alone, which works for antialiased Arial
 /// at 28 pixels; our one-pixel strokes get swallowed by a halo of their own hue,
 /// so the armed row carries the strong glow and an unarmed row only a rim.
-const GLOW_TINT_NORMAL: u8 = 128;
+const GLOW_TINT_NORMAL: u8 = 96;
 const GLOW_TINT_ARMED: u8 = 255;
+/// The armed halo's low point: Xash3D pulses a focused item's colour on a sine;
+/// a triangle between this and GLOW_TINT_ARMED over PULSE_FRAMES reads the same.
+const GLOW_TINT_PULSE_LOW: u8 = 168;
+const PULSE_FRAMES: u32 = 64;
+
+/// The armed row's halo level this frame.
+#[link_section = ".text.overlay.1.menu_armed_glow"]
+fn armed_glow(phase: u32) -> u8 {
+    let t = phase % PULSE_FRAMES;
+    let up = if t < PULSE_FRAMES / 2 { t } else { PULSE_FRAMES - t };
+    let span = (GLOW_TINT_ARMED - GLOW_TINT_PULSE_LOW) as u32;
+    GLOW_TINT_PULSE_LOW + (up * span / (PULSE_FRAMES / 2)) as u8
+}
 
 #[link_section = ".text.overlay.1.menu_glow_material"]
 fn glow_material(level: u8) -> TextureMaterial {
@@ -513,24 +608,24 @@ fn bgr555(r: u8, g: u8, b: u8) -> u16 {
     ((b as u16 >> 3) << 10) | ((g as u16 >> 3) << 5) | (r as u16 >> 3)
 }
 
-/// Lay the halo under `text`. Space carries no ink, so it is skipped rather
-/// than drawn as an empty quad.
-/// `tracking` must match whatever the crisp pass uses. The halo advances per
-/// glyph independently, so a mismatch drifts it a pixel per character and by
-/// the eighth letter the blur reads as a second, offset copy of the word.
+/// Lay the halo under `text`, glyph for glyph where `prop_step` puts the ink.
+/// (No closures in overlay code: a closure is a function of its own, which
+/// does not take its parent's `link_section` and would land in resident RAM.)
 #[inline(never)]
 #[optimize(size)]
 #[link_section = ".text.overlay.1.menu_draw_text_glow"]
-fn draw_text_glow(x: i16, y: i16, text: &str, level: u8, tracking: i8) {
+fn draw_text_glow(x: i16, y: i16, text: &str, level: u8) {
     let material = glow_material(level);
-    let mut cursor = x;
-    for ch in text.chars() {
+    let mut pen = x;
+    for &ch in text.as_bytes() {
+        let (gx, next) = prop_step(pen, ch);
+        pen = next;
         let code = ch as usize;
         if code > GLOW_FIRST_CHAR as usize && code < GLOW_FIRST_CHAR as usize + GLOW_CHAR_COUNT {
             let index = code - GLOW_FIRST_CHAR as usize;
             let u = ((index % GLOW_COLS) * GLOW_CELL_W) as u8;
             let v = ((index / GLOW_COLS) * GLOW_CELL_H) as u8;
-            let (x0, y0) = (cursor - GLOW_PAD_X, y - GLOW_PAD_Y);
+            let (x0, y0) = (gx - GLOW_PAD_X, y - GLOW_PAD_Y);
             let (x1, y1) = (x0 + GLOW_CELL_W as i16, y0 + GLOW_CELL_H as i16);
             let (uw, vh) = (u + GLOW_CELL_W as u8 - 1, v + GLOW_CELL_H as u8 - 1);
             driver::quad_textured_material(
@@ -539,7 +634,25 @@ fn draw_text_glow(x: i16, y: i16, text: &str, level: u8, tracking: i8) {
                 material,
             );
         }
-        cursor += BASIC_8X16.advance_x as i16 + tracking as i16;
+    }
+}
+
+/// A menu string set proportionally: the shadow (ETF_SHADOW) one pixel down
+/// and right, then the glyphs. The halo, when there is one, goes under both.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.1.menu_draw_prop"]
+fn draw_prop(font: &FontAtlas, x: i16, y: i16, text: &str, color: (u8, u8, u8)) {
+    for (d, tint) in [(1, SHADOW), (0, color)] {
+        let mut pen = x + d;
+        for i in 0..text.len() {
+            let ch = text.as_bytes()[i];
+            let (gx, next) = prop_step(pen, ch);
+            pen = next;
+            if ch != b' ' {
+                font.draw_text(gx, y + d, glyph_at(text, i), tint);
+            }
+        }
     }
 }
 
@@ -554,8 +667,7 @@ const HELP_CLUT: Clut = Clut::new(HELP_VRAM_X, 256);
 
 #[link_section = ".text.overlay.1.menu_draw_centered"]
 fn draw_centered(font: &FontAtlas, y: i16, text: &str, color: (u8, u8, u8)) {
-    let x = 160 - (font.text_width(text) as i16 / 2);
-    font.draw_text(x, y, text, color);
+    draw_prop(font, 160 - prop_width(text) / 2, y, text, color);
 }
 
 // Controller prompts (pad_prompt.rs): the SDK's 12 pixel colour tiles, eighteen in a row at the top of
@@ -681,89 +793,46 @@ enum RowState {
 #[optimize(size)]
 #[link_section = ".text.overlay.1.menu_draw_list_row"]
 fn draw_list_row(font: &FontAtlas, x: i16, y: i16, text: &str, state: RowState) {
-    if state == RowState::Disabled {
-        font.draw_text(x, y, text, DIM);
-        return;
+    let color = match state {
+        RowState::Disabled => DIM,
+        RowState::Armed => ITEM_ARMED,
+        RowState::Normal => ROW_IDLE,
+    };
+    if state != RowState::Disabled {
+        draw_text_glow(
+            x,
+            y,
+            text,
+            if state == RowState::Armed {
+                GLOW_TINT_ARMED
+            } else {
+                GLOW_TINT_NORMAL
+            },
+        );
     }
-    draw_text_glow(
-        x,
-        y,
-        text,
-        if state == RowState::Armed {
-            GLOW_TINT_ARMED
-        } else {
-            GLOW_TINT_NORMAL
-        },
-        0,
-    );
-    font.draw_text(x + 1, y + 1, text, SHADOW);
-    font.draw_text(
-        x,
-        y,
-        text,
-        if state == RowState::Armed {
-            ITEM_ARMED
-        } else {
-            ITEM
-        },
-    );
-}
-
-#[inline(never)]
-#[optimize(size)]
-#[link_section = ".text.overlay.1.menu_draw_select_bar"]
-fn draw_select_bar(x: i16, y: i16, w: i16) {
-    driver::quad_flat(
-        [(x, y - 1), (x + w, y - 1), (x, y + 19), (x + w, y + 19)],
-        ARMED.0,
-        ARMED.1,
-        ARMED.2,
-    );
+    draw_prop(font, x, y, text, color);
 }
 
 /// One WON main-menu row: hint column, then the item.
 ///
 /// Xash3D's CMenuPicButton falls back to plain text when `gfx/shell/btns_main`
 /// is absent, which it is in a Steam install: `UI_DrawString` with
-/// `ETF_SHADOW`, colorBase normally and colorFocus when armed, and no halo of
-/// any kind. Retail draws the same row from that bitmap strip, whose art is
-/// white with a yellow focus frame and the mnemonic letter underlined. So the
-/// row is a drop shadow, a colour, and a one-pixel rule under the first letter.
+/// `ETF_SHADOW`, colorBase normally and colorFocus when armed. Retail draws the
+/// same row from that bitmap strip, whose art is white with a yellow focus frame.
 #[inline(never)]
 #[optimize(size)]
 #[link_section = ".text.overlay.1.menu_draw_menu_row"]
-fn draw_menu_row(font: &FontAtlas, help: &FontAtlas, y: i16, item: &str, hint: &str, armed: bool) {
-    // uiColorHelp, 160 160 160.
-    draw_prompt(help, HELP_X, y + HELP_BASELINE, hint, HINT);
+fn draw_menu_row(font: &FontAtlas, help: &FontAtlas, y: i16, item: &str, hint: &str, glow: Option<u8>) {
+    let armed = glow.is_some();
+    // uiColorHelp, 160 160 160, for the armed row only, as the original shows it.
+    if armed {
+        draw_prompt(help, HELP_X, y + HELP_BASELINE, hint, HINT);
+    }
     // MenuBlurLarge: the blurred, additive copy of the letterform, underneath.
-    draw_text_glow(
-        MAIN_X,
-        y,
-        item,
-        if armed {
-            GLOW_TINT_ARMED
-        } else {
-            GLOW_TINT_NORMAL
-        },
-        MAIN_TRACKING,
-    );
-    // ETF_SHADOW.
-    font.draw_text_with_spacing(MAIN_X + 1, y + 1, item, MAIN_TRACKING, SHADOW);
-    let color = if armed { ITEM_ARMED } else { ITEM };
-    font.draw_text_with_spacing(MAIN_X, y, item, MAIN_TRACKING, color);
-    // The mnemonic accent the button art carries, under the first glyph only.
-    let width = font.text_width(&item[..1]) as i16 + MAIN_TRACKING as i16;
-    driver::quad_flat(
-        [
-            (MAIN_X, y + UNDERLINE_Y),
-            (MAIN_X + width, y + UNDERLINE_Y),
-            (MAIN_X, y + UNDERLINE_Y + 1),
-            (MAIN_X + width, y + UNDERLINE_Y + 1),
-        ],
-        color.0,
-        color.1,
-        color.2,
-    );
+    draw_text_glow(MAIN_X, y, item, glow.unwrap_or(GLOW_TINT_NORMAL));
+    // ETF_SHADOW, then the label. The button art's underlined mnemonic letter
+    // was a keyboard accelerator; a pad has none, so it is not drawn.
+    draw_prop(font, MAIN_X, y, item, if armed { ITEM_ARMED } else { ROW_IDLE });
 }
 
 #[inline(never)]
@@ -773,20 +842,14 @@ fn draw_simple_list(
     font: &FontAtlas,
     help: &FontAtlas,
     items: &[&str],
-    hints: &[&str],
+    hint: &str,
     sel: usize,
+    glow: u8,
 ) {
     let mut y = MAIN_Y;
     let mut i = 0usize;
     while i < items.len() {
-        draw_menu_row(
-            font,
-            help,
-            y,
-            items[i],
-            hints.get(i).copied().unwrap_or(""),
-            i == sel,
-        );
+        draw_menu_row(font, help, y, items[i], hint, (i == sel).then_some(glow));
         y += ROW_H;
         i += 1;
     }
@@ -883,22 +946,38 @@ fn poll_menu_edges(pad: &mut PadTracker) -> MenuEdges {
 /// Configuration rows show `< value >`: Left/Right on the row changes it and
 /// Cross starts the game on it. It adds no screen, so starting a game is still
 /// a single press.
-const NEW_GAME_HINTS: [&str; 3] = [
-    concat!("Difficulty:  ", pad!(MENU_LEFT), " Easy ", pad!(MENU_RIGHT)),
-    concat!(
+#[link_section = ".rodata.overlay.1.menu_skill_hints"]
+static NEW_GAME_HINTS: [&str; 3] = [
+    ovl!(concat!("Difficulty:  ", pad!(MENU_LEFT), " Easy ", pad!(MENU_RIGHT))),
+    ovl!(concat!(
         "Difficulty:  ",
         pad!(MENU_LEFT),
         " Medium ",
         pad!(MENU_RIGHT)
-    ),
-    concat!("Difficulty:  ", pad!(MENU_LEFT), " Hard ", pad!(MENU_RIGHT)),
+    )),
+    ovl!(concat!("Difficulty:  ", pad!(MENU_LEFT), " Hard ", pad!(MENU_RIGHT))),
 ];
 
 #[link_section = ".text.overlay.1.menu_draw_main_menu"]
-fn draw_main_menu(font: &FontAtlas, help: &FontAtlas, sel: usize) {
-    let mut hints = MAIN_HINTS;
-    hints[0] = NEW_GAME_HINTS[crate::settings::skill()];
-    draw_simple_list(font, help, &MAIN_ITEMS, &hints, sel);
+fn draw_main_menu(font: &FontAtlas, help: &FontAtlas, sel: usize, phase: u32, load_failed: bool) {
+    let hint = if sel == 0 {
+        NEW_GAME_HINTS[crate::settings::skill()]
+    } else if load_failed {
+        // The answer to Load game takes that row's help line, where the eye
+        // already is, and stays only until the next press.
+        ""
+    } else {
+        MAIN_HINTS[sel]
+    };
+    draw_simple_list(font, help, &MAIN_ITEMS, hint, sel, armed_glow(phase));
+    if load_failed {
+        help.draw_text(
+            HELP_X,
+            MAIN_Y + sel as i16 * ROW_H + HELP_BASELINE,
+            ovl!("No saved game on the memory card."),
+            WHITE,
+        );
+    }
 }
 
 #[inline(never)]
@@ -934,23 +1013,50 @@ pub const OPT_LABELS: [&str; 7] = [
     "Screen Y",
     "Music",
     "SFX",
-    "Move Deadzone",
-    "Look Deadzone",
+    "Move dead zone",
+    "Look dead zone",
     "Brightness",
 ];
 pub const N_OPTIONS: i32 = 8; // 7 adjustable values + Debug
 
+/// What a chapter's sub-map list calls its rows. Players are shown "Part 2" rather than the
+/// map's file name, which no released version of the game shows (the PC's own chapter list
+/// starts each chapter at its first map and names nothing inside it). The longest lists
+/// (On A Rail, Surface Tension) have ten maps.
+pub const PARTS: [&str; 10] = [
+    "Part 1", "Part 2", "Part 3", "Part 4", "Part 5", "Part 6", "Part 7", "Part 8", "Part 9",
+    "Part 10",
+];
+
+/// Name of row `row` of a chapter's sub-map list.
+pub fn part_name(row: usize) -> &'static str {
+    PARTS.get(row).copied().unwrap_or("")
+}
+
+/// The chapter row a room belongs to, `HAZARD_CHAPTER` for the Hazard Course: what a save
+/// slot says it holds.
+#[cfg(not(feature = "semantic-input"))]
+#[optimize(size)]
+pub fn chapter_of_room(room: usize) -> usize {
+    let rank = play_rank(room);
+    let mut chapter = 0;
+    while chapter < HAZARD_CHAPTER && chapter_rooms(chapter).1 <= rank {
+        chapter += 1;
+    }
+    chapter
+}
+
 /// Title shown above a chapter's sub-map list.
 pub fn chapter_title(chapter: usize) -> &'static str {
     if chapter >= HAZARD_CHAPTER {
-        "Hazard Course"
+        "Hazard course"
     } else {
         CHAPTERS[chapter]
     }
 }
 
-/// The maps inside one chapter. Row 0 is the chapter's authored entry point and
-/// says so; the rest exist to drop straight into a later section.
+/// The maps inside one chapter, as parts. Row 0 is the chapter's authored entry
+/// point and says so; the rest exist to drop straight into a later section.
 #[inline(never)]
 #[optimize(size)]
 #[link_section = ".text.overlay.1.menu_draw_map_menu"]
@@ -962,7 +1068,7 @@ fn draw_map_menu(font: &FontAtlas, help: &FontAtlas, chapter: usize, sel: i32) {
     let last = (first + VISIBLE_ROWS).min(n);
     let mut y = LIST_Y;
     for i in first..last {
-        let name = MAPS[PLAY_ORDER[start + i as usize] as usize];
+        let name = part_name(i as usize);
         let armed = i == sel;
         draw_list_row(
             font,
@@ -976,8 +1082,8 @@ fn draw_map_menu(font: &FontAtlas, help: &FontAtlas, chapter: usize, sel: i32) {
             },
         );
         if i == 0 {
-            let x = LIST_X + font.text_width(name) as i16 + 8;
-            help.draw_text(x, y + 4, "chapter start", HINT);
+            let x = LIST_X + prop_width(name) + 8;
+            help.draw_text(x, y + 4, ovl!("chapter start"), HINT);
         }
         y += ROW_H;
     }
@@ -997,31 +1103,40 @@ fn draw_debug_menu(font: &FontAtlas, help: &FontAtlas, sel: usize) {
     let mut y = LIST_Y;
     for i in first as usize..last as usize {
         let is_sel = i == sel;
-        if is_sel {
-            draw_select_bar(x_label - 8, y, 200);
-        }
-        let col = if is_sel { ITEM_SEL } else { ITEM };
         let label = if i < labels.len() {
             labels[i]
         } else if i == labels.len() {
-            "Segment select"
+            ovl!("Segment select")
         } else {
-            "Back"
+            ovl!("Back")
         };
-        font.draw_text(x_label, y, label, col);
+        // The rows of every other list: no filled bar, the armed row lit.
+        let state = if is_sel {
+            RowState::Armed
+        } else {
+            RowState::Normal
+        };
+        draw_list_row(font, x_label, y, label, state);
         if i < labels.len() {
             let on = crate::settings::debug_on(1 << i);
-            font.draw_text(
+            draw_prop(
+                font,
                 x_label + 152,
                 y,
-                if on { "ON" } else { "OFF" },
-                if on { col } else { DIM },
+                if on { ovl!("On") } else { ovl!("Off") },
+                if !on {
+                    DIM
+                } else if is_sel {
+                    ITEM_ARMED
+                } else {
+                    ROW_IDLE
+                },
             );
         }
         y += ROW_H;
     }
     draw_scroll_bar(first, VISIBLE_ROWS, count);
-    draw_prompt(help, const { centred(SELECT_HINT) }, 214, SELECT_HINT, DIM);
+    draw_prompt(help, const { centred(SELECT_HINT) }, 214, ovl!(SELECT_HINT), DIM);
 }
 
 #[inline(never)]
@@ -1046,8 +1161,8 @@ fn draw_segment_menu(font: &FontAtlas, selection: &psx_segments::Selection) {
         y += ROW_H;
     }
     draw_scroll_bar(visible.start as i32, VISIBLE_ROWS, PLAY_ORDER.len() as i32);
-    hltext::draw_centered_scaled(214, "Diagnostic reset", hltext::SMALL_Q8, HINT);
-    hltext::draw_centered_scaled(226, "Earned state not verified", hltext::SMALL_Q8, DIM);
+    hltext::draw_centered_scaled(214, ovl!("Diagnostic reset"), hltext::SMALL_Q8, HINT);
+    hltext::draw_centered_scaled(226, ovl!("Earned state not verified"), hltext::SMALL_Q8, DIM);
 }
 
 /// 8-segment volume bar; filled segments up to `v` are lit, the rest dim.
@@ -1073,12 +1188,31 @@ fn draw_vol_bar(x: i16, y: i16, v: i32, bright: bool) {
     }
 }
 
-/// A `psx-display` label as text. Labels are upper-case ASCII by construction.
-pub(crate) fn label_text(label: &psx_display::Label) -> &str {
-    // SAFETY: `Label` only ever holds the ASCII words and digits it was built
-    // from, so the bytes are valid UTF-8; `as_str` would pull in the
-    // validator for no gain.
-    unsafe { core::str::from_utf8_unchecked(label.as_bytes()) }
+/// A `psx-display` label as the menus print it. The SDK builds labels in
+/// capitals with British spelling (`CENTRE`, `BRIGHTER 3`); the rest of the
+/// game's text is sentence case in US English, so this gives `Center`,
+/// `Brighter 3`. `buf` holds the result.
+#[optimize(size)]
+#[link_section = ".text.overlay.1.menu_label_text"]
+fn label_text<'a>(
+    label: &psx_display::Label,
+    buf: &'a mut [u8; psx_display::Label::CAPACITY],
+) -> &'a str {
+    let bytes = label.as_bytes();
+    let n = bytes.len().min(buf.len());
+    let mut i = 0;
+    while i < n {
+        let b = bytes[i];
+        buf[i] = if i > 0 && b.is_ascii_uppercase() { b + 32 } else { b };
+        i += 1;
+    }
+    if &buf[..n] == b"Centre" {
+        buf[4] = b'e';
+        buf[5] = b'r';
+    }
+    // SAFETY: `Label` only ever holds ASCII words and digits, and changing the
+    // case of ASCII letters keeps them ASCII.
+    unsafe { core::str::from_utf8_unchecked(&buf[..n]) }
 }
 
 #[inline(never)]
@@ -1109,31 +1243,29 @@ fn draw_options_menu(font: &FontAtlas, help: &FontAtlas, sel: usize) {
             "Debug"
         };
         draw_list_row(font, x_label, y, label, state);
-        let col = if is_sel { ITEM_ARMED } else { ITEM };
+        let col = if is_sel { ITEM_ARMED } else { ROW_IDLE };
         if (2..4).contains(&i) {
             draw_vol_bar(x_val, y, crate::settings::value(i), is_sel);
         } else if i < OPT_LABELS.len() {
             // Screen X/Y, stick deadzone and brightness are all "< value >"
             // rows. The picture rows say it in words (`LEFT 4`, `BRIGHTER 3`),
             // which are wider than a number, so their arrows sit further out.
-            let mut buf = [0u8; I32_DEC_MAX];
+            let mut buf = [0u8; psx_display::Label::CAPACITY];
             let label = crate::settings::option_label(i);
-            let (value, x_text, x_close) = match &label {
-                Some(label) => (label_text(label), x_val + 12, x_val + 100),
-                None => (
-                    i32_dec(&mut buf, crate::settings::value(i)),
-                    x_val + 40,
-                    x_val + 88,
-                ),
+            let value = match &label {
+                Some(label) => label_text(label, &mut buf),
+                None => i32_dec(&mut buf, crate::settings::value(i)),
             };
+            // The value centred between its arrows, words and numbers alike.
+            let x_close = x_val + 100;
             draw_prompt(font, x_val - 4, y, pad!(MENU_LEFT), col);
-            font.draw_text(x_text, y, value, col);
+            draw_prop(font, (x_val + 4 + x_close) / 2 - prop_width(value) / 2, y, value, col);
             draw_prompt(font, x_close, y, pad!(MENU_RIGHT), col);
         }
         y += ROW_H;
     }
     draw_scroll_bar(first as i32, VISIBLE as i32, N_OPTIONS);
-    draw_prompt(help, LIST_X, HINT_Y + 6, ADJUST_HINT, HINT);
+    draw_prompt(help, LIST_X, HINT_Y + 6, ovl!(ADJUST_HINT), HINT);
 }
 
 /// Rows visible in the credits window. The lines are set in the small face, so
@@ -1157,9 +1289,9 @@ fn draw_credits_menu(help: &FontAtlas, first: i32) {
     }
     draw_scroll_bar(first, CREDIT_ROWS, n);
     let (x, hint) = if n > CREDIT_ROWS {
-        (const { centred(SCROLL_HINT) }, SCROLL_HINT)
+        (const { centred(SCROLL_HINT) }, ovl!(SCROLL_HINT))
     } else {
-        (const { centred(BACK_HINT) }, BACK_HINT)
+        (const { centred(BACK_HINT) }, ovl!(BACK_HINT))
     };
     draw_prompt(help, x, HINT_Y + 6, hint, HINT);
 }
@@ -1178,11 +1310,11 @@ const CONTROL_LEFT: [(&str, &str); 6] = [
         "Move",
     ),
     (pad!(LOOK), "Look"),
-    (pad!(ATTACK), "Primary Fire"),
-    (pad!(ATTACK2), "Secondary Fire"),
+    (pad!(ATTACK), "Primary fire"),
+    (pad!(ATTACK2), "Secondary fire"),
     (
         concat!(pad!(PREV_WEAPON), pad!(NEXT_WEAPON)),
-        "Change Weapon",
+        "Change weapon",
     ),
 ];
 const CONTROL_RIGHT: [(&str, &str); 6] = [
@@ -1210,6 +1342,25 @@ const _: () = {
     }
 };
 
+/// The two tables as the screen draws them, out of resident memory (`ovl!`); the consts above
+/// stay the source the layout checks read.
+macro_rules! ovl_controls {
+    ($table:ident) => {
+        [
+            (ovl!($table[0].0), ovl!($table[0].1)),
+            (ovl!($table[1].0), ovl!($table[1].1)),
+            (ovl!($table[2].0), ovl!($table[2].1)),
+            (ovl!($table[3].0), ovl!($table[3].1)),
+            (ovl!($table[4].0), ovl!($table[4].1)),
+            (ovl!($table[5].0), ovl!($table[5].1)),
+        ]
+    };
+}
+#[link_section = ".rodata.overlay.1.menu_controls_left"]
+static CONTROL_LEFT_TEXT: [(&str, &str); 6] = ovl_controls!(CONTROL_LEFT);
+#[link_section = ".rodata.overlay.1.menu_controls_right"]
+static CONTROL_RIGHT_TEXT: [(&str, &str); 6] = ovl_controls!(CONTROL_RIGHT);
+
 #[inline(never)]
 #[optimize(size)]
 #[link_section = ".text.overlay.1.menu_draw_control_column"]
@@ -1223,7 +1374,7 @@ fn draw_control_column(font: &FontAtlas, rows: &[(&str, &str)], label_x: i16) {
         // Every byte of the first string is a tile.
         let tiles_x = label_x - 4 - rows[i].0.len() as i16 * pad_prompt::ADVANCE;
         draw_prompt(font, tiles_x, y, rows[i].0, WHITE);
-        font.draw_text(label_x, y, rows[i].1, WHITE);
+        draw_prop(font, label_x, y, rows[i].1, WHITE);
         y += CONTROL_ROW_H;
         i += 1;
     }
@@ -1233,15 +1384,15 @@ fn draw_control_column(font: &FontAtlas, rows: &[(&str, &str)], label_x: i16) {
 #[optimize(size)]
 #[link_section = ".text.overlay.1.menu_draw_controls_menu"]
 fn draw_controls_menu(font: &FontAtlas, help: &FontAtlas) {
-    draw_control_column(font, &CONTROL_LEFT, CONTROL_LEFT_X);
-    draw_control_column(font, &CONTROL_RIGHT, CONTROL_RIGHT_X);
+    draw_control_column(font, &CONTROL_LEFT_TEXT, CONTROL_LEFT_X);
+    draw_control_column(font, &CONTROL_RIGHT_TEXT, CONTROL_RIGHT_X);
     // No Back row: this screen has no other choice to make, so the button that
     // already leaves it is the whole interaction. Same for Credits.
     draw_prompt(
         help,
         const { centred(BACK_HINT) },
         HINT_Y + 6,
-        BACK_HINT,
+        ovl!(BACK_HINT),
         HINT,
     );
 }
@@ -1262,7 +1413,7 @@ pub fn ending(fb: &mut DoubleBuffer, assets: &[u8]) {
         // Title, eight credit lines one pixel apart and the prompt all fit
         // under the logo inside the 240-line frame: the credits end at 215
         // and the prompt sits below them at 221..237.
-        draw_centered(&font, 60, "THE END", ITEM_SEL);
+        draw_centered(&font, 60, ovl!("THE END"), ITEM_SEL);
         let mut y = 80i16;
         let mut i = 0usize;
         while i < CREDIT_LINES.len() {
@@ -1271,7 +1422,7 @@ pub fn ending(fb: &mut DoubleBuffer, assets: &[u8]) {
             i += 1;
         }
         if frame > 40 && (frame / 16) & 1 == 0 {
-            draw_centered(&font, 221, "Press any button", DIM);
+            draw_centered(&font, 221, ovl!("Press any button"), DIM);
         }
         driver::with(|gpu| gpu.wait_idle());
         driver::with(|gpu| psx_goldsrc::present::title_flip(fb, gpu));
@@ -1326,6 +1477,7 @@ pub fn run(fb: &mut DoubleBuffer, assets: &[u8]) -> usize {
     crate::end_loading();
     loop {
         if let Some(room) = crate::segments::poll_control() {
+            loading_plate(fb, &font);
             // SAFETY: single-threaded guest.
             unsafe { MENU_STATE = [0; 2] };
             return room;
@@ -1354,6 +1506,10 @@ pub fn run(fb: &mut DoubleBuffer, assets: &[u8]) -> usize {
         }
         match screen {
             MenuScreen::Main => {
+                // A failed Load game is answered on its row until anything else is pressed.
+                if input.up || input.down || input.left || input.right || input.back {
+                    load_failed = false;
+                }
                 wrap_move(&mut main_sel, MAIN_ITEMS.len() as i32, input);
                 if main_sel == 0 && (input.left || input.right) {
                     crate::settings::step_skill(if input.right { 1 } else { -1 });
@@ -1366,6 +1522,7 @@ pub fn run(fb: &mut DoubleBuffer, assets: &[u8]) -> usize {
                             crate::reset_weaponboxes_for_new_game();
                             // No screen of our own here: play() overlays its
                             // loading strip on this very frame a moment later.
+                            loading_plate(fb, &font);
                             // SAFETY: single-threaded guest.
                             unsafe { MENU_STATE = [0; 2] };
                             return CHAPTER_ROOM[0] as usize;
@@ -1380,6 +1537,7 @@ pub fn run(fb: &mut DoubleBuffer, assets: &[u8]) -> usize {
                         // restore is applied by play() after its normal setup.
                         3 => match crate::load_saved_room() {
                             Some(room) => {
+                                loading_plate(fb, &font);
                                 // SAFETY: single-threaded guest.
                                 unsafe { MENU_STATE = [0; 2] };
                                 return room;
@@ -1424,6 +1582,7 @@ pub fn run(fb: &mut DoubleBuffer, assets: &[u8]) -> usize {
                     let room = PLAY_ORDER[start + map_sel as usize] as usize;
                     if room < MAPS.len() {
                         play_menu_accept();
+                        loading_plate(fb, &font);
                         // SAFETY: single-threaded guest.
                         unsafe { MENU_STATE = [0; 2] };
                         return room;
@@ -1483,6 +1642,7 @@ pub fn run(fb: &mut DoubleBuffer, assets: &[u8]) -> usize {
                     if let Some(row) = segment_selection.selected() {
                         if let Ok(room) = crate::segments::diagnostic_room(row) {
                             play_menu_accept();
+                            loading_plate(fb, &font);
                             // SAFETY: single-threaded guest.
                             unsafe { MENU_STATE = [0; 2] };
                             return room;
@@ -1522,18 +1682,16 @@ pub fn run(fb: &mut DoubleBuffer, assets: &[u8]) -> usize {
         match screen {
             MenuScreen::Main => {
                 draw_shell(&font, &shell, title_anim, "");
-                draw_main_menu(&font, &help_font, main_sel as usize);
-                if load_failed {
-                    hltext::draw_centered_scaled(
-                        200,
-                        "No save on the memory card",
-                        hltext::SMALL_Q8,
-                        DIM,
-                    );
-                }
+                draw_main_menu(
+                    &font,
+                    &help_font,
+                    main_sel as usize,
+                    title_phase as u32,
+                    load_failed,
+                );
             }
             MenuScreen::Chapters => {
-                draw_shell(&font, &shell, title_anim, "Chapter Select");
+                draw_shell(&font, &shell, title_anim, ovl!("Chapter select"));
                 draw_chapter_menu(&font, chapter_sel);
             }
             MenuScreen::Maps => {
@@ -1549,15 +1707,15 @@ pub fn run(fb: &mut DoubleBuffer, assets: &[u8]) -> usize {
                 draw_debug_menu(&font, &help_font, debug_sel as usize);
             }
             MenuScreen::Segments => {
-                draw_shell(&font, &shell, title_anim, "Segment select");
+                draw_shell(&font, &shell, title_anim, ovl!("Segment select"));
                 draw_segment_menu(&font, &segment_selection);
             }
             MenuScreen::Controls => {
-                draw_shell(&font, &shell, title_anim, "Controls");
+                draw_shell(&font, &shell, title_anim, ovl!("Controls"));
                 draw_controls_menu(&font, &help_font);
             }
             MenuScreen::Credits => {
-                draw_shell(&font, &shell, title_anim, "Credits");
+                draw_shell(&font, &shell, title_anim, ovl!("Credits"));
                 draw_credits_menu(&help_font, credits_first);
             }
         }
@@ -1565,6 +1723,33 @@ pub fn run(fb: &mut DoubleBuffer, assets: &[u8]) -> usize {
 
         driver::with(|gpu| gpu.wait_idle());
         driver::with(|gpu| psx_goldsrc::present::title_flip(fb, gpu));
+    }
+}
+
+/// "Loading" on its black plate beside the spinner's square, over the menu's last frame in
+/// both buffers, the moment a choice starts a map load: no frame is presented for it, so the
+/// load does not wait. The load overlay draws the same word on the same plate once it is in
+/// (main.rs `loading_word_idle`), so it is there from the first frame of every map load.
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.1.menu_loading_plate"]
+fn loading_plate(fb: &DoubleBuffer, font: &FontAtlas) {
+    let back = fb.draw_origin().1 as u32;
+    let mut y0 = fb.display_origin().1 as u32;
+    loop {
+        // GP0(E3h..E5h): this buffer's draw area and offset.
+        psx_loading::Sink::packet(
+            &mut psx_loading::Gp0,
+            &[0xE300_0000 | y0 << 10, 0xE400_0000 | (y0 + 239) << 10 | 319, 0xE500_0000 | y0 << 11],
+        );
+        driver::quad_flat([(218, 204), (308, 204), (218, 228), (308, 228)], 0, 0, 0);
+        // The title font's texel is full white and the GPU doubles a tint of 128: this shows
+        // as the pause menu's amber (255, 170, 0).
+        draw_prop(font, 226, 209, "Loading", (128, 85, 0));
+        if y0 == back {
+            break;
+        }
+        y0 = back;
     }
 }
 

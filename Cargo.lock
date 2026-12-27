@@ -13,11 +13,15 @@ name = "hl-format"
 version = "0.1.0"
 
 [[package]]
+name = "hl-lz4hc"
+version = "0.1.0"
+
+[[package]]
 name = "hl-psx"
 version = "0.2.0"
 dependencies = [
  "hl-format",
- "lz4_flex",
+ "hl-lz4hc",
  "psx-asset",
  "psx-cdstream",
  "psx-core",
@@ -46,12 +50,6 @@ dependencies = [
  "psx-tick",
  "psx-vram",
 ]
-
-[[package]]
-name = "lz4_flex"
-version = "0.11.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "373f5eceeeab7925e0c1098212f2fbc4d416adec9d35051a6ab251e824c1854a"
 
 [[package]]
 name = "psx-asset"

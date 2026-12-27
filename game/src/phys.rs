@@ -1397,6 +1397,30 @@ pub unsafe fn forget_solid_reach(ei: usize) {
     SOLID_REACH[ei] = [0; 3];
 }
 
+/// `surface_below` in brush entity `ei`'s own tree (`head0`, centre `center`). A column that
+/// misses the tree's measured solid box on some axis meets nothing and does not start inside it,
+/// so it is answered without the walk.
+#[inline(never)]
+#[optimize(size)]
+pub fn brush_surface_below(
+    map: &Map,
+    ei: usize,
+    center: &[i32; 3],
+    head0: u16,
+    top: [i32; 3],
+    bottom: i32,
+) -> Option<Option<(i32, i32)>> {
+    // SAFETY: only the map load writes the table.
+    let reach = unsafe { &SOLID_REACH[ei] };
+    if (0..3).any(|k| {
+        let r = i32::from(reach[k] & !HULL_WIDER) << 3;
+        r != 0 && (center[k] + r < if k == 1 { bottom } else { top[k] } || center[k] - r > top[k])
+    }) {
+        return Some(None);
+    }
+    surface_below(map, WorldStart::brush(head0), top, bottom)
+}
+
 /// `mover_may_touch_bounds`, then the brush's own box unless it is turned.
 #[inline(always)]
 fn mover_solid_in_bounds(mv: &Mover, cells: u32, low: &[i32; 3], high: &[i32; 3]) -> bool {

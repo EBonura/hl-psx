@@ -136,6 +136,19 @@ pub const ROOM_ALIAS_MAX: usize = 48;
 /// The per-map core sound bank table (`sfx::CORE_TABLE_CHUNK`, "HCPT").
 const CORE_TABLE_CHUNK: u32 = 3052;
 
+/// Rooms whose gib models are read from their shared chunks, not copied into the cluster.
+///
+/// Each gib model is its own small read, and copied they sit back to back. A seek to the
+/// sector right after a read that paused moments before misses a turn of the disc (HWTEST 3.1
+/// E87: about 2275 HBlanks to first data against 577; PSoXide charges it below LBA 16384), so
+/// every copied gib costs about 120 ms. Read shared, they cost one far seek out of the cluster
+/// and a short hop each. With many gib types and no crowbar copy to come back for, the shared
+/// reads are cheaper: c1a0c (7 gib types) loaded 0.10 s slower with copies (11->9, 8.05 to
+/// 8.15 s, b1o against r2o) and c1a0d (5) 0.02 s slower (6->10).
+const fn gibs_stay_shared(room: u32) -> bool {
+    matches!(room, 9 | 10)
+}
+
 /// The alias id of room `room`'s copy of shared chunk `id`.
 pub fn room_alias(room: u32, id: u32) -> u32 {
     ROOM_ALIAS_BASE + room * ROOM_ALIAS_STRIDE + (id - VIEWMODEL_FIRST)
@@ -243,13 +256,10 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
         if contents.ids.contains(&VIEWMODEL_FIRST) {
             cluster.tail.push(room_alias(room, VIEWMODEL_FIRST));
         }
-        // Gib models stream last and a full pool leaves their pieces chunks: they are read
-        // from their shared chunks, not copied into the cluster (the copies would overflow
-        // the resident pack table).
-        let placed: BTreeSet<u8> = placed
+        // Gib models stream in a pass of their own after everything else (see below).
+        let (gibs, placed): (BTreeSet<u8>, BTreeSet<u8>) = placed
             .into_iter()
-            .filter(|&ty| !hl_format::gib_model::contains(ty))
-            .collect();
+            .partition(|&ty| hl_format::gib_model::contains(ty));
         let mut types: Vec<u8> = placed.iter().copied().collect();
         types.sort_by_key(|&ty| rank(ty));
         // Types that may arrive with the player and the room does not place: their shared
@@ -290,6 +300,19 @@ pub fn cluster_plan(repository: &Path, contents: &PackContents) -> Result<BTreeM
         // the room's own models, they cost a short hop instead of two seeks to the shared chunks.
         for ty in super::model_audit::weapon_model_types(room as usize) {
             if !placed.contains(&ty) {
+                models(ty, &mut cluster.tail);
+            }
+        }
+        // Gib models last of all, largest first (`stream_map_models` pass 4, after the
+        // player's own models). Read from their shared chunks they cost a seek out of the
+        // cluster, a short hop per model and a seek back for the crowbar copy (1.8 to 2.7 s
+        // on the c1a1, c1a1c and c1a1f loads of the 12-24 trace). Their rows ride in the
+        // room's slice like every other copy. A full pool skips a copy and reads on.
+        // Some rooms keep reading them shared (`gibs_stay_shared`).
+        let mut gibs: Vec<u8> = gibs.into_iter().collect();
+        gibs.sort_by_key(|&ty| rank(ty));
+        if !gibs_stay_shared(room) {
+            for ty in gibs {
                 models(ty, &mut cluster.tail);
             }
         }
@@ -594,6 +617,17 @@ mod tests {
     }
 
     #[test]
+    fn gibs_stay_shared_on_c1a0c_and_c1a0d_only() {
+        for (room, name) in catalog::MAPS.iter().enumerate() {
+            assert_eq!(
+                gibs_stay_shared(room as u32),
+                matches!(*name, "c1a0c" | "c1a0d"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn layout_places_every_chunk_once() {
         let contents = sample();
         let order = layout(&contents, &BTreeMap::new());
@@ -648,6 +682,35 @@ mod tests {
             assert_eq!(pos(pair[1]), pos(pair[0]) + 1);
         }
         assert_eq!(alias_source(model), Some(1306));
+    }
+
+    /// Slice rows per room on this checkout's cooked data and staged pack (`.hlpsx/world-pack`
+    /// of the last pack): the largest one sizes `hl_format::pack_slice::TABLE_ROWS`.
+    #[test]
+    #[ignore = "reads this checkout's cooked data and staged pack"]
+    fn slice_rows_on_this_checkout() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let contents = contents(&repo, &repo.join(".hlpsx/world-pack")).unwrap();
+        let plan = cluster_plan(&repo, &contents).unwrap();
+        let mut rows: Vec<(usize, u32)> = plan
+            .iter()
+            .map(|(&room, cluster)| {
+                let copies = cluster
+                    .head
+                    .iter()
+                    .chain(&cluster.tail)
+                    .chain(&cluster.arrivals)
+                    .filter(|&&id| hl_format::pack_slice::slice_room(id) == Some(room))
+                    .count();
+                let own = [2 * room, VOICE_BASE + room, SPRITE_BASE + room]
+                    .iter()
+                    .filter(|id| contents.ids.contains(id))
+                    .count();
+                (copies + own, room)
+            })
+            .collect();
+        rows.sort();
+        println!("largest slices (rows, room): {:?}", &rows[rows.len().saturating_sub(6)..]);
     }
 
     #[test]

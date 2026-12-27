@@ -25,8 +25,9 @@
 /// the room being loaded. hl-build refuses a pack whose resident rows plus its largest slice
 /// do not fit.
 /// The complete map and dialogue banks require 566 resident rows
-/// and a maximum of 31 room rows. Each resident row occupies 8 bytes.
-pub const TABLE_ROWS: usize = 597;
+/// and a maximum of 45 room rows (room 69, with its gib model copies). Each resident row
+/// occupies 8 bytes.
+pub const TABLE_ROWS: usize = 611;
 /// One row: chunk id, sector offset, byte size.
 pub const ROW_BYTES: usize = 12;
 /// The trailer that ends a part.

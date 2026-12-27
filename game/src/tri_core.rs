@@ -237,6 +237,8 @@ pub(crate) mod check {
     static mut HLPSX_DRAW_QUADS: u32 = 0;
     #[no_mangle]
     static mut HLPSX_DRAW_DIFFERS: u32 = 0;
+    #[no_mangle]
+    static mut HLPSX_DRAW_PAIRS: u32 = 0;
 
     static mut CALLS: u32 = 0;
 
@@ -365,6 +367,26 @@ pub(crate) mod check {
     ) {
         HLPSX_DRAW_CHECKED += 1;
         if drawn(packets, want.from, false, count, done) != want {
+            HLPSX_DRAW_DIFFERS += 1;
+        }
+    }
+
+    /// A patch the quad core settled without the fallback: the fallback draws
+    /// first, its effects are taken back, and `fast` must repeat them. Every such patch.
+    #[inline(never)]
+    #[optimize(size)]
+    pub(crate) unsafe fn patch_pair(cx: *const QuadCtx, slow: impl FnOnce(), fast: impl FnOnce()) {
+        let c = &*cx;
+        let from = next_slot(&*c.packets);
+        let arena = core::ptr::read(c.packets);
+        let (nq, np) = (*c.nq, *c.np);
+        slow();
+        let want = (drawn(&*c.packets, from, true, *c.np, true), *c.nq);
+        core::ptr::write(c.packets, arena);
+        (*c.nq, *c.np) = (nq, np);
+        fast();
+        HLPSX_DRAW_PAIRS += 1;
+        if (drawn(&*c.packets, from, false, *c.np, true), *c.nq) != want {
             HLPSX_DRAW_DIFFERS += 1;
         }
     }

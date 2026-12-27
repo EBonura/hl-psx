@@ -273,6 +273,7 @@ fn show_loading_frame(gpu: &mut Gpu) {
     gpu.set_draw_offset((0, 0));
     psx_loading::prepare(&mut Gp0);
     psx_loading::rect(&mut Gp0, 0, 0, 320, 240, Rgb(0, 0, 0));
+    draw_loading_word();
     Indicator::new(LOADING_STRIP).draw(&mut Gp0, LOADING_STRIP.look(0));
     gpu.wait_idle();
     interrupts::wait_vblank();
@@ -297,5 +298,36 @@ fn enter_game() -> ! {
     tty::println("");
     loop {
         interrupts::wait_vblank();
+    }
+}
+
+/// "Loading" left of the strip, where the game puts it over the frozen frame of every map load
+/// (game/src/main.rs `loading_word_idle`), in the title menu's face and the pause menu's amber:
+/// the 8x16 font placed glyph by glyph by its ink with one clear column between (menu.rs
+/// `prop_step`), each lit run of a row one rectangle. The game redraws only the strip's square,
+/// so the word stays until the title menu's first frame.
+fn draw_loading_word() {
+    const INK: Rgb = Rgb(255, 170, 0);
+    let mut pen = 226i16;
+    for &ch in b"Loading" {
+        let at = ch as usize * 16;
+        let rows = &BASIC_8X16.bitmap[at..at + 16];
+        let cols = rows.iter().fold(0u8, |all, &row| all | row);
+        let left = cols.leading_zeros() as i16;
+        for (y, &bits) in (209i16..).zip(rows) {
+            let mut c = 0i16;
+            while c < 8 {
+                if bits & (0x80 >> c) == 0 {
+                    c += 1;
+                    continue;
+                }
+                let start = c;
+                while c < 8 && bits & (0x80 >> c) != 0 {
+                    c += 1;
+                }
+                psx_loading::rect(&mut Gp0, pen - left + start, y, c - start, 1, INK);
+            }
+        }
+        pen += 8 - cols.trailing_zeros() as i16 - left + 1;
     }
 }

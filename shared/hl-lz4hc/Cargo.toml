@@ -1,0 +1,13 @@
+[package]
+name = "hl-lz4hc"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "LZ4 block compressor with a shortest-path parse, written from the published block format"
+
+# Host only: used by the builder (host/hl-build) and by game/build.rs, two
+# separate workspaces, so it keeps its own like hl-format.
+[workspace]
+
+[lib]
+path = "src/lib.rs"

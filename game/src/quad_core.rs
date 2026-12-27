@@ -32,6 +32,8 @@ pub(crate) enum Outcome {
     General,
     /// The patch record is a triangle.
     Triangle,
+    /// A patch whose two hardware triangles both face away: the fallback would draw nothing.
+    Culled,
 }
 
 #[repr(C)]
@@ -94,7 +96,7 @@ unsafe fn run(cx: *const QuadCtx, first: usize) -> Outcome {
         QuadStack::call::<Skirts>(a.cast());
     }
     #[cfg(feature = "draw-check")]
-    if matches!(outcome, Outcome::Done | Outcome::Reject) {
+    if matches!(outcome, Outcome::Done | Outcome::Reject | Outcome::Culled) {
         tri_core::check::quad_after(before, cx, first, &given, outcome == Outcome::Done);
     }
     outcome
@@ -135,11 +137,28 @@ impl scratchpad::StackEntry for QuadCore {
     }
 }
 
+/// Quad fallback diagnostic: 0 bad texture, 1 near, 2 clamped, 3 too wide, 4 depth keys
+/// diverge, 5 a zero-area half, 6 bow-tie, 7 of 5 and 6 both halves back-facing; 8 fallback
+/// entered, 9 soft split drawn, 10 depth split drawn, 11 depth split refused, 12 two loop
+/// triangles, 13 fallback after the general path, 14 core entered, 15 core drew a GT4.
+#[cfg(feature = "quadfb-diag")]
+#[no_mangle]
+pub(crate) static mut HLPSX_QF: [u32; 16] = [0; 16];
+
+#[inline(always)]
+pub(crate) unsafe fn qf(_i: usize) {
+    #[cfg(feature = "quadfb-diag")]
+    {
+        HLPSX_QF[_i] += 1;
+    }
+}
+
 #[inline(always)]
 unsafe fn core_emit(a: &mut QuadCall) -> Outcome {
     let cx = &*a.cx;
     let m = &*cx.m;
     let first = a.first;
+    qf(14);
     // `patch_corners`, with the patch's two decision bits from the same words.
     let mut decided = false;
     let mut blocked = 0;
@@ -165,6 +184,7 @@ unsafe fn core_emit(a: &mut QuadCall) -> Outcome {
     }
     let tex = cx.tex;
     if tex >= m.n_texs || tex >= MAX_TEX_SLOTS {
+        qf(0);
         return Outcome::Reject;
     }
     let slot = &*tex_slot_ptr(tex);
@@ -177,12 +197,14 @@ unsafe fn core_emit(a: &mut QuadCall) -> Outcome {
     }
     let (near, far) = project(a, m, cx.frame);
     if near {
+        qf(1);
         WORLD_QUAD_NEEDS_SOFT_SPLIT = true;
         return Outcome::Reject;
     }
     let [za, zb, zc, zd] = a.z;
     let [va, vb, vc, vd] = a.xy;
     if far && [va, vb, vc, vd].iter().any(|&v| quad_bounds::clamped(v)) {
+        qf(2);
         WORLD_QUAD_NEEDS_SOFT_SPLIT = true;
         return Outcome::Reject;
     }
@@ -193,6 +215,7 @@ unsafe fn core_emit(a: &mut QuadCall) -> Outcome {
         return Outcome::Done;
     }
     if far && !quad_fits(va, vb, vc, vd) {
+        qf(3);
         WORLD_QUAD_NEEDS_SOFT_SPLIT = true;
         return Outcome::Reject;
     }
@@ -201,6 +224,7 @@ unsafe fn core_emit(a: &mut QuadCall) -> Outcome {
     if policy.local_depth() || policy.cutout() {
         otz = pair_key([za, zb, zc, zd], backdrop);
         if otz == 0 {
+            qf(4);
             WORLD_QUAD_DEPTH_SPLIT = true;
             return Outcome::Reject;
         }
@@ -212,6 +236,19 @@ unsafe fn core_emit(a: &mut QuadCall) -> Outcome {
     let w_bac = (x(va) - x(vb)) * (y(vc) - y(vb)) - (y(va) - y(vb)) * (x(vc) - x(vb));
     let w_adc = (x(vd) - x(va)) * cay - (y(vd) - y(va)) * cax;
     if w_bac == 0 || w_adc == 0 || (w_bac ^ w_adc) < 0 {
+        qf(if w_bac == 0 || w_adc == 0 { 5 } else { 6 });
+        // A bow-tie or a half with no area goes to the fallback's two triangles, each culled
+        // on its own winding, which is the one computed here from the same words: when both
+        // face away there is nothing to draw.
+        if CULL && first != usize::MAX {
+            if w_bac >= 0 && w_adc >= 0 {
+                qf(7);
+                return Outcome::Culled;
+            }
+            // Exactly one half faces the eye. No corner is near or clamped here, so the
+            // triangle core would reach its winding test for the other half and draw nothing.
+            WORLD_QUAD_HALVES = if w_bac < 0 { 1 } else { 2 };
+        }
         return Outcome::Reject;
     }
     if CULL && w_bac >= 0 {
@@ -228,13 +265,12 @@ unsafe fn core_emit(a: &mut QuadCall) -> Outcome {
             m.set_patch_undecided(first, false);
         }
     }
+    if first != usize::MAX && Map::dynamic_loop_active() {
+        // A switchable light: the general decoder's colours, on the corners already decoded.
+        m.light_patch_vertices(first, &mut a.corners);
+    }
     let c = &a.corners;
     a.rgb = [c[1].rgb, c[0].rgb, c[2].rgb, c[3].rgb];
-    if first != usize::MAX && Map::dynamic_loop_active() {
-        // A switchable light: the general decoder's colours.
-        let lit = m.loop_corners4(first);
-        a.rgb = [lit[1].rgb, lit[0].rgb, lit[2].rgb, lit[3].rgb];
-    }
     if !backdrop && needs_light(za.max(zb).max(zc).max(zd)) {
         light(&mut a.rgb, &[vb, va, vc, vd], &[zb, za, zc, zd]);
     }
@@ -267,6 +303,7 @@ unsafe fn core_emit(a: &mut QuadCall) -> Outcome {
         .resume_frame()
         .add_raw(otz, packet.cast(), QuadTexturedGouraud::WORDS);
     *cx.nq += 1;
+    qf(15);
     if cx.native_patch {
         WORLD_AFFINE_NATIVE_GT4 = WORLD_AFFINE_NATIVE_GT4.saturating_add(1);
         if blocked != 0 && !backdrop {

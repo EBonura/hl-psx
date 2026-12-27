@@ -393,7 +393,7 @@ pub const DEBUG_GOD: u8 = 1 << 2; // no damage, topped up on enable
 pub const DEBUG_STATS: u8 = 1 << 3; // position / leaf / room / fps overlay
 
 /// Menu order; the index is the bit position, so row `i` toggles `1 << i`.
-pub const DEBUG_LABELS: [&str; 4] = ["Fly Mode", "All Weapons", "God Mode", "Show Stats"];
+pub const DEBUG_LABELS: [&str; 4] = ["Fly mode", "All weapons", "God mode", "Show stats"];
 
 static mut DEBUG_FLAGS: u8 = 0;
 

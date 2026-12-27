@@ -1656,14 +1656,31 @@ fn take_texture_tails(chunk: &[u32], len: usize) -> usize {
 // relink it until the composite view key changes (free-look/step).
 // Map changes invalidate the cache and recalculate its capacity. Neither
 // projection nor caching takes a reference to the whole depth buffer.
+//
+// The car's stream rarely fits the depth buffer's spare tail: seen from its
+// seats it takes about 330 triangles and the tail holds 128 to 214, and an
+// overflowing build is never cached, so the car was rebuilt every frame. The
+// face region's top words that no resident model's faces took are offered to
+// nothing else (the weapon store and the actor stream stop below them), so
+// `play_load_world` points `TRAM_QUAD0` there when they hold `TRAM_TAIL_TRIS`.
+// Either way the quads sit at the top and the triangles grow down from them.
 #[inline(always)]
 unsafe fn tram_triangle(i: usize) -> *mut tram_packets::Triangle {
-    DepthBuffer::triangle(core::ptr::addr_of_mut!(SCRATCH_Z), i)
+    TRAM_QUAD0.cast::<tram_packets::Triangle>().sub(i + 1)
 }
 #[inline(always)]
 unsafe fn tram_quad(i: usize) -> *mut tram_packets::Quad {
-    DepthBuffer::quad(core::ptr::addr_of_mut!(SCRATCH_Z), i)
+    TRAM_QUAD0.add(i)
 }
+/// The cache's quad 0 on this map (see above).
+static mut TRAM_QUAD0: *mut tram_packets::Quad = TRAM_DEPTH_QUAD0;
+const TRAM_DEPTH_QUAD0: *mut tram_packets::Quad =
+    unsafe { DepthBuffer::quad(core::ptr::addr_of_mut!(SCRATCH_Z), 0) };
+/// Triangles the face-region cache holds: a car seen from its seats, with every split.
+const TRAM_TAIL_TRIS: usize = 768;
+const TRAM_TAIL_NEED_WORDS: usize = (TRAM_TAIL_TRIS * core::mem::size_of::<tram_packets::Triangle>()
+    + tram_packets::QUADS * core::mem::size_of::<tram_packets::Quad>())
+    / 4;
 static mut TRAM_TRI_CAP: usize = 0;
 static mut TRAM_TRI_COUNT: usize = 0;
 static mut TRAM_QUAD_COUNT: usize = 0;
@@ -2177,12 +2194,12 @@ enum PauseExit {
 #[cfg(not(feature = "semantic-input"))]
 const PAUSE_ITEMS: [&str; 7] = [
     "Resume",
-    "Save Game",
-    "Load Game",
-    "Chapter Select",
+    "Save game",
+    "Load game",
+    "Chapter select",
     "Configuration",
     "Debug",
-    "Main Menu",
+    "Main menu",
 ];
 
 /// Settings rows reachable while paused: the same list the front end shows,
@@ -2198,6 +2215,14 @@ const PAUSE_OPTION_ROWS: usize = menu::OPT_LABELS.len();
 const PAUSE_WHITE: (u8, u8, u8) = (238, 238, 230);
 #[cfg(not(feature = "semantic-input"))]
 const PAUSE_AMBER: (u8, u8, u8) = (255, 170, 0);
+/// The title menu's rows as they reach the screen, so the two menus read as one.
+/// The title font's texel is full white and the GPU doubles a tint of 128, so
+/// menu.rs ROW_IDLE (196, 138, 20) shows as (255, 255, 33) and ITEM_ARMED as
+/// white; the gameplay atlas used here is half white, a tint shows as given.
+#[cfg(not(feature = "semantic-input"))]
+const PAUSE_ROW: (u8, u8, u8) = (255, 255, 33);
+#[cfg(not(feature = "semantic-input"))]
+const PAUSE_ROW_ARMED: (u8, u8, u8) = (255, 255, 255);
 #[cfg(not(feature = "semantic-input"))]
 const PAUSE_DIM: (u8, u8, u8) = (96, 96, 92);
 /// Page titles and detail columns: lighter than a disabled row.
@@ -2207,8 +2232,6 @@ const PAUSE_TITLE: (u8, u8, u8) = (170, 170, 160);
 /// the clean frame it is restored from before every redraw.
 #[cfg(not(feature = "semantic-input"))]
 const PAUSE_BOX: (i16, i16, i16, i16) = (8, 12, 312, 212);
-#[cfg(not(feature = "semantic-input"))]
-const PAUSE_ARMED: (u8, u8, u8) = (75, 53, 10);
 
 // One loading indicator for every load: a small black square in the bottom-right
 // corner with a ring of orange lights in it, drawn over whatever is already on
@@ -2407,17 +2430,23 @@ fn pause_dim(x0: i16, y0: i16, x1: i16, y1: i16) {
     }
 }
 
-/// The armed row's plate: the old opaque dark amber, over the dimmed frame.
+/// Pause menu text in the title menu's manner: the same 8x16 face set
+/// proportionally (`menu::prop_step`), with its one-pixel drop shadow.
 #[inline(never)]
 #[optimize(size)]
 #[cfg(not(feature = "semantic-input"))]
-fn pause_glow(x0: i16, y0: i16, x1: i16, y1: i16) {
-    driver::quad_flat(
-        [(x0, y0), (x1, y0), (x0, y1), (x1, y1)],
-        PAUSE_ARMED.0,
-        PAUSE_ARMED.1,
-        PAUSE_ARMED.2,
-    );
+fn pause_text(x: i16, y: i16, text: &str, color: (u8, u8, u8)) {
+    for (d, tint) in [(1, (0, 0, 0)), (0, color)] {
+        let mut pen = x + d;
+        for i in 0..text.len() {
+            let ch = text.as_bytes()[i];
+            let (gx, next) = menu::prop_step(pen, ch);
+            pen = next;
+            if ch != b' ' {
+                hltext::draw_text_scaled(gx, y + d, menu::glyph_at(text, i), hltext::SMALL_Q8, tint);
+            }
+        }
+    }
 }
 
 #[inline(never)]
@@ -2426,23 +2455,18 @@ fn pause_glow(x0: i16, y0: i16, x1: i16, y1: i16) {
 fn draw_pause_menu(sel: usize, status: &str) {
     // Seven rows 18 apart, a title above them and a status line below.
     pause_dim(PAUSE_BOX.0, PAUSE_BOX.1, 196, PAUSE_BOX.3);
-    hltext::draw_text_scaled(24, 22, "HALF-LIFE", hltext::SMALL_Q8, PAUSE_WHITE);
-    hltext::draw_text_scaled(24, 38, "Paused", hltext::SMALL_Q8, PAUSE_TITLE);
+    pause_text(24, 22, "HALF-LIFE", PAUSE_WHITE);
+    pause_text(24, 38, "Paused", PAUSE_TITLE);
 
     let mut i = 0usize;
     while i < PAUSE_ITEMS.len() {
-        let y = 64 + i as i16 * 18;
-        if i == sel {
-            pause_glow(14, y - 3, 164, y + 15);
-            hltext::draw_text_scaled(24, y, PAUSE_ITEMS[i], hltext::SMALL_Q8, PAUSE_WHITE);
-        } else {
-            hltext::draw_text_scaled(24, y, PAUSE_ITEMS[i], hltext::SMALL_Q8, PAUSE_AMBER);
-        }
+        let tint = if i == sel { PAUSE_ROW_ARMED } else { PAUSE_ROW };
+        pause_text(24, 64 + i as i16 * 18, PAUSE_ITEMS[i], tint);
         i += 1;
     }
 
     if !status.is_empty() {
-        hltext::draw_text_scaled(24, 192, status, hltext::SMALL_Q8, PAUSE_WHITE);
+        pause_text(24, 192, status, PAUSE_WHITE);
     }
 }
 
@@ -2462,7 +2486,7 @@ unsafe fn scan_save_targets() {
     }
 }
 
-/// Row for save target `i`: the port and slot, with the map it holds. An empty
+/// Row for save target `i`: the port and slot, with the chapter it holds. An empty
 /// target is drawn disabled so Load cannot pick it.
 /// Rendered text for each settings row's value, so a Row can borrow a
 /// `&'static str` for a number that changes every time it is adjusted.
@@ -2483,11 +2507,11 @@ static mut OPTION_VALUE_TEXT: [[u8; 8]; PAUSE_OPTION_ROWS] = [[0; 8]; PAUSE_OPTI
 #[optimize(size)]
 unsafe fn pause_option_row(i: usize) -> Row {
     let label = menu::OPT_LABELS[i];
-    let mut value = settings::value(i);
     let slot = core::ptr::addr_of_mut!(OPTION_VALUE_TEXT)
         .cast::<[u8; 8]>()
         .add(i);
     let buf = &mut *slot;
+    let mut value = settings::value(i);
     let negative = value < 0;
     if negative {
         value = -value;
@@ -2519,7 +2543,7 @@ unsafe fn save_slot_row(i: usize, loading: bool) -> Row {
     let held = SLOT_MAP[i];
     let row = Row::new(save::Target::ALL[i].label());
     if (held as usize) < menu::MAPS.len() {
-        row.with_detail(menu::MAPS[held as usize])
+        row.with_detail(menu::chapter_title(menu::chapter_of_room(held as usize)))
     } else {
         // Saving over an empty target is fine; loading from one is not.
         row.with_detail("empty").enabled(!loading)
@@ -2623,11 +2647,9 @@ impl Row {
 #[optimize(size)]
 #[cfg(not(feature = "semantic-input"))]
 fn draw_pause_list(title: &str, rows: usize, sel: usize, row: &dyn Fn(usize) -> Row) {
-    use psx_font::TextSink;
     const VISIBLE: usize = 7;
-    let text = hltext::SMALL_SINK;
     pause_dim(PAUSE_BOX.0, PAUSE_BOX.1, PAUSE_BOX.2, PAUSE_BOX.3);
-    text.draw(22, 22, title, PAUSE_TITLE);
+    pause_text(22, 22, title, PAUSE_TITLE);
 
     let max_first = rows.saturating_sub(VISIBLE);
     let first = sel.saturating_sub(VISIBLE / 2).min(max_first);
@@ -2636,30 +2658,26 @@ fn draw_pause_list(title: &str, rows: usize, sel: usize, row: &dyn Fn(usize) -> 
     while i < last {
         let y = 44 + (i - first) as i16 * 20;
         let r = row(i);
-        if i == sel {
-            pause_glow(12, y - 3, 300, y + 17);
-        }
         let tint = if !r.enabled {
             PAUSE_DIM
         } else if i == sel {
-            PAUSE_WHITE
+            PAUSE_ROW_ARMED
         } else {
-            PAUSE_AMBER
+            PAUSE_ROW
         };
-        text.draw(22, y, r.label, tint);
+        pause_text(22, y, r.label, tint);
         if !r.detail.is_empty() {
             // Label left, detail right: a two-column row stays readable at 320
             // where a run of "label detail" would drift as either grows.
-            let dw = text.width(r.detail);
-            text.draw(296 - dw, y, r.detail, PAUSE_TITLE);
+            pause_text(296 - menu::prop_width(r.detail), y, r.detail, PAUSE_TITLE);
         }
         i += 1;
     }
     if first > 0 {
-        text.draw(302, 26, "^", PAUSE_AMBER);
+        pause_text(302, 26, "^", PAUSE_AMBER);
     }
     if last < rows {
-        text.draw(302, 180, "v", PAUSE_AMBER);
+        pause_text(302, 180, "v", PAUSE_AMBER);
     }
 }
 
@@ -2974,7 +2992,7 @@ fn run_pause_menu(fb: &mut DoubleBuffer) -> PauseExit {
             match st.page {
                 PausePage::Root => draw_pause_menu(st.sel, status),
                 PausePage::Chapters => draw_pause_list(
-                    "Chapter Select",
+                    "Chapter select",
                     menu::CHAPTERS.len(),
                     st.chapter_sel,
                     &|i| Row::new(menu::CHAPTERS[i]),
@@ -2984,16 +3002,16 @@ fn run_pause_menu(fb: &mut DoubleBuffer) -> PauseExit {
                     map_rows,
                     st.map_sel,
                     &|i| {
-                        let r = Row::new(menu::MAPS[menu::chapter_map(st.chapter_sel, i)]);
+                        let r = Row::new(menu::part_name(i));
                         if i == 0 {
-                            r.with_detail("(default)")
+                            r.with_detail("chapter start")
                         } else {
                             r
                         }
                     },
                 ),
                 PausePage::Slots { loading } => draw_pause_list(
-                    if loading { "Load Game" } else { "Save Game" },
+                    if loading { "Load game" } else { "Save game" },
                     save::Target::ALL.len(),
                     st.slot_sel,
                     &|i| unsafe { save_slot_row(i, loading) },
@@ -3018,9 +3036,9 @@ fn run_pause_menu(fb: &mut DoubleBuffer) -> PauseExit {
                 ),
                 PausePage::Debug => draw_pause_list("Debug", debug_rows, st.debug_sel, &|i| {
                     Row::new(settings::DEBUG_LABELS[i]).with_detail(if settings::debug_on(1 << i) {
-                        "ON"
+                        "On"
                     } else {
-                        "OFF"
+                        "Off"
                     })
                 }),
             }
@@ -4333,6 +4351,10 @@ static mut WORLD_QUAD_NEEDS_SOFT_SPLIT: bool = false;
 /// Set by `try_emit_quad_corners` when a quad was refused only because its
 /// halves' OT keys disagree (see `WORLD_DEPTH_SPLIT_PX_Q3`).
 static mut WORLD_QUAD_DEPTH_SPLIT: bool = false;
+/// Set by the quad core when it rejects a bow-tie or zero-area patch with one triangle facing
+/// the eye: the fallback's triangle to draw (1 the first, 2 the second; the other is culled on
+/// its own winding). Read and reset to 3 (both) by `emit_patch_general`.
+static mut WORLD_QUAD_HALVES: u8 = 3;
 /// Set by the native affine emitter when a split-worthy patch measures SEVERE
 /// error (second classic band): the caller runs the recursive quadtree on the
 /// original corners instead of the flat 2x2. Cleared by the consumer.
@@ -6154,6 +6176,14 @@ unsafe fn stream_map_models(
                 break;
             }
             destination_pi += 1;
+        }
+        // A carried type the destination places too streams with the destination's own, at
+        // its rank: first refusal is for carry-only types, and the room cluster
+        // (pack_order.rs) holds the destination's types in that order, so reading it here
+        // would hop ahead in the cluster and back. Its chunk is the same either way
+        // (`carry_variant` is false for it).
+        if source == 0 && destination_has_type {
+            continue;
         }
         // Restore resets the source map's script state. A destination may still
         // possess the carried actor by targetname; in that case the generated
@@ -14818,6 +14848,7 @@ unsafe fn draw_title(text: &str, slot: &title_channels::Message, bottom: i16) ->
     const TITLE_BASE_SCALE_Q8: u16 = 256;
     const TITLE_MIN_SCALE_Q8: u16 = 128;
     const TITLE_SAFE_WIDTH: i16 = 296;
+    const TITLE_SHADOW_MIN: u8 = 40;
     let t_ms = slot.elapsed as u32 * 50;
     let hold_ms = slot.hold as u32 * 50;
     let fade_ms = (slot.flags >> 8) as u32 * 50;
@@ -14865,13 +14896,22 @@ unsafe fn draw_title(text: &str, slot: &title_channels::Message, bottom: i16) ->
             if at == line.len() || (at > run_start && rgb != run_rgb) {
                 let run = &line[run_start..at];
                 if run_rgb != [0, 0, 0] {
-                    hltext::draw_text_gameplay_scaled(
-                        x,
-                        y,
-                        run,
-                        title_scale_q8,
-                        (run_rgb[0], run_rgb[1], run_rgb[2]),
-                    );
+                    // A one-pixel black shadow under the run, the way the menus set
+                    // theirs: the PC draws titles in its large titles font, and at
+                    // 8x16 a mid-grey credit line vanishes over a bright wall
+                    // without one. It goes once the fade has taken the text near
+                    // black, so the last of a fade does not leave a dark ghost. One
+                    // call site for both passes keeps the draw inlined here.
+                    let lit = run_rgb[0].max(run_rgb[1]).max(run_rgb[2]) >= TITLE_SHADOW_MIN;
+                    for pass in (!lit) as i16..2 {
+                        let d = 1 - pass;
+                        let tint = if pass == 0 {
+                            (0, 0, 0)
+                        } else {
+                            (run_rgb[0], run_rgb[1], run_rgb[2])
+                        };
+                        hltext::draw_text_gameplay_scaled(x + d, y + d, run, title_scale_q8, tint);
+                    }
                 }
                 x += hltext::text_width_gameplay_scaled(run, title_scale_q8);
                 run_start = at;
@@ -18887,10 +18927,10 @@ fn prop_floor_y_down_among(
     // A solid at the top of the column leaves no clean floor to drop onto.
     let mut floor = phys::surface_below(m, world, top, bottom)?.map(|(y, _)| y);
     // One brush ent of the column; false when the column's top is inside it.
-    let mut stand_on = |head0: u16, off: [i32; 3]| -> bool {
-        let tree = phys::WorldStart::brush(head0);
+    let mut stand_on = |e: &map::Ent, ei: usize, off: [i32; 3]| -> bool {
         let local = [top[0] - off[0], top[1] - off[1], top[2] - off[2]];
-        let Some(hit) = phys::surface_below(m, tree, local, bottom - off[1]) else {
+        let Some(hit) = phys::brush_surface_below(m, ei, &e.center, e.head0, local, bottom - off[1])
+        else {
             return false;
         };
         if let Some((y, up)) = hit {
@@ -18917,7 +18957,7 @@ fn prop_floor_y_down_among(
                 k += 1;
                 if floor_column_ent(ei, x, z, bottom, top[1], 0) {
                     taken += 1;
-                    if !stand_on(ENT_CACHE[ei].head0, ent_draw_offset(ei)) {
+                    if !stand_on(&ENT_CACHE[ei], ei, ent_draw_offset(ei)) {
                         return None;
                     }
                 }
@@ -18946,7 +18986,7 @@ fn prop_floor_y_down_among(
                     && (e.center[2] + off[2] - z).abs() <= r
                     && cy + r >= bottom
                     && cy - r <= top[1]
-                    && !stand_on(e.head0, off)
+                    && !stand_on(e, ei, off)
                 {
                     return None;
                 }
@@ -19175,6 +19215,11 @@ unsafe fn prop_push_vector(m: &Map, pi: usize) -> [i32; 3] {
     v
 }
 
+/// The actor that stood on its own floor under a straight-down push last tick:
+/// (actor, its position, the tick). c1a1c's canal current holds one in place
+/// and searched its nine floor columns every tick for the same answer.
+static mut PUSH_REST: (u16, [i32; 3], u16) = (u16::MAX, [0; 3], 0);
+
 /// Move a pushed actor one tick. It slides along a floor like a walker does; a
 /// floor that drops away hands it to the air integrator with the push as its
 /// momentum, as GoldSrc's STEP physics keeps the velocity off a ledge. Returns
@@ -19196,6 +19241,22 @@ unsafe fn prop_push_step(m: &Map, movers: &[phys::Mover], pi: usize, v: [i32; 3]
         }
     }
     refresh_prop_near_ents(movers, pi);
+    // A push straight down on an actor that found its floor at this very spot
+    // last tick, with no brush entity near: the floor comes from the world alone,
+    // which does not change, so the answer is the same. Any move, any other push,
+    // a skipped tick or a mover coming near searches again.
+    let still = v[0] == 0 && v[2] == 0 && v[1] <= 0 && PROP_NEAR_COUNT[pi] == 0;
+    let rest = PUSH_REST;
+    if still && rest.0 == pi as u16 && rest.1 == pos && rest.2.wrapping_add(1) == SIM_NOW {
+        PUSH_REST.2 = SIM_NOW;
+        #[cfg(feature = "skip-check")]
+        note_skipped(
+            prop_spawn_floor_y_down(m, pi, pos, prop_hit_extent(ty).0, PROP_GROUND_PROBE_DOWN)
+                == Some(pos[1]),
+        );
+        prop_set_pos_grounded(m, pi, pos);
+        return false;
+    }
     if v[1] <= 0 {
         // GoldSrc supports an actor while any part of its hull base touches
         // floor, so sample the hull footprint, not only its origin.
@@ -19203,6 +19264,9 @@ unsafe fn prop_push_step(m: &Map, movers: &[phys::Mover], pi: usize, v: [i32; 3]
             // A drop steeper than 45 degrees is not standable ground (a ramp
             // the actor slides off), only a step or a walkable slope is.
             Some(y) if y - pos[1] <= 18 && pos[1] - y <= 18i32.min(v[0].abs().max(v[2].abs())) => {
+                if still && y == pos[1] {
+                    PUSH_REST = (pi as u16, pos, SIM_NOW);
+                }
                 prop_set_pos_grounded(m, pi, [cand[0], y, cand[2]]);
                 return false;
             }
@@ -31616,6 +31680,11 @@ unsafe fn draw_can_debris(
     np: &mut usize,
 ) -> u32 {
     let mut projected = 0u32;
+    // Every piece shows clip 0 at its first sample with the jaw shut, so the bones are the
+    // same for every piece of one model: decode them when the model changes, not per piece
+    // (56 pieces a frame at the c1a0e cascade each decoded the same pose).
+    let mut posed_slot = usize::MAX;
+    let mut posed_bones = 0usize;
     let mut i = 0;
     while i < MAX_DEBRIS {
         let d = DEBRIS[i];
@@ -31670,7 +31739,24 @@ unsafe fn draw_can_debris(
                 ((seed >> 4).wrapping_add(t.wrapping_mul(4 + (i as u32 & 3))) & 0xff) as u16,
             )
         };
+        if posed_slot != slot {
+            // `Model::pose(0, 0, 0, 0)`, kept in the pose scratch for the pieces that follow.
+            posed_slot = slot;
+            posed_bones = 0;
+            if let Some(tracks) = md.tracks() {
+                let n = tracks.model.bone_count();
+                if n <= POSE_SCRATCH_BONES {
+                    let jaw = match tracks.jaw {
+                        Some(j) => psx_asset::hma1::Jaw::open(j.bone, j.post, j.open, 0),
+                        None => psx_asset::hma1::Jaw::NONE,
+                    };
+                    tracks.model.decode_with(0, 0, &jaw, pose_scratch());
+                    posed_bones = n;
+                }
+            }
+        }
         CROSSFADE = (0, 0, 0);
+        CROSSFADE_BONES = posed_bones;
         projected = projected.saturating_add(draw_model(
             packets,
             md,
@@ -32624,6 +32710,13 @@ const KEY_BIAS_LOOP_MAX_RADIUS: i32 = 128;
 /// Every world face adds the offset the cook chose for it, by drawing the room from many eyes: what
 /// mean depth still gets wrong (`host/hl-build/sort_bias.rs`).
 static mut KEY_BIAS: i32 = 0;
+/// Key offset for the tram car's faces while the eye is inside the car: the car is
+/// then the nearest surface at every pixel it covers, but a big world cell below
+/// it (the station floor seen through the opening) can have the smaller mean
+/// depth key and paint over the car floor. Zero outside the car pass.
+static mut TRAM_CAR_KEY_BIAS: i32 = 0;
+/// Buckets (four world units each) the car sorts nearer by while the eye is inside it.
+const TRAM_CAR_KEY_NEAR: i32 = 20;
 
 /// Patch faces (the cook's big tessellated floors and walls) draw this many buckets farther
 /// than their depth key says: everything cooked as a detail face, brush entity or studio
@@ -37787,7 +37880,7 @@ unsafe fn emit_submodel_face(
     token: u16,
     np: &mut usize,
 ) {
-    KEY_BIAS = 0;
+    KEY_BIAS = TRAM_CAR_KEY_BIAS;
     #[cfg(feature = "order-trace")]
     order_trace::set_face(4, f, m.face_bounds(f).1);
     // The caller establishes the complete policy atomically before entering
@@ -38676,6 +38769,26 @@ unsafe fn emit_patch_general(
     outcome: quad_core::Outcome,
     counts: &mut WorldCounters,
 ) {
+    if outcome == quad_core::Outcome::Culled {
+        // Both triangles face away: the fallback drew nothing.
+        // The old path, as below for a rejected patch (no recursion: the stack analysis
+        // refuses one).
+        #[cfg(feature = "draw-check")]
+        tri_core::check::patch_pair(
+            cx,
+            || {
+                let mut corners = [map::PackedLoopVert::EMPTY; 4];
+                (*(*cx).m).patch_corners(first, &mut corners);
+                emit_patch_fallback(cx, &corners, &mut WorldCounters::new(), 3);
+            },
+            || {},
+        );
+        counts.note_emitted(2);
+        return;
+    }
+    // A bow-tie or zero-area patch: the fallback's two triangles, or only the one facing the eye.
+    let halves = WORLD_QUAD_HALVES;
+    WORLD_QUAD_HALVES = 3;
     let mut corners = [map::PackedLoopVert::EMPTY; 4];
     let blocked_edges = (*(*cx).m).patch_corners(first, &mut corners);
     #[cfg(feature = "seam-census")]
@@ -38690,17 +38803,29 @@ unsafe fn emit_patch_general(
         emit_patch_triangle(cx, &corners, counts);
         return;
     }
+    #[cfg(feature = "draw-check")]
+    if halves != 3 {
+        tri_core::check::patch_pair(
+            cx,
+            || emit_patch_fallback(cx, &corners, &mut WorldCounters::new(), 3),
+            || emit_patch_fallback(cx, &corners, &mut WorldCounters::new(), halves),
+        );
+        return;
+    }
     if outcome == quad_core::Outcome::General
         && try_emit_quad_ctx(cx, &corners, blocked_edges, first)
     {
         counts.note_emitted(2);
         return;
     }
+    if outcome == quad_core::Outcome::General {
+        quad_core::qf(13);
+    }
     #[cfg(feature = "seam-census")]
     {
         SEAM_CENSUS_TINT = SEAM_CENSUS_PATCH_FALLBACK;
     }
-    emit_patch_fallback(cx, &corners, counts);
+    emit_patch_fallback(cx, &corners, counts, halves);
 }
 
 /// A patch record marked as a triangle (an irregular seam fragment).
@@ -38740,6 +38865,7 @@ unsafe fn emit_patch_fallback(
     cx: *const QuadCtx,
     corners: &[map::PackedLoopVert; 4],
     counts: &mut WorldCounters,
+    halves: u8,
 ) {
     let QuadCtx {
         packets,
@@ -38752,6 +38878,7 @@ unsafe fn emit_patch_fallback(
     } = cx.read();
     let (packets, m, np, nq) = (&mut *packets, &*m, &mut *np, &mut *nq);
     let affine_face = 0u8;
+    quad_core::qf(8);
     // Near plane or guard band only: keep the quad and split it once.
     if WORLD_QUAD_SOFT_SPLIT
         && WORLD_QUAD_NEEDS_SOFT_SPLIT
@@ -38766,6 +38893,7 @@ unsafe fn emit_patch_fallback(
             SOFT_SPLIT_TARGET_SPAN_PX,
         )
     {
+        quad_core::qf(9);
         counts.note_emitted(2);
         return;
     }
@@ -38773,9 +38901,14 @@ unsafe fn emit_patch_fallback(
         && WORLD_QUAD_DEPTH_SPLIT
         && emit_depth_split_quad(packets, m, tex, corners, frame, nq)
     {
+        quad_core::qf(10);
         counts.note_emitted(2);
         return;
     }
+    if WORLD_QUAD_DEPTH_SPLIT {
+        quad_core::qf(11);
+    }
+    quad_core::qf(12);
     // Bow-tie or local-depth rejection: preserve the exact two hardware
     // triangles represented by `[a,b,c,d]`.
     let first = map::RenderTri {
@@ -38790,8 +38923,12 @@ unsafe fn emit_patch_fallback(
         uv_words: [corners[0].uv, corners[3].uv, corners[2].uv],
         rgb: [corners[0].rgb, corners[3].rgb, corners[2].rgb],
     };
-    emit_world_loop_tri(packets, m, &first, frame, np, counts, affine_face);
-    emit_world_loop_tri(packets, m, &second, frame, np, counts, affine_face);
+    if halves & 1 != 0 {
+        emit_world_loop_tri(packets, m, &first, frame, np, counts, affine_face);
+    }
+    if halves & 2 != 0 {
+        emit_world_loop_tri(packets, m, &second, frame, np, counts, affine_face);
+    }
 }
 
 unsafe fn emit_world_face(
@@ -44046,6 +44183,8 @@ fn play_load_world(
     #[cfg(feature = "route-follow")] follower: &mut route_follow::Follower,
 ) -> Option<LoadedWorld> {
     draw_next_loading_screen(fb);
+    // "Loading" on the next idle call (`loading_word_idle`), which hands the hook back.
+    cdstream::set_idle_hook(Some(loading_word_idle));
     loadmark::mark(loadmark::at::TEX_READ);
     let tex_bytes =
         unsafe { radio::upload(launch.room_id, streamed_map_bytes(tex_len)).unwrap_or(&[]) };
@@ -44269,6 +44408,7 @@ fn play_load_world(
         TRAM_CACHE_VALID = false;
         TRAM_CACHE_BUILDING = false;
         TRAM_TRI_CAP = DepthBuffer::triangle_capacity(m.vertex_count());
+        TRAM_QUAD0 = TRAM_DEPTH_QUAD0;
         TRAM_TRI_COUNT = 0;
         TRAM_QUAD_COUNT = 0;
         WORLD_BAND_STATE = WORLD_BAND_NEEDS;
@@ -44360,6 +44500,18 @@ fn play_load_world(
         VM_CACHED_CHUNK_WORDS = 0;
         VM_CACHED_CHUNK_BYTES = 0;
         VM_TAIL_READY = vm_tail_capacity_words() >= VM_TAIL_NEED_WORDS;
+        // A ride map keeps the tram's packet cache in the face region's spare top (see
+        // `tram_quad`). A store with words left means the tail reaches past that spare.
+        if m.tram_submodel > 0
+            && vm_store_words() > 0
+            && FACE_REGION_WORDS.saturating_sub(FACE_USED_WORDS) >= TRAM_TAIL_NEED_WORDS
+        {
+            TRAM_QUAD0 = arena_ptr()
+                .add(ARENA_WORDS - FACE_USED_WORDS)
+                .cast::<tram_packets::Quad>()
+                .sub(tram_packets::QUADS);
+            TRAM_TRI_CAP = TRAM_TAIL_TRIS;
+        }
         (*core::ptr::addr_of_mut!(VM_STORE)).reset(vm_store_words());
         prime_crowbar(&mut stream_chunks, &mut stream_bytes, &mut stream_sectors);
         LOAD_ALIAS_ROOM = u32::MAX;
@@ -44372,6 +44524,10 @@ fn play_load_world(
     telemetry::counter(telemetry::counter::CD_WORLD_PACK_STATUS, 1);
     telemetry::task_end(telemetry::task::FIXED_UPDATE);
     loadmark::mark(loadmark::at::LOADED);
+    // The idle hook points into this overlay until its first call; give it back before leaving.
+    if unsafe { !LOADING_FB.is_null() } {
+        cdstream::set_idle_hook(Some(loading_idle_core));
+    }
     Some(LoadedWorld {
         m,
         nents,
@@ -44379,6 +44535,68 @@ fn play_load_world(
         has_pushables,
         landmark_found,
     })
+}
+
+// "Loading" beside the loading strip's square, on one black plate with it (x 218 to 308, y 204
+// to 228), in the title menu's 8x16 face laid out by its ink (menu.rs `prop_step`) and the pause
+// menu's amber, over whatever the screen holds: the title menu, a level's last frame (the boot's
+// black has it from the intro program). One GP0 dot a lit pixel, so it needs nothing in VRAM. It
+// is drawn once a load, on the first call of the CD idle hook after the map's load overlay is in:
+// the drive is busy then and the CPU only waiting, so the load does not wait for it, and it lives
+// in the load overlay, off the resident image. The strip's later redraws touch only the square,
+// so the word stays.
+/// The word itself, beside its code in the load overlay.
+#[link_section = ".rodata.overlay.load.loading_word"]
+static LOADING_WORD: [u8; 7] = *b"Loading";
+
+#[inline(never)]
+#[optimize(size)]
+#[link_section = ".text.overlay.load.loading_word_idle"]
+extern "C" fn loading_word_idle() {
+    cdstream::set_idle_hook(Some(loading_idle_core));
+    // SAFETY: the hook runs only between `begin_loading` and `end_loading`.
+    let fb = unsafe { &*LOADING_FB };
+    let back = fb.draw_origin().1 as u32;
+    let mut y0 = fb.display_origin().1 as u32;
+    let rows = psx_font::fonts::BASIC_8X16.bitmap.as_ptr();
+    loop {
+        // GP0(E6h) mask bits off, GP0(E3h..E5h) this buffer's draw area and offset, the plate.
+        psx_loading::Sink::packet(
+            &mut psx_loading::Gp0,
+            &[
+                0xE600_0000,
+                0xE300_0000 | y0 << 10,
+                0xE400_0000 | (y0 + 239) << 10 | 319,
+                0xE500_0000 | y0 << 11,
+            ],
+        );
+        psx_loading::rect(&mut psx_loading::Gp0, 218, 204, 90, 24, psx_loading::Rgb(0, 0, 0));
+        let mut pen = 226i16;
+        for &ch in &LOADING_WORD {
+            let (x, next) = menu::prop_step(pen, ch);
+            let mut row = 0i16;
+            while row < 16 {
+                // SAFETY: the font has 128 glyphs of 16 rows and `ch` is ASCII.
+                let mut bits = unsafe { *rows.add(ch as usize * 16 + row as usize) };
+                let mut c = x;
+                while bits != 0 {
+                    if bits & 0x80 != 0 {
+                        let amber = psx_loading::Rgb(255, 170, 0);
+                        psx_loading::rect(&mut psx_loading::Gp0, c, 209 + row, 1, 1, amber);
+                    }
+                    bits <<= 1;
+                    c += 1;
+                }
+                row += 1;
+            }
+            pen = next;
+        }
+        if y0 == back {
+            break;
+        }
+        y0 = back;
+    }
+    loading_idle();
 }
 
 /// Resolve the player's arrival after the texture chunk has installed the load
@@ -48678,6 +48896,15 @@ fn play(
                     // world visibility bits after world emission and compute
                     // each tram-local facing verdict once per group.
                     clear_group_bits(group_seen);
+                    TRAM_CAR_KEY_BIAS = if tram_eye[0].abs() < 140
+                        && tram_eye[2].abs() < 62
+                        && tram_eye[1] > 7
+                        && tram_eye[1] < 120
+                    {
+                        -TRAM_CAR_KEY_NEAR
+                    } else {
+                        0
+                    };
                     for f in ff..ff + nf {
                         set_emit_face(&m, f, 0);
                         let (first, cnt) = m.face_tris(f);
@@ -48707,6 +48934,7 @@ fn play(
                             &mut np,
                         );
                     }
+                    TRAM_CAR_KEY_BIAS = 0;
                     reset_emit_policy();
                     TRAM_CACHE_BUILDING = false;
                     if TRAM_CACHE_OVERFLOW {

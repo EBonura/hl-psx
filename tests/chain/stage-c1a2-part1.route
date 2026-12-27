@@ -67,6 +67,11 @@ map c1a2 next x
   10
   @checkpoint grate
   @weapon crowbar
+  # @weapon waits for the crowbar's model, which streams from the disc and goes live on whichever tick the drive's
+  # last sector meets (527 or 528, by the frame times), then rests its fixed deploy. Start the walk on a fixed tick
+  # so the room's headcrabs meet the player at the same moment on every build: one tick earlier the ledge crab
+  # bites three times and the charger (40 juice) tops out at 97.
+  @wait expr="u16(SIM_NOW) >= 543" timeout=60
   @face 4005 right
   @hold f60 until y>=-607 timeout=40
   10

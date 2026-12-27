@@ -79,10 +79,15 @@ name = "hl-format"
 version = "0.1.0"
 
 [[package]]
+name = "hl-lz4hc"
+version = "0.1.0"
+
+[[package]]
 name = "hl-psx-build"
 version = "0.2.0"
 dependencies = [
  "hl-format",
+ "hl-lz4hc",
  "lz4_flex",
  "psoxide-link",
  "psx-library",

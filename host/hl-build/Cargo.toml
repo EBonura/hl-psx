@@ -18,11 +18,14 @@ path = "main.rs"
 
 [dependencies]
 hl-format = { path = "../../shared/hl-format" }
+hl-lz4hc = { path = "../../shared/hl-lz4hc" }
 # Host SDK crates and the SDK component lock must resolve the same revision.
 # The build driver hydrates SDK, emulator and editor paths from components.lock.json.
 psoxide-link = { git = "https://github.com/EBonura/PSoXide.git", rev = "f5083654f5799108e90db0a159d60a50fdbc533f" }
 psx-library = { git = "https://github.com/EBonura/PSoXide.git", rev = "f5083654f5799108e90db0a159d60a50fdbc533f" }
 psx-pack = { git = "https://github.com/EBonura/PSoXide.git", rev = "f5083654f5799108e90db0a159d60a50fdbc533f" }
+# The fast encoder stays as the fallback for model chunks whose shortest-path
+# block does not decode in place within their arena (encode_world_pack_chunk).
 lz4_flex = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

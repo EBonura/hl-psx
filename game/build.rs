@@ -47,7 +47,10 @@ const FALLBACK_MODEL_WORDS: usize = 24_576;
 /// (whole sectors; the link asserts the overlay fits).
 /// The options reader and restore code now run here too. One more
 /// sector moves the art within the idle world arena without growing it.
-const MENU_OVERLAY_BYTES: usize = 0x4800;
+/// The menu's own text (hints, credits, screen titles) lives here too now
+/// instead of in resident .rodata, and its typography code with it: two
+/// sectors more, read once per menu entry.
+const MENU_OVERLAY_BYTES: usize = 0x5800;
 /// Bytes at the top of RAM, under the 256 B handoff block at 0x801FFF00, that the resident scene
 /// core's window takes: psx-scene-abi's CORE_WINDOW (0x801FDF00..0x801FFF00).
 const CORE_WINDOW: u32 = 0x2000;
@@ -626,13 +629,14 @@ fn round_up(value: usize, step: usize) -> usize {
 }
 
 /// Minimum byte capacity in which the SDK's tail-staged decoder accepts the
-/// exact LZ4 stream mkisopsx will write, plus a small non-format guard. Success
+/// exact LZ4 stream the builder writes (host/hl-build `encode_world_pack_chunk`,
+/// the shortest-path encoder), plus a small non-format guard. Success
 /// is monotonic as the staged source moves farther above the output, so a
 /// binary search avoids baking a conservative worst-case overlap allowance
 /// into two megabytes of console RAM.
 fn packed_map_capacity(raw: &[u8]) -> usize {
     const GUARD_BYTES: usize = 64;
-    let comp = lz4_flex::block::compress(raw);
+    let comp = hl_lz4hc::compress_hc(raw);
     if comp.len() + 8 >= raw.len() {
         return raw.len() + GUARD_BYTES;
     }
@@ -863,7 +867,7 @@ fn scan_room_budget(
         );
     }
 
-    // These chunk families are also HLZC-compressed by mkisopsx and staged in
+    // These chunk families are also HLZC-compressed by the builder and staged in
     // MAP_BUF before the resident world chunk replaces them. Model chunks use
     // MODEL_BUF and have ids below the packer's compression threshold.
     for relative in ["data/sfx", "data/voices", "data/sprites"] {

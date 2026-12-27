@@ -1,80 +1,80 @@
-# psoxide-pgo source: d2a9203b9df25dcdc350afc72c82b831f40753f7
+# psoxide-pgo source: 98e19faa508cc1166fd2c17d7e7927cc6f8820a5
 # psoxide-pgo file: ab4c406a8e59306d377600c41d3e038a054dc460 game/src/env_blood.rs
 # psoxide-pgo file: 8c7a10958f4d081d8a9e1c2be82cae70f044d50f game/src/env_bubbles.rs
 # psoxide-pgo file: 575ac7dd6a158c6ca20267198ddce7aef217c7dc game/src/env_funnel.rs
 # psoxide-pgo file: c2cadabf76833a4e2d5875b7d48e9d23cbf806e0 game/src/env_funnel_fx.rs
 # psoxide-pgo file: 68da5a0d194ae8ff0265ea4253645734b52f2379 game/src/hev.rs
 # psoxide-pgo file: 22ecfe92a1c86d606412e454052e1f0165bdb5a4 game/src/logic_state.rs
-# psoxide-pgo file: 090c5d57771d91c6c9e8a031aca7571831b29770 game/src/main.rs
-# psoxide-pgo file: b47b7afd4021b46e77d776c7fc0df4c1eb1c9403 game/src/map.rs
+# psoxide-pgo file: 9981a70b354ed4d3463d91aa86d64e02f79d05b9 game/src/main.rs
+# psoxide-pgo file: e1df12039167eb1f0c87c83f320d815cfacb8fe9 game/src/map.rs
 # psoxide-pgo file: 82cc11a8a58439ceaa715f7598447a289a276664 game/src/mapsnap.rs
 # psoxide-pgo file: b3e533c2b9f21028fbda8b22954c7ce4dc8487e3 game/src/monster_voice.rs
-# psoxide-pgo file: 0579daf8c4af6e505baa372ccfbd9686812855fc game/src/phys.rs
+# psoxide-pgo file: c8b7c911954e59160eba2cfcd21f9e6cb3af4894 game/src/phys.rs
 # psoxide-pgo file: 8a70ecb51cad7a9e8a56490e5a61c5bc87914e4f game/src/player_rules.rs
 # psoxide-pgo file: c8201c1bcad8d6a9a57f73f14cec51b6c33305f0 game/src/render.rs
-# psoxide-pgo file: fadaa231364864a238ca7883664ef0cf78dbdd74 game/src/settings.rs
+# psoxide-pgo file: 5dd277d56663fecd75e102cbac940614a3a2da8c game/src/settings.rs
 # psoxide-pgo file: 6a51df80d3aabe0df38ed57a46dff49b419177ae game/src/sfx.rs
 # psoxide-pgo file: a1bd6b81e220acaeee87a47d4275569319eadb81 game/src/species.rs
 # psoxide-pgo file: e03e8244aec6ac189cad7925fba365fe7c6ea153 game/src/sprite.rs
 # psoxide-pgo file: 6e83e72dc4957b27ef8a1469f419d0d2c623da0e game/src/tram_logic.rs
-# psoxide-pgo file: 5537fd3688d650c9afbfc6e5e102ea9c699cdb59 game/src/tri_core.rs
+# psoxide-pgo file: 7916689bd37a1402c89888b208c1e5420a6b8251 game/src/tri_core.rs
 # psoxide-pgo file: 7bd1119a8acf851fde7e334076db2b54c7441e18 game/src/vram.rs
 # psoxide-pgo file: 4771f622892287b48c584c9e4e1fefe3a4cb4388 game/src/weaponbox.rs
-# psoxide-pgo func: 26436 26437 6 <hl_psx::Arsenal>::any_weapon
-# psoxide-pgo func: 26470 26471 6 <hl_psx::Arsenal>::clip_display
-# psoxide-pgo func: 26442 26443 6 <hl_psx::Arsenal>::def
-# psoxide-pgo func: 26321 26322 6 <hl_psx::Arsenal>::new
-# psoxide-pgo func: 26446 26447 6 <hl_psx::Arsenal>::owns
-# psoxide-pgo func: 26475 26476 6 <hl_psx::Arsenal>::reserve_display
-# psoxide-pgo func: 26503 26569 6 <hl_psx::Arsenal>::tick
-# psoxide-pgo func: 17755 17756 6 <hl_psx::CameraVisibility>::actor_bounds
-# psoxide-pgo func: 17724 17741 6 <hl_psx::CameraVisibility>::box_bounds
-# psoxide-pgo func: 17725 17728 6 <hl_psx::CameraVisibility>::box_bounds::{closure#0} @hl_psx
-# psoxide-pgo func: 17750 17751 6 <hl_psx::CameraVisibility>::known_leaf
-# psoxide-pgo func: 17745 17746 6 <hl_psx::CameraVisibility>::leaf
-# psoxide-pgo func: 17680 17684 6 <hl_psx::CameraVisibility>::view_center
-# psoxide-pgo func: 17689 17690 6 <hl_psx::CameraVisibility>::view_sphere
-# psoxide-pgo func: 17699 17701 6 <hl_psx::CameraVisibility>::world_sphere_gte
-# psoxide-pgo func: 3990 3993 6 <hl_psx::EmitPolicy>::for_face
-# psoxide-pgo func: 3965 3981 6 <hl_psx::EmitPolicy>::from_surface
-# psoxide-pgo func: 4026 4027 6 <hl_psx::EmitPolicy>::tram_grid
-# psoxide-pgo func: 4006 4007 6 <hl_psx::EmitPolicy>::wave
-# psoxide-pgo func: 4052 4053 6 <hl_psx::EmitPolicy>::with_far_key
-# psoxide-pgo func: 4041 4045 6 <hl_psx::EmitPolicy>::with_local_depth
-# psoxide-pgo func: 4062 4063 6 <hl_psx::EmitPolicy>::with_tram_grid
-# psoxide-pgo func: 4032 4033 6 <hl_psx::EmitPolicy>::with_underwater_blend
-# psoxide-pgo func: 37335 37369 6 <hl_psx::SplitWalk as psx_rt::scratchpad::StackEntry>::enter
-# psoxide-pgo func: 3405 3405 6 <hl_psx::WorldProjectionKey as core::cmp::PartialEq>::eq
+# psoxide-pgo func: 26500 26501 6 <hl_psx::Arsenal>::any_weapon
+# psoxide-pgo func: 26534 26535 6 <hl_psx::Arsenal>::clip_display
+# psoxide-pgo func: 26506 26507 6 <hl_psx::Arsenal>::def
+# psoxide-pgo func: 26385 26386 6 <hl_psx::Arsenal>::new
+# psoxide-pgo func: 26510 26511 6 <hl_psx::Arsenal>::owns
+# psoxide-pgo func: 26539 26540 6 <hl_psx::Arsenal>::reserve_display
+# psoxide-pgo func: 26567 26633 6 <hl_psx::Arsenal>::tick
+# psoxide-pgo func: 17795 17796 6 <hl_psx::CameraVisibility>::actor_bounds
+# psoxide-pgo func: 17764 17781 6 <hl_psx::CameraVisibility>::box_bounds
+# psoxide-pgo func: 17765 17768 6 <hl_psx::CameraVisibility>::box_bounds::{closure#0} @hl_psx
+# psoxide-pgo func: 17790 17791 6 <hl_psx::CameraVisibility>::known_leaf
+# psoxide-pgo func: 17785 17786 6 <hl_psx::CameraVisibility>::leaf
+# psoxide-pgo func: 17720 17724 6 <hl_psx::CameraVisibility>::view_center
+# psoxide-pgo func: 17729 17730 6 <hl_psx::CameraVisibility>::view_sphere
+# psoxide-pgo func: 17739 17741 6 <hl_psx::CameraVisibility>::world_sphere_gte
+# psoxide-pgo func: 4008 4011 6 <hl_psx::EmitPolicy>::for_face
+# psoxide-pgo func: 3983 3999 6 <hl_psx::EmitPolicy>::from_surface
+# psoxide-pgo func: 4044 4045 6 <hl_psx::EmitPolicy>::tram_grid
+# psoxide-pgo func: 4024 4025 6 <hl_psx::EmitPolicy>::wave
+# psoxide-pgo func: 4070 4071 6 <hl_psx::EmitPolicy>::with_far_key
+# psoxide-pgo func: 4059 4063 6 <hl_psx::EmitPolicy>::with_local_depth
+# psoxide-pgo func: 4080 4081 6 <hl_psx::EmitPolicy>::with_tram_grid
+# psoxide-pgo func: 4050 4051 6 <hl_psx::EmitPolicy>::with_underwater_blend
+# psoxide-pgo func: 37428 37462 6 <hl_psx::SplitWalk as psx_rt::scratchpad::StackEntry>::enter
+# psoxide-pgo func: 3423 3423 6 <hl_psx::WorldProjectionKey as core::cmp::PartialEq>::eq
 # psoxide-pgo func: 51 55 1 <hl_psx::env_bubbles::Scheduler>::tick
 # psoxide-pgo func: 116 122 2 <hl_psx::env_funnel::Burst>::advance
 # psoxide-pgo func: 119 120 4 <hl_psx::hev::Suit>::clear_queue
-# psoxide-pgo func: 1999 2010 7 <hl_psx::map::Map>::apply_dynamic_loop_light
+# psoxide-pgo func: 2008 2019 7 <hl_psx::map::Map>::apply_dynamic_loop_light
 # psoxide-pgo func: 1589 1591 7 <hl_psx::map::Map>::clipnode
-# psoxide-pgo func: 2519 2521 7 <hl_psx::map::Map>::cooked_group_plane
-# psoxide-pgo func: 2968 2969 7 <hl_psx::map::Map>::dynamic_loop_active
-# psoxide-pgo func: 2728 2745 7 <hl_psx::map::Map>::face_bounds
-# psoxide-pgo func: 2594 2595 7 <hl_psx::map::Map>::face_group
-# psoxide-pgo func: 2816 2821 7 <hl_psx::map::Map>::face_is_loop
-# psoxide-pgo func: 2891 2896 7 <hl_psx::map::Map>::face_liquid
-# psoxide-pgo func: 2589 2590 7 <hl_psx::map::Map>::face_plane_cooked
-# psoxide-pgo func: 2915 2920 7 <hl_psx::map::Map>::face_tex
-# psoxide-pgo func: 2905 2906 7 <hl_psx::map::Map>::face_translucent
-# psoxide-pgo func: 2800 2804 7 <hl_psx::map::Map>::face_tris
+# psoxide-pgo func: 2528 2530 7 <hl_psx::map::Map>::cooked_group_plane
+# psoxide-pgo func: 2977 2978 7 <hl_psx::map::Map>::dynamic_loop_active
+# psoxide-pgo func: 2737 2754 7 <hl_psx::map::Map>::face_bounds
+# psoxide-pgo func: 2603 2604 7 <hl_psx::map::Map>::face_group
+# psoxide-pgo func: 2825 2830 7 <hl_psx::map::Map>::face_is_loop
+# psoxide-pgo func: 2900 2905 7 <hl_psx::map::Map>::face_liquid
+# psoxide-pgo func: 2598 2599 7 <hl_psx::map::Map>::face_plane_cooked
+# psoxide-pgo func: 2924 2929 7 <hl_psx::map::Map>::face_tex
+# psoxide-pgo func: 2914 2915 7 <hl_psx::map::Map>::face_translucent
+# psoxide-pgo func: 2809 2813 7 <hl_psx::map::Map>::face_tris
 # psoxide-pgo func: 1722 1727 7 <hl_psx::map::Map>::l5_decal_count
-# psoxide-pgo func: 2482 2489 7 <hl_psx::map::Map>::leaf_liquid
+# psoxide-pgo func: 2491 2498 7 <hl_psx::map::Map>::leaf_liquid
 # psoxide-pgo func: 1443 1470 7 <hl_psx::map::Map>::logic
-# psoxide-pgo func: 3024 3039 7 <hl_psx::map::Map>::loop_corners4
-# psoxide-pgo func: 3109 3122 7 <hl_psx::map::Map>::loop_render_tri
-# psoxide-pgo func: 2976 2978 7 <hl_psx::map::Map>::loop_vert
-# psoxide-pgo func: 2938 2960 7 <hl_psx::map::Map>::loop_vert_static
-# psoxide-pgo func: 2925 2926 7 <hl_psx::map::Map>::loopvert_o
-# psoxide-pgo func: 2461 2463 7 <hl_psx::map::Map>::paired_pvs
-# psoxide-pgo func: 2987 2988 7 <hl_psx::map::Map>::patch_subdiv_active
-# psoxide-pgo func: 2995 2996 7 <hl_psx::map::Map>::patch_undecided
+# psoxide-pgo func: 3033 3048 7 <hl_psx::map::Map>::loop_corners4
+# psoxide-pgo func: 3118 3131 7 <hl_psx::map::Map>::loop_render_tri
+# psoxide-pgo func: 2985 2987 7 <hl_psx::map::Map>::loop_vert
+# psoxide-pgo func: 2947 2969 7 <hl_psx::map::Map>::loop_vert_static
+# psoxide-pgo func: 2934 2935 7 <hl_psx::map::Map>::loopvert_o
+# psoxide-pgo func: 2470 2472 7 <hl_psx::map::Map>::paired_pvs
+# psoxide-pgo func: 2996 2997 7 <hl_psx::map::Map>::patch_subdiv_active
+# psoxide-pgo func: 3004 3005 7 <hl_psx::map::Map>::patch_undecided
 # psoxide-pgo func: 1185 1186 7 <hl_psx::map::Map>::prop_orientation
 # psoxide-pgo func: 1872 1877 7 <hl_psx::map::Map>::reset_dynamic_face
-# psoxide-pgo func: 3012 3020 7 <hl_psx::map::Map>::set_patch_subdiv_active
-# psoxide-pgo func: 3000 3008 7 <hl_psx::map::Map>::set_patch_undecided
+# psoxide-pgo func: 3021 3029 7 <hl_psx::map::Map>::set_patch_subdiv_active
+# psoxide-pgo func: 3009 3017 7 <hl_psx::map::Map>::set_patch_undecided
 # psoxide-pgo func: 1208 1218 7 <hl_psx::map::Map>::sprite_prop
 # psoxide-pgo func: 1313 1319 7 <hl_psx::map::Map>::submodel
 # psoxide-pgo func: 1695 1701 7 <hl_psx::map::Map>::tri_idx
@@ -83,69 +83,69 @@
 # psoxide-pgo func: 1650 1661 7 <hl_psx::map::Map>::vert
 # psoxide-pgo func: 1259 1260 7 <hl_psx::map::Map>::way_pass
 # psoxide-pgo func: 951 956 10 <hl_psx::phys::Mover>::pick
-# psoxide-pgo func: 3346 3350 10 <hl_psx::phys::Player>::clear_velocity
-# psoxide-pgo func: 3515 3516 10 <hl_psx::phys::Player>::half_height
-# psoxide-pgo func: 3357 3359 10 <hl_psx::phys::Player>::set_vertical_velocity
+# psoxide-pgo func: 3370 3374 10 <hl_psx::phys::Player>::clear_velocity
+# psoxide-pgo func: 3539 3540 10 <hl_psx::phys::Player>::half_height
+# psoxide-pgo func: 3381 3383 10 <hl_psx::phys::Player>::set_vertical_velocity
 # psoxide-pgo func: 109 205 18 <hl_psx::tri_core::TriCore as psx_rt::scratchpad::StackEntry>::enter
-# psoxide-pgo func: 42422 42430 6 hl_psx::account_streamed_chunk
-# psoxide-pgo func: 4902 4903 6 hl_psx::ai_reacquire
-# psoxide-pgo func: 7172 7177 6 hl_psx::aim_rotation
-# psoxide-pgo func: 8759 8760 6 hl_psx::axial_brush_angles_q8
-# psoxide-pgo func: 2343 2349 6 hl_psx::begin_loading
-# psoxide-pgo func: 33488 33489 6 hl_psx::cached_world_uv_words
-# psoxide-pgo func: 32697 32731 6 hl_psx::camera_leaf
-# psoxide-pgo func: 3576 3579 6 hl_psx::clear_group_bits
-# psoxide-pgo func: 25834 26070 6 hl_psx::collect_pickups
-# psoxide-pgo func: 25868 25868 6 hl_psx::collect_pickups::{closure#0} @hl_psx
-# psoxide-pgo func: 25872 25872 6 hl_psx::collect_pickups::{closure#1} @hl_psx
-# psoxide-pgo func: 25873 25873 6 hl_psx::collect_pickups::{closure#2} @hl_psx
-# psoxide-pgo func: 17434 17435 6 hl_psx::culled_gte
-# psoxide-pgo func: 26910 26930 6 hl_psx::decay_combat_fx
-# psoxide-pgo func: 12142 12143 6 hl_psx::door_auto_returns
-# psoxide-pgo func: 5463 5464 6 hl_psx::dot_plane
-# psoxide-pgo func: 39341 39556 6 hl_psx::draw_model
-# psoxide-pgo func: 2385 2387 6 hl_psx::draw_next_loading_screen
-# psoxide-pgo func: 41809 41992 6 hl_psx::draw_viewmodel
-# psoxide-pgo func: 41782 41802 6 hl_psx::draw_vm_tri
-# psoxide-pgo func: 4423 4427 6 hl_psx::emit_packet_of
-# psoxide-pgo func: 43069 43171 6 hl_psx::emit_pvs_entry
-# psoxide-pgo func: 43245 43272 6 hl_psx::emit_pvs_walk
-# psoxide-pgo func: 34031 34162 6 hl_psx::emit_soft_quad_split
-# psoxide-pgo func: 37781 37939 6 hl_psx::emit_submodel_face
-# psoxide-pgo func: 37825 37825 6 hl_psx::emit_submodel_face::{closure#2} @hl_psx
-# psoxide-pgo func: 37601 37617 6 hl_psx::emit_submodel_loop_tri
-# psoxide-pgo func: 37621 37638 6 hl_psx::emit_submodel_loop_tri_projected
-# psoxide-pgo func: 37556 37597 6 hl_psx::emit_submodel_tri
-# psoxide-pgo func: 38614 38667 6 hl_psx::emit_world_face_patches
-# psoxide-pgo func: 38069 38093 6 hl_psx::emit_world_loop_tri
-# psoxide-pgo func: 8647 8673 6 hl_psx::ent_draw_offset
-# psoxide-pgo func: 33223 33231 6 hl_psx::entity_uses_live_pvs
+# psoxide-pgo func: 42559 42567 6 hl_psx::account_streamed_chunk
+# psoxide-pgo func: 4924 4925 6 hl_psx::ai_reacquire
+# psoxide-pgo func: 7202 7207 6 hl_psx::aim_rotation
+# psoxide-pgo func: 8789 8790 6 hl_psx::axial_brush_angles_q8
+# psoxide-pgo func: 2366 2372 6 hl_psx::begin_loading
+# psoxide-pgo func: 33581 33582 6 hl_psx::cached_world_uv_words
+# psoxide-pgo func: 32790 32824 6 hl_psx::camera_leaf
+# psoxide-pgo func: 3594 3597 6 hl_psx::clear_group_bits
+# psoxide-pgo func: 25898 26134 6 hl_psx::collect_pickups
+# psoxide-pgo func: 25932 25932 6 hl_psx::collect_pickups::{closure#0} @hl_psx
+# psoxide-pgo func: 25936 25936 6 hl_psx::collect_pickups::{closure#1} @hl_psx
+# psoxide-pgo func: 25937 25937 6 hl_psx::collect_pickups::{closure#2} @hl_psx
+# psoxide-pgo func: 17474 17475 6 hl_psx::culled_gte
+# psoxide-pgo func: 26974 26994 6 hl_psx::decay_combat_fx
+# psoxide-pgo func: 12172 12173 6 hl_psx::door_auto_returns
+# psoxide-pgo func: 5485 5486 6 hl_psx::dot_plane
+# psoxide-pgo func: 39478 39693 6 hl_psx::draw_model
+# psoxide-pgo func: 2408 2410 6 hl_psx::draw_next_loading_screen
+# psoxide-pgo func: 41946 42129 6 hl_psx::draw_viewmodel
+# psoxide-pgo func: 41919 41939 6 hl_psx::draw_vm_tri
+# psoxide-pgo func: 4445 4449 6 hl_psx::emit_packet_of
+# psoxide-pgo func: 43206 43308 6 hl_psx::emit_pvs_entry
+# psoxide-pgo func: 43382 43409 6 hl_psx::emit_pvs_walk
+# psoxide-pgo func: 34124 34255 6 hl_psx::emit_soft_quad_split
+# psoxide-pgo func: 37874 38032 6 hl_psx::emit_submodel_face
+# psoxide-pgo func: 37918 37918 6 hl_psx::emit_submodel_face::{closure#2} @hl_psx
+# psoxide-pgo func: 37694 37710 6 hl_psx::emit_submodel_loop_tri
+# psoxide-pgo func: 37714 37731 6 hl_psx::emit_submodel_loop_tri_projected
+# psoxide-pgo func: 37649 37690 6 hl_psx::emit_submodel_tri
+# psoxide-pgo func: 38707 38760 6 hl_psx::emit_world_face_patches
+# psoxide-pgo func: 38162 38186 6 hl_psx::emit_world_loop_tri
+# psoxide-pgo func: 8677 8703 6 hl_psx::ent_draw_offset
+# psoxide-pgo func: 33316 33324 6 hl_psx::entity_uses_live_pvs
 # psoxide-pgo func: 53 54 0 hl_psx::env_blood::advance_lifetime
 # psoxide-pgo func: 61 63 1 hl_psx::env_bubbles::advance_position
 # psoxide-pgo func: 43 47 3 hl_psx::env_funnel_fx::tick
-# psoxide-pgo func: 8705 8723 6 hl_psx::fan_angle_q12
-# psoxide-pgo func: 8823 8825 6 hl_psx::fan_collision_disabled
-# psoxide-pgo func: 8688 8693 6 hl_psx::fan_logic_index
-# psoxide-pgo func: 8727 8734 6 hl_psx::fan_rotation
+# psoxide-pgo func: 8735 8753 6 hl_psx::fan_angle_q12
+# psoxide-pgo func: 8853 8855 6 hl_psx::fan_collision_disabled
+# psoxide-pgo func: 8718 8723 6 hl_psx::fan_logic_index
+# psoxide-pgo func: 8757 8764 6 hl_psx::fan_rotation
 # psoxide-pgo func: 1567 1605 6 hl_psx::finish_deferred_overlays
 # psoxide-pgo func: 1572 1572 6 hl_psx::finish_deferred_overlays::{closure#0} @hl_psx
 # psoxide-pgo func: 1577 1578 6 hl_psx::finish_deferred_overlays::{closure#1} @hl_psx
 # psoxide-pgo func: 1600 1600 6 hl_psx::finish_deferred_overlays::{closure#2} @hl_psx
-# psoxide-pgo func: 36274 36284 6 hl_psx::finish_world_affine_candidates
-# psoxide-pgo func: 37031 37061 6 hl_psx::flashlight_model_shade
-# psoxide-pgo func: 35256 35274 6 hl_psx::fog_rgb_word_no_flash
-# psoxide-pgo func: 35620 35627 6 hl_psx::fog_world_rgb
+# psoxide-pgo func: 36367 36377 6 hl_psx::finish_world_affine_candidates
+# psoxide-pgo func: 37124 37154 6 hl_psx::flashlight_model_shade
+# psoxide-pgo func: 35349 35367 6 hl_psx::fog_rgb_word_no_flash
+# psoxide-pgo func: 35713 35720 6 hl_psx::fog_world_rgb
 # psoxide-pgo func: 326 327 4 hl_psx::hev::actor_kind
 # psoxide-pgo func: 273 274 4 hl_psx::hev::set_kind
-# psoxide-pgo func: 3360 3365 6 hl_psx::invalidate_weapon_tri_cache
-# psoxide-pgo func: 37738 37751 6 hl_psx::is_intro_tram_floor_quad
-# psoxide-pgo func: 8196 8227 6 hl_psx::ladder_touch
-# psoxide-pgo func: 42542 42551 6 hl_psx::load_accounted_map_chunk
-# psoxide-pgo func: 42468 42469 6 hl_psx::load_streamed_chunk
-# psoxide-pgo func: 15149 15161 6 hl_psx::logic_fire_door_close_target
-# psoxide-pgo func: 10323 10327 6 hl_psx::logic_manager_has_pending_events
-# psoxide-pgo func: 15414 15702 6 hl_psx::logic_pre_tick
-# psoxide-pgo func: 15098 15145 6 hl_psx::logic_process_events
+# psoxide-pgo func: 3378 3383 6 hl_psx::invalidate_weapon_tri_cache
+# psoxide-pgo func: 37831 37844 6 hl_psx::is_intro_tram_floor_quad
+# psoxide-pgo func: 8226 8257 6 hl_psx::ladder_touch
+# psoxide-pgo func: 42679 42688 6 hl_psx::load_accounted_map_chunk
+# psoxide-pgo func: 42605 42606 6 hl_psx::load_streamed_chunk
+# psoxide-pgo func: 15189 15201 6 hl_psx::logic_fire_door_close_target
+# psoxide-pgo func: 10353 10357 6 hl_psx::logic_manager_has_pending_events
+# psoxide-pgo func: 15454 15742 6 hl_psx::logic_pre_tick
+# psoxide-pgo func: 15138 15185 6 hl_psx::logic_process_events
 # psoxide-pgo func: 515 517 5 hl_psx::logic_state::event_caller
 # psoxide-pgo func: 491 500 5 hl_psx::logic_state::event_meta
 # psoxide-pgo func: 1143 1144 5 hl_psx::logic_state::pack_pendulum_phase
@@ -155,11 +155,11 @@
 # psoxide-pgo func: 1212 1263 5 hl_psx::logic_state::pendulum_tick
 # psoxide-pgo func: 1046 1100 5 hl_psx::logic_state::rotating_tick
 # psoxide-pgo func: 1000 1001 5 hl_psx::logic_state::tick_reached
-# psoxide-pgo func: 10180 10185 6 hl_psx::logic_take_tracktrain_command
-# psoxide-pgo func: 15357 15369 6 hl_psx::logic_tick_pendulum
-# psoxide-pgo func: 15259 15299 6 hl_psx::logic_tick_rotating
-# psoxide-pgo func: 8052 8054 6 hl_psx::logic_valid_brush
-# psoxide-pgo func: 14256 14257 6 hl_psx::maker_delay
+# psoxide-pgo func: 10210 10215 6 hl_psx::logic_take_tracktrain_command
+# psoxide-pgo func: 15397 15409 6 hl_psx::logic_tick_pendulum
+# psoxide-pgo func: 15299 15339 6 hl_psx::logic_tick_rotating
+# psoxide-pgo func: 8082 8084 6 hl_psx::logic_valid_brush
+# psoxide-pgo func: 14286 14287 6 hl_psx::maker_delay
 # psoxide-pgo func: 128 129 7 hl_psx::map::rd_i16
 # psoxide-pgo func: 116 117 7 hl_psx::map::rd_i32
 # psoxide-pgo func: 122 124 7 hl_psx::map::rd_u16
@@ -169,23 +169,23 @@
 # psoxide-pgo func: 984 987 8 hl_psx::mapsnap::depart
 # psoxide-pgo func: 155 156 8 hl_psx::mapsnap::note_dims
 # psoxide-pgo func: 1299 1300 6 hl_psx::model_def
-# psoxide-pgo func: 5478 5479 6 hl_psx::model_local_scale
-# psoxide-pgo func: 5483 5485 6 hl_psx::model_local_scale_and_shift
-# psoxide-pgo func: 5469 5470 6 hl_psx::model_local_to_world_q12
+# psoxide-pgo func: 5500 5501 6 hl_psx::model_local_scale
+# psoxide-pgo func: 5505 5507 6 hl_psx::model_local_scale_and_shift
+# psoxide-pgo func: 5491 5492 6 hl_psx::model_local_to_world_q12
 # psoxide-pgo func: 335 336 6 hl_psx::model_ptr
-# psoxide-pgo func: 5502 5503 6 hl_psx::model_unscale_depth
+# psoxide-pgo func: 5524 5525 6 hl_psx::model_unscale_depth
 # psoxide-pgo func: 59 64 9 hl_psx::monster_voice::voiced
-# psoxide-pgo func: 36856 36893 6 hl_psx::native_affine_patch_mask
-# psoxide-pgo func: 33442 33452 6 hl_psx::next_proj_token
-# psoxide-pgo func: 37067 37078 6 hl_psx::off_display::<4> @hl_psx
+# psoxide-pgo func: 36949 36986 6 hl_psx::native_affine_patch_mask
+# psoxide-pgo func: 33535 33545 6 hl_psx::next_proj_token
+# psoxide-pgo func: 37160 37171 6 hl_psx::off_display::<4> @hl_psx
 # psoxide-pgo func: 646 661 6 hl_psx::outward_point
 # psoxide-pgo func: 647 647 6 hl_psx::outward_point::{closure#0} @hl_psx
-# psoxide-pgo func: 8782 8783 6 hl_psx::pendulum_accel_q19
-# psoxide-pgo func: 8794 8795 6 hl_psx::pendulum_angle_q12
-# psoxide-pgo func: 8829 8831 6 hl_psx::pendulum_collision_disabled
-# psoxide-pgo func: 8787 8788 6 hl_psx::pendulum_phase_q19
-# psoxide-pgo func: 8800 8807 6 hl_psx::pendulum_rotation
-# psoxide-pgo func: 15330 15335 6 hl_psx::pendulum_state
+# psoxide-pgo func: 8812 8813 6 hl_psx::pendulum_accel_q19
+# psoxide-pgo func: 8824 8825 6 hl_psx::pendulum_angle_q12
+# psoxide-pgo func: 8859 8861 6 hl_psx::pendulum_collision_disabled
+# psoxide-pgo func: 8817 8818 6 hl_psx::pendulum_phase_q19
+# psoxide-pgo func: 8830 8837 6 hl_psx::pendulum_rotation
+# psoxide-pgo func: 15370 15375 6 hl_psx::pendulum_state
 # psoxide-pgo func: 114 115 10 hl_psx::phys::axial_dot_q5
 # psoxide-pgo func: 257 267 10 hl_psx::phys::crossing_frac
 # psoxide-pgo func: 104 105 10 hl_psx::phys::dot_q5
@@ -193,57 +193,57 @@
 # psoxide-pgo func: 272 276 10 hl_psx::phys::lerp_q12
 # psoxide-pgo func: 1141 1142 10 hl_psx::phys::longjump_enabled
 # psoxide-pgo func: 1156 1171 10 hl_psx::phys::mover_bounds_center
-# psoxide-pgo func: 2762 2765 10 hl_psx::phys::mover_hull_clear
-# psoxide-pgo func: 2774 2781 10 hl_psx::phys::mover_may_hold
+# psoxide-pgo func: 2786 2789 10 hl_psx::phys::mover_hull_clear
+# psoxide-pgo func: 2798 2805 10 hl_psx::phys::mover_may_hold
 # psoxide-pgo func: 899 900 10 hl_psx::phys::mover_rotation_axis_tag
 # psoxide-pgo func: 119 128 10 hl_psx::phys::plane_delta
 # psoxide-pgo func: 134 139 10 hl_psx::phys::plane_normal
 # psoxide-pgo func: 146 156 10 hl_psx::phys::plane_normal_q12
 # psoxide-pgo func: 148 150 10 hl_psx::phys::plane_normal_q12::component
 # psoxide-pgo func: 371 486 10 hl_psx::phys::recurse
-# psoxide-pgo func: 2476 2529 10 hl_psx::phys::trace_all
-# psoxide-pgo func: 44491 49605 6 hl_psx::play
+# psoxide-pgo func: 2500 2553 10 hl_psx::phys::trace_all
+# psoxide-pgo func: 44709 49833 6 hl_psx::play
 # psoxide-pgo func: 352 353 11 hl_psx::player_rules::compass_fade
 # psoxide-pgo func: 250 256 11 hl_psx::player_rules::duck_window_next
 # psoxide-pgo func: 406 438 11 hl_psx::player_rules::step_tick
-# psoxide-pgo func: 25798 25809 6 hl_psx::player_touches_pickup
-# psoxide-pgo func: 33435 33439 6 hl_psx::proj_quad_verts
-# psoxide-pgo func: 33480 33483 6 hl_psx::proj_submodel_vert
-# psoxide-pgo func: 33425 33428 6 hl_psx::proj_vert
-# psoxide-pgo func: 39029 39127 6 hl_psx::project_hmd7_model_inner
-# psoxide-pgo func: 38925 38939 6 hl_psx::project_hmd7_triangle_words
-# psoxide-pgo func: 26875 26881 6 hl_psx::project_world_point
-# psoxide-pgo func: 5025 5026 6 hl_psx::prop_attack_cooldown
-# psoxide-pgo func: 5030 5032 6 hl_psx::prop_attack_cooldown_set
-# psoxide-pgo func: 5036 5039 6 hl_psx::prop_attack_cooldown_tick
+# psoxide-pgo func: 25862 25873 6 hl_psx::player_touches_pickup
+# psoxide-pgo func: 33528 33532 6 hl_psx::proj_quad_verts
+# psoxide-pgo func: 33573 33576 6 hl_psx::proj_submodel_vert
+# psoxide-pgo func: 33518 33521 6 hl_psx::proj_vert
+# psoxide-pgo func: 39166 39264 6 hl_psx::project_hmd7_model_inner
+# psoxide-pgo func: 39062 39076 6 hl_psx::project_hmd7_triangle_words
+# psoxide-pgo func: 26939 26945 6 hl_psx::project_world_point
+# psoxide-pgo func: 5047 5048 6 hl_psx::prop_attack_cooldown
+# psoxide-pgo func: 5052 5054 6 hl_psx::prop_attack_cooldown_set
+# psoxide-pgo func: 5058 5061 6 hl_psx::prop_attack_cooldown_tick
 # psoxide-pgo func: 1193 1207 6 hl_psx::prop_authored_tilt
 # psoxide-pgo func: 1170 1171 6 hl_psx::prop_body_value
-# psoxide-pgo func: 4885 4887 6 hl_psx::prop_hotlist_count
-# psoxide-pgo func: 18606 18607 6 hl_psx::prop_is_human
-# psoxide-pgo func: 18596 18597 6 hl_psx::prop_is_scientist
-# psoxide-pgo func: 16915 16922 6 hl_psx::prop_mouth_open
-# psoxide-pgo func: 18047 18053 6 hl_psx::prop_render_radius
-# psoxide-pgo func: 18510 18543 6 hl_psx::prop_render_transform
-# psoxide-pgo func: 5011 5012 6 hl_psx::prop_scientist_flag
-# psoxide-pgo func: 5016 5020 6 hl_psx::prop_scientist_set_flag
-# psoxide-pgo func: 33652 33662 6 hl_psx::push_tri_uv_words_packed
-# psoxide-pgo func: 32729 32730 6 hl_psx::pvs_cam_leaf_load
-# psoxide-pgo func: 22305 22308 6 hl_psx::pvs_entry_kind
-# psoxide-pgo func: 4314 4322 6 hl_psx::pvs_entry_sealed
-# psoxide-pgo func: 33134 33143 6 hl_psx::pvs_leaf_visible
+# psoxide-pgo func: 4907 4909 6 hl_psx::prop_hotlist_count
+# psoxide-pgo func: 18646 18647 6 hl_psx::prop_is_human
+# psoxide-pgo func: 18636 18637 6 hl_psx::prop_is_scientist
+# psoxide-pgo func: 16955 16962 6 hl_psx::prop_mouth_open
+# psoxide-pgo func: 18087 18093 6 hl_psx::prop_render_radius
+# psoxide-pgo func: 18550 18583 6 hl_psx::prop_render_transform
+# psoxide-pgo func: 5033 5034 6 hl_psx::prop_scientist_flag
+# psoxide-pgo func: 5038 5042 6 hl_psx::prop_scientist_set_flag
+# psoxide-pgo func: 33745 33755 6 hl_psx::push_tri_uv_words_packed
+# psoxide-pgo func: 32822 32823 6 hl_psx::pvs_cam_leaf_load
+# psoxide-pgo func: 22369 22372 6 hl_psx::pvs_entry_kind
+# psoxide-pgo func: 4332 4340 6 hl_psx::pvs_entry_sealed
+# psoxide-pgo func: 33227 33236 6 hl_psx::pvs_leaf_visible
 # psoxide-pgo func: 19 20 12 hl_psx::render::projection_h
-# psoxide-pgo func: 4124 4129 6 hl_psx::reset_emit_policy
-# psoxide-pgo func: 8811 8817 6 hl_psx::rotating_local_center
-# psoxide-pgo func: 15174 15179 6 hl_psx::rotating_state
-# psoxide-pgo func: 6448 6449 6 hl_psx::scale12
-# psoxide-pgo func: 6453 6454 6 hl_psx::scale12_vec
-# psoxide-pgo func: 3562 3564 6 hl_psx::scratch_bit
-# psoxide-pgo func: 3568 3572 6 hl_psx::scratch_bit_assign
-# psoxide-pgo func: 3043 3044 6 hl_psx::scratch_get
-# psoxide-pgo func: 3052 3057 6 hl_psx::scratch_set
-# psoxide-pgo func: 4100 4112 6 hl_psx::set_emit_cached_face
-# psoxide-pgo func: 4093 4096 6 hl_psx::set_emit_face
-# psoxide-pgo func: 33365 33367 6 hl_psx::set_view_fix
+# psoxide-pgo func: 4142 4147 6 hl_psx::reset_emit_policy
+# psoxide-pgo func: 8841 8847 6 hl_psx::rotating_local_center
+# psoxide-pgo func: 15214 15219 6 hl_psx::rotating_state
+# psoxide-pgo func: 6478 6479 6 hl_psx::scale12
+# psoxide-pgo func: 6483 6484 6 hl_psx::scale12_vec
+# psoxide-pgo func: 3580 3582 6 hl_psx::scratch_bit
+# psoxide-pgo func: 3586 3590 6 hl_psx::scratch_bit_assign
+# psoxide-pgo func: 3061 3062 6 hl_psx::scratch_get
+# psoxide-pgo func: 3070 3075 6 hl_psx::scratch_set
+# psoxide-pgo func: 4118 4130 6 hl_psx::set_emit_cached_face
+# psoxide-pgo func: 4111 4114 6 hl_psx::set_emit_face
+# psoxide-pgo func: 33458 33460 6 hl_psx::set_view_fix
 # psoxide-pgo func: 176 179 13 hl_psx::settings::apply_all
 # psoxide-pgo func: 167 172 13 hl_psx::settings::apply_audio
 # psoxide-pgo func: 160 162 13 hl_psx::settings::apply_display
@@ -256,67 +256,67 @@
 # psoxide-pgo func: 707 708 14 hl_psx::sfx::update_map_loops
 # psoxide-pgo func: 489 510 15 hl_psx::species::idle_think
 # psoxide-pgo func: 481 482 15 hl_psx::species::idle_thinks
-# psoxide-pgo func: 37219 37327 6 hl_psx::split_examine
-# psoxide-pgo func: 37236 37239 6 hl_psx::split_examine::{closure#0} @hl_psx
-# psoxide-pgo func: 37242 37248 6 hl_psx::split_examine::{closure#1} @hl_psx
-# psoxide-pgo func: 37304 37304 6 hl_psx::split_examine::{closure#2} @hl_psx
-# psoxide-pgo func: 37193 37194 6 hl_psx::split_level
+# psoxide-pgo func: 37312 37420 6 hl_psx::split_examine
+# psoxide-pgo func: 37329 37332 6 hl_psx::split_examine::{closure#0} @hl_psx
+# psoxide-pgo func: 37335 37341 6 hl_psx::split_examine::{closure#1} @hl_psx
+# psoxide-pgo func: 37397 37397 6 hl_psx::split_examine::{closure#2} @hl_psx
+# psoxide-pgo func: 37286 37287 6 hl_psx::split_level
 # psoxide-pgo func: 334 342 16 hl_psx::sprite::def
 # psoxide-pgo func: 329 330 16 hl_psx::sprite::n_sprites
-# psoxide-pgo func: 5130 5133 6 hl_psx::sprite_is_visible
-# psoxide-pgo func: 5137 5146 6 hl_psx::sprite_set_visible
-# psoxide-pgo func: 4286 4305 6 hl_psx::static_brush_cacheable
-# psoxide-pgo func: 15340 15343 6 hl_psx::store_pendulum_state
-# psoxide-pgo func: 15184 15188 6 hl_psx::store_rotating_state
-# psoxide-pgo func: 4471 4480 6 hl_psx::sway_uv
-# psoxide-pgo func: 4497 4501 6 hl_psx::sway_uv3
-# psoxide-pgo func: 3532 3535 6 hl_psx::tex_anim_tick
-# psoxide-pgo func: 1789 1790 6 hl_psx::tex_slot_ptr
-# psoxide-pgo func: 31323 31376 6 hl_psx::tick_debris
-# psoxide-pgo func: 31798 31802 6 hl_psx::tick_explosions
-# psoxide-pgo func: 25392 25752 6 hl_psx::tick_props
-# psoxide-pgo func: 14635 14704 6 hl_psx::tick_screen_fx
-# psoxide-pgo func: 22678 22815 6 hl_psx::tick_trains
-# psoxide-pgo func: 8047 8048 6 hl_psx::time_reached
-# psoxide-pgo func: 22405 22406 6 hl_psx::train_corner_teleports
-# psoxide-pgo func: 22400 22401 6 hl_psx::train_corner_wait_for_trigger
-# psoxide-pgo func: 22411 22415 6 hl_psx::train_corner_wait_ticks
-# psoxide-pgo func: 22420 22425 6 hl_psx::train_cycle_start
-# psoxide-pgo func: 6976 6983 6 hl_psx::train_hud_position
-# psoxide-pgo func: 22362 22363 6 hl_psx::train_logic_index
-# psoxide-pgo func: 22430 22439 6 hl_psx::train_next_corner
-# psoxide-pgo func: 22439 22439 6 hl_psx::train_next_corner::{closure#0} @hl_psx
+# psoxide-pgo func: 5152 5155 6 hl_psx::sprite_is_visible
+# psoxide-pgo func: 5159 5168 6 hl_psx::sprite_set_visible
+# psoxide-pgo func: 4304 4323 6 hl_psx::static_brush_cacheable
+# psoxide-pgo func: 15380 15383 6 hl_psx::store_pendulum_state
+# psoxide-pgo func: 15224 15228 6 hl_psx::store_rotating_state
+# psoxide-pgo func: 4493 4502 6 hl_psx::sway_uv
+# psoxide-pgo func: 4519 4523 6 hl_psx::sway_uv3
+# psoxide-pgo func: 3550 3553 6 hl_psx::tex_anim_tick
+# psoxide-pgo func: 1806 1807 6 hl_psx::tex_slot_ptr
+# psoxide-pgo func: 31387 31440 6 hl_psx::tick_debris
+# psoxide-pgo func: 31884 31888 6 hl_psx::tick_explosions
+# psoxide-pgo func: 25456 25816 6 hl_psx::tick_props
+# psoxide-pgo func: 14665 14734 6 hl_psx::tick_screen_fx
+# psoxide-pgo func: 22742 22879 6 hl_psx::tick_trains
+# psoxide-pgo func: 8077 8078 6 hl_psx::time_reached
+# psoxide-pgo func: 22469 22470 6 hl_psx::train_corner_teleports
+# psoxide-pgo func: 22464 22465 6 hl_psx::train_corner_wait_for_trigger
+# psoxide-pgo func: 22475 22479 6 hl_psx::train_corner_wait_ticks
+# psoxide-pgo func: 22484 22489 6 hl_psx::train_cycle_start
+# psoxide-pgo func: 7006 7013 6 hl_psx::train_hud_position
+# psoxide-pgo func: 22426 22427 6 hl_psx::train_logic_index
+# psoxide-pgo func: 22494 22503 6 hl_psx::train_next_corner
+# psoxide-pgo func: 22503 22503 6 hl_psx::train_next_corner::{closure#0} @hl_psx
 # psoxide-pgo func: 194 196 17 hl_psx::tram_logic::add_camera_step_q16
 # psoxide-pgo func: 384 388 17 hl_psx::tram_logic::rider_motion_decision
 # psoxide-pgo func: 220 221 17 hl_psx::tram_logic::visible_yaw_q12
 # psoxide-pgo func: 229 230 17 hl_psx::tram_logic::world_rotation_angle_q8
-# psoxide-pgo func: 6774 6776 6 hl_psx::tram_reference_waypoint
-# psoxide-pgo func: 6991 6995 6 hl_psx::tram_should_carry_player
-# psoxide-pgo func: 6533 6540 6 hl_psx::tram_step_for_speed
-# psoxide-pgo func: 6797 6798 6 hl_psx::tram_world_rotation
-# psoxide-pgo func: 34743 35083 6 hl_psx::try_emit_quad_ctx
-# psoxide-pgo func: 34876 34878 6 hl_psx::try_emit_quad_ctx::{closure#1} @hl_psx
-# psoxide-pgo func: 35033 35047 6 hl_psx::try_emit_quad_ctx::{closure#3} @hl_psx
-# psoxide-pgo func: 32718 32719 6 hl_psx::valid_pvs_leaf
-# psoxide-pgo func: 5382 5383 6 hl_psx::view_rotation
-# psoxide-pgo func: 5394 5421 6 hl_psx::view_rotation_roll
-# psoxide-pgo func: 5952 5959 6 hl_psx::viewmodel_for
-# psoxide-pgo func: 40725 40727 6 hl_psx::viewmodel_otz
-# psoxide-pgo func: 41432 41448 6 hl_psx::vm_normal_shade
-# psoxide-pgo func: 5812 5875 6 hl_psx::vm_switch_pump
+# psoxide-pgo func: 6804 6806 6 hl_psx::tram_reference_waypoint
+# psoxide-pgo func: 7021 7025 6 hl_psx::tram_should_carry_player
+# psoxide-pgo func: 6563 6570 6 hl_psx::tram_step_for_speed
+# psoxide-pgo func: 6827 6828 6 hl_psx::tram_world_rotation
+# psoxide-pgo func: 34836 35176 6 hl_psx::try_emit_quad_ctx
+# psoxide-pgo func: 34969 34971 6 hl_psx::try_emit_quad_ctx::{closure#1} @hl_psx
+# psoxide-pgo func: 35126 35140 6 hl_psx::try_emit_quad_ctx::{closure#3} @hl_psx
+# psoxide-pgo func: 32811 32812 6 hl_psx::valid_pvs_leaf
+# psoxide-pgo func: 5404 5405 6 hl_psx::view_rotation
+# psoxide-pgo func: 5416 5443 6 hl_psx::view_rotation_roll
+# psoxide-pgo func: 5974 5981 6 hl_psx::viewmodel_for
+# psoxide-pgo func: 40862 40864 6 hl_psx::viewmodel_otz
+# psoxide-pgo func: 41569 41585 6 hl_psx::vm_normal_shade
+# psoxide-pgo func: 5834 5897 6 hl_psx::vm_switch_pump
 # psoxide-pgo func: 429 433 19 hl_psx::vram::rect_fits_vram
 # psoxide-pgo func: 337 414 19 hl_psx::vram::upload_one
-# psoxide-pgo func: 3765 3771 6 hl_psx::water_ent
-# psoxide-pgo func: 3776 3777 6 hl_psx::water_ent_count
-# psoxide-pgo func: 8129 8191 6 hl_psx::water_state
-# psoxide-pgo func: 26239 26240 6 hl_psx::wdef_of
-# psoxide-pgo func: 3336 3337 6 hl_psx::weapon_projected_ptrs
-# psoxide-pgo func: 3347 3348 6 hl_psx::weapon_tri_indices_ptr
-# psoxide-pgo func: 3342 3343 6 hl_psx::weapon_tri_records_ptr
+# psoxide-pgo func: 3783 3789 6 hl_psx::water_ent
+# psoxide-pgo func: 3794 3795 6 hl_psx::water_ent_count
+# psoxide-pgo func: 8159 8221 6 hl_psx::water_state
+# psoxide-pgo func: 26303 26304 6 hl_psx::wdef_of
+# psoxide-pgo func: 3354 3355 6 hl_psx::weapon_projected_ptrs
+# psoxide-pgo func: 3365 3366 6 hl_psx::weapon_tri_indices_ptr
+# psoxide-pgo func: 3360 3361 6 hl_psx::weapon_tri_records_ptr
 # psoxide-pgo func: 73 75 20 hl_psx::weaponbox::touches
 # psoxide-pgo func: 75 76 20 hl_psx::weaponbox::touches::{closure#0} @hl_psx
-# psoxide-pgo func: 32667 32684 6 hl_psx::world_order_key
-# psoxide-pgo func: 33458 33475 6 hl_psx::world_projection_token
+# psoxide-pgo func: 32760 32777 6 hl_psx::world_order_key
+# psoxide-pgo func: 33551 33568 6 hl_psx::world_projection_token
 hl_psx::play:5356553:0
  0: 1
  9: hl_psx::settings::apply_all:14
@@ -2848,8 +2848,8 @@ hl_psx::play:5356553:0
   3: <*mut u32>::write @hl_psx:35
    5: core::ptr::write::<u32> @hl_psx:35
     23: 35
- 4190: 32
- 4190.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:19580
+ 4199: 32
+ 4199.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:19580
   1.14: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:19580
    1.7: 6571
    1.14: <usize as core::cmp::PartialOrd>::lt:6567
@@ -2857,7 +2857,7 @@ hl_psx::play:5356553:0
    4.14: <usize as core::iter::range::Step>::forward_unchecked:6442
     2.14: <usize>::unchecked_add:6442
      12.7: 6442
- 4191: hl_psx::set_emit_face:92356
+ 4200: hl_psx::set_emit_face:92356
   1: 6555
   2: 6579
   2: <hl_psx::EmitPolicy>::for_face:65997
@@ -2880,11 +2880,11 @@ hl_psx::play:5356553:0
   2: <hl_psx::EmitPolicy>::with_underwater_blend:6646
    1: 6646
   3: 6579
- 4192: 6650
- 4192: <hl_psx::map::Map>::face_tris:0
- 4193: <hl_psx::map::Map>::face_group:0
- 4194: 6575
- 4194: hl_psx::scratch_bit:26502
+ 4201: 6650
+ 4201: <hl_psx::map::Map>::face_tris:0
+ 4202: <hl_psx::map::Map>::face_group:0
+ 4203: 6575
+ 4203: hl_psx::scratch_bit:26502
   1: 6596
   1: <*mut u32>::add @hl_psx:6692
    34: 6692
@@ -2892,18 +2892,18 @@ hl_psx::play:5356553:0
    5: core::ptr::read::<u32> @hl_psx:6583
     39: 6583
   2: 6631
- 4195: hl_psx::scratch_bit_assign:4927
+ 4204: hl_psx::scratch_bit_assign:4927
   4: 2483
   4: <*mut u32>::write @hl_psx:2444
    5: core::ptr::write::<u32> @hl_psx:2444
     23: 2444
- 4196: <hl_psx::map::Map>::face_plane_cooked:0
+ 4205: <hl_psx::map::Map>::face_plane_cooked:0
   1: <hl_psx::map::Map>::cooked_group_plane:0
   1: <hl_psx::map::Map>::face_group:0
- 4197: 2509
- 4197: hl_psx::dot_plane:2593
+ 4206: 2509
+ 4206: hl_psx::dot_plane:2593
   1: 2593
- 4197.1: hl_psx::scratch_bit_assign:10004
+ 4206.1: hl_psx::scratch_bit_assign:10004
   1: <*mut u32>::add @hl_psx:2547
    34: 2547
   3: <*mut u32>::read @hl_psx:2420
@@ -2913,23 +2913,23 @@ hl_psx::play:5356553:0
   4: <*mut u32>::write @hl_psx:2548
    5: core::ptr::write::<u32> @hl_psx:2548
     23: 2548
- 4199: 6629
- 4199: hl_psx::scratch_bit:10668
+ 4208: 6629
+ 4208: hl_psx::scratch_bit:10668
   1: <*mut u32>::read @hl_psx:4035
    5: core::ptr::read::<u32> @hl_psx:4035
     39: 4035
   2: 6633
- 4200: <u32>::saturating_add:3332
+ 4209: <u32>::saturating_add:3332
   1: 3332
- 4209: 3302
- 4220: 33
- 4221: 40
- 4222: 18
- 4224: 25
- 4225: 28
- 4226: 27
- 4227: 22
- 4230: psx_gte::scene::load_rotation:438
+ 4218: 3302
+ 4230: 33
+ 4231: 40
+ 4232: 18
+ 4234: 25
+ 4235: 28
+ 4236: 27
+ 4237: 22
+ 4240: psx_gte::scene::load_rotation:438
   1: 43
   2: 46
   3: 48
@@ -2940,18 +2940,18 @@ hl_psx::play:5356553:0
   12.2: 48
   12.3: 45
   12.4: 41
- 4231: hl_psx::set_view_fix:96
+ 4241: hl_psx::set_view_fix:96
   1: 52
   2: 44
- 4232: hl_psx::reset_emit_policy:236
+ 4242: hl_psx::reset_emit_policy:236
   1: 43
   2: <hl_psx::map::Map>::reset_dynamic_face:193
    2: 58
    3: 45
    4: 47
    5: 43
- 4241: 451
- 4245: psx_gte::scene::load_rotation:4327
+ 4251: 451
+ 4255: psx_gte::scene::load_rotation:4327
   1: 426
   2: 418
   3: 411
@@ -2962,14 +2962,14 @@ hl_psx::play:5356553:0
   12.2: 447
   12.3: 399
   12.4: 450
- 4246: psx_gte::scene::load_translation:1351
+ 4256: psx_gte::scene::load_translation:1351
   65502.1: 453
   65502.10: 465
   65502.11: 433
- 4249: 406
- 4249: <usize as core::cmp::Ord>::min @hl_psx:455
+ 4259: 406
+ 4259: <usize as core::cmp::Ord>::min @hl_psx:455
   4.19: 455
- 4256: <psx_engine::render::PrimitivePacketArena>::remaining_words:1751
+ 4266: <psx_engine::render::PrimitivePacketArena>::remaining_words:1751
   1: <psx_engine::render::PrimitivePacketArena>::remaining:1328
    1.1: 453
    1.1: <psx_engine::render::PrimitivePacketArena>::capacity:439
@@ -2980,38 +2980,38 @@ hl_psx::play:5356553:0
    1: <usize>::checked_mul:423
     2: core::intrinsics::unlikely:423
      1: 423
- 4257: 414
- 4258: 445
- 4259: 305
- 4261: 168
- 4264: 300
- 4266: <*mut u32>::add @hl_psx:306
+ 4267: 414
+ 4268: 445
+ 4269: 305
+ 4271: 168
+ 4274: 300
+ 4276: <*mut u32>::add @hl_psx:306
   34: 306
- 4266: hl_psx::model_ptr:311
+ 4276: hl_psx::model_ptr:311
   1: <*mut u32>::add @hl_psx:311
    34: 311
- 4269: <core::option::Option<psx_engine::render::PrimitivePacketWordReservation>>::as_mut @hl_psx:168
+ 4279: <core::option::Option<psx_engine::render::PrimitivePacketWordReservation>>::as_mut @hl_psx:168
   1: 168
- 4270: <psx_engine::render::PrimitivePacketWordReservation>::words_mut:565
+ 4280: <psx_engine::render::PrimitivePacketWordReservation>::words_mut:565
   2: 130
   5: 142
   5: <*mut psx_engine::render::PrimitivePacketSlot>::add @hl_psx:151
    34.1: 151
   8: 142
- 4275: 457
- 4280: 445
- 4280: <usize as core::cmp::Ord>::min @hl_psx:446
+ 4285: 457
+ 4290: 445
+ 4290: <usize as core::cmp::Ord>::min @hl_psx:446
   4.21: 446
- 4281.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:10844
+ 4291.1: <core::ops::range::Range<usize> as core::iter::traits::iterator::Iterator>::next @hl_psx:10844
   1.15: <core::ops::range::Range<usize> as core::iter::range::RangeIteratorImpl>::spec_next @hl_psx:10844
    1.8: 419
    1.15: <usize as core::cmp::PartialOrd>::lt:10425
     0.24: 10425
- 4282.1: 10759
- 4286.1: 8691
- 4289: 8492
- 4290: 8561
- 4290: hl_psx::prop_render_transform:120891
+ 4292.1: 10759
+ 4296.1: 8691
+ 4299: 8492
+ 4300: 8561
+ 4300: hl_psx::prop_render_transform:120891
   2.1: 8734
   3: 8438
   5: 8760
@@ -3027,22 +3027,22 @@ hl_psx::play:5356553:0
    4.9: 8516
   32.3: 8514
   33: 8559
- 4292: <usize as core::cmp::Ord>::min @hl_psx:8681
+ 4302: <usize as core::cmp::Ord>::min @hl_psx:8681
   4.29: 8681
- 4292.2: 8751
- 4293: 8712
- 4296: 8367
- 4296.1: 8599
- 4297: 8345
- 4304: 8566
- 4307: 298
- 4309: hl_psx::prop_render_radius:17621
+ 4302.2: 8751
+ 4303: 8712
+ 4306: 8367
+ 4306.1: 8599
+ 4307: 8345
+ 4314: 8566
+ 4317: 298
+ 4319: hl_psx::prop_render_radius:17621
   3: 8624
   3.2: 305
   6: hl_psx::model_def:8692
    1.2: 8692
- 4327: 1276
- 4327: <hl_psx::CameraVisibility>::actor_bounds:43749
+ 4337: 1276
+ 4337: <hl_psx::CameraVisibility>::actor_bounds:43749
   1: 8704
   1: <hl_psx::CameraVisibility>::known_leaf:33721
    1: 8378
@@ -3051,48 +3051,48 @@ hl_psx::play:5356553:0
     9: 8296
    1.2: 8620
   1.2: 1324
- 4332.1: 225
- 4333: 231
- 4334: 191
- 4334: <u32>::wrapping_add:186
+ 4342.1: 225
+ 4343: 231
+ 4344: 191
+ 4344: <u32>::wrapping_add:186
   1.2: 186
- 4336.1: 49
- 4337.1: 42
- 4338: 52
- 4340.1: 210
- 4344: 130
- 4345: 168
- 4346: 29
- 4346.2: 32
- 4348: 33
- 4366: hl_psx::prop_body_value:150
+ 4346.1: 49
+ 4347.1: 42
+ 4348: 52
+ 4350.1: 210
+ 4354: 130
+ 4355: 168
+ 4356: 29
+ 4356.2: 32
+ 4358: 33
+ 4376: hl_psx::prop_body_value:150
   1: 150
- 4368: hl_psx::prop_is_human:139
+ 4378: hl_psx::prop_is_human:139
   1: hl_psx::prop_is_scientist:139
    1: 139
- 4369: 44
- 4369: hl_psx::prop_mouth_open:0
- 4376: 175
- 4376: <[hl_psx::vram::TexSlot; 176] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:187
+ 4379: 44
+ 4379: hl_psx::prop_mouth_open:0
+ 4386: 175
+ 4386: <[hl_psx::vram::TexSlot; 176] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:187
   1.1: <[hl_psx::vram::TexSlot] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:187
    1.11: <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[hl_psx::vram::TexSlot]>>::index @hl_psx:187
     2: <usize>::checked_sub:187
      6: 187
- 4384: 198
- 4384.4: 171
- 4388: 187
- 4392: 173
- 4393: 156
- 4399: 172
- 4399: <psx_asset::hmd8::Model>::has_tracks:162
+ 4394: 198
+ 4394.4: 171
+ 4398: 187
+ 4402: 173
+ 4403: 156
+ 4409: 172
+ 4409: <psx_asset::hmd8::Model>::has_tracks:162
   1: 162
- 4401: 190
- 4416: 180
- 4420.2: 186
- 4427: hl_psx::flashlight_model_shade:186
+ 4411: 190
+ 4426: 180
+ 4430.2: 186
+ 4437: hl_psx::flashlight_model_shade:186
   1: 186
- 4451: 190
- 4463: hl_psx::prop_authored_tilt:1071
+ 4461: 190
+ 4473: hl_psx::prop_authored_tilt:1071
   6: 173
   10: 195
   13: 178
@@ -3102,9 +3102,9 @@ hl_psx::play:5356553:0
     1: hl_psx::map::rd_u32:336
      5: 159
      9: 177
- 4475: 171
- 4476: 194
- 4481: psx_gte::scene::load_rotation:1700
+ 4485: 171
+ 4486: 194
+ 4491: psx_gte::scene::load_rotation:1700
   1: 164
   2: 175
   3: 180
@@ -3115,24 +3115,24 @@ hl_psx::play:5356553:0
   12.2: 165
   12.3: 178
   12.4: 178
- 4482: psx_gte::scene::load_translation:528
+ 4492: psx_gte::scene::load_translation:528
   65502.3: 169
   65502.14: 176
   65502.15: 183
- 4485: 435
- 4550: 442
- 4551: 135
- 4562: 446
- 4564: 121
- 4565: <core::option::Option<psx_engine::render::PrimitivePacketStream>>::expect @hl_psx:155
+ 4495: 435
+ 4560: 442
+ 4561: 135
+ 4572: 446
+ 4574: 121
+ 4575: <core::option::Option<psx_engine::render::PrimitivePacketStream>>::expect @hl_psx:155
   1: 155
- 4568: 436
- 4570: <*mut u32>::add @hl_psx:435
+ 4578: 436
+ 4580: <*mut u32>::add @hl_psx:435
   34.2: 435
- 4593: 437
- 4595.1: 6360
- 4597: 6265
- 4597: <hl_psx::map::Map>::sprite_prop:25156
+ 4603: 437
+ 4605.1: 6360
+ 4607: 6265
+ 4607: <hl_psx::map::Map>::sprite_prop:25156
   1: 6237
   4: 6321
   4: hl_psx::map::rd_i16:0
@@ -3142,117 +3142,117 @@ hl_psx::play:5356553:0
   6: hl_psx::map::rd_i16:0
   8: hl_psx::map::rd_i16:0
   10: hl_psx::map::rd_u16:0
- 4599: 6258
- 4599: hl_psx::sprite_is_visible:25362
+ 4609: 6258
+ 4609: hl_psx::sprite_is_visible:25362
   1: 6287
   2: 6302
   2.1: 6374
   3: 6399
- 4602: 2934
- 4603: 2920
- 4603: hl_psx::sprite::n_sprites:2942
+ 4612: 2934
+ 4613: 2920
+ 4613: hl_psx::sprite::n_sprites:2942
   1: 2942
- 4606: 2912
- 4606: <hl_psx::CameraVisibility>::leaf:10379
+ 4616: 2912
+ 4616: <hl_psx::CameraVisibility>::leaf:10379
   1: hl_psx::pvs_leaf_visible:10379
    1.1: 2617
    8: 2554
    8.1: 2608
    9: 2600
- 4609: hl_psx::sprite::def:931
+ 4619: hl_psx::sprite::def:931
   8: <[hl_psx::sprite::SpriteDef]>::get::<usize> @hl_psx:931
    4.1: <usize as core::slice::index::SliceIndex<[hl_psx::sprite::SpriteDef]>>::get @hl_psx:931
     1: 931
- 4610: <u8 as core::cmp::Ord>::max @hl_psx:946
+ 4620: <u8 as core::cmp::Ord>::max @hl_psx:946
   4.11: 946
- 4621: 943
- 4622: hl_psx::sprite_set_visible:9
+ 4631: 943
+ 4632: hl_psx::sprite_set_visible:9
   1: 2
   5.1: 3
   9: 4
- 4625.1: 932
- 4626: 913
- 4627: 975
- 4628: 936
- 4628.3: 968
- 4659: 450
- 4660: 447
- 4661: 453
- 4664: 444
- 4666.1: 444
- 4667.1: 448
- 4668: 454
- 4668.1: 411
- 4668.1: <hl_psx::map::Map>::l5_decal_count:449
+ 4635.1: 932
+ 4636: 913
+ 4637: 975
+ 4638: 936
+ 4638.3: 968
+ 4669: 450
+ 4670: 447
+ 4671: 453
+ 4674: 444
+ 4676.1: 444
+ 4677.1: 448
+ 4678: 454
+ 4678.1: 411
+ 4678.1: <hl_psx::map::Map>::l5_decal_count:449
   1: 449
- 4668.5: 272
- 4669.1: 269
- 4709: 299
- 4710: 303
- 4733: 295
- 4733: hl_psx::viewmodel_for:1248
+ 4678.5: 272
+ 4679.1: 269
+ 4719: 299
+ 4720: 303
+ 4743: 295
+ 4743: hl_psx::viewmodel_for:1248
   1: 303
   2: 2
   5: 306
   6: 323
   7: 314
- 4734: 308
- 4741: 323
- 4745: 307
- 4749: 449
- 4772.1: 438
- 4793: 428
- 4797: psx_goldsrc::driver::with::<(), hl_psx::play::{closure#18}> @hl_psx:424
+ 4744: 308
+ 4751: 323
+ 4755: 307
+ 4759: 449
+ 4782.1: 438
+ 4803: 428
+ 4807: psx_goldsrc::driver::with::<(), hl_psx::play::{closure#18}> @hl_psx:424
   2.2: hl_psx::play::{closure#18} @hl_psx:424
    0: 424
- 4800: 454
- 4801: 439
- 4851: psx_goldsrc::driver::with::<(), hl_psx::play::{closure#19}> @hl_psx:443
+ 4810: 454
+ 4811: 439
+ 4861: psx_goldsrc::driver::with::<(), hl_psx::play::{closure#19}> @hl_psx:443
   2.3: 443
- 4857: 443
- 4858: 464
- 4863: <hl_psx::Arsenal>::any_weapon:418
+ 4867: 443
+ 4868: 464
+ 4873: <hl_psx::Arsenal>::any_weapon:418
   1: 418
- 4868: <hl_psx::Arsenal>::clip_display:458
+ 4878: <hl_psx::Arsenal>::clip_display:458
   1: 458
- 4874: hl_psx::train_hud_position:342
+ 4884: hl_psx::train_hud_position:342
   1: 342
- 4885: <psx_gpu::frame::PrimitiveArena<psx_gpu::prim::RectFlat>>::new @hl_psx:445
+ 4895: <psx_gpu::frame::PrimitiveArena<psx_gpu::prim::RectFlat>>::new @hl_psx:445
   1: 445
- 4888: 429
- 4894.1: 445
- 4897: 440
- 4897.1: 284
- 4900: 301
- 4902: 303
- 4902: <[hl_psx::vram::TexSlot; 40] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:578
+ 4898: 429
+ 4904.1: 445
+ 4907: 440
+ 4907.1: 284
+ 4910: 301
+ 4912: 303
+ 4912: <[hl_psx::vram::TexSlot; 40] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:578
   1.3: <[hl_psx::vram::TexSlot] as core::ops::index::Index<core::ops::range::Range<usize>>>::index @hl_psx:578
    1.10: <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[hl_psx::vram::TexSlot]>>::index @hl_psx:578
     2: <usize>::checked_sub:295
      6: 295
     6: core::slice::index::get_offset_len_noubcheck::<hl_psx::vram::TexSlot> @hl_psx:283
      7: 283
- 4910: 301
- 4910.1: 301
- 4916: 467
- 4917: <core::option::Option<(psx_asset::hmd8::Model, usize, usize, usize, usize, u32)>>::map::<hl_psx::DeferredViewmodel, hl_psx::play::{closure#20}> @hl_psx:264
+ 4920: 301
+ 4920.1: 301
+ 4926: 467
+ 4927: <core::option::Option<(psx_asset::hmd8::Model, usize, usize, usize, usize, u32)>>::map::<hl_psx::DeferredViewmodel, hl_psx::play::{closure#20}> @hl_psx:264
   5.7: 264
- 4928: <psx_gpu::display::DoubleBuffer>::draw_origin:868
+ 4938: <psx_gpu::display::DoubleBuffer>::draw_origin:868
   1: 433
   1: <psx_gpu::display::DoubleBuffer>::top:435
    1: 435
- 4934: hl_psx::fx_chain_reset:864
+ 4944: hl_psx::fx_chain_reset:864
   1: 418
   2: 446
- 4935: 441
- 4936: 469
- 4937: 471
- 4945: 463
- 4946: 431
- 4947: 447
- 4947: hl_psx::settings::debug_on:446
+ 4945: 441
+ 4946: 469
+ 4947: 471
+ 4955: 463
+ 4956: 431
+ 4957: 447
+ 4957: hl_psx::settings::debug_on:446
   1: 446
- 4957: 429
+ 4967: 429
 __psx_rt_wait_idle:6780183:434
  0: 448
  1: psx_rt::present::wait_idle_on::<psx_rt::present::Hardware> @psx_rt:6779272
