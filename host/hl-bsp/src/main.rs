@@ -19253,6 +19253,21 @@ fn chrome_uv(n: [f32; 3], fw: f32, fh: f32) -> (u8, u8) {
     )
 }
 
+// GoldSrc keeps some models' textures in a separate file. Linux installs
+// can use a lowercase t, but prefer the original spelling when both exist.
+fn read_mdl_textures(path: &str) -> Result<Vec<u8>, String> {
+    let base = path.strip_suffix(".mdl").unwrap_or(path);
+    let primary = format!("{base}T.mdl");
+    match std::fs::read(&primary) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let fallback = format!("{base}t.mdl");
+            std::fs::read(&fallback)
+                .map_err(|e| format!("texture file {fallback} ({primary} not found): {e}"))
+        }
+        result => result.map_err(|e| format!("texture file {primary}: {e}")),
+    }
+}
+
 fn cook_mdl(
     path: &str,
     out: &str,
@@ -19394,11 +19409,7 @@ fn cook_mdl(
     // Textures: human models keep them in an external <base>T.mdl (numtextures==0).
     let ext = i(180) == 0;
     let tbuf: Vec<u8> = if ext {
-        let tp = path
-            .strip_suffix(".mdl")
-            .map(|s| format!("{}T.mdl", s))
-            .unwrap_or_else(|| format!("{}T.mdl", path));
-        std::fs::read(&tp).map_err(|e| format!("texture file {}: {}", tp, e))?
+        read_mdl_textures(path)?
     } else {
         Vec::new()
     };
@@ -20868,6 +20879,32 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn external_mdl_textures_accept_lowercase_and_prefer_uppercase() {
+        let dir = std::env::temp_dir().join(format!("hl-bsp-textures-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        for model in ["scientist", "barney"] {
+            let path = dir.join(format!("{model}.mdl"));
+            let path = path.to_str().unwrap();
+            let upper = format!("{model}T.mdl");
+            let lower = format!("{model}t.mdl");
+            let missing = read_mdl_textures(path).unwrap_err();
+            assert!(missing.contains(&upper) && missing.contains(&lower));
+
+            std::fs::write(dir.join(&lower), b"lower").unwrap();
+            assert_eq!(read_mdl_textures(path).unwrap(), b"lower");
+            if !dir.join(&upper).exists() {
+                // A case-sensitive filesystem can have both spellings.
+                std::fs::create_dir(dir.join(&upper)).unwrap();
+                assert!(read_mdl_textures(path).is_err());
+                std::fs::remove_dir(dir.join(&upper)).unwrap();
+            }
+            std::fs::write(dir.join(&upper), b"upper").unwrap();
+            assert_eq!(read_mdl_textures(path).unwrap(), b"upper");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// A model skin of alternating black and white texels must also cook to grey.
     #[test]
     fn model_skin_downscale_averages_the_texels_it_covers() {
@@ -20941,7 +20978,9 @@ mod tests {
         // The one-unit-off-plane weld candidate cannot replace the exact shared junction.
         let start = first[1] as usize * 3;
         assert!(idx[start..].iter().all(|&i| verts[i as usize][2] == 0));
-        assert!(idx[start..start + 6].iter().any(|&i| verts[i as usize] == [32, 64, 0]));
+        assert!(idx[start..start + 6]
+            .iter()
+            .any(|&i| verts[i as usize] == [32, 64, 0]));
     }
 
     /// A 128 px texture of alternating black and white texels must cook to
