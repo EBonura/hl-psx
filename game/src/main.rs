@@ -1678,7 +1678,8 @@ const TRAM_DEPTH_QUAD0: *mut tram_packets::Quad =
     unsafe { DepthBuffer::quad(core::ptr::addr_of_mut!(SCRATCH_Z), 0) };
 /// Triangles the face-region cache holds: a car seen from its seats, with every split.
 const TRAM_TAIL_TRIS: usize = 768;
-const TRAM_TAIL_NEED_WORDS: usize = (TRAM_TAIL_TRIS * core::mem::size_of::<tram_packets::Triangle>()
+const TRAM_TAIL_NEED_WORDS: usize = (TRAM_TAIL_TRIS
+    * core::mem::size_of::<tram_packets::Triangle>()
     + tram_packets::QUADS * core::mem::size_of::<tram_packets::Quad>())
     / 4;
 static mut TRAM_TRI_CAP: usize = 0;
@@ -2443,7 +2444,13 @@ fn pause_text(x: i16, y: i16, text: &str, color: (u8, u8, u8)) {
             let (gx, next) = menu::prop_step(pen, ch);
             pen = next;
             if ch != b' ' {
-                hltext::draw_text_scaled(gx, y + d, menu::glyph_at(text, i), hltext::SMALL_Q8, tint);
+                hltext::draw_text_scaled(
+                    gx,
+                    y + d,
+                    menu::glyph_at(text, i),
+                    hltext::SMALL_Q8,
+                    tint,
+                );
             }
         }
     }
@@ -18929,7 +18936,8 @@ fn prop_floor_y_down_among(
     // One brush ent of the column; false when the column's top is inside it.
     let mut stand_on = |e: &map::Ent, ei: usize, off: [i32; 3]| -> bool {
         let local = [top[0] - off[0], top[1] - off[1], top[2] - off[2]];
-        let Some(hit) = phys::brush_surface_below(m, ei, &e.center, e.head0, local, bottom - off[1])
+        let Some(hit) =
+            phys::brush_surface_below(m, ei, &e.center, e.head0, local, bottom - off[1])
         else {
             return false;
         };
@@ -44570,7 +44578,14 @@ extern "C" fn loading_word_idle() {
                 0xE500_0000 | y0 << 11,
             ],
         );
-        psx_loading::rect(&mut psx_loading::Gp0, 218, 204, 90, 24, psx_loading::Rgb(0, 0, 0));
+        psx_loading::rect(
+            &mut psx_loading::Gp0,
+            218,
+            204,
+            90,
+            24,
+            psx_loading::Rgb(0, 0, 0),
+        );
         let mut pen = 226i16;
         for &ch in &LOADING_WORD {
             let (x, next) = menu::prop_step(pen, ch);

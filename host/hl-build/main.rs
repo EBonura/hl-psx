@@ -21,8 +21,7 @@ const _: () = {
     use kits::*;
     let bits = [
         APACHE, OSPREY, TANK, LEECH, GONARCH, GARG, NIHILANTH, GRUNT, TENTACLE, HOUND, SEATED,
-        FLYER, ALIEN, MORTAR, PUSH, ROACH, SQUID, ZOMBIE, CRAB, RADIO, BEAM, SUIT, FUNNEL,
-        RIDE,
+        FLYER, ALIEN, MORTAR, PUSH, ROACH, SQUID, ZOMBIE, CRAB, RADIO, BEAM, SUIT, FUNNEL, RIDE,
     ];
     assert!(bits.len() == KITS.len());
     let mut i = 0;

@@ -710,7 +710,10 @@ mod tests {
             })
             .collect();
         rows.sort();
-        println!("largest slices (rows, room): {:?}", &rows[rows.len().saturating_sub(6)..]);
+        println!(
+            "largest slices (rows, room): {:?}",
+            &rows[rows.len().saturating_sub(6)..]
+        );
     }
 
     #[test]

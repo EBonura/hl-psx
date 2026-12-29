@@ -143,7 +143,10 @@ pub(crate) fn prop_step(pen: i16, ch: u8) -> (i16, i16) {
         return (pen, pen + PROP_SPACE);
     }
     let left = ink.leading_zeros() as i16;
-    (pen - left, pen + 8 - ink.trailing_zeros() as i16 - left + PROP_GAP)
+    (
+        pen - left,
+        pen + 8 - ink.trailing_zeros() as i16 - left + PROP_GAP,
+    )
 }
 const _: () = assert!(BASIC_8X16.glyph_h == 16 && BASIC_8X16.glyph_count == 128);
 
@@ -528,7 +531,11 @@ const PULSE_FRAMES: u32 = 64;
 #[link_section = ".text.overlay.1.menu_armed_glow"]
 fn armed_glow(phase: u32) -> u8 {
     let t = phase % PULSE_FRAMES;
-    let up = if t < PULSE_FRAMES / 2 { t } else { PULSE_FRAMES - t };
+    let up = if t < PULSE_FRAMES / 2 {
+        t
+    } else {
+        PULSE_FRAMES - t
+    };
     let span = (GLOW_TINT_ARMED - GLOW_TINT_PULSE_LOW) as u32;
     GLOW_TINT_PULSE_LOW + (up * span / (PULSE_FRAMES / 2)) as u8
 }
@@ -822,7 +829,14 @@ fn draw_list_row(font: &FontAtlas, x: i16, y: i16, text: &str, state: RowState) 
 #[inline(never)]
 #[optimize(size)]
 #[link_section = ".text.overlay.1.menu_draw_menu_row"]
-fn draw_menu_row(font: &FontAtlas, help: &FontAtlas, y: i16, item: &str, hint: &str, glow: Option<u8>) {
+fn draw_menu_row(
+    font: &FontAtlas,
+    help: &FontAtlas,
+    y: i16,
+    item: &str,
+    hint: &str,
+    glow: Option<u8>,
+) {
     let armed = glow.is_some();
     // uiColorHelp, 160 160 160, for the armed row only, as the original shows it.
     if armed {
@@ -832,7 +846,13 @@ fn draw_menu_row(font: &FontAtlas, help: &FontAtlas, y: i16, item: &str, hint: &
     draw_text_glow(MAIN_X, y, item, glow.unwrap_or(GLOW_TINT_NORMAL));
     // ETF_SHADOW, then the label. The button art's underlined mnemonic letter
     // was a keyboard accelerator; a pad has none, so it is not drawn.
-    draw_prop(font, MAIN_X, y, item, if armed { ITEM_ARMED } else { ROW_IDLE });
+    draw_prop(
+        font,
+        MAIN_X,
+        y,
+        item,
+        if armed { ITEM_ARMED } else { ROW_IDLE },
+    );
 }
 
 #[inline(never)]
@@ -948,14 +968,24 @@ fn poll_menu_edges(pad: &mut PadTracker) -> MenuEdges {
 /// a single press.
 #[link_section = ".rodata.overlay.1.menu_skill_hints"]
 static NEW_GAME_HINTS: [&str; 3] = [
-    ovl!(concat!("Difficulty:  ", pad!(MENU_LEFT), " Easy ", pad!(MENU_RIGHT))),
+    ovl!(concat!(
+        "Difficulty:  ",
+        pad!(MENU_LEFT),
+        " Easy ",
+        pad!(MENU_RIGHT)
+    )),
     ovl!(concat!(
         "Difficulty:  ",
         pad!(MENU_LEFT),
         " Medium ",
         pad!(MENU_RIGHT)
     )),
-    ovl!(concat!("Difficulty:  ", pad!(MENU_LEFT), " Hard ", pad!(MENU_RIGHT))),
+    ovl!(concat!(
+        "Difficulty:  ",
+        pad!(MENU_LEFT),
+        " Hard ",
+        pad!(MENU_RIGHT)
+    )),
 ];
 
 #[link_section = ".text.overlay.1.menu_draw_main_menu"]
@@ -1136,7 +1166,13 @@ fn draw_debug_menu(font: &FontAtlas, help: &FontAtlas, sel: usize) {
         y += ROW_H;
     }
     draw_scroll_bar(first, VISIBLE_ROWS, count);
-    draw_prompt(help, const { centred(SELECT_HINT) }, 214, ovl!(SELECT_HINT), DIM);
+    draw_prompt(
+        help,
+        const { centred(SELECT_HINT) },
+        214,
+        ovl!(SELECT_HINT),
+        DIM,
+    );
 }
 
 #[inline(never)]
@@ -1162,7 +1198,12 @@ fn draw_segment_menu(font: &FontAtlas, selection: &psx_segments::Selection) {
     }
     draw_scroll_bar(visible.start as i32, VISIBLE_ROWS, PLAY_ORDER.len() as i32);
     hltext::draw_centered_scaled(214, ovl!("Diagnostic reset"), hltext::SMALL_Q8, HINT);
-    hltext::draw_centered_scaled(226, ovl!("Earned state not verified"), hltext::SMALL_Q8, DIM);
+    hltext::draw_centered_scaled(
+        226,
+        ovl!("Earned state not verified"),
+        hltext::SMALL_Q8,
+        DIM,
+    );
 }
 
 /// 8-segment volume bar; filled segments up to `v` are lit, the rest dim.
@@ -1203,7 +1244,11 @@ fn label_text<'a>(
     let mut i = 0;
     while i < n {
         let b = bytes[i];
-        buf[i] = if i > 0 && b.is_ascii_uppercase() { b + 32 } else { b };
+        buf[i] = if i > 0 && b.is_ascii_uppercase() {
+            b + 32
+        } else {
+            b
+        };
         i += 1;
     }
     if &buf[..n] == b"Centre" {
@@ -1259,7 +1304,13 @@ fn draw_options_menu(font: &FontAtlas, help: &FontAtlas, sel: usize) {
             // The value centred between its arrows, words and numbers alike.
             let x_close = x_val + 100;
             draw_prompt(font, x_val - 4, y, pad!(MENU_LEFT), col);
-            draw_prop(font, (x_val + 4 + x_close) / 2 - prop_width(value) / 2, y, value, col);
+            draw_prop(
+                font,
+                (x_val + 4 + x_close) / 2 - prop_width(value) / 2,
+                y,
+                value,
+                col,
+            );
             draw_prompt(font, x_close, y, pad!(MENU_RIGHT), col);
         }
         y += ROW_H;
@@ -1740,7 +1791,11 @@ fn loading_plate(fb: &DoubleBuffer, font: &FontAtlas) {
         // GP0(E3h..E5h): this buffer's draw area and offset.
         psx_loading::Sink::packet(
             &mut psx_loading::Gp0,
-            &[0xE300_0000 | y0 << 10, 0xE400_0000 | (y0 + 239) << 10 | 319, 0xE500_0000 | y0 << 11],
+            &[
+                0xE300_0000 | y0 << 10,
+                0xE400_0000 | (y0 + 239) << 10 | 319,
+                0xE500_0000 | y0 << 11,
+            ],
         );
         driver::quad_flat([(218, 204), (308, 204), (218, 228), (308, 228)], 0, 0, 0);
         // The title font's texel is full white and the GPU doubles a tint of 128: this shows
