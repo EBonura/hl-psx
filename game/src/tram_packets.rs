@@ -44,7 +44,7 @@ impl<const N: usize> Depth<N> {
     }
 
     /// The caller checks i against this map's triangle_capacity.
-    #[inline(always)]
+    #[cfg(test)]
     pub unsafe fn triangle(depth: *mut Self, i: usize) -> *mut Triangle {
         Self::quad(depth, 0).cast::<Triangle>().sub(i + 1)
     }

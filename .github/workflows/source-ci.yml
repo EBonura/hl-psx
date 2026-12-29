@@ -44,21 +44,22 @@ jobs:
       - name: Hydrate the pinned PSoXide SDK
         run: cargo run --release --locked --manifest-path host/hl-build/Cargo.toml -- sdk
 
-      - name: Verify the PSoXide pin is on main
+      - name: Verify the PSoXide pin is on release/half-life
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           pin=$(sed -nE 's/.*psoxide-link.*rev = "([0-9a-f]{40})".*/\1/p' host/hl-build/Cargo.toml)
           test ${#pin} -eq 40
+          test "$pin" = "$(jq -er '.components.sdk.revision' components.lock.json)"
           status=$(curl --fail --silent --show-error \
             --header "Accept: application/vnd.github+json" \
             --header "Authorization: Bearer $GH_TOKEN" \
             --header "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/EBonura/PSoXide/compare/${pin}...main" \
+            "https://api.github.com/repos/EBonura/PSoXide/compare/${pin}...release/half-life" \
             | jq -r .status)
           case "$status" in
             identical|ahead) ;;
-            *) echo "PSoXide pin is not on main: $status" >&2; exit 1 ;;
+            *) echo "PSoXide pin is not on release/half-life: $status" >&2; exit 1 ;;
           esac
 
       - name: Keep guest code free of 64-bit integers and floats

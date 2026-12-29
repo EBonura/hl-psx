@@ -317,7 +317,6 @@ fn current() -> Options {
 
 /// Take the options from a card record. Nothing is applied to the hardware
 /// here; the caller follows with `apply_all`.
-#[optimize(size)]
 #[cfg_attr(
     target_arch = "mips",
     link_section = ".text.overlay.1.restore_settings"

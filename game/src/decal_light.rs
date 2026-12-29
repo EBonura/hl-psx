@@ -66,7 +66,7 @@ pub fn style_gain(level: i32, start: i32) -> i32 {
 
 /// `base` (0x00BBGGRR) moved by `delta` (a palette magnitude, per channel)
 /// times `gain` / 256, clamped to the channel range.
-#[inline(always)]
+#[cfg(test)]
 pub fn shift_light(base: u32, delta: u32, gain: i32) -> u32 {
     let mut out = 0u32;
     let mut sh = 0;
