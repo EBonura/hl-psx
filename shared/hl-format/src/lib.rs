@@ -1817,15 +1817,21 @@ mod tests {
     }
 
     #[test]
-    fn world_pipeline_face_ownership_preserves_the_legacy_count() {
-        assert_eq!(
-            map::FACE_WORLD_PIPELINE_OWNED | map::FACE_COUNT_MASK,
-            u16::MAX
-        );
-        assert_eq!(
-            (37 | map::FACE_WORLD_PIPELINE_OWNED) & map::FACE_COUNT_MASK,
-            37
-        );
+    fn face_count_order_and_world_ownership_share_one_word() {
+        let owned = map::FACE_WORLD_PIPELINE_OWNED;
+        let order = map::FACE_ORDER_MASK << map::FACE_ORDER_SHIFT;
+        assert_eq!(owned | order | map::FACE_COUNT_MASK, u16::MAX);
+        for offset in (-32..=30).step_by(2) {
+            let field = map::face_order_field(offset).unwrap();
+            for count in [0, 37, 1023] {
+                for flag in [0, owned] {
+                    let word = flag | field | count;
+                    assert_eq!(word & map::FACE_COUNT_MASK, count);
+                    assert_eq!(map::face_order_offset(word), offset);
+                    assert_eq!(word & owned, flag);
+                }
+            }
+        }
     }
 
     #[test]

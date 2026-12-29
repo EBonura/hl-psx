@@ -5059,10 +5059,10 @@ mod tests {
         let table = include_str!("../../game/kits.txt");
         let manifest = pgo_overlays(table, false).unwrap();
         for line in [
-            "window c0a0 kit.seated",
-            "window c0a0a kit.push",
-            "window c0a0b",
-            "window tram load kit.seated kit.push",
+            "window c0a0 kit.seated kit.ride",
+            "window c0a0a kit.push kit.ride",
+            "window c0a0b kit.ride",
+            "window tram load kit.seated kit.push kit.ride",
         ] {
             assert!(manifest.lines().any(|entry| entry == line), "{line}");
         }
